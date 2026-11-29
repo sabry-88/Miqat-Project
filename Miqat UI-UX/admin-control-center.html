@@ -102,22 +102,28 @@
     </aside>
 
     <main class="acc-main-content" id="main-content" role="main">
-      <!-- Command Header -->
+      <!-- Command Header (3-Section Layout) -->
       <section class="sls-card adm-command-header" id="adm-command-header" aria-label="Command Header">
-        <div class="adm-cmd-top">
+        <!-- Section A: Identity & System Status -->
+        <div class="adm-cmd-section-identity">
           <div class="adm-cmd-identity">
-            <div class="sls-prog-badges">
-              <span class="status-pill status-pill-navy" id="adm-sys-status-pill" data-i18n="admin_cc.sys_operational">حالة النظام: مستقر (محاكاة)</span>
-              <span class="status-pill status-pill-amber" id="adm-perm-scope-pill"></span>
-            </div>
+            <p class="adm-cmd-greeting" id="adm-cmd-greeting">مرحباً، مدير النظام المعتمد</p>
             <h1 class="acc-page-title adm-display-title" id="adm-welcome-heading" data-i18n="admin_cc.cmd_welcome">مركز تحكم ميقات</h1>
-            <p class="sls-card-desc" id="adm-cmd-datetime"></p>
+            <p class="sls-card-desc adm-cmd-datetime" id="adm-cmd-datetime"></p>
           </div>
-          <div class="adm-cmd-controls">
-            <div class="adm-mode-switch" role="group" aria-label="Presentation Mode">
-              <button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="adm-mode-advanced" aria-pressed="true" data-i18n="admin_cc.mode_advanced">المراقبة المتقدمة</button>
-              <button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="adm-mode-executive" aria-pressed="false" data-i18n="admin_cc.mode_executive">العرض التنفيذي</button>
-            </div>
+          <div class="adm-cmd-status-group">
+            <span class="status-pill status-pill-navy" id="adm-sys-status-pill" data-i18n="admin_cc.sys_operational">حالة النظام: مستقر (محاكاة)</span>
+            <span class="status-pill status-pill-amber" id="adm-perm-scope-pill"></span>
+          </div>
+        </div>
+
+        <!-- Section B: Dashboard Navigation & Actions -->
+        <div class="adm-cmd-section-actions">
+          <div class="adm-mode-switch" role="group" aria-label="Presentation Mode">
+            <button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="adm-mode-advanced" aria-pressed="true" data-i18n="admin_cc.mode_advanced">المراقبة المتقدمة</button>
+            <button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="adm-mode-executive" aria-pressed="false" data-i18n="admin_cc.mode_executive">العرض التنفيذي</button>
+          </div>
+          <div class="adm-cmd-utility-actions">
             <button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="adm-open-filters-btn" data-i18n="admin_cc.btn_adv_filters">الفلاتر المتقدمة</button>
             <button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="adm-customize-btn" aria-pressed="false" data-i18n="admin_cc.btn_customize">تخصيص اللوحة</button>
             <button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="adm-compare-open-btn" data-i18n="admin_cc.btn_compare">مقارنة جانبية</button>
@@ -125,7 +131,8 @@
           </div>
         </div>
 
-        <div class="adm-cmd-bar">
+        <!-- Section C: Search & Operational Filters -->
+        <div class="adm-cmd-section-filters">
           <div class="adm-global-search-wrap">
             <label for="adm-global-search" class="visually-hidden" data-i18n="admin_cc.global_search_label">بحث شامل في المنظومة</label>
             <input type="search" id="adm-global-search" class="acc-filter-input" data-i18n-placeholder="admin_cc.global_search_ph" placeholder="ابحث عن موظف، عميل، شركة، برنامج، حجز، طلب، أو حادثة...">
@@ -145,8 +152,8 @@
               <option value="sec-analytics" data-i18n="admin_cc.focus_analytics">تركيز: التحليلات</option>
               <option value="sec-intelligence" data-i18n="admin_cc.focus_health">تركيز: الذكاء والصحة</option>
             </select>
-            <span class="sls-item-meta" id="adm-last-updated"></span>
           </div>
+          <span class="sls-item-meta adm-cmd-updated-slot" id="adm-last-updated"></span>
         </div>
 
         <div id="adm-active-filters-strip" class="sls-active-chips" hidden></div>

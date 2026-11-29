@@ -12734,7 +12734,7 @@ dialog.sls-dialog::backdrop {
   body.adm-cc-page .adm-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  body.adm-cc-page .adm-analytics-layout,
+  body.adm-cc-page .adm-geo-distribution-grid,
   body.adm-cc-page .adm-wf-ana-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -12745,8 +12745,28 @@ dialog.sls-dialog::backdrop {
     min-height: 40px;
     padding-inline: 0.85rem;
   }
+  body.adm-cc-page .adm-cmd-section-identity,
+  body.adm-cc-page .adm-cmd-section-actions,
+  body.adm-cc-page .adm-cmd-section-filters {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  body.adm-cc-page .adm-global-search-wrap {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+  body.adm-cc-page .adm-cmd-updated-slot {
+    margin-inline-start: 0;
+  }
   body.adm-cc-page .adm-cmd-meta-controls .acc-filter-select {
     width: 100%;
+  }
+  body.adm-cc-page .adm-geo-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  body.adm-cc-page .adm-geo-gov-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
   body.adm-cc-page .adm-ai-pillars {
     grid-template-columns: minmax(0, 1fr);

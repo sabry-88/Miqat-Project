@@ -264,7 +264,8 @@
     var en = AW.isEn();
     var user = AW.getUser();
     var ownerName = user ? (en ? (user.name_en || user.name) : (user.name || user.name_ar)) : (en ? 'System Owner' : 'مدير النظام');
-    setText('adm-welcome-heading', en ? ('Welcome, ' + ownerName + ' — Miqat Control Center') : ('مرحباً، ' + ownerName + ' — مركز تحكم ميقات'));
+    setText('adm-cmd-greeting', en ? ('Welcome, ' + ownerName) : ('مرحباً، ' + ownerName));
+    setText('adm-welcome-heading', en ? 'Miqat Control Center' : 'مركز تحكم ميقات');
     setText('adm-perm-scope-pill', en ? D.PERMISSIONS_CONTEXT.roleLabelEn : D.PERMISSIONS_CONTEXT.roleLabelAr);
     setText('adm-cmd-datetime', new Date().toLocaleString(en ? 'en-US' : 'ar-EG', {
       weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit'
@@ -445,22 +446,18 @@
           var deltaText = en ? k.delta_en : k.delta_ar;
           return '<a href="' + AW.esc(drillUrl(k.drill, k.id)) + '" class="adm-kpi-tile ' + (isHealth ? 'is-health-kpi' : 'is-business-kpi') + '">' +
             '<div class="adm-kpi-top">' +
-            '<span class="sls-kpi-label">' + AW.esc(en ? k.en : k.ar) + '</span>' +
-            '<span class="status-pill ' + (k.dir === 'warn' ? 'status-pill-amber' : 'status-pill-navy') + '">' + AW.esc(k.delta) + '</span>' +
             '<div class="adm-kpi-label-wrap">' +
             '<span class="adm-kpi-icon-box" aria-hidden="true">' + buildKpiIconSvg(k.icon) + '</span>' +
             '<span class="sls-kpi-label">' + AW.esc(en ? k.en : k.ar) + '</span>' +
             '</div>' +
-            '<span class="status-pill ' + (k.dir === 'warn' ? 'status-pill-amber' : 'status-pill-navy') + '">' + AW.esc(deltaText) + '</span>' +
+            (deltaText ? '<span class="status-pill ' + (k.dir === 'warn' ? 'status-pill-amber' : 'status-pill-navy') + '">' + AW.esc(deltaText) + '</span>' : '') +
             '</div>' +
             '<div class="adm-kpi-mid">' +
             '<div class="adm-kpi-val" data-target-val="' + AW.esc(val) + '"><bdi dir="ltr">' + AW.esc(AW.formatNumber(val)) + '</bdi></div>' +
-            buildSparklineSvg(k.id, isHealth) +
             buildSparklineSvg(k, isHealth) +
             '</div>' +
-            '<span class="sls-item-meta">' + AW.esc(en ? k.hint_en : k.hint_ar) + '</span>' +
+            '<p class="adm-kpi-hint sls-item-meta">' + AW.esc(en ? k.hint_en : k.hint_ar) + '</p>' +
             '<div class="adm-kpi-foot">' +
-            '<span class="sls-item-meta">' + AW.esc(en ? k.hint_en : k.hint_ar) + '</span>' +
             '<span class="adm-kpi-drill-cue" aria-hidden="true">' + (en ? 'Details ↗' : 'التفاصيل ↗') + '</span>' +
             '</div>' +
             '</a>';
@@ -753,11 +750,11 @@
             var regionSummary = activeReg ? (
               '<div class="adm-geo-summary">' +
               '<div class="adm-geo-summary-head">' +
-              '<div>' +
-              '<span class="status-pill status-pill-amber">' + AW.esc(en ? 'Sample Regional Dataset (Mock)' : 'بيانات إقليمية نموذجية (محاكاة)') + '</span>' +
-              '<h3 class="sls-item-title">' + AW.esc(en ? activeReg.name_en : activeReg.name_ar) + '</h3>' +
+              '<div class="adm-geo-region-title-group">' +
+              '<h3 class="sls-item-title adm-geo-region-title">' + AW.esc(en ? activeReg.name_en : activeReg.name_ar) + '</h3>' +
+              '<span class="status-pill status-pill-amber adm-geo-sim-badge">' + AW.esc(en ? 'Sample Regional Dataset (Mock)' : 'بيانات إقليمية نموذجية (محاكاة)') + '</span>' +
               '</div>' +
-              '<a href="' + AW.esc(drillUrl('geo', activeReg.id)) + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Explore Region' : 'استكشاف الإقليم') + '</a>' +
+              '<a href="' + AW.esc(drillUrl('geo', activeReg.id)) + '" class="acc-btn acc-btn-primary acc-btn-sm adm-geo-explore-btn">' + AW.esc(en ? 'Explore Region' : 'استكشاف الإقليم') + '</a>' +
               '</div>' +
               '<dl class="sls-detail-grid">' +
               '<div><dt>' + AW.esc(en ? 'Customers' : 'العملاء') + '</dt><dd><bdi dir="ltr">' + AW.formatNumber(activeReg.customers) + '</bdi></dd></div>' +
@@ -766,12 +763,15 @@
               '<div><dt>' + AW.esc(en ? 'Top Hubs' : 'أبرز المراكز') + '</dt><dd>' + AW.esc(en ? activeReg.top_hub_en : activeReg.top_hub_ar) + '</dd></div>' +
               '</dl>' +
               '<div class="adm-geo-gov-strip">' +
-              '<span class="sls-item-meta"><strong>' + AW.esc(en ? 'Egypt Governorates (Active Prototype Records):' : 'محافظات مصر (السجلات النشطة):') + '</strong></span>' +
-              '<div class="sls-prog-badges">' +
+              '<span class="sls-item-meta"><strong>' + AW.esc(en ? 'Egypt Governorates (Active Records):' : 'محافظات مصر (السجلات النشطة):') + '</strong></span>' +
+              '<div class="adm-geo-gov-grid">' +
               Object.keys(govCounts).map(function (g) {
                 var govObj = (D.GOVERNORATE_LABELS && D.GOVERNORATE_LABELS[g]) || null;
                 var gLabel = govObj ? (en ? govObj.en : govObj.ar) : g;
-                return '<a href="' + AW.esc(drillUrl('geo', g)) + '" class="adm-geo-chip">' + AW.esc(gLabel) + ' <bdi dir="ltr">(' + AW.formatNumber(govCounts[g]) + ')</bdi></a>';
+                return '<a href="' + AW.esc(drillUrl('geo', g)) + '" class="adm-geo-chip">' +
+                  '<span class="adm-geo-chip-name">' + AW.esc(gLabel) + '</span>' +
+                  '<strong class="adm-geo-chip-val"><bdi dir="ltr">' + AW.formatNumber(govCounts[g]) + '</bdi></strong>' +
+                  '</a>';
               }).join('') +
               '</div>' +
               '</div>' +
@@ -779,15 +779,17 @@
             ) : '';
 
             return '<div class="sls-sub-card adm-geo-card">' +
-              '<div class="sls-prog-card-top">' +
-              '<div>' +
-              '<strong class="sls-item-title">' + AW.esc(en ? 'Geographic Customer Distribution (Continents & Hubs)' : 'التوزيع الجغرافي للعملاء (القارات والمحافظات)') + '</strong>' +
+              '<div class="adm-geo-header">' +
+              '<div class="adm-geo-header-text">' +
+              '<h3 class="sls-item-title">' + AW.esc(en ? 'Geographic Customer Distribution (Continents & Hubs)' : 'التوزيع الجغرافي للعملاء (القارات والمحافظات)') + '</h3>' +
               '<p class="sls-item-meta">' + AW.esc(en ? 'Click or hover any continent to inspect regional demand.' : 'اضغط أو مرر المؤشر على أي قارة لاستعراض الطلب الإقليمي.') + '</p>' +
               '</div>' +
-              '<a href="' + AW.esc(drillUrl('geo', 'all')) + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Full Geo Report' : 'التقرير الجغرافي') + '</a>' +
+              '<a href="' + AW.esc(drillUrl('geo', 'all')) + '" class="acc-btn acc-btn-secondary acc-btn-sm adm-geo-report-btn">' + AW.esc(en ? 'Full Geo Report' : 'التقرير الجغرافي') + '</a>' +
               '</div>' +
-              mapSvg +
-              regionSummary +
+              '<div class="adm-geo-distribution-grid">' +
+              '<div class="adm-geo-map-col">' + mapSvg + '</div>' +
+              '<div class="adm-geo-stats-col">' + regionSummary + '</div>' +
+              '</div>' +
               '</div>';
           }
 
@@ -799,7 +801,7 @@
             var labels = en ? series.labels_en : series.labels_ar;
             var allVals = (series.customers || []).concat(series.forecast_customers || []).filter(function (v) { return v != null; });
             var maxVal = Math.max(1, allVals.length ? Math.max.apply(null, allVals) : 50);
-            var w = 640, h = 230, padX = 48, padY = 26;
+            var w = 860, h = 260, padX = 54, padY = 28;
             var stepX = (w - padX * 2) / Math.max(1, labels.length - 1);
             var toY = function (v) { return h - padY - ((v / maxVal) * (h - padY * 2)); };
 
@@ -841,25 +843,11 @@
               { k: 'trends', ar: 'النمو والتوقعات', en: 'Growth & Forecast' },
               { k: 'workforce_perf', ar: 'أداء المبيعات والحسابات', en: 'Sales & Accounts' },
               { k: 'companies_target', ar: 'الشركات والهدف', en: 'Companies & Target' },
-              { k: 'companies_target', ar: 'الشركات والحجوزات', en: 'Companies & Bookings' },
               { k: 'journey_funnel', ar: 'قمع رحلة العميل', en: 'Journey Funnel' }
             ];
 
             var mainPanelHtml = '';
             if (state.analyticsTab === 'workforce_perf') {
-              var accRate = Math.round((D.ACCOUNTS_SHARED.approved_ops / Math.max(1, D.ACCOUNTS_SHARED.operations_executed)) * 100);
-              mainPanelHtml = '<div class="adm-bar-list">' +
-                fd.employees.map(function (e) {
-                  return '<div class="adm-bar-row">' +
-                    '<div class="adm-bar-meta"><strong>' + AW.esc(en ? e.name_en : e.name_ar) + '</strong><span><bdi dir="ltr">' + AW.formatNumber(e.target_achievement_pct) + '% ' + (en ? 'Target' : 'هدف') + '</bdi></span></div>' +
-                    '<div class="adm-bar-track"><div class="adm-bar-fill" style="width:' + Math.min(100, e.target_achievement_pct) + '%"></div></div>' +
-                    '</div>';
-                }).join('') +
-                '<div class="adm-bar-row">' +
-                '<div class="adm-bar-meta"><strong>' + AW.esc(en ? D.ACCOUNTS_SHARED.name_en : D.ACCOUNTS_SHARED.name_ar) + '</strong><span><bdi dir="ltr">' + AW.formatNumber(accRate) + '% ' + (en ? 'Approval Rate' : 'نسبة الاعتماد') + '</bdi></span></div>' +
-                '<div class="adm-bar-track"><div class="adm-bar-fill is-accent" style="width:' + Math.min(100, accRate) + '%"></div></div>' +
-                '</div>' +
-                '</div>';
               var acc = D.ACCOUNTS_SHARED;
               var accRate = Math.round((acc.approved_ops / Math.max(1, acc.operations_executed)) * 100);
               var retRate = Math.round((acc.returned_ops / Math.max(1, acc.operations_executed)) * 100);
@@ -886,14 +874,6 @@
                 '</div>' +
                 '</div>';
             } else if (state.analyticsTab === 'companies_target') {
-              mainPanelHtml = '<div class="adm-bar-list">' +
-                D.COMPANIES.filter(function (c) { return c.bookings > 0; }).map(function (c) {
-                  return '<div class="adm-bar-row">' +
-                    '<div class="adm-bar-meta"><strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</strong><span><bdi dir="ltr">' + AW.formatNumber(c.conversion_pct) + '% (' + AW.formatNumber(c.completed_contracts) + '/' + AW.formatNumber(c.bookings) + ')</bdi></span></div>' +
-                    '<div class="adm-bar-track"><div class="adm-bar-fill" style="width:' + Math.min(100, c.conversion_pct) + '%"></div></div>' +
-                    '</div>';
-                }).join('') +
-                '</div>';
               var activeComps = D.COMPANIES.filter(function (c) { return c.bookings > 0; });
               var totalBook = activeComps.reduce(function (a, c) { return a + c.bookings; }, 0) || 1;
               mainPanelHtml =
@@ -932,88 +912,70 @@
                   '</div>';
                 }).join('') +
               '</div>';
-                } else {
-                  var yTicks = [0, 0.25, 0.5, 0.75, 1];
-                  mainPanelHtml =
-                  '<div class="sls-prog-badges">' +
-                  ['customers', 'bookings', 'contracts', 'forecast'].map(function (sKey) {
-                    var lbl = sKey === 'customers' ? (en ? 'Customers (Actual)' : 'العملاء (فعلي)') :
-                      (sKey === 'bookings' ? (en ? 'Bookings (Actual)' : 'الحجوزات (فعلي)') :
-                        (sKey === 'contracts' ? (en ? 'Contracts (Actual)' : 'العقود (فعلي)') : (en ? 'Forecast (Simulated)' : 'التوقع التقديري')));
-                    return '<label class="sls-ms-item"><input type="checkbox" data-series-toggle="' + sKey + '" ' + (state.seriesVisible[sKey] ? 'checked' : '') + '> <span>' + AW.esc(lbl) + '</span></label>';
-                  }).join('') +
-                  '</div>' +
-                  '<div class="sls-chart-box adm-chart-wrap">' +
-                  '<div class="sls-chart-box adm-chart-wrap" dir="ltr">' +
-                  '<div id="adm-chart-tooltip" class="adm-chart-tooltip" role="status" hidden></div>' +
-                  '<svg viewBox="0 0 ' + w + ' ' + h + '" class="sls-svg-chart" role="img" aria-label="Operational Trend Chart">' +
-                  '<line x1="' + padX + '" y1="' + (h - padY) + '" x2="' + (w - padX) + '" y2="' + (h - padY) + '" stroke="var(--color-border)" stroke-width="1"/>' +
-                  (state.seriesVisible.customers ? '<path d="' + buildPath(series.customers) + '" fill="none" stroke="var(--color-primary)" stroke-width="3"/>' + buildPoints(series.customers, 'العملاء', 'Customers', 'var(--color-primary)', false) : '') +
-                  (state.seriesVisible.bookings ? '<path d="' + buildPath(series.bookings) + '" fill="none" stroke="var(--color-secondary-blue)" stroke-width="2.5"/>' + buildPoints(series.bookings, 'الحجوزات', 'Bookings', 'var(--color-secondary-blue)', false) : '') +
-                  (state.seriesVisible.contracts ? '<path d="' + buildPath(series.contracts) + '" fill="none" stroke="var(--color-accent)" stroke-width="2.5"/>' + buildPoints(series.contracts, 'العقود', 'Contracts', 'var(--color-accent)', false) : '') +
-                  (state.seriesVisible.forecast ? '<path d="' + buildPath(series.forecast_customers) + '" fill="none" stroke="var(--color-warning)" stroke-width="2.5" stroke-dasharray="6 4"/>' + buildPoints(series.forecast_customers, 'التوقع', 'Forecast', 'var(--color-warning)', true) : '') +
-                  '<svg viewBox="0 0 ' + w + ' ' + h + '" class="sls-svg-chart" role="img" aria-label="' + AW.esc(en ? 'Operational Trend Chart' : 'مخطط الاتجاهات التشغيلية') + '">' +
-                  yTicks.map(function (tRatio) {
-                    var tv = Math.round(maxVal * tRatio);
-                    var ty = toY(tv).toFixed(1);
-                    return '<line x1="' + padX + '" y1="' + ty + '" x2="' + (w - padX) + '" y2="' + ty + '" stroke="var(--color-border-subtle)" stroke-width="1" stroke-dasharray="3 3"/>' +
-                      '<text x="' + (padX - 8) + '" y="' + (Number(ty) + 4) + '" text-anchor="end" font-size="10" fill="var(--color-text-muted)">' + AW.formatNumber(tv) + '</text>';
-                  }).join('') +
-                  '<line x1="' + padX + '" y1="' + (h - padY) + '" x2="' + (w - padX) + '" y2="' + (h - padY) + '" stroke="var(--color-border)" stroke-width="1.2"/>' +
-                  (state.seriesVisible.customers ? '<path d="' + buildAreaPath(series.customers) + '" fill="var(--color-accent-subtle)" opacity="0.7"/><path class="adm-chart-line" d="' + buildPath(series.customers) + '" fill="none" stroke="var(--color-primary)" stroke-width="3"/>' + buildPoints(series.customers, 'العملاء', 'Customers', 'var(--color-primary)', false) : '') +
-                  (state.seriesVisible.bookings ? '<path class="adm-chart-line" d="' + buildPath(series.bookings) + '" fill="none" stroke="var(--color-secondary-blue)" stroke-width="2.5"/>' + buildPoints(series.bookings, 'الحجوزات', 'Bookings', 'var(--color-secondary-blue)', false) : '') +
-                  (state.seriesVisible.contracts ? '<path class="adm-chart-line" d="' + buildPath(series.contracts) + '" fill="none" stroke="var(--color-accent)" stroke-width="2.5"/>' + buildPoints(series.contracts, 'العقود', 'Contracts', 'var(--color-accent)', false) : '') +
-                  (state.seriesVisible.forecast ? '<path class="adm-chart-line" d="' + buildPath(series.forecast_customers) + '" fill="none" stroke="var(--color-warning)" stroke-width="2.5" stroke-dasharray="6 4"/>' + buildPoints(series.forecast_customers, 'التوقع', 'Forecast', 'var(--color-warning)', true) : '') +
-                  labels.map(function (lb, i) {
-                    var x = (padX + i * stepX).toFixed(1);
-                    return '<text x="' + x + '" y="' + (h - 6) + '" text-anchor="middle" font-size="11" fill="var(--color-text-muted)">' + AW.esc(lb) + '</text>';
-                  }).join('') +
-                  '</svg>' +
-                  '</div>';
-                }
-
-    wrap.innerHTML =
-                  '<div class="sls-card">' +
-                  '<header class="sls-card-head">' +
-                  '<div>' +
-                  '<h2 class="sls-card-title">' + AW.esc(en ? 'Analytics Studio — Trends, Performance & Geo Distribution' : 'استوديو التحليلات — الاتجاهات والأداء والتوزيع الجغرافي') + '</h2>' +
-                  '<p class="sls-card-desc">' + AW.esc(en ? 'Interactive series, tooltips, and clear separation between actual data and simulated forecast.' : 'سلاسل تفاعلية وتلميحات وفصل بصري واضح بين البيانات الفعلية والتوقعات التقديرية.') + '</p>' +
-                  '<p class="sls-card-desc">' + AW.esc(en ? 'Interactive charts, funnel conversion, and continent-level distribution.' : 'رسوم بيانية تفاعلية، قمع التحويل، وخريطة القارات التفاعلية.') + '</p>' +
-                  '</div>' +
-                  '<div class="sls-period-pills">' +
-                  ['daily', 'weekly', 'monthly'].map(function (r) {
-                    var lbl = r === 'daily' ? (en ? 'Daily' : 'يومي') : (r === 'weekly' ? (en ? 'Weekly' : 'أسبوعي') : (en ? 'Monthly' : 'شهري'));
-                    return '<button type="button" class="acc-btn ' + (state.analyticsRange === r ? 'acc-btn-primary' : 'acc-btn-secondary') + ' acc-btn-sm" data-ana-range="' + r + '">' + AW.esc(lbl) + '</button>';
-                  }).join('') +
-                  '</div>' +
-                  '</header>' +
-                  '<div class="sls-period-pills" role="tablist">' +
-                  anaTabs.map(function (at) {
-                    return '<button type="button" role="tab" aria-selected="' + (state.analyticsTab === at.k ? 'true' : 'false') + '" class="acc-btn ' + (state.analyticsTab === at.k ? 'acc-btn-primary' : 'acc-btn-secondary') + ' acc-btn-sm" data-ana-tab="' + at.k + '">' + AW.esc(en ? at.en : at.ar) + '</button>';
-                  }).join('') +
-                  '</div>' +
-                  '<div class="sls-grid-asymmetric">' +
-                  '<div class="adm-analytics-main">' + mainPanelHtml + '</div>' +
-                  '<div class="sls-sub-card">' +
-                  '<div class="sls-prog-card-top">' +
-                  '<strong class="sls-item-title">' + AW.esc(en ? 'Geographic Distribution' : 'التوزيع الجغرافي للعملاء') + '</strong>' +
-                  '<a href="' + AW.esc(drillUrl('geo', 'all')) + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Full Map / Analytics' : 'التحليل الجغرافي') + '</a>' +
-                  '</div>' +
-                  '<div class="sls-geo-grid">' +
-                  Object.keys(govCounts).map(function (g) {
-                    return '<a href="' + AW.esc(drillUrl('geo', g)) + '" class="sls-geo-tile">' +
-                      '<span class="sls-item-title">' + AW.esc(g.toUpperCase()) + '</span>' +
-                      '<strong class="sls-kpi-val"><bdi dir="ltr">' + AW.esc(AW.formatNumber(govCounts[g])) + '</bdi></strong>' +
-                      '</a>';
-                  }).join('') +
-                  '</div>' +
-                  '</div>' +
-                  '<div class="adm-analytics-layout">' +
-                  '<div class="adm-analytics-main sls-sub-card">' + mainPanelHtml + '</div>' +
-                  buildWorldMapPanel(fd) +
-                  '</div>' +
-                  '</div>';
+            } else {
+              var yTicks = [0, 0.25, 0.5, 0.75, 1];
+              mainPanelHtml =
+                '<div class="adm-trends-header">' +
+                '<div class="adm-series-chips" role="group" aria-label="' + AW.esc(en ? 'Chart Series Controls' : 'سلاسل المخطط') + '">' +
+                ['customers', 'bookings', 'contracts', 'forecast'].map(function (sKey) {
+                  var lbl = sKey === 'customers' ? (en ? 'Customers (Actual)' : 'العملاء (فعلي)') :
+                    (sKey === 'bookings' ? (en ? 'Bookings (Actual)' : 'الحجوزات (فعلي)') :
+                      (sKey === 'contracts' ? (en ? 'Contracts (Actual)' : 'العقود (فعلي)') : (en ? 'Forecast (Simulated)' : 'التوقع التقديري')));
+                  var isOn = !!state.seriesVisible[sKey];
+                  return '<label class="adm-series-chip ' + (isOn ? 'is-checked' : '') + ' is-series-' + sKey + '">' +
+                    '<input type="checkbox" class="adm-series-checkbox" data-series-toggle="' + sKey + '" ' + (isOn ? 'checked' : '') + '>' +
+                    '<span class="adm-series-check-ui" aria-hidden="true"></span>' +
+                    '<span class="adm-series-dot" aria-hidden="true"></span>' +
+                    '<span class="adm-series-label">' + AW.esc(lbl) + '</span>' +
+                    '</label>';
+                }).join('') +
+                '</div>' +
+                '</div>' +
+                '<div class="sls-chart-box adm-chart-wrap" dir="ltr">' +
+                '<div id="adm-chart-tooltip" class="adm-chart-tooltip" role="status" hidden></div>' +
+                '<svg viewBox="0 0 ' + w + ' ' + h + '" class="sls-svg-chart adm-trend-svg" role="img" aria-label="' + AW.esc(en ? 'Operational Trend Chart' : 'مخطط الاتجاهات التشغيلية') + '">' +
+                yTicks.map(function (tRatio) {
+                  var tv = Math.round(maxVal * tRatio);
+                  var ty = toY(tv).toFixed(1);
+                  return '<line x1="' + padX + '" y1="' + ty + '" x2="' + (w - padX) + '" y2="' + ty + '" stroke="var(--color-border-subtle)" stroke-width="1" stroke-dasharray="3 3"/>' +
+                    '<text x="' + (padX - 10) + '" y="' + (Number(ty) + 4) + '" text-anchor="end" font-size="11" fill="var(--color-text-muted)">' + AW.formatNumber(tv) + '</text>';
+                }).join('') +
+                '<line x1="' + padX + '" y1="' + (h - padY) + '" x2="' + (w - padX) + '" y2="' + (h - padY) + '" stroke="var(--color-border)" stroke-width="1.2"/>' +
+                (state.seriesVisible.customers ? '<path d="' + buildAreaPath(series.customers) + '" fill="var(--color-accent-subtle)" opacity="0.7"/><path class="adm-chart-line" d="' + buildPath(series.customers) + '" fill="none" stroke="var(--color-primary)" stroke-width="3"/>' + buildPoints(series.customers, 'العملاء', 'Customers', 'var(--color-primary)', false) : '') +
+                (state.seriesVisible.bookings ? '<path class="adm-chart-line" d="' + buildPath(series.bookings) + '" fill="none" stroke="var(--color-secondary-blue)" stroke-width="2.5"/>' + buildPoints(series.bookings, 'الحجوزات', 'Bookings', 'var(--color-secondary-blue)', false) : '') +
+                (state.seriesVisible.contracts ? '<path class="adm-chart-line" d="' + buildPath(series.contracts) + '" fill="none" stroke="var(--color-accent)" stroke-width="2.5"/>' + buildPoints(series.contracts, 'العقود', 'Contracts', 'var(--color-accent)', false) : '') +
+                (state.seriesVisible.forecast ? '<path class="adm-chart-line" d="' + buildPath(series.forecast_customers) + '" fill="none" stroke="var(--color-warning)" stroke-width="2.5" stroke-dasharray="6 4"/>' + buildPoints(series.forecast_customers, 'التوقع', 'Forecast', 'var(--color-warning)', true) : '') +
+                labels.map(function (lb, i) {
+                  var x = (padX + i * stepX).toFixed(1);
+                  return '<text x="' + x + '" y="' + (h - 6) + '" text-anchor="middle" font-size="11.5" fill="var(--color-text-muted)">' + AW.esc(lb) + '</text>';
+                }).join('') +
+                '</svg>' +
+                '</div>';
             }
+
+            wrap.innerHTML =
+              '<div class="sls-card adm-analytics-studio">' +
+              '<header class="sls-card-head">' +
+              '<div>' +
+              '<h2 class="sls-card-title">' + AW.esc(en ? 'Analytics Studio — Trends, Performance & Geo Distribution' : 'استوديو التحليلات — الاتجاهات والأداء والتوزيع الجغرافي') + '</h2>' +
+              '<p class="sls-card-desc">' + AW.esc(en ? 'Interactive charts, funnel conversion, and continent-level distribution.' : 'رسوم بيانية تفاعلية، قمع التحويل، والتوزيع الجغرافي التفاعلي.') + '</p>' +
+              '</div>' +
+              '<div class="sls-period-pills">' +
+              ['daily', 'weekly', 'monthly'].map(function (r) {
+                var lbl = r === 'daily' ? (en ? 'Daily' : 'يومي') : (r === 'weekly' ? (en ? 'Weekly' : 'أسبوعي') : (en ? 'Monthly' : 'شهري'));
+                return '<button type="button" class="acc-btn ' + (state.analyticsRange === r ? 'acc-btn-primary' : 'acc-btn-secondary') + ' acc-btn-sm" data-ana-range="' + r + '">' + AW.esc(lbl) + '</button>';
+              }).join('') +
+              '</div>' +
+              '</header>' +
+              '<div class="sls-period-pills" role="tablist">' +
+              anaTabs.map(function (at) {
+                return '<button type="button" role="tab" aria-selected="' + (state.analyticsTab === at.k ? 'true' : 'false') + '" class="acc-btn ' + (state.analyticsTab === at.k ? 'acc-btn-primary' : 'acc-btn-secondary') + ' acc-btn-sm" data-ana-tab="' + at.k + '">' + AW.esc(en ? at.en : at.ar) + '</button>';
+              }).join('') +
+              '</div>' +
+              '<div class="adm-analytics-trends-panel sls-sub-card">' + mainPanelHtml + '</div>' +
+              buildWorldMapPanel(fd) +
+              '</div>';
+          }
 
             function renderActivityFeed() {
               var en = AW.isEn();

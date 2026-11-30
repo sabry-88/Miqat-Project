@@ -12792,3 +12792,94 @@ dialog.sls-dialog::backdrop {
   }
 }
 
+
+
+/* ==================== PAGE 2: ADMIN ACCOUNTS DASHBOARD RESPONSIVE ==================== */
+@media (max-width: 1320px) {
+  body.adm-acc-page .adm-acc-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body.adm-acc-page .adm-acc-analytics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  body.adm-acc-page .adm-acc-emp-grid,
+  body.adm-acc-page .adm-acc-stream-grid,
+  body.adm-acc-page .adm-det-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  body.adm-acc-page .adm-acc-analytics-grid,
+  body.adm-acc-page .adm-acc-form-grid,
+  body.adm-acc-page .adm-det-kv-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.adm-acc-page .adm-acc-emp-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body.adm-acc-page .adm-acc-filter-selects .acc-filter-select {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  body.adm-acc-page .adm-acc-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.adm-acc-page .adm-acc-emp-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.adm-acc-page .adm-acc-kpi-card,
+  body.adm-acc-page .adm-acc-bar-fill {
+    transition: none;
+  }
+}
+
+
+@media (max-width: 1320px) {
+  body.adm-acc-page .adm-acc-filter-groups {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  body.adm-acc-page .adm-acc-an-summary-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  body.adm-acc-page .adm-acc-filter-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body.adm-acc-page .adm-acc-an-controls .acc-filter-select {
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  body.adm-acc-page .adm-acc-filter-groups,
+  body.adm-acc-page .adm-acc-an-summary-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+
+@media (max-width: 1024px) {
+  body.adm-acc-page .adm-acc-an-canvas,
+  body.adm-acc-page .adm-acc-an-canvas.is-equal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  body.adm-acc-page .adm-acc-donut-legend {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

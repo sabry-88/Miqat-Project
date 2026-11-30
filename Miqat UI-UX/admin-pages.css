@@ -1620,3 +1620,1020 @@ html:has(.adm-cc-page) {
   border-block-start: 1px solid var(--color-border-subtle);
   background-color: var(--color-surface-secondary);
 }
+
+
+/* ==================== PAGE 2: ADMIN ACCOUNTS DASHBOARD ==================== */
+.adm-acc-page .adm-acc-section {
+  min-width: 0;
+}
+
+.adm-acc-page .adm-acc-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.adm-acc-page .adm-acc-search-field {
+  width: 100%;
+}
+
+.adm-acc-page .adm-acc-filter-selects {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.adm-acc-page .adm-acc-filter-selects .acc-filter-select {
+  min-width: 145px;
+  flex: 1 1 150px;
+}
+
+.adm-acc-page .adm-acc-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.adm-acc-page .adm-acc-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-lg, 14px);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-surface);
+  cursor: pointer;
+  text-align: start;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  min-width: 0;
+}
+
+.adm-acc-page .adm-acc-kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-sm);
+}
+
+.adm-acc-page .adm-acc-kpi-card.is-filtered {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-accent-soft);
+}
+
+.adm-acc-page .adm-acc-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.adm-acc-page .adm-acc-kpi-label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.adm-acc-page .adm-acc-kpi-value {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.adm-acc-page .adm-acc-kpi-sub {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Workforce Grid */
+.adm-acc-page .adm-acc-emp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.adm-acc-page .adm-acc-emp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-lg, 14px);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-surface-secondary);
+  min-width: 0;
+}
+
+.adm-acc-page .adm-acc-emp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.adm-acc-page .adm-acc-emp-ident {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.adm-acc-page .adm-acc-emp-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background-color: var(--color-primary);
+  color: var(--color-surface);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 0.95rem;
+  flex: 0 0 auto;
+}
+
+.adm-acc-page .adm-acc-emp-name {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--color-text);
+  margin: 0;
+}
+
+.adm-acc-page .adm-acc-emp-role {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  margin: 0.15rem 0 0;
+}
+
+.adm-acc-page .adm-acc-emp-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.adm-acc-page .adm-acc-mini-stat {
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--radius-md, 10px);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.adm-acc-page .adm-acc-mini-stat span {
+  font-size: 0.74rem;
+  color: var(--color-text-muted);
+}
+
+.adm-acc-page .adm-acc-mini-stat strong {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-acc-page .adm-acc-emp-task {
+  font-size: 0.82rem;
+  color: var(--color-text);
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-md, 10px);
+  background-color: var(--color-surface);
+  border-inline-start: 3px solid var(--color-accent);
+}
+
+.adm-acc-page .adm-acc-emp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+/* Analytics Studio */
+.adm-acc-page .adm-acc-analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.adm-acc-page .adm-acc-chart-card {
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-lg, 14px);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-surface-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.adm-acc-page .adm-acc-chart-title {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--color-text);
+  margin: 0;
+}
+
+.adm-acc-page .adm-acc-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.adm-acc-page .adm-acc-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.adm-acc-page .adm-acc-bar-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-acc-page .adm-acc-bar-track {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  overflow: hidden;
+}
+
+.adm-acc-page .adm-acc-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--color-primary);
+  transition: width 0.35s ease;
+}
+
+.adm-acc-page .adm-acc-bar-fill.is-accent {
+  background-color: var(--color-accent);
+}
+
+.adm-acc-page .adm-acc-bar-fill.is-blue {
+  background-color: var(--color-secondary-blue);
+}
+
+.adm-acc-page .adm-acc-svg-chart {
+  width: 100%;
+  height: 168px;
+  display: block;
+}
+
+/* Queue Tabs & Tables */
+.adm-acc-page .adm-acc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border-block-end: 1px solid var(--color-border-subtle);
+  padding-block-end: 0.75rem;
+  margin-block-end: 1rem;
+}
+
+.adm-acc-page .adm-acc-tab {
+  padding: 0.52rem 0.95rem;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-surface-secondary);
+  color: var(--color-text-muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.adm-acc-page .adm-acc-tab:hover {
+  color: var(--color-text);
+  border-color: var(--color-accent);
+}
+
+.adm-acc-page .adm-acc-tab.is-active {
+  background-color: var(--color-primary);
+  color: var(--color-surface);
+  border-color: var(--color-primary);
+}
+
+.adm-acc-page .adm-acc-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md, 12px);
+}
+
+.adm-acc-page .adm-acc-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 760px;
+  font-size: 0.85rem;
+}
+
+.adm-acc-page .adm-acc-table th,
+.adm-acc-page .adm-acc-table td {
+  padding: 0.75rem 0.85rem;
+  text-align: start;
+  border-block-end: 1px solid var(--color-border-subtle);
+  vertical-align: middle;
+}
+
+.adm-acc-page .adm-acc-table th {
+  background-color: var(--color-surface-secondary);
+  color: var(--color-text-muted);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.adm-acc-page .adm-acc-table tbody tr:hover {
+  background-color: var(--color-surface-secondary);
+}
+
+.adm-acc-page .adm-acc-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.adm-acc-page .adm-acc-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+}
+
+.adm-acc-page .adm-acc-link {
+  color: var(--color-link);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.adm-acc-page .adm-acc-link:hover {
+  text-decoration: underline;
+}
+
+/* Stream & Audit */
+.adm-acc-page .adm-acc-stream-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.adm-acc-page .adm-acc-feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.adm-acc-page .adm-acc-feed-item {
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-md, 10px);
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.adm-acc-page .adm-acc-feed-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+}
+
+/* Modals & Forms */
+.adm-acc-page .adm-acc-modal-summary {
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-md, 10px);
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
+  font-size: 0.86rem;
+}
+
+.adm-acc-page .adm-acc-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.adm-acc-page .adm-acc-form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.adm-acc-page .adm-acc-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.adm-acc-page .adm-acc-textarea {
+  min-height: 80px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+/* Details Page */
+.adm-acc-page .adm-det-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 1rem;
+}
+
+.adm-acc-page .adm-det-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.adm-acc-page .adm-det-kv {
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-md, 10px);
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.adm-acc-page .adm-det-kv span {
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+}
+
+.adm-acc-page .adm-det-kv strong {
+  font-size: 0.92rem;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-acc-page .adm-det-checklist {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.adm-acc-page .adm-det-checklist li {
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-md, 10px);
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+}
+
+.adm-acc-page.is-exec-mode #sec-stream,
+.adm-acc-page.is-exec-mode .adm-acc-emp-metrics {
+  display: none;
+}
+
+
+/* ==================== PAGE 2: UNIFIED FORM SYSTEM, KPI & ANALYTICS REFINEMENTS ==================== */
+.adm-acc-page .adm-nl-input,
+.adm-acc-page .adm-acc-textarea,
+.adm-acc-page .acc-filter-select,
+.adm-acc-page input[type="text"],
+.adm-acc-page input[type="number"],
+.adm-acc-page input[type="search"],
+.adm-acc-page select,
+.adm-acc-page textarea {
+  font-family: inherit;
+  font-size: 0.875rem;
+  color: var(--color-input-text);
+  background-color: var(--color-input-bg);
+  border: 1px solid var(--color-input-border);
+  border-radius: var(--radius-md, 10px);
+  padding: 0.55rem 0.85rem;
+  box-sizing: border-box;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.adm-acc-page .adm-nl-input,
+.adm-acc-page .acc-filter-select,
+.adm-acc-page input[type="text"],
+.adm-acc-page input[type="number"],
+.adm-acc-page input[type="search"],
+.adm-acc-page select {
+  min-height: 40px;
+}
+
+.adm-acc-page .adm-acc-textarea,
+.adm-acc-page textarea {
+  min-height: 92px;
+  padding: 0.7rem 0.9rem;
+  line-height: 1.55;
+  resize: vertical;
+  width: 100%;
+}
+
+.adm-acc-page input::placeholder,
+.adm-acc-page textarea::placeholder {
+  color: var(--color-input-placeholder);
+  opacity: 1;
+}
+
+.adm-acc-page input:hover,
+.adm-acc-page select:hover,
+.adm-acc-page textarea:hover {
+  border-color: var(--color-input-border-hover);
+}
+
+.adm-acc-page input:focus-visible,
+.adm-acc-page select:focus-visible,
+.adm-acc-page textarea:focus-visible {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-subtle);
+}
+
+.adm-acc-page input:disabled,
+.adm-acc-page select:disabled,
+.adm-acc-page textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background-color: var(--color-surface-secondary);
+}
+
+[data-theme="dark"] .adm-acc-page input,
+[data-theme="dark"] .adm-acc-page select,
+[data-theme="dark"] .adm-acc-page textarea {
+  color-scheme: dark;
+}
+
+/* Search Box with Leading Icon & Clear Button */
+.adm-acc-page .adm-acc-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.adm-acc-page .adm-acc-search-icon {
+  position: absolute;
+  inset-inline-start: 0.85rem;
+  color: var(--color-text-muted);
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.adm-acc-page .adm-acc-search-box .adm-nl-input {
+  width: 100%;
+  padding-inline-start: 2.5rem;
+  padding-inline-end: 2.4rem;
+}
+
+.adm-acc-page .adm-acc-search-clear {
+  position: absolute;
+  inset-inline-end: 0.55rem;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background-color: var(--color-surface-secondary);
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 0.9rem;
+  line-height: 1;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.adm-acc-page .adm-acc-search-clear:hover {
+  background-color: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+/* Structured Filter Panel & Active Filter Chips */
+.adm-acc-page .adm-acc-filters-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+}
+
+.adm-acc-page .adm-acc-filters-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.adm-acc-page .adm-acc-filters-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--color-text);
+  margin: 0;
+}
+
+.adm-acc-page .adm-acc-filters-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md, 12px);
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
+}
+
+.adm-acc-page .adm-acc-filters-body.is-collapsed {
+  display: none;
+}
+
+.adm-acc-page .adm-acc-filter-groups {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.adm-acc-page .adm-acc-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.adm-acc-page .adm-acc-filter-lbl {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.adm-acc-page .adm-acc-active-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.adm-acc-page .adm-acc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.adm-acc-page .adm-acc-chip button {
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  padding: 0;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
+.adm-acc-page .adm-acc-chip button:hover {
+  color: var(--color-text);
+}
+
+/* Upgraded KPI Cards */
+.adm-acc-page .adm-acc-kpi-card {
+  position: relative;
+  gap: 0.5rem;
+}
+
+.adm-acc-page .adm-acc-kpi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.adm-acc-page .adm-acc-kpi-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
+  color: var(--color-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+[data-theme="dark"] .adm-acc-page .adm-acc-kpi-icon {
+  color: var(--color-accent-text);
+}
+
+.adm-acc-page .adm-acc-kpi-value {
+  color: var(--color-primary);
+}
+
+[data-theme="dark"] .adm-acc-page .adm-acc-kpi-value {
+  color: var(--color-text);
+}
+
+.adm-acc-page .adm-acc-kpi-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-top: auto;
+}
+
+.adm-acc-page .adm-acc-kpi-trend {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--color-secondary-blue);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-acc-page .adm-acc-kpi-trend.is-warn {
+  color: var(--color-warning);
+}
+
+.adm-acc-page .adm-acc-kpi-spark {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background-color: var(--color-surface-secondary);
+  overflow: hidden;
+}
+
+.adm-acc-page .adm-acc-kpi-spark-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--color-accent);
+  transition: width 0.45s ease;
+}
+
+/* Rebuilt Analytics Studio */
+.adm-acc-page .adm-acc-an-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-block-end: 1rem;
+}
+
+.adm-acc-page .adm-acc-an-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.adm-acc-page .adm-acc-an-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.adm-acc-page .adm-acc-an-controls .acc-filter-select {
+  width: auto;
+  min-width: 148px;
+}
+
+.adm-acc-page .adm-acc-an-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-block-end: 1rem;
+}
+
+.adm-acc-page .adm-acc-an-stat {
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-md, 12px);
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.adm-acc-page .adm-acc-an-stat span {
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+}
+
+.adm-acc-page .adm-acc-an-stat strong {
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-acc-page .adm-acc-chart-card {
+  position: relative;
+}
+
+.adm-acc-page .adm-acc-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.adm-acc-page .adm-acc-chart-sub {
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+}
+
+.adm-acc-page .adm-acc-hover-target {
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.adm-acc-page .adm-acc-hover-target:hover {
+  opacity: 0.88;
+}
+
+.adm-acc-page .adm-acc-donut-layout {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.adm-acc-page .adm-acc-donut-legend {
+  flex: 1 1 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.adm-acc-page .adm-acc-legend-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.79rem;
+  color: var(--color-text);
+  padding: 0.25rem 0.45rem;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.adm-acc-page .adm-acc-legend-item:hover {
+  background-color: var(--color-surface);
+  border-color: var(--color-border-subtle);
+}
+
+.adm-acc-page .adm-acc-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-inline-end: 0.4rem;
+}
+
+/* Custom Floating Tooltip (No Browser Default Tooltips) */
+.adm-acc-chart-tooltip {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  padding: 0.55rem 0.8rem;
+  border-radius: 10px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-accent);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  max-width: 260px;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.adm-acc-chart-tooltip.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.adm-acc-chart-tooltip strong {
+  display: block;
+  color: var(--color-primary);
+  margin-bottom: 0.15rem;
+}
+
+[data-theme="dark"] .adm-acc-chart-tooltip strong {
+  color: var(--color-accent-text);
+}
+
+
+/* ==================== PAGE 2: ANALYTICS STUDIO CANVAS REDESIGN ==================== */
+.adm-acc-page .adm-acc-analytics-studio {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.adm-acc-page .adm-acc-an-toolbar {
+  margin-block-end: 0;
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.adm-acc-page .adm-acc-an-summary-strip {
+  margin-block-end: 0;
+}
+
+.adm-acc-page .adm-acc-an-stat {
+  padding: 0.9rem 1.05rem;
+  gap: 0.35rem;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.adm-acc-page .adm-acc-an-stat:hover {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-sm);
+}
+
+.adm-acc-page .adm-acc-an-stat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.adm-acc-page .adm-acc-an-stat strong {
+  font-size: 1.25rem;
+  color: var(--color-primary);
+}
+
+[data-theme="dark"] .adm-acc-page .adm-acc-an-stat strong {
+  color: var(--color-text);
+}
+
+.adm-acc-page .adm-acc-an-canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 1.1rem;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
+.adm-acc-page .adm-acc-an-canvas.is-equal {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.adm-acc-page .adm-acc-an-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.adm-acc-page .adm-acc-an-col .adm-acc-chart-card {
+  flex: 1 1 auto;
+  padding: 1.15rem 1.25rem;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.adm-acc-page .adm-acc-svg-trend-wide {
+  width: 100%;
+  height: 215px;
+  display: block;
+}
+
+.adm-acc-page .adm-acc-donut-layout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.adm-acc-page .adm-acc-donut-svg {
+  flex: 0 0 auto;
+  margin-inline: auto;
+}
+
+.adm-acc-page .adm-acc-donut-legend {
+  flex: 1 1 210px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}

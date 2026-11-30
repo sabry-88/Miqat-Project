@@ -12883,3 +12883,57 @@ dialog.sls-dialog::backdrop {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* ==================== PAGE 3: ADMIN SALES MANAGEMENT RESPONSIVE ==================== */
+@media (max-width: 1320px) {
+  body.adm-sls-page .adm-sls-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body.adm-sls-page .adm-sls-status-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  body.adm-sls-page .adm-sls-3col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  body.adm-sls-page .adm-sls-2col,
+  body.adm-sls-page .adm-sls-emp360-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.adm-sls-page .adm-sls-emp360-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 768px) {
+  body.adm-sls-page .adm-sls-3col,
+  body.adm-sls-page .adm-sls-status-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  body.adm-sls-page .adm-sls-kpi-grid,
+  body.adm-sls-page .adm-sls-3col,
+  body.adm-sls-page .adm-sls-status-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+
+@media (max-width: 1024px) {
+  body.adm-sls-page .adm-sls-wizard-steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  body.adm-sls-page .adm-sls-wizard-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

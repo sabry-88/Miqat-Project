@@ -1,0 +1,832 @@
+/* ==========================================================================
+   Miqat Admin Workspace — Page 3: Standalone Operational Modules Controller
+   Handles: Command Center, Employees/Teams, Employee 360, Analytics/Rankings,
+            Compensation/Targets, Workflows/Lifecycle, Governance/Audit
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var AW = window.AdminWorkspace;
+  var D = window.AdminSalesData;
+  var SH = window.AdminSalesShell;
+  if (!AW || !D || !SH) return;
+
+  var route = document.body.getAttribute('data-sls-route') || 'admin-sales-command.html';
+  var localState = {
+    empView: 'table',
+    empSearch: '',
+    empTab: 'directory',
+    e360Tab: 'overview',
+    compEmpA: 'EMP-SLS-02',
+    compEmpB: 'EMP-SLS-01',
+    rankMetric: 'sales_volume',
+    cmdSeverity: 'all'
+  };
+
+  function headerCard(titleAr, titleEn, descAr, descEn, actionHtml) {
+    var en = AW.isEn();
+    return '<section class="sls-card adm-command-header">' +
+      '<div class="adm-cmd-section adm-cmd-section-identity">' +
+        '<div class="adm-cmd-identity">' +
+          '<h1 class="adm-cmd-greeting">' + AW.esc(en ? titleEn : titleAr) + '</h1>' +
+          '<p class="adm-cmd-datetime">' + AW.esc(en ? descEn : descAr) + '</p>' +
+        '</div>' +
+        '<div class="adm-cmd-status-group">' +
+          (actionHtml || '') +
+          '<a href="admin-sales-dashboard.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + (en ? '← Back to Sales Dashboard' : '→ لوحة المبيعات') + '</a>' +
+        '</div>' +
+      '</div>' +
+    '</section>';
+  }
+
+  /* -------------------- 1. SALES COMMAND CENTER -------------------- */
+  function renderCommandCenter(root) {
+    var en = AW.isEn();
+    var cases = D.getCases().filter(function (c) {
+      return localState.cmdSeverity === 'all' || c.severity === localState.cmdSeverity;
+    });
+    var emps = D.getEmployees();
+
+    root.innerHTML =
+      headerCard(
+        'مركز قيادة المبيعات والتدخلات الإدارية',
+        'Sales Command Center & Admin Interventions',
+        'متابعة الحالات الحرجة، التصعيدات، تأخر المتابعات، وتنفيذ قرارات الإدارة الموثقة في سجل التدقيق.',
+        'Manage critical operational cases, escalations, overdue follow-ups, and auditable Admin interventions.'
+      ) +
+      '<section class="sls-card">' +
+        '<div class="sls-card-head">' +
+          '<div><h2 class="sls-card-title">' + (en ? 'Active Operational Cases' : 'الحالات التشغيلية المفتوحة') + '</h2></div>' +
+          '<select id="cmd-sev-filter" class="acc-filter-select" style="width:auto;">' +
+            '<option value="all"' + (localState.cmdSeverity === 'all' ? ' selected' : '') + '>' + (en ? 'All Severities' : 'كل مستويات الخطورة') + '</option>' +
+            '<option value="critical"' + (localState.cmdSeverity === 'critical' ? ' selected' : '') + '>' + (en ? 'Critical' : 'حرج') + '</option>' +
+            '<option value="high"' + (localState.cmdSeverity === 'high' ? ' selected' : '') + '>' + (en ? 'High' : 'عالي') + '</option>' +
+            '<option value="medium"' + (localState.cmdSeverity === 'medium' ? ' selected' : '') + '>' + (en ? 'Medium' : 'متوسط') + '</option>' +
+          '</select>' +
+        '</div>' +
+        '<div class="adm-acc-feed-list" style="max-height:none;">' +
+          cases.map(function (c) {
+            var emp = D.getEmployee(c.employee_id);
+            return '<div class="adm-acc-feed-item">' +
+              '<div class="adm-acc-feed-top">' +
+                '<div class="adm-acc-row-actions">' + SH.statusPill(c.severity, en) + SH.statusPill(c.status, en) + '</div>' +
+                '<span>' + AW.esc(c.id) + ' • ' + AW.formatNumber(c.wait_hours) + (en ? 'h' : 'س') + '</span>' +
+              '</div>' +
+              '<strong>' + AW.esc(en ? c.title_en : c.title_ar) + '</strong>' +
+              '<p class="sls-card-desc">' + (en ? 'Impact: ' : 'الأثر: ') + AW.esc(en ? c.impact_en : c.impact_ar) + ' • ' + (en ? 'Employee: ' : 'الموظف: ') + (emp ? '<a class="adm-acc-link" href="admin-sales-employee-360.html?id=' + encodeURIComponent(emp.id) + '">' + AW.esc(en ? emp.name_en : emp.name_ar) + '</a>' : '--') + '</p>' +
+              '<p class="adm-acc-kpi-sub">' + AW.esc(en ? c.notes_en : c.notes_ar) + '</p>' +
+              '<div class="adm-acc-row-actions" style="margin-top:0.4rem;">' +
+                '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-case-act="resolve" data-case-id="' + c.id + '">' + (en ? 'Mark Resolved' : 'اعتماد الحل') + '</button>' +
+                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-case-act="escalate" data-case-id="' + c.id + '">' + (en ? 'Escalate' : 'تصعيد') + '</button>' +
+                '<select class="acc-filter-select" style="width:auto;" data-case-reassign="' + c.id + '">' +
+                  '<option value="">' + (en ? 'Reassign to...' : 'إعادة إسناد إلى...') + '</option>' +
+                  emps.filter(function (e) { return e.employment_status === 'active'; }).map(function (e) {
+                    return '<option value="' + e.id + '">' + AW.esc(en ? e.name_en : e.name_ar) + '</option>';
+                  }).join('') +
+                '</select>' +
+              '</div>' +
+            '</div>';
+          }).join('') +
+        '</div>' +
+      '</section>';
+
+    var sev = document.getElementById('cmd-sev-filter');
+    if (sev) sev.addEventListener('change', function () { localState.cmdSeverity = sev.value; render(); });
+    root.querySelectorAll('[data-case-act]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        D.actOnCase(btn.getAttribute('data-case-id'), btn.getAttribute('data-case-act'), en ? 'Executed from Command Center' : 'تم التنفيذ من مركز القيادة');
+        AW.showToast(en ? 'Case updated & audited.' : 'تم تحديث الحالة وتوثيقها في التدقيق.');
+        render();
+      });
+    });
+    root.querySelectorAll('[data-case-reassign]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        if (!sel.value) return;
+        D.actOnCase(sel.getAttribute('data-case-reassign'), 'reassign', en ? 'Reassigned by Admin' : 'إعادة إسناد إدارية', sel.value);
+        AW.showToast(en ? 'Case reassigned & audited.' : 'تمت إعادة الإسناد وتوثيقها.');
+        render();
+      });
+    });
+  }
+
+  /* -------------------- 2. EMPLOYEE MANAGEMENT -------------------- */
+  function renderEmployeesPage(root) {
+    var en = AW.isEn();
+    var emps = D.getEmployees();
+    var teams = D.getTeams();
+    var filtered = emps.filter(function (e) {
+      if (!localState.empSearch.trim()) return true;
+      var q = localState.empSearch.trim().toLowerCase();
+      return [e.id, e.name_ar, e.name_en, e.username, e.title_ar, e.title_en].join(' ').toLowerCase().indexOf(q) !== -1;
+    });
+
+    root.innerHTML =
+      headerCard(
+        'إدارة موظفي المبيعات والفرق والصلاحيات',
+        'Sales Employees, Teams, Accounts & Permissions',
+        'دليل الموظفين، الحسابات الفردية المستقلة، الفرق (فريق واحد لكل موظف)، الصلاحيات التفصيلية، والحضور والورديات.',
+        'Directory, independent employee accounts, single-team assignments, granular permissions, and attendance.'
+      ) +
+      '<section class="sls-card">' +
+        '<div class="adm-acc-tabs">' +
+          [
+            { id: 'directory', ar: 'دليل الموظفين', en: 'Directory' },
+            { id: 'teams', ar: 'الفرق والقادة', en: 'Teams' },
+            { id: 'accounts', ar: 'الحسابات والأمان', en: 'Accounts & Security' },
+            { id: 'permissions', ar: 'مصفوفة الصلاحيات', en: 'Permissions Matrix' },
+            { id: 'attendance', ar: 'الحضور والورديات', en: 'Attendance & Shifts' }
+          ].map(function (t) {
+            return '<button type="button" class="adm-acc-tab' + (localState.empTab === t.id ? ' is-active' : '') + '" data-emp-tab="' + t.id + '">' + AW.esc(en ? t.en : t.ar) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div id="emp-mgmt-body"></div>' +
+      '</section>';
+
+    var body = document.getElementById('emp-mgmt-body');
+    if (localState.empTab === 'directory') {
+      body.innerHTML =
+        '<div class="adm-acc-row-actions" style="margin-bottom:0.85rem;justify-content:space-between;">' +
+          '<input type="search" id="emp-dir-search" class="adm-nl-input" style="max-width:360px;" value="' + AW.esc(localState.empSearch) + '" placeholder="' + (en ? 'Search employees...' : 'ابحث في الموظفين...') + '">' +
+          '<div class="adm-acc-row-actions">' +
+            '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="emp-toggle-view">' + (localState.empView === 'table' ? (en ? 'Cards View' : 'عرض البطاقات') : (en ? 'Table View' : 'عرض الجدول')) + '</button>' +
+            '<a href="admin-sales-onboarding.html" class="acc-btn acc-btn-primary acc-btn-sm">' + (en ? '+ Create Sales Employee' : '+ إضافة موظف مبيعات') + '</a>' +
+          '</div>' +
+        '</div>' +
+        (localState.empView === 'table' ? (
+          '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Employee' : 'الموظف') + '</th><th>' + (en ? 'Username' : 'الحساب') + '</th><th>' + (en ? 'Team' : 'الفريق') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Target %' : 'الهدف %') + '</th><th>360</th></tr></thead><tbody>' +
+            filtered.map(function (e) {
+              var tm = D.getTeam(e.team_id);
+              return '<tr><td><strong>' + AW.esc(en ? e.name_en : e.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(e.id) + '</div></td><td>' + AW.esc(e.username) + '</td><td>' + AW.esc(tm ? (en ? tm.name_en : tm.name_ar) : '--') + '</td><td>' + SH.statusPill(e.status, en) + '</td><td class="adm-acc-num">' + AW.formatNumber(e.target_pct) + '%</td><td><div class="adm-acc-row-actions"><a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-sales-employee-360.html?id=' + e.id + '">' + (en ? 'Open 360' : 'ملف ٣٦٠') + '</a><a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-sales-customers.html?emp=' + e.id + '">' + (en ? 'Customers' : 'العملاء') + '</a></div></td></tr>';
+            }).join('') +
+          '</tbody></table></div>'
+        ) : (
+          '<div class="adm-acc-emp-grid">' +
+            filtered.map(function (e) {
+              return '<article class="adm-acc-emp-card"><div class="adm-acc-emp-head"><div><h3 class="adm-acc-emp-name">' + AW.esc(en ? e.name_en : e.name_ar) + '</h3><p class="adm-acc-emp-role">' + AW.esc(en ? e.title_en : e.title_ar) + '</p></div>' + SH.statusPill(e.status, en) + '</div><div class="adm-acc-emp-foot"><span>' + AW.esc(e.username) + '</span><a class="acc-btn acc-btn-primary acc-btn-sm" href="admin-sales-employee-360.html?id=' + e.id + '">' + (en ? 'Open 360' : 'ملف ٣٦٠') + '</a></div></article>';
+            }).join('') +
+          '</div>'
+        )) +
+        '<form id="emp-create-form" class="adm-acc-filters-body" style="margin-top:1rem;display:none;">' +
+          '<strong>' + (en ? 'Create Independent Sales Employee Account' : 'إنشاء حساب موظف مبيعات مستقل') + '</strong>' +
+          '<div class="adm-acc-form-grid">' +
+            '<input type="text" id="new-emp-name" class="adm-nl-input" required placeholder="' + (en ? 'Full Name' : 'الاسم الكامل') + '">' +
+            '<input type="text" id="new-emp-user" class="adm-nl-input" required placeholder="' + (en ? 'Username (e.g. sls_tariq)' : 'اسم المستخدم (مثال: sls_tariq)') + '">' +
+            '<select id="new-emp-team" class="acc-filter-select">' + teams.map(function (t) { return '<option value="' + t.id + '">' + AW.esc(en ? t.name_en : t.name_ar) + '</option>'; }).join('') + '</select>' +
+            '<input type="number" id="new-emp-target" class="adm-nl-input" value="400000" min="50000" step="10000">' +
+          '</div>' +
+          '<div class="adm-acc-row-actions"><button type="submit" class="acc-btn acc-btn-primary acc-btn-sm">' + (en ? 'Create Account' : 'إنشاء وتفعيل') + '</button></div>' +
+        '</form>';
+
+      var ds = document.getElementById('emp-dir-search');
+      if (ds) ds.addEventListener('input', function () { localState.empSearch = ds.value; renderEmployeesPage(root); });
+      var tv = document.getElementById('emp-toggle-view');
+      if (tv) tv.addEventListener('click', function () { localState.empView = localState.empView === 'table' ? 'cards' : 'table'; renderEmployeesPage(root); });
+      var ab = document.getElementById('emp-add-btn');
+      var cf = document.getElementById('emp-create-form');
+      if (ab && cf) ab.addEventListener('click', function () { cf.style.display = cf.style.display === 'none' ? 'flex' : 'none'; });
+      if (cf) cf.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        D.createEmployee({
+          name: document.getElementById('new-emp-name').value,
+          username: document.getElementById('new-emp-user').value,
+          teamId: document.getElementById('new-emp-team').value,
+          target: document.getElementById('new-emp-target').value
+        });
+        AW.showToast(en ? 'Independent Sales account created.' : 'تم إنشاء حساب المبيعات المستقل بنجاح.');
+        renderEmployeesPage(root);
+      });
+    } else if (localState.empTab === 'teams') {
+      body.innerHTML = '<div class="adm-sls-3col">' + teams.map(function (t) {
+        var members = emps.filter(function (e) { return e.team_id === t.id; });
+        var leader = D.getEmployee(t.leader_id);
+        var pct = Math.round((t.achieved / t.monthly_target) * 100);
+        return '<div class="adm-acc-chart-card"><h3 class="adm-acc-chart-title">' + AW.esc(en ? t.name_en : t.name_ar) + '</h3>' +
+          '<p class="sls-card-desc">' + (en ? 'Leader: ' : 'القائد: ') + AW.esc(leader ? (en ? leader.name_en : leader.name_ar) : '--') + ' • ' + AW.formatNumber(members.length) + (en ? ' members' : ' أعضاء') + '</p>' +
+          '<div class="adm-acc-bar-meta"><span>' + AW.formatNumber(t.achieved) + ' / ' + AW.formatNumber(t.monthly_target) + '</span><span>' + AW.formatNumber(pct) + '%</span></div>' +
+          '<div class="adm-acc-bar-track"><div class="adm-acc-bar-fill" style="width:' + pct + '%"></div></div>' +
+        '</div>';
+      }).join('') + '</div>';
+    } else if (localState.empTab === 'accounts') {
+      body.innerHTML = '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Employee' : 'الموظف') + '</th><th>' + (en ? 'Username' : 'اسم المستخدم') + '</th><th>MFA</th><th>' + (en ? 'Account' : 'حالة الحساب') + '</th><th>' + (en ? 'Action' : 'إجراء') + '</th></tr></thead><tbody>' +
+        emps.map(function (e) {
+          return '<tr><td>' + AW.esc(en ? e.name_en : e.name_ar) + '</td><td><code>' + AW.esc(e.username) + '</code></td><td>' + (e.mfa_enabled ? (en ? 'Enabled' : 'مفعّل') : (en ? 'Pending' : 'غير مفعّل')) + '</td><td>' + SH.statusPill(e.account_status, en) + '</td><td><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-lock-emp="' + e.id + '">' + (e.account_status === 'active' ? (en ? 'Lock Account' : 'تقييد الحساب') : (en ? 'Unlock Account' : 'فك التقييد')) + '</button></td></tr>';
+        }).join('') + '</tbody></table></div>';
+      body.querySelectorAll('[data-lock-emp]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          D.toggleAccountLock(btn.getAttribute('data-lock-emp'));
+          AW.showToast(en ? 'Account security state updated.' : 'تم تحديث حالة أمان الحساب.');
+          renderEmployeesPage(root);
+        });
+      });
+    } else if (localState.empTab === 'permissions') {
+      var permKeys = [
+        { k: 'customer_pii', ar: 'بيانات العملاء', en: 'Customer PII' },
+        { k: 'export_reports', ar: 'تصدير التقارير', en: 'Export Reports' },
+        { k: 'edit_deals', ar: 'تعديل الصفقات', en: 'Edit Deals' },
+        { k: 'sensitive_finance', ar: 'البيانات المالية الحساسة', en: 'Sensitive Finance' },
+        { k: 'bulk_reassign', ar: 'إعادة الإسناد الجماعي', en: 'Bulk Reassign' }
+      ];
+      body.innerHTML = '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Employee' : 'الموظف') + '</th>' +
+        permKeys.map(function (p) { return '<th>' + AW.esc(en ? p.en : p.ar) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        emps.map(function (e) {
+          return '<tr><td>' + AW.esc(en ? e.name_en : e.name_ar) + '</td>' + permKeys.map(function (p) {
+            return '<td><input type="checkbox" data-perm-emp="' + e.id + '" data-perm-key="' + p.k + '"' + (e.permissions[p.k] ? ' checked' : '') + '></td>';
+          }).join('') + '</tr>';
+        }).join('') + '</tbody></table></div>';
+      body.querySelectorAll('[data-perm-emp]').forEach(function (chk) {
+        chk.addEventListener('change', function () {
+          D.updatePermission(chk.getAttribute('data-perm-emp'), chk.getAttribute('data-perm-key'), chk.checked);
+          AW.showToast(en ? 'Permission updated & logged.' : 'تم تحديث الصلاحية وتوثيقها.');
+        });
+      });
+    } else {
+      body.innerHTML = '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Employee' : 'الموظف') + '</th><th>' + (en ? 'Shift' : 'الوردية') + '</th><th>' + (en ? 'Check-in' : 'الحضور') + '</th><th>' + (en ? 'Worked / Break' : 'العمل / الاستراحة') + '</th><th>' + (en ? 'Commitment' : 'الالتزام') + '</th></tr></thead><tbody>' +
+        emps.map(function (e) {
+          return '<tr><td>' + AW.esc(en ? e.name_en : e.name_ar) + '</td><td>' + AW.esc(e.shift_window) + '</td><td>' + AW.esc(e.checkin_time) + '</td><td class="adm-acc-num">' + AW.formatNumber(e.worked_min) + 'm / ' + AW.formatNumber(e.break_min) + 'm</td><td class="adm-acc-num">' + AW.formatNumber(e.attendance_pct) + '%</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+
+    root.querySelectorAll('[data-emp-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () { localState.empTab = btn.getAttribute('data-emp-tab'); renderEmployeesPage(root); });
+    });
+  }
+
+  /* -------------------- 3. STANDALONE EMPLOYEE 360 -------------------- */
+  function renderEmployee360(root) {
+    var en = AW.isEn();
+    var params = new URLSearchParams(window.location.search);
+    var emp = D.getEmployee(params.get('id')) || D.getEmployees()[0];
+    var team = D.getTeam(emp.team_id);
+
+    var sections = [
+      { id: 'overview', ar: '١. البيانات الشخصية والمهنية', en: '1. Personal & Career' },
+      { id: 'performance', ar: '٢. الأداء والنشاط والجودة', en: '2. Performance & Quality' },
+      { id: 'finance', ar: '٣. الأهداف والعمولات (مقيد)', en: '3. Targets & Commissions' },
+      { id: 'attendance', ar: '٤. الحضور والورديات', en: '4. Attendance & Shifts' },
+      { id: 'docs', ar: '٥. المستندات والتقييم والتطوير', en: '5. Docs, Eval & Dev Plan' },
+      { id: 'security', ar: '٦. الحساب والأمان والصلاحيات', en: '6. Security & Permissions' },
+      { id: 'notes', ar: '٧. الملاحظات والتحكم الإداري', en: '7. Notes & Admin Controls' }
+    ];
+
+    var secBody = '';
+    if (localState.e360Tab === 'overview') {
+      secBody = '<div class="adm-det-kv-grid">' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Full Name' : 'الاسم') + '</span><strong>' + AW.esc(en ? emp.name_en : emp.name_ar) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Title / Grade' : 'المسمى / الدرجة') + '</span><strong>' + AW.esc(en ? emp.title_en : emp.title_ar) + ' (' + AW.esc(emp.grade) + ')</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Team & Manager' : 'الفريق والمدير') + '</span><strong>' + AW.esc(team ? (en ? team.name_en : team.name_ar) : '--') + ' • ' + AW.esc(en ? emp.manager_en : emp.manager_ar) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Phone / Email' : 'الهاتف / البريد') + '</span><strong>' + AW.esc(emp.phone + ' • ' + emp.email) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Education' : 'التعليم') + '</span><strong>' + AW.esc(en ? emp.education_en : emp.education_ar) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Skills' : 'المهارات') + '</span><strong>' + AW.esc(emp.skills.join(' • ')) + '</strong></div>' +
+      '</div>';
+    } else if (localState.e360Tab === 'performance') {
+      secBody = '<div class="adm-det-kv-grid">' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Assigned Customers' : 'العملاء المسندون') + '</span><strong>' + AW.formatNumber(emp.assigned_customers) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Bookings / Contracts' : 'الحجوزات / العقود') + '</span><strong>' + AW.formatNumber(emp.bookings) + ' / ' + AW.formatNumber(emp.contracts) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Conversion Rate' : 'معدل التحويل') + '</span><strong>' + AW.formatNumber(emp.conversion_pct) + '%</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Productivity / Quality' : 'الإنتاجية / الجودة') + '</span><strong>' + AW.formatNumber(emp.productivity_score) + '% / ' + AW.formatNumber(emp.quality_score) + '%</strong></div>' +
+      '</div><div class="adm-acc-emp-task" style="margin-top:0.85rem;">' + AW.esc(en ? emp.last_action_en : emp.last_action_ar) + '</div>';
+    } else if (localState.e360Tab === 'finance') {
+      secBody = '<div class="adm-det-kv-grid">' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Monthly Sales Volume (Sim)' : 'حجم المبيعات الشهري') + '</span><strong>' + AW.formatNumber(emp.sales_volume) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Monthly Target' : 'الهدف الشهري') + '</span><strong>' + AW.formatNumber(emp.monthly_target) + ' (' + AW.formatNumber(emp.target_pct) + '%)</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Commission Earned (Restricted)' : 'العمولة المستحقة (مقيد)') + '</span><strong>' + AW.formatNumber(emp.commission_earned) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Sensitive Finance Access' : 'صلاحية المالية الحساسة') + '</span><strong>' + (emp.permissions.sensitive_finance ? (en ? 'Granted' : 'ممنوحة') : (en ? 'Restricted' : 'مقيدة')) + '</strong></div>' +
+      '</div>';
+    } else if (localState.e360Tab === 'attendance') {
+      secBody = '<div class="adm-det-kv-grid">' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Shift Window' : 'نافذة الوردية') + '</span><strong>' + AW.esc(emp.shift_window) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Check-in Time' : 'تسجيل الدخول') + '</span><strong>' + AW.esc(emp.checkin_time) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Worked / Break Minutes' : 'دقائق العمل / الاستراحة') + '</span><strong>' + AW.formatNumber(emp.worked_min) + ' / ' + AW.formatNumber(emp.break_min) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Attendance Compliance' : 'نسبة الالتزام') + '</span><strong>' + AW.formatNumber(emp.attendance_pct) + '%</strong></div>' +
+      '</div>';
+    } else if (localState.e360Tab === 'docs') {
+      secBody = '<ul class="adm-det-checklist">' + emp.docs.map(function (d) {
+        return '<li><span>' + AW.esc(en ? d.name_en : d.name_ar) + ' (' + AW.esc(d.expires) + ')</span>' + SH.statusPill(d.status, en) + '</li>';
+      }).join('') + '</ul>' +
+      '<div class="adm-det-kv-grid" style="margin-top:0.85rem;">' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Evaluation Score' : 'نتيجة التقييم') + '</span><strong>' + AW.formatNumber(emp.eval_score) + '%</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Warnings' : 'الإنذارات والمخالفات') + '</span><strong>' + AW.formatNumber(emp.warnings) + '</strong></div>' +
+      '</div><div class="adm-acc-emp-task" style="margin-top:0.85rem;">' + AW.esc(en ? emp.dev_plan_en : emp.dev_plan_ar) + '</div>';
+    } else if (localState.e360Tab === 'security') {
+      secBody = '<div class="adm-det-kv-grid">' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Independent Username' : 'اسم المستخدم المستقل') + '</span><strong>' + AW.esc(emp.username) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Account Status' : 'حالة الحساب') + '</span><strong>' + AW.esc(emp.account_status) + '</strong></div>' +
+      '</div><div class="adm-acc-row-actions" style="margin-top:0.85rem;"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="e360-lock-btn">' + (emp.account_status === 'active' ? (en ? 'Temporary Lock' : 'تقييد مؤقت') : (en ? 'Reactivate Account' : 'إعادة تفعيل الحساب')) + '</button></div>';
+    } else {
+      secBody = '<div class="adm-acc-form-row"><label class="adm-acc-label" for="e360-note-box">' + (en ? 'Admin Private / Shared Note' : 'ملاحظات الإدارة على الموظف') + '</label>' +
+        '<textarea id="e360-note-box" class="adm-nl-input adm-acc-textarea" rows="4">' + AW.esc(en ? emp.notes_en : emp.notes_ar) + '</textarea></div>' +
+        '<div class="adm-acc-row-actions" style="margin-top:0.75rem;"><button type="button" id="e360-save-note" class="acc-btn acc-btn-primary acc-btn-sm">' + (en ? 'Save Note' : 'حفظ الملاحظة') + '</button></div>';
+    }
+
+    root.innerHTML =
+      headerCard(
+        'ملف الموظف ٣٦٠ — ' + emp.name_ar,
+        'Employee 360 — ' + emp.name_en,
+        emp.title_ar + ' • ' + emp.id + ' • ' + emp.username,
+        emp.title_en + ' • ' + emp.id + ' • ' + emp.username,
+        SH.statusPill(emp.status, en)
+      ) +
+      '<div class="adm-sls-emp360-layout">' +
+        '<aside class="adm-sls-emp360-nav" aria-label="Employee 360 Sections">' +
+          sections.map(function (s) {
+            return '<button type="button" class="' + (localState.e360Tab === s.id ? 'is-active' : '') + '" data-e360-tab="' + s.id + '">' + AW.esc(en ? s.en : s.ar) + '</button>';
+          }).join('') +
+        '</aside>' +
+        '<section class="sls-card">' + secBody + '</section>' +
+      '</div>';
+
+    root.querySelectorAll('[data-e360-tab]').forEach(function (b) {
+      b.addEventListener('click', function () { localState.e360Tab = b.getAttribute('data-e360-tab'); renderEmployee360(root); });
+    });
+    var lb = document.getElementById('e360-lock-btn');
+    if (lb) lb.addEventListener('click', function () { D.toggleAccountLock(emp.id); AW.showToast(en ? 'Account status updated.' : 'تم تحديث حالة الحساب.'); renderEmployee360(root); });
+    var sn = document.getElementById('e360-save-note');
+    if (sn) sn.addEventListener('click', function () {
+      var val = document.getElementById('e360-note-box').value;
+      emp.notes_ar = val; emp.notes_en = val;
+      D.addAudit(emp.id, 'تحديث ملاحظة ملف الموظف ٣٦٠', 'Updated Employee 360 note', val);
+      AW.showToast(en ? 'Note saved to audit trail.' : 'تم حفظ الملاحظة وتوثيقها.');
+    });
+  }
+
+  /* -------------------- 4. ANALYTICS, COMPARISONS & RANKINGS -------------------- */
+  function renderAnalyticsPage(root) {
+    var en = AW.isEn();
+    var emps = D.getEmployees().filter(function (e) { return e.employment_status !== 'suspended'; });
+    var empA = D.getEmployee(localState.compEmpA) || emps[0];
+    var empB = D.getEmployee(localState.compEmpB) || emps[1];
+    var ranked = emps.slice().sort(function (a, b) { return (b[localState.rankMetric] || 0) - (a[localState.rankMetric] || 0); });
+
+    root.innerHTML =
+      headerCard(
+        'تحليلات أداء المبيعات والمقارنات والتصنيفات',
+        'Sales Performance Analytics, Comparisons & Rankings',
+        'مقارنة موظف بموظف، الفريق بالفريق، وتصنيفات شفافة تعرض المعيار والفترة وحجم العينة.',
+        'Employee-vs-employee comparisons, team benchmarks, and transparent rankings with metric, period, and sample size.'
+      ) +
+      '<div class="adm-sls-2col">' +
+        '<section class="sls-card">' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Employee vs Employee Comparison' : 'مقارنة موظف بموظف') + '</h2></div></div>' +
+          '<div class="adm-acc-form-grid" style="margin-bottom:0.85rem;">' +
+            '<select id="cmp-emp-a" class="acc-filter-select">' + emps.map(function (e) { return '<option value="' + e.id + '"' + (e.id === empA.id ? ' selected' : '') + '>' + AW.esc(en ? e.name_en : e.name_ar) + '</option>'; }).join('') + '</select>' +
+            '<select id="cmp-emp-b" class="acc-filter-select">' + emps.map(function (e) { return '<option value="' + e.id + '"' + (e.id === empB.id ? ' selected' : '') + '>' + AW.esc(en ? e.name_en : e.name_ar) + '</option>'; }).join('') + '</select>' +
+          '</div>' +
+          '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Metric' : 'المعيار') + '</th><th>' + AW.esc(en ? empA.name_en : empA.name_ar) + '</th><th>' + AW.esc(en ? empB.name_en : empB.name_ar) + '</th></tr></thead><tbody>' +
+            [
+              [en ? 'Sales Volume' : 'حجم المبيعات', AW.formatNumber(empA.sales_volume), AW.formatNumber(empB.sales_volume)],
+              [en ? 'Bookings' : 'الحجوزات', AW.formatNumber(empA.bookings), AW.formatNumber(empB.bookings)],
+              [en ? 'Conversion %' : 'التحويل %', AW.formatNumber(empA.conversion_pct) + '%', AW.formatNumber(empB.conversion_pct) + '%'],
+              [en ? 'Target %' : 'تحقيق الهدف %', AW.formatNumber(empA.target_pct) + '%', AW.formatNumber(empB.target_pct) + '%'],
+              [en ? 'Quality Score' : 'جودة التواصل', AW.formatNumber(empA.quality_score) + '%', AW.formatNumber(empB.quality_score) + '%']
+            ].map(function (r) { return '<tr><td>' + r[0] + '</td><td class="adm-acc-num">' + r[1] + '</td><td class="adm-acc-num">' + r[2] + '</td></tr>'; }).join('') +
+          '</tbody></table></div>' +
+        '</section>' +
+        '<section class="sls-card">' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Rankings (Sample: ' + emps.length + ' • Nov 2026)' : 'التصنيفات (العينة: ' + AW.formatNumber(emps.length) + ' • نوفمبر ٢٠٢٦)') + '</h2></div>' +
+            '<select id="rank-metric-sel" class="acc-filter-select" style="width:auto;">' +
+              '<option value="sales_volume"' + (localState.rankMetric === 'sales_volume' ? ' selected' : '') + '>' + (en ? 'Sales Volume' : 'حجم المبيعات') + '</option>' +
+              '<option value="conversion_pct"' + (localState.rankMetric === 'conversion_pct' ? ' selected' : '') + '>' + (en ? 'Conversion %' : 'معدل التحويل %') + '</option>' +
+              '<option value="target_pct"' + (localState.rankMetric === 'target_pct' ? ' selected' : '') + '>' + (en ? 'Target Achievement %' : 'تحقيق الهدف %') + '</option>' +
+              '<option value="quality_score"' + (localState.rankMetric === 'quality_score' ? ' selected' : '') + '>' + (en ? 'Communication Quality' : 'جودة التواصل') + '</option>' +
+            '</select>' +
+          '</div>' +
+          '<ul class="adm-det-checklist">' +
+            ranked.map(function (e, i) {
+              return '<li><span><strong>#' + AW.formatNumber(i + 1) + '</strong> <a class="adm-acc-link" href="admin-sales-employee-360.html?id=' + e.id + '">' + AW.esc(en ? e.name_en : e.name_ar) + '</a></span><span class="status-pill status-pill-navy">' + AW.formatNumber(e[localState.rankMetric]) + '</span></li>';
+            }).join('') +
+          '</ul>' +
+        '</section>' +
+      '</div>';
+
+    document.getElementById('cmp-emp-a').addEventListener('change', function (ev) { localState.compEmpA = ev.target.value; renderAnalyticsPage(root); });
+    document.getElementById('cmp-emp-b').addEventListener('change', function (ev) { localState.compEmpB = ev.target.value; renderAnalyticsPage(root); });
+    document.getElementById('rank-metric-sel').addEventListener('change', function (ev) { localState.rankMetric = ev.target.value; renderAnalyticsPage(root); });
+  }
+
+  /* -------------------- 5. TARGETS, COMMISSIONS & INCENTIVES -------------------- */
+  function renderCompensationPage(root) {
+    var en = AW.isEn();
+    var emps = D.getEmployees();
+    var comms = D.getCommissions();
+    var st = D.getState();
+
+    root.innerHTML =
+      headerCard(
+        'الأهداف والعمولات والتقييمات والحوافز',
+        'Targets, Commissions Engine, Evaluations & Incentives',
+        'تعديل الأهداف مع سجل التغييرات، دورة حياة العمولة الكاملة، أوزان التقييم، ولوحة الحوافز والمنافسات.',
+        'Target adjustments with audit trail, 6-stage commission lifecycle, evaluation weights, and incentive leaderboards.'
+      ) +
+      '<section class="sls-card">' +
+        '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Active Monthly Targets (Editable with Audit History)' : 'الأهداف الشهرية النشطة (تعديل موثق بسجل التدقيق)') + '</h2></div></div>' +
+        '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Employee' : 'الموظف') + '</th><th>' + (en ? 'Sales' : 'المحقق') + '</th><th>' + (en ? 'Target' : 'الهدف') + '</th><th>' + (en ? 'Update Target' : 'تعديل الهدف') + '</th></tr></thead><tbody>' +
+          emps.slice(0, 5).map(function (e) {
+            return '<tr><td>' + AW.esc(en ? e.name_en : e.name_ar) + '</td><td class="adm-acc-num">' + AW.formatNumber(e.sales_volume) + '</td><td class="adm-acc-num">' + AW.formatNumber(e.monthly_target) + ' (' + AW.formatNumber(e.target_pct) + '%)</td>' +
+              '<td><div class="adm-acc-row-actions"><input type="number" class="adm-nl-input" style="max-width:130px;" id="tgt-inp-' + e.id + '" value="' + e.monthly_target + '" step="10000"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-save-tgt="' + e.id + '">' + (en ? 'Save' : 'حفظ') + '</button></div></td></tr>';
+          }).join('') +
+        '</tbody></table></div>' +
+      '</section>' +
+      '<section class="sls-card">' +
+        '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Commission Calculation Ledger & Lifecycle' : 'سجل احتساب العمولات ودورة الاعتماد') + '</h2></div></div>' +
+        '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>ID</th><th>' + (en ? 'Employee' : 'الموظف') + '</th><th>' + (en ? 'Rate / Bonus' : 'النسبة / المكافأة') + '</th><th>' + (en ? 'Net Commission' : 'صافي العمولة') + '</th><th>' + (en ? 'Stage' : 'المرحلة') + '</th><th>' + (en ? 'Transition' : 'تحديث المرحلة') + '</th></tr></thead><tbody>' +
+          comms.map(function (c) {
+            var emp = D.getEmployee(c.employee_id);
+            return '<tr><td>' + AW.esc(c.id) + '</td><td>' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : c.employee_id) + '</td><td class="adm-acc-num">' + c.rate_pct + '% / +' + AW.formatNumber(c.bonus) + '</td><td class="adm-acc-num">' + AW.formatNumber(c.net_amount) + '</td><td>' + SH.statusPill(c.stage, en) + '</td>' +
+              '<td><select class="acc-filter-select" style="width:auto;" data-com-stage="' + c.id + '">' +
+                [
+                  { k: 'preliminary', ar: 'مبدئي', en: 'Preliminary' },
+                  { k: 'review', ar: 'قيد المراجعة', en: 'In Review' },
+                  { k: 'objection', ar: 'اعتراض', en: 'Objection' },
+                  { k: 'approved', ar: 'معتمد', en: 'Approved' },
+                  { k: 'paid', ar: 'مصروفة', en: 'Paid' },
+                  { k: 'reversed', ar: 'معكوسة', en: 'Reversed' }
+                ].map(function (sg) {
+                  return '<option value="' + sg.k + '"' + (c.stage === sg.k ? ' selected' : '') + '>' + AW.esc(en ? sg.en : sg.ar) + '</option>';
+                }).join('') +
+              '</select></td></tr>';
+          }).join('') +
+        '</tbody></table></div>' +
+      '</section>' +
+      '<section class="sls-card">' +
+        '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Evaluation Weights & Incentives' : 'أوزان التقييم ونظام الحوافز') + '</h2></div></div>' +
+        '<div class="adm-det-kv-grid">' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Quantitative Results Weight' : 'وزن النتائج الكمية') + '</span><strong>' + st.config.evalWeights.quantitative + '%</strong></div>' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Communication Quality Weight' : 'وزن جودة التواصل') + '</span><strong>' + st.config.evalWeights.quality + '%</strong></div>' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Commitment & Attendance' : 'وزن الالتزام والحضور') + '</span><strong>' + st.config.evalWeights.commitment + '%</strong></div>' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Collaboration & Dev Plan' : 'وزن التعاون وخطة التطوير') + '</span><strong>' + st.config.evalWeights.collaboration + '%</strong></div>' +
+        '</div>' +
+      '</section>';
+
+    root.querySelectorAll('[data-save-tgt]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var eid = btn.getAttribute('data-save-tgt');
+        var val = document.getElementById('tgt-inp-' + eid).value;
+        D.updateEmployeeTarget(eid, val, en ? 'Mid-period Admin adjustment' : 'تعديل إداري خلال الفترة');
+        AW.showToast(en ? 'Target updated & logged.' : 'تم تعديل الهدف وتوثيقه.');
+        renderCompensationPage(root);
+      });
+    });
+    root.querySelectorAll('[data-com-stage]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        D.updateCommissionStage(sel.getAttribute('data-com-stage'), sel.value, '');
+        AW.showToast(en ? 'Commission stage updated.' : 'تم تحديث مرحلة العمولة.');
+        renderCompensationPage(root);
+      });
+    });
+  }
+
+  /* -------------------- 6. WORKFLOWS, LIFECYCLE & REQUESTS -------------------- */
+  function renderWorkflowsPage(root) {
+    var en = AW.isEn();
+    var wfs = D.getWorkflows();
+    var reqs = D.getRequests();
+
+    root.innerHTML =
+      headerCard(
+        'دورة حياة الموظف والعمليات الجماعية والطلبات',
+        'Employee Lifecycle, Bulk Operations & Requests',
+        'التأهيل، الإيقاف، إنهاء الخدمة، خطط تحسين الأداء (PIP)، التغطية البديلة، وطلبات الموظفين.',
+        'Onboarding, suspension, offboarding, rehire, PIPs, temporary backup coverage, and employee requests.'
+      ) +
+      '<div class="adm-sls-2col">' +
+        '<section class="sls-card">' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Active Lifecycle & PIP Workflows' : 'مسارات دورة الحياة وخطط التحسين') + '</h2></div></div>' +
+          '<ul class="adm-det-checklist">' + wfs.map(function (w) {
+            var emp = D.getEmployee(w.employee_id);
+            return '<li><div><strong>' + AW.esc(en ? w.title_en : w.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : w.employee_id) + ' • ' + AW.esc(w.due) + '</div></div>' + SH.statusPill(w.stage, en) + '</li>';
+          }).join('') + '</ul>' +
+        '</section>' +
+        '<section class="sls-card">' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Employee Requests Queue' : 'طلبات الموظفين (إجازات / ورديات / اعتراضات)') + '</h2></div></div>' +
+          '<div class="adm-acc-feed-list">' + reqs.map(function (r) {
+            var emp = D.getEmployee(r.employee_id);
+            return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(r.status, en) + '<span>' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : r.employee_id) + '</span></div><strong>' + AW.esc(en ? r.title_en : r.title_ar) + '</strong>' +
+              (r.status === 'pending' ? '<div class="adm-acc-row-actions" style="margin-top:0.35rem;"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-req-dec="approved" data-req-id="' + r.id + '">' + (en ? 'Approve' : 'موافقة') + '</button><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-req-dec="rejected" data-req-id="' + r.id + '">' + (en ? 'Reject' : 'رفض') + '</button></div>' : '') +
+            '</div>';
+          }).join('') + '</div>' +
+        '</section>' +
+      '</div>';
+
+    root.querySelectorAll('[data-req-dec]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        D.actOnRequest(btn.getAttribute('data-req-id'), btn.getAttribute('data-req-dec'), '');
+        AW.showToast(en ? 'Request decision saved.' : 'تم حفظ القرار على الطلب.');
+        renderWorkflowsPage(root);
+      });
+    });
+  }
+
+  /* -------------------- 7. GOVERNANCE, AUDIT & CONFIGURATION -------------------- */
+  function renderGovernancePage(root) {
+    var en = AW.isEn();
+    var audit = D.getAuditLog();
+    var emps = D.getEmployees();
+    var missingDocs = emps.filter(function (e) { return e.docs.some(function (d) { return d.status !== 'valid'; }); });
+
+    root.innerHTML =
+      headerCard(
+        'الحوكمة وسجل التدقيق وجودة البيانات والإعدادات',
+        'Governance, Audit Center, Data Quality & Configuration',
+        'سجل التدقيق الموحد، تنبيهات جودة البيانات وانتهاء المستندات، وإعدادات التصعيد والتقييم.',
+        'Unified audit trail, data quality & document expiry flags, and escalation/evaluation configuration.'
+      ) +
+      '<div class="adm-sls-2col">' +
+        '<section class="sls-card">' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Unified Audit Center' : 'مركز التدقيق الموحد (Audit Center)') + '</h2></div></div>' +
+          '<div class="adm-acc-feed-list">' + audit.slice(0, 12).map(function (a) {
+            return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top"><span>' + AW.esc(en ? a.actor_en : a.actor_ar) + '</span><span>' + AW.esc(AW.formatDateTime(a.time_iso)) + '</span></div><strong>' + AW.esc(en ? a.action_en : a.action_ar) + '</strong>' + (a.note ? '<p class="sls-card-desc">' + AW.esc(a.note) + '</p>' : '') + '</div>';
+          }).join('') + '</div>' +
+        '</section>' +
+        '<section class="sls-card">' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Data Quality & Document Expiry Alerts' : 'جودة البيانات وتنبيهات انتهاء المستندات') + '</h2></div></div>' +
+          '<ul class="adm-det-checklist">' + missingDocs.map(function (e) {
+            return '<li><a class="adm-acc-link" href="admin-sales-employee-360.html?id=' + e.id + '">' + AW.esc(en ? e.name_en : e.name_ar) + '</a>' + SH.statusPill('expiring_soon', en) + '</li>';
+          }).join('') + '</ul>' +
+        '</section>' +
+      '</div>';
+  }
+
+  /* -------------------- 8. CUSTOMERS, TIMELINES, FOLLOW-UPS, 12H ALERTS & CALLS -------------------- */
+  function renderCustomersPage(root) {
+    var en = AW.isEn();
+    var params = new URLSearchParams(window.location.search);
+    var empFilter = localState.custEmp || params.get('emp') || 'all';
+    var tab = localState.custTab || params.get('tab') || 'assigned';
+    var emps = D.getEmployees();
+    var customers = D.getCustomers().filter(function (c) {
+      return empFilter === 'all' || c.employee_id === empFilter;
+    });
+    var calls = D.getCalls().filter(function (cl) {
+      return empFilter === 'all' || cl.employee_id === empFilter;
+    });
+    var followups = D.getFollowups().filter(function (f) {
+      return empFilter === 'all' || f.employee_id === empFilter;
+    });
+    var alerts12h = D.getNoContactAlerts(12).filter(function (a) {
+      return empFilter === 'all' || a.customer.employee_id === empFilter;
+    });
+    var selectedCust = D.getCustomer(localState.timelineCustId) || customers[0] || D.getCustomers()[0];
+
+    root.innerHTML =
+      headerCard(
+        'العملاء المسندون والمتابعات والمكالمات وتنبيهات ١٢ ساعة',
+        'Assigned Customers, Follow-ups, Calls & 12h Alerts',
+        'تتبع تفصيلي للعملاء المسندين لكل موظف، السجل الزمني الكامل للتفاعل، المتابعات المتأخرة، قاعدة ١٢ ساعة بلا تواصل، وزمن الإغلاق.',
+        'Per-employee customer workload, chronological interaction timelines, overdue follow-ups, 12-hour no-contact rule, and time-to-close.'
+      ) +
+      '<section class="sls-card">' +
+        '<div class="adm-acc-row-actions" style="justify-content:space-between;margin-bottom:0.9rem;">' +
+          '<div class="adm-acc-tabs" style="margin:0;border:none;padding:0;">' +
+            [
+              { id: 'assigned', ar: 'العملاء المسندون', en: 'Assigned Customers' },
+              { id: 'followups', ar: 'إدارة المتابعات', en: 'Follow-ups' },
+              { id: 'alerts12h', ar: 'تنبيهات ١٢ ساعة (' + AW.formatNumber(alerts12h.length) + ')', en: '12h Alerts (' + alerts12h.length + ')' },
+              { id: 'calls', ar: 'سجل المكالمات', en: 'Calls Monitor' }
+            ].map(function (t) {
+              return '<button type="button" class="adm-acc-tab' + (tab === t.id ? ' is-active' : '') + '" data-cust-tab="' + t.id + '">' + AW.esc(en ? t.en : t.ar) + '</button>';
+            }).join('') +
+          '</div>' +
+          '<select id="cust-emp-filter" class="acc-filter-select" style="width:auto;">' +
+            '<option value="all">' + (en ? 'All Sales Employees' : 'جميع موظفي المبيعات') + '</option>' +
+            emps.map(function (e) {
+              return '<option value="' + e.id + '"' + (empFilter === e.id ? ' selected' : '') + '>' + AW.esc(en ? e.name_en : e.name_ar) + '</option>';
+            }).join('') +
+          '</select>' +
+        '</div>' +
+        '<div id="cust-tab-body"></div>' +
+      '</section>' +
+      (selectedCust ? (
+        '<section class="sls-card">' +
+          '<div class="sls-card-head">' +
+            '<div><h2 class="sls-card-title">' + (en ? 'Customer Interaction Timeline: ' : 'السجل الزمني الكامل للعميل: ') + AW.esc(en ? selectedCust.name_en : selectedCust.name_ar) + '</h2>' +
+            '<p class="sls-card-desc">' + AW.esc(en ? selectedCust.program_en : selectedCust.program_ar) + ' • ' + (en ? 'First Response: ' : 'أول استجابة: ') + (selectedCust.first_response_min != null ? (AW.formatNumber(selectedCust.first_response_min) + (en ? 'm' : ' د')) : (en ? 'Not contacted' : 'لم يتم التواصل')) + ' • ' + (en ? 'Time to Close: ' : 'زمن الإغلاق: ') + (selectedCust.time_to_close_hours != null ? (AW.formatNumber(selectedCust.time_to_close_hours) + (en ? 'h' : ' ساعة')) : (en ? 'In Progress' : 'قيد التنفيذ')) + '</p></div>' +
+            '<div class="adm-acc-row-actions">' +
+              '<select id="cust-reassign-sel" class="acc-filter-select" style="width:auto;">' +
+                '<option value="">' + (en ? 'Reassign customer to...' : 'إعادة إسناد العميل إلى...') + '</option>' +
+                emps.filter(function (e) { return e.employment_status === 'active' && e.id !== selectedCust.employee_id; }).map(function (e) {
+                  return '<option value="' + e.id + '">' + AW.esc(en ? e.name_en : e.name_ar) + '</option>';
+                }).join('') +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div class="adm-sls-timeline">' +
+            D.getCustomerTimeline(selectedCust.id).map(function (ev) {
+              return '<div class="adm-sls-tl-item">' +
+                '<div class="adm-acc-feed-top">' + SH.statusPill(ev.completed ? 'completed' : 'due', en) + '<span>' + AW.esc(AW.formatDateTime(ev.time)) + ' • ' + AW.esc(en ? ev.actor_en : ev.actor_ar) + '</span></div>' +
+                '<strong>' + AW.esc(en ? ev.title_en : ev.title_ar) + '</strong>' +
+                '<div class="adm-acc-kpi-sub">' + AW.esc(en ? ev.detail_en : ev.detail_ar) + '</div>' +
+              '</div>';
+            }).join('') +
+          '</div>' +
+        '</section>'
+      ) : '');
+
+    var body = document.getElementById('cust-tab-body');
+    if (tab === 'assigned') {
+      body.innerHTML = '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr>' +
+        '<th>' + (en ? 'Customer' : 'العميل') + '</th><th>' + (en ? 'Employee' : 'الموظف') + '</th><th>' + (en ? 'Stage' : 'المرحلة') + '</th><th>' + (en ? 'First Resp / Close' : 'أول رد / إغلاق') + '</th><th>' + (en ? 'Last Result' : 'آخر نتيجة') + '</th><th>' + (en ? 'Timeline' : 'السجل') + '</th></tr></thead><tbody>' +
+        customers.map(function (c) {
+          var emp = D.getEmployee(c.employee_id);
+          return '<tr><td><strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.id + ' • ' + (en ? c.source_en : c.source_ar)) + '</div></td>' +
+            '<td>' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : '--') + '</td>' +
+            '<td>' + SH.statusPill(c.stage, en) + '</td>' +
+            '<td class="adm-acc-num">' + (c.first_response_min != null ? AW.formatNumber(c.first_response_min) + (en ? 'm' : 'د') : '--') + ' / ' + (c.time_to_close_hours != null ? AW.formatNumber(c.time_to_close_hours) + (en ? 'h' : 'س') : '--') + '</td>' +
+            '<td>' + AW.esc(en ? c.last_result_en : c.last_result_ar) + '</td>' +
+            '<td><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-view-tl="' + c.id + '">' + (en ? 'View Timeline' : 'عرض السجل') + '</button></td></tr>';
+        }).join('') + '</tbody></table></div>';
+    } else if (tab === 'followups') {
+      body.innerHTML = '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr>' +
+        '<th>' + (en ? 'Follow-up' : 'المتابعة') + '</th><th>' + (en ? 'Customer' : 'العميل') + '</th><th>' + (en ? 'Employee' : 'الموظف') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Delay' : 'التأخير') + '</th><th>' + (en ? 'Action' : 'إجراء') + '</th></tr></thead><tbody>' +
+        followups.map(function (f) {
+          var cu = D.getCustomer(f.customer_id);
+          var emp = D.getEmployee(f.employee_id);
+          return '<tr><td><strong>' + AW.esc(en ? f.type_en : f.type_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(AW.formatDateTime(f.scheduled_at)) + '</div></td>' +
+            '<td>' + AW.esc(cu ? (en ? cu.name_en : cu.name_ar) : f.customer_id) + '</td>' +
+            '<td>' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : f.employee_id) + '</td>' +
+            '<td>' + SH.statusPill(f.status, en) + '</td>' +
+            '<td class="adm-acc-num">' + (f.delay_hours ? AW.formatNumber(f.delay_hours) + (en ? 'h' : ' ساعة') : '--') + '</td>' +
+            '<td>' + (f.status !== 'completed' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-complete-fu="' + f.id + '">' + (en ? 'Complete' : 'إتمام المتابعة') + '</button>' : '--') + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    } else if (tab === 'alerts12h') {
+      body.innerHTML = alerts12h.length ? ('<div class="adm-acc-feed-list" style="max-height:none;">' + alerts12h.map(function (a) {
+        var emp = D.getEmployee(a.customer.employee_id);
+        return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill('overdue', en) + '<span>' + AW.formatNumber(a.elapsed_hours) + (en ? 'h without actual contact (Rule: 12h)' : ' ساعة بلا تواصل فعلي (القاعدة: ١٢ ساعة)') + '</span></div>' +
+          '<strong>' + AW.esc(en ? a.customer.name_en : a.customer.name_ar) + '</strong>' +
+          '<p class="sls-card-desc">' + (en ? 'Employee: ' : 'الموظف المسؤول: ') + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : '--') + ' • ' + AW.esc(en ? a.customer.last_result_en : a.customer.last_result_ar) + '</p>' +
+          '<div class="adm-acc-row-actions"><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-view-tl="' + a.customer.id + '">' + (en ? 'Inspect & Reassign' : 'فحص وإعادة إسناد') + '</button></div></div>';
+      }).join('') + '</div>') : '<p class="sls-card-desc">' + (en ? 'No customers exceed the 12-hour no-contact threshold.' : 'لا يوجد عملاء تجاوزوا ١٢ ساعة بدون تواصل فعلي.') + '</p>';
+    } else {
+      body.innerHTML = '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr>' +
+        '<th>' + (en ? 'Call' : 'المكالمة') + '</th><th>' + (en ? 'Customer' : 'العميل') + '</th><th>' + (en ? 'Employee' : 'الموظف') + '</th><th>' + (en ? 'Status / Duration' : 'الحالة / المدة') + '</th><th>' + (en ? 'Outcome' : 'النتيجة') + '</th><th>' + (en ? 'Recording' : 'التسجيل') + '</th></tr></thead><tbody>' +
+        calls.map(function (cl) {
+          var cu = D.getCustomer(cl.customer_id);
+          var emp = D.getEmployee(cl.employee_id);
+          return '<tr><td>' + AW.esc(cl.id) + ' (' + (cl.direction === 'inbound' ? (en ? 'In' : 'واردة') : (en ? 'Out' : 'صادرة')) + ')</td>' +
+            '<td>' + AW.esc(cu ? (en ? cu.name_en : cu.name_ar) : cl.customer_id) + '</td>' +
+            '<td>' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : cl.employee_id) + '</td>' +
+            '<td>' + SH.statusPill(cl.status, en) + ' • ' + AW.formatNumber(cl.duration_sec) + (en ? 's' : 'ث') + '</td>' +
+            '<td>' + AW.esc(en ? cl.outcome_en : cl.outcome_ar) + '</td>' +
+            '<td><span class="status-pill status-pill-slate">' + (en ? 'Simulated / Unavailable' : 'محاكاة / غير متصل') + '</span></td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+
+    document.getElementById('cust-emp-filter').addEventListener('change', function (ev) { localState.custEmp = ev.target.value; renderCustomersPage(root); });
+    root.querySelectorAll('[data-cust-tab]').forEach(function (b) {
+      b.addEventListener('click', function () { localState.custTab = b.getAttribute('data-cust-tab'); renderCustomersPage(root); });
+    });
+    root.querySelectorAll('[data-view-tl]').forEach(function (b) {
+      b.addEventListener('click', function () { localState.timelineCustId = b.getAttribute('data-view-tl'); renderCustomersPage(root); });
+    });
+    root.querySelectorAll('[data-complete-fu]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        D.updateFollowupStatus(b.getAttribute('data-complete-fu'), 'completed', en ? 'Completed by Admin review' : 'تمت المتابعة وإثباتها إدارياً');
+        AW.showToast(en ? 'Follow-up marked completed.' : 'تم إتمام المتابعة وتحديث آخر تواصل.');
+        renderCustomersPage(root);
+      });
+    });
+    var ras = document.getElementById('cust-reassign-sel');
+    if (ras && selectedCust) {
+      ras.addEventListener('change', function () {
+        if (!ras.value) return;
+        D.reassignCustomer(selectedCust.id, ras.value, en ? 'Admin reassignment from Customers workspace' : 'إعادة إسناد إدارية مع حفظ سجل الموظف السابق');
+        AW.showToast(en ? 'Customer reassigned; prior employee history preserved.' : 'تمت إعادة الإسناد مع حفظ مساهمة الموظف السابق.');
+        renderCustomersPage(root);
+      });
+    }
+  }
+
+  /* -------------------- 9. 6-STEP CREATE SALES EMPLOYEE ONBOARDING WIZARD -------------------- */
+  function renderOnboardingPage(root) {
+    var en = AW.isEn();
+    var step = localState.wizStep || 1;
+    var wiz = localState.wizData || { name: '', phone: '', address: '', title: 'أخصائي مبيعات', grade: 'G2', teamId: 'TEAM-DIGITAL', shift: '09:00 – 17:00', username: '', target: 400000, permTemplate: 'standard', docsReady: true, trainingReady: true };
+    localState.wizData = wiz;
+    var teams = D.getTeams();
+
+    var stepLabels = [
+      { n: 1, ar: '١. البيانات الشخصية', en: '1. Personal Info' },
+      { n: 2, ar: '٢. التوظيف والفريق', en: '2. Employment & Team' },
+      { n: 3, ar: '٣. إعداد الحساب', en: '3. Account Setup' },
+      { n: 4, ar: '٤. الصلاحيات', en: '4. Permissions' },
+      { n: 5, ar: '٥. الأهداف والمهام', en: '5. Targets & Assignments' },
+      { n: 6, ar: '٦. المراجعة والتفعيل', en: '6. Review & Activate' }
+    ];
+
+    var stepBody = '';
+    if (step === 1) {
+      stepBody = '<div class="adm-acc-form-grid">' +
+        '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-name">' + (en ? 'Full Name *' : 'الاسم الكامل *') + '</label><input id="wiz-name" type="text" class="adm-nl-input" value="' + AW.esc(wiz.name) + '" placeholder="' + (en ? 'e.g. Tarek Hassan' : 'مثال: طارق حسن') + '"></div>' +
+        '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-phone">' + (en ? 'Phone Number *' : 'رقم الهاتف *') + '</label><input id="wiz-phone" type="text" class="adm-nl-input" value="' + AW.esc(wiz.phone) + '" placeholder="010..."></div>' +
+        '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-addr">' + (en ? 'Address' : 'العنوان') + '</label><input id="wiz-addr" type="text" class="adm-nl-input" value="' + AW.esc(wiz.address) + '"></div>' +
+      '</div>';
+    } else if (step === 2) {
+      stepBody = '<div class="adm-acc-form-grid">' +
+        '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-title">' + (en ? 'Job Title' : 'المسمى الوظيفي') + '</label><input id="wiz-title" type="text" class="adm-nl-input" value="' + AW.esc(wiz.title) + '"></div>' +
+        '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-team">' + (en ? 'Assigned Team (1 team max)' : 'الفريق (فريق واحد للموظف)') + '</label><select id="wiz-team" class="acc-filter-select">' + teams.map(function (t) { return '<option value="' + t.id + '"' + (wiz.teamId === t.id ? ' selected' : '') + '>' + AW.esc(en ? t.name_en : t.name_ar) + '</option>'; }).join('') + '</select></div>' +
+        '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-shift">' + (en ? 'Shift Schedule' : 'جدول الوردية') + '</label><input id="wiz-shift" type="text" class="adm-nl-input" value="' + AW.esc(wiz.shift) + '"></div>' +
+      '</div>';
+    } else if (step === 3) {
+      stepBody = '<div class="adm-acc-form-grid">' +
+        '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-user">' + (en ? 'Independent Username *' : 'اسم المستخدم المستقل *') + '</label><input id="wiz-user" type="text" class="adm-nl-input" value="' + AW.esc(wiz.username) + '" placeholder="sls_username"></div>' +
+        '<div class="adm-acc-form-row"><label class="adm-acc-label">' + (en ? 'Password Policy' : 'سياسة كلمة المرور') + '</label><p class="sls-card-desc">' + (en ? 'Force password reset on first login (no plaintext password stored in browser).' : 'إلزام بتغيير كلمة المرور عند أول دخول (لا تُخزن كلمات مرور نصية في المتصفح).') + '</p></div>' +
+      '</div>';
+    } else if (step === 4) {
+      stepBody = '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-perm">' + (en ? 'Permission Template' : 'قالب الصلاحيات') + '</label><select id="wiz-perm" class="acc-filter-select" style="max-width:360px;">' +
+        '<option value="standard"' + (wiz.permTemplate === 'standard' ? ' selected' : '') + '>' + (en ? 'Standard Sales Advisor' : 'مستشار مبيعات قياسي') + '</option>' +
+        '<option value="lead"' + (wiz.permTemplate === 'lead' ? ' selected' : '') + '>' + (en ? 'Team Lead (Reports & Reassign)' : 'قائد فريق (تقارير وإعادة إسناد)') + '</option>' +
+      '</select></div>';
+    } else if (step === 5) {
+      stepBody = '<div class="adm-acc-form-grid">' +
+        '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-target">' + (en ? 'Initial Monthly Target (EGP)' : 'الهدف الشهري المبدئي (ج.م)') + '</label><input id="wiz-target" type="number" class="adm-nl-input" value="' + AW.esc(wiz.target) + '" step="10000"></div>' +
+        '<div class="adm-acc-form-row"><label class="adm-acc-label">' + (en ? 'Documents & Training' : 'المستندات والتأهيل') + '</label><label class="adm-sls-perm-row"><input id="wiz-docs" type="checkbox"' + (wiz.docsReady ? ' checked' : '') + '><span>' + (en ? 'Onboarding documents & training verified' : 'تم التحقق من مسوغات التعيين والتدريب المبدئي') + '</span></label></div>' +
+      '</div>';
+    } else {
+      var tm = D.getTeam(wiz.teamId);
+      stepBody = '<div class="adm-det-kv-grid">' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Employee Name' : 'اسم الموظف') + '</span><strong>' + AW.esc(wiz.name || '--') + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Independent Username' : 'اسم المستخدم المستقل') + '</span><strong>' + AW.esc(wiz.username || '--') + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Team' : 'الفريق') + '</span><strong>' + AW.esc(tm ? (en ? tm.name_en : tm.name_ar) : '--') + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Monthly Target' : 'الهدف الشهري') + '</span><strong>' + AW.formatNumber(wiz.target) + '</strong></div>' +
+      '</div>';
+    }
+
+    root.innerHTML =
+      headerCard(
+        'إضافة موظف مبيعات — معالج التأهيل والتفعيل',
+        'Create Sales Employee — Onboarding Wizard',
+        'إنشاء حساب موظف مبيعات مستقل وتعيين الفريق والصلاحيات والأهداف عبر ٦ خطوات منظمة.',
+        'Create an independent Sales employee account, team, permissions, and targets in 6 structured steps.'
+      ) +
+      '<section class="sls-card">' +
+        '<div class="adm-sls-wizard-steps">' +
+          stepLabels.map(function (s) {
+            var cls = s.n === step ? ' is-active' : (s.n < step ? ' is-done' : '');
+            return '<button type="button" class="adm-sls-wiz-step' + cls + '" data-wiz-jump="' + s.n + '">' + AW.esc(en ? s.en : s.ar) + '</button>';
+          }).join('') +
+        '</div>' +
+        stepBody +
+        '<div class="adm-acc-row-actions" style="margin-top:1.15rem;justify-content:space-between;">' +
+          '<button type="button" id="wiz-prev" class="acc-btn acc-btn-secondary"' + (step === 1 ? ' disabled' : '') + '>' + (en ? 'Previous' : 'السابق') + '</button>' +
+          (step < 6
+            ? '<button type="button" id="wiz-next" class="acc-btn acc-btn-primary">' + (en ? 'Next Step' : 'الخطوة التالية') + '</button>'
+            : '<button type="button" id="wiz-activate" class="acc-btn acc-btn-primary">' + (en ? 'Activate Sales Employee' : 'تفعيل موظف المبيعات') + '</button>') +
+        '</div>' +
+      '</section>';
+
+    function syncStepFields() {
+      var g = function (id) { var el = document.getElementById(id); return el ? el.value : null; };
+      if (g('wiz-name') !== null) wiz.name = g('wiz-name');
+      if (g('wiz-phone') !== null) wiz.phone = g('wiz-phone');
+      if (g('wiz-addr') !== null) wiz.address = g('wiz-addr');
+      if (g('wiz-title') !== null) wiz.title = g('wiz-title');
+      if (g('wiz-team') !== null) wiz.teamId = g('wiz-team');
+      if (g('wiz-shift') !== null) wiz.shift = g('wiz-shift');
+      if (g('wiz-user') !== null) wiz.username = g('wiz-user');
+      if (g('wiz-perm') !== null) wiz.permTemplate = g('wiz-perm');
+      if (g('wiz-target') !== null) wiz.target = g('wiz-target');
+      var dc = document.getElementById('wiz-docs');
+      if (dc) wiz.docsReady = dc.checked;
+    }
+
+    root.querySelectorAll('[data-wiz-jump]').forEach(function (b) {
+      b.addEventListener('click', function () { syncStepFields(); localState.wizStep = Number(b.getAttribute('data-wiz-jump')); renderOnboardingPage(root); });
+    });
+    var prevBtn = document.getElementById('wiz-prev');
+    if (prevBtn) prevBtn.addEventListener('click', function () { syncStepFields(); localState.wizStep = Math.max(1, step - 1); renderOnboardingPage(root); });
+    var nextBtn = document.getElementById('wiz-next');
+    if (nextBtn) nextBtn.addEventListener('click', function () {
+      syncStepFields();
+      if (step === 1 && !wiz.name.trim()) { AW.showToast(en ? 'Please enter employee name.' : 'يرجى إدخال اسم الموظف.'); return; }
+      if (step === 3 && !wiz.username.trim()) { AW.showToast(en ? 'Please enter username.' : 'يرجى إدخال اسم المستخدم.'); return; }
+      localState.wizStep = Math.min(6, step + 1);
+      renderOnboardingPage(root);
+    });
+    var actBtn = document.getElementById('wiz-activate');
+    if (actBtn) actBtn.addEventListener('click', function () {
+      if (!wiz.name.trim()) { AW.showToast(en ? 'Employee name is required.' : 'اسم الموظف مطلوب قبل التفعيل.'); return; }
+      var created = D.createEmployee({ name: wiz.name, phone: wiz.phone, title: wiz.title, teamId: wiz.teamId, username: wiz.username || ('sls_' + Date.now()), target: wiz.target });
+      AW.showToast(en ? 'Sales employee activated.' : 'تم تفعيل حساب موظف المبيعات بنجاح.');
+      window.location.href = 'admin-sales-employee-360.html?id=' + encodeURIComponent(created.id);
+    });
+  }
+
+  function render() {
+    var root = document.getElementById('sls-page-root');
+    if (!root) return;
+    SH.renderSubnav(route);
+    if (route === 'admin-sales-command.html') renderCommandCenter(root);
+    else if (route === 'admin-sales-customers.html') renderCustomersPage(root);
+    else if (route === 'admin-sales-onboarding.html') renderOnboardingPage(root);
+    else if (route === 'admin-sales-employees.html') renderEmployeesPage(root);
+    else if (route === 'admin-sales-employee-360.html') renderEmployee360(root);
+    else if (route === 'admin-sales-analytics.html') renderAnalyticsPage(root);
+    else if (route === 'admin-sales-compensation.html') renderCompensationPage(root);
+    else if (route === 'admin-sales-workflows.html') renderWorkflowsPage(root);
+    else renderGovernancePage(root);
+  }
+
+  AW.init().then(function () {
+    render();
+    AW.onRefresh(render);
+  }).catch(function () {});
+})();

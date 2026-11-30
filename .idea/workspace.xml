@@ -18,12 +18,15 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="fd8f9b33-7aa4-4f06-9942-6e87d97507ba" name="Changes" comment="">
-      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/auth.js" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/auth.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/locales/ar.json" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/locales/ar.json" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/locales/en.json" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/locales/en.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-accounts-dashboard.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-accounts-dashboard.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-accounts-details.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-accounts-details.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-ai-assistant.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-ai-assistant.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-control-center.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-control-center.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-pages.css" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-pages.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-record-details.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-record-details.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-system-health.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-system-health.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-workspace.js" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-workspace.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Miqat UI-UX/styles.css" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/styles.css" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/db.js" beforeDir="false" afterPath="$PROJECT_DIR$/server/db.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/server.js" beforeDir="false" afterPath="$PROJECT_DIR$/server/server.js" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -82,6 +85,7 @@
       <workItem from="1795862489049" duration="65000" />
       <workItem from="1795862611985" duration="1164000" />
       <workItem from="1795892207703" duration="22000" />
+      <workItem from="1796053569132" duration="121000" />
     </task>
     <servers />
   </component>

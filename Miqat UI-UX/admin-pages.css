@@ -2637,3 +2637,285 @@ html:has(.adm-cc-page) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.45rem;
 }
+
+
+/* ==================== PAGE 3: ADMIN SALES MANAGEMENT WORKSPACE ==================== */
+.adm-sls-page .adm-sls-section {
+  min-width: 0;
+}
+
+.adm-sls-page .adm-sls-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.adm-sls-page .adm-sls-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  min-width: 0;
+}
+
+.adm-sls-page .adm-sls-3col {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  min-width: 0;
+}
+
+.adm-sls-page .adm-sls-status-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.adm-sls-page .adm-sls-status-box {
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-md, 12px);
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  cursor: pointer;
+  text-align: start;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.adm-sls-page .adm-sls-status-box:hover,
+.adm-sls-page .adm-sls-status-box.is-active {
+  border-color: var(--color-accent);
+  transform: translateY(-1px);
+}
+
+.adm-sls-page .adm-sls-status-box span {
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+}
+
+.adm-sls-page .adm-sls-status-box strong {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="dark"] .adm-sls-page .adm-sls-status-box strong {
+  color: var(--color-text);
+}
+
+.adm-sls-page .adm-sls-emp360-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.adm-sls-page .adm-sls-emp360-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.75rem;
+  border-radius: var(--radius-lg, 14px);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  position: sticky;
+  top: 0.75rem;
+}
+
+.adm-sls-page .adm-sls-emp360-nav button {
+  text-align: start;
+  padding: 0.52rem 0.75rem;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.adm-sls-page .adm-sls-emp360-nav button:hover {
+  background-color: var(--color-surface-secondary);
+  color: var(--color-text);
+}
+
+.adm-sls-page .adm-sls-emp360-nav button.is-active {
+  background-color: var(--color-primary);
+  color: var(--color-surface);
+}
+
+.adm-sls-page .adm-sls-perm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-md, 10px);
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
+}
+
+.adm-sls-page .adm-sls-perm-row label {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.adm-sls-page .adm-sls-perm-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.adm-sls-page .adm-sls-widget-hidden {
+  display: none !important;
+}
+
+
+/* ==================== PAGE 3: SPACING, ALIGNMENT & HYBRID SECTIONS FIX ==================== */
+.adm-sls-page #sls-page-root {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.adm-sls-page .sls-card {
+  margin-bottom: 0;
+  padding: 1.25rem 1.35rem;
+}
+
+.adm-sls-page .acc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  min-height: 38px;
+  padding: 0.45rem 0.9rem;
+  line-height: 1.2;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.adm-sls-page .acc-btn-sm {
+  min-height: 34px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.82rem;
+}
+
+.adm-sls-page .adm-acc-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.adm-sls-page .adm-sls-kpi-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.adm-sls-page .adm-sls-kpi-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.adm-sls-page .adm-sls-kpi-group-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--color-primary);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+[data-theme="dark"] .adm-sls-page .adm-sls-kpi-group-title {
+  color: var(--color-accent-text);
+}
+
+.adm-sls-page .adm-sls-funnel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.adm-sls-page .adm-sls-funnel-step {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-md, 10px);
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
+}
+
+.adm-sls-page .adm-sls-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  border-inline-start: 2px solid var(--color-accent);
+  padding-inline-start: 1rem;
+  margin-inline-start: 0.4rem;
+}
+
+.adm-sls-page .adm-sls-tl-item {
+  position: relative;
+  padding: 0.75rem 0.95rem;
+  border-radius: var(--radius-md, 10px);
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.adm-sls-page .adm-sls-wizard-steps {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin-bottom: 1.15rem;
+}
+
+.adm-sls-page .adm-sls-wiz-step {
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-surface-secondary);
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.adm-sls-page .adm-sls-wiz-step.is-active {
+  background-color: var(--color-primary);
+  color: var(--color-surface);
+  border-color: var(--color-primary);
+}
+
+.adm-sls-page .adm-sls-wiz-step.is-done {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+
+.adm-sls-page .adm-acc-form-row .adm-nl-input,
+.adm-acc-page .adm-acc-form-row .adm-nl-input {
+  flex: 0 0 auto;
+  height: 40px;
+}
+
+.adm-sls-page .acc-filter-select,
+.adm-acc-page .acc-filter-select {
+  padding-inline-end: 2.25rem;
+}

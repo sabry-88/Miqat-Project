@@ -1,0 +1,345 @@
+/* ==========================================================================
+   Miqat Admin Workspace — Page 5: Roles, Security, Audit, Requests, Reports & Import
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var route = document.body.getAttribute('data-usr-route') || '';
+
+  function renderHeader(titleAr, titleEn, subAr, subEn, actionsHtml) {
+    var AW = window.AdminWorkspace, en = AW.isEn();
+    return '<div class="sls-card adm-usr-header">' +
+      '<div><h1 class="acc-page-title">' + AW.esc(en ? titleEn : titleAr) + '</h1>' +
+      '<p class="acc-page-subtitle">' + AW.esc(en ? subEn : subAr) + '</p></div>' +
+      '<div class="adm-usr-header-actions">' + (actionsHtml || '') + '</div>' +
+    '</div>';
+  }
+
+  /* --------------------------------------------------------------------------
+     PHASE 6: ROLES & PERMISSIONS CENTER
+     -------------------------------------------------------------------------- */
+  function renderRoles() {
+    var root = document.getElementById('usr-page-root');
+    var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
+    var en = AW.isEn(), st = D.getState();
+
+    if (!SH.isSuperAdmin()) {
+      root.innerHTML =
+        '<section class="sls-card">' +
+          '<h1 class="acc-page-title">' + AW.esc(en ? 'Roles & Permissions — Restricted Access' : 'مركز الأدوار والصلاحيات — وصول مقيد') + '</h1>' +
+          '<p class="acc-page-subtitle">' + AW.esc(en ? 'Detailed role and permission configuration is restricted exclusively to Super Admin.' : 'إعدادات الأدوار والصلاحيات التفصيلية مقصورة حصرياً على المشرف العام للنظام.') + '</p>' +
+          '<a href="admin-users-dashboard.html" class="acc-btn acc-btn-primary acc-btn-sm" style="margin-top:0.75rem;">' + AW.esc(en ? 'Back to All Users' : 'العودة إلى جميع المستخدمين') + '</a>' +
+        '</section>';
+      return;
+    }
+
+    var scopeAr = { global: 'شامل للنظام', organization: 'على مستوى المؤسسة', team: 'على مستوى الفريق', assigned_customers: 'العملاء المعينون', financial_desk: 'مكتب الحسابات', read_all: 'قراءة وتدقيق', company: 'على مستوى الشركة', branch: 'على مستوى الفرع', self: 'ذاتي', none: 'بدون صلاحيات' };
+    var modAr = { all: 'كافة الوحدات', users: 'المستخدمون', companies: 'الشركات', reports: 'التقارير', approvals: 'الاعتمادات', sales: 'المبيعات', customers: 'العملاء', accounts: 'الحسابات', settlements: 'التسويات', audit: 'التدقيق', security_read: 'مراقبة الأمن', company_portal: 'بوابة الشركة', programs: 'البرامج', bookings: 'الحجوزات', customer_portal: 'بوابة العميل' };
+
+    root.innerHTML =
+      renderHeader('مركز الأدوار والصلاحيات وفصل المهام', 'Roles, Permissions & Segregation of Duties',
+        'معاينة أثر الصلاحيات قبل التنفيذ، حماية موافقة المشرف العام للتغييرات الحساسة، وكشف تعارض الواجبات.',
+        'Permission impact preview, Super Admin approval gate for sensitive changes, and SoD conflict detection.',
+        '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="rol-change-btn">' + AW.esc(en ? 'Test Permission Change' : 'تعديل صلاحية / معاينة الأثر') + '</button>') +
+      '<section class="sls-card" style="margin-bottom:1rem;">' +
+        '<h2 class="sls-card-title" style="margin-bottom:0.75rem;">' + AW.esc(en ? 'Segregation of Duties (SoD) Conflict Rules' : 'قواعد كشف تعارض الواجبات وفصل المهام') + '</h2>' +
+        '<div class="adm-usr-2col">' +
+          st.sodConflicts.map(function (c) {
+            return '<div class="adm-usr-feed-item">' +
+              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? (c.role_a + ' ↔ ' + c.role_b) : 'تعارض صلاحيات مزدوجة') + '</strong>' + SH.statusPill(c.severity, en) + '</div>' +
+              '<p class="sls-card-desc" style="margin:0.4rem 0 0;">' + AW.esc(en ? c.desc_en : c.desc_ar) + '</p>' +
+            '</div>';
+          }).join('') +
+        '</div>' +
+      '</section>' +
+      '<section class="sls-card">' +
+        '<h2 class="sls-card-title" style="margin-bottom:0.75rem;">' + AW.esc(en ? 'Roles & 7-Dimension Scope Matrix' : 'الأدوار ومصفوفة النطاقات السبعة') + '</h2>' +
+        '<div class="adm-usr-3col">' +
+          st.roles.map(function (r) {
+            var count = st.accounts.filter(function (a) { return a.role_id === r.id; }).length;
+            var modsTxt = r.modules.length ? r.modules.map(function (m) { return en ? m : (modAr[m] || m); }).join('، ') : (en ? 'none' : 'لا يوجد');
+            return '<div class="adm-usr-cat-card">' +
+              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? r.name_en : r.name_ar) + '</strong><span class="status-pill ' + (r.sensitive ? 'status-pill-amber' : 'status-pill-navy') + '">' + AW.formatNumber(count) + '</span></div>' +
+              '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? ('Scope: ' + r.scope + ' • Modules: ' + modsTxt) : ('النطاق: ' + (scopeAr[r.scope] || r.scope) + ' • الوحدات: ' + modsTxt)) + '</div>' +
+              '<div style="font-size:0.75rem;">' + (r.sensitive ? AW.esc(en ? 'Requires Super Admin approval' : 'يتطلب موافقة المشرف العام') : AW.esc(en ? 'Standard workflow' : 'اعتماد تشغيلي قياسي')) + '</div>' +
+            '</div>';
+          }).join('') +
+        '</div>' +
+      '</section>';
+
+    var btn = document.getElementById('rol-change-btn');
+    if (btn) btn.addEventListener('click', function () {
+      SH.openModal(en ? 'Permission Change & Impact Preview' : 'تعديل الصلاحية ومعاينة الأثر',
+        '<div style="display:grid;gap:0.75rem;">' +
+          '<div><label class="adm-usr-kpi-label">' + AW.esc(en ? 'Target Account' : 'الحساب المستهدف') + '</label>' +
+            '<select id="pc-acc" class="adm-usr-select" style="width:100%;margin-top:0.25rem;">' +
+              st.accounts.map(function (a) { return '<option value="' + a.id + '">' + AW.esc(a.id + ' (' + a.role_id + ')') + '</option>'; }).join('') +
+            '</select></div>' +
+          '<div><label class="adm-usr-kpi-label">' + AW.esc(en ? 'Proposed Role' : 'الدور المقترح') + '</label>' +
+            '<select id="pc-role" class="adm-usr-select" style="width:100%;margin-top:0.25rem;">' +
+              st.roles.map(function (r) { return '<option value="' + r.id + '">' + AW.esc((en ? r.name_en : r.name_ar) + (r.sensitive ? ' [Sensitive]' : '')) + '</option>'; }).join('') +
+            '</select></div>' +
+          '<div class="adm-usr-feed-item" id="pc-impact"></div>' +
+          '<label class="adm-usr-check-label"><input type="checkbox" id="pc-sa" class="adm-usr-check"><span>' + AW.esc(en ? 'Acting as Super Admin (Direct Approval)' : 'التنفيذ بصلاحية Super Admin (اعتماد مباشر)') + '</span></label>' +
+          '<textarea id="pc-rsn" class="adm-usr-textarea" placeholder="' + AW.esc(en ? 'Permission change justification...' : 'مبرر تعديل الصلاحية...') + '"></textarea>' +
+        '</div>',
+        '<button type="button" class="acc-btn acc-btn-secondary" id="pc-x">' + AW.esc(en ? 'Cancel' : 'إلغاء') + '</button>' +
+        '<button type="button" class="acc-btn acc-btn-primary" id="pc-go">' + AW.esc(en ? 'Submit Change' : 'تقديم التعديل') + '</button>',
+        function (dlg) {
+          function updImpact() {
+            var rId = dlg.querySelector('#pc-role').value;
+            var r = D.getRole(st, rId);
+            dlg.querySelector('#pc-impact').innerHTML = '<strong>' + AW.esc(en ? 'Impact Preview:' : 'معاينة الأثر:') + '</strong> ' +
+              AW.esc(r ? ((en ? 'Modules: ' : 'الوحدات: ') + (r.modules.join(', ') || 'none') + (r.sensitive ? (en ? ' — Sensitive: Super Admin approval required if not Super Admin.' : ' — صلاحية حساسة: تتطلب موافقة Super Admin.') : '')) : '');
+          }
+          updImpact();
+          dlg.querySelector('#pc-role').addEventListener('change', updImpact);
+          dlg.querySelector('#pc-x').addEventListener('click', SH.closeModal);
+          dlg.querySelector('#pc-go').addEventListener('click', function () {
+            var res = D.submitPermissionChange(dlg.querySelector('#pc-acc').value, dlg.querySelector('#pc-role').value, dlg.querySelector('#pc-rsn').value.trim(), dlg.querySelector('#pc-sa').checked);
+            SH.closeModal();
+            AW.showToast(res.queuedForSuperAdmin ? (en ? 'Queued for Super Admin approval.' : 'تم رفع الطلب لاعتماد Super Admin.') : (en ? 'Permission updated.' : 'تم تحديث الصلاحية.'));
+            renderRoles();
+          });
+        }
+      );
+    });
+  }
+
+  /* --------------------------------------------------------------------------
+     PHASE 7: SECURITY, SESSIONS, ACCESS REVIEWS, BREAK-GLASS & AUDIT
+     -------------------------------------------------------------------------- */
+  function renderSecurity() {
+    var root = document.getElementById('usr-page-root');
+    var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
+    var en = AW.isEn(), st = D.getState();
+
+    root.innerHTML =
+      renderHeader('مركز الأمن والجلسات والوصول الطارئ', 'Security, Sessions & Emergency Access Center',
+        'مراقبة الجلسات والأجهزة ومراجعات الصلاحيات الدورية، مع تنبيه واضح بأن بيانات التحقق الثنائي والأمن محاكاة توضيحية.',
+        'Sessions, trusted devices, access review campaigns, and Break-Glass workflow (Simulated prototype data).',
+        '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="sec-bg-btn">' + AW.esc(en ? 'Break-Glass Emergency Access' : 'تفعيل الوصول الطارئ') + '</button>') +
+      '<section class="sls-card" style="margin-bottom:0.9rem;">' +
+        '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Active & Suspicious Sessions (Simulated)' : 'الجلسات النشطة والمشبوهة (محاكاة)') + '</h2>' +
+        '<div class="adm-usr-3col">' +
+          st.sessions.map(function (s) {
+            return '<div class="adm-usr-dir-card">' +
+              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(s.account_id) + '</strong>' + SH.statusPill(s.status, en) + '</div>' +
+              '<div style="font-size:0.78rem;">' + AW.esc(s.device) + '</div>' +
+              '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(s.ip + ' • ' + (en ? s.location_en : s.location_ar)) + '</div>' +
+              (s.status !== 'revoked' ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-rev-ses="' + s.id + '">' + AW.esc(en ? 'Revoke Session' : 'إنهاء الجلسة') + '</button>' : '') +
+            '</div>';
+          }).join('') +
+        '</div>' +
+      '</section>' +
+      '<div class="adm-usr-2col">' +
+        '<section class="sls-card">' +
+          '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Access Review Campaigns' : 'حملات مراجعة الصلاحيات') + '</h2>' +
+          st.accessReviews.map(function (rv) {
+            return '<div class="adm-usr-feed-item" style="margin-bottom:0.55rem;">' +
+              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? rv.title_en : rv.title_ar) + '</strong>' + SH.statusPill(rv.status, en) + '</div>' +
+              '<div style="font-size:0.76rem;color:var(--color-text-muted);margin-top:0.25rem;">' + AW.esc((en ? rv.owner_en : rv.owner_ar) + ' • Due: ' + rv.due_date + ' • ' + rv.progress + '%') + '</div>' +
+            '</div>';
+          }).join('') +
+        '</section>' +
+        '<section class="sls-card">' +
+          '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Break-Glass & Security Incidents' : 'سجل الوصول الطارئ والحوادث الأمنية') + '</h2>' +
+          st.breakGlassLogs.map(function (bg) {
+            return '<div class="adm-usr-feed-item" style="margin-bottom:0.55rem;">' +
+              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(bg.id + ' • ' + bg.target_id) + '</strong>' + SH.statusPill(bg.status, en) + '</div>' +
+              '<div style="font-size:0.78rem;margin-top:0.25rem;">' + AW.esc(en ? bg.reason_en : bg.reason_ar) + '</div>' +
+            '</div>';
+          }).join('') +
+        '</section>' +
+      '</div>';
+
+    root.querySelectorAll('[data-rev-ses]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        D.revokeSession(b.getAttribute('data-rev-ses'));
+        AW.showToast(en ? 'Session revoked.' : 'تم إنهاء الجلسة.');
+        renderSecurity();
+      });
+    });
+
+    var bgBtn = document.getElementById('sec-bg-btn');
+    if (bgBtn) bgBtn.addEventListener('click', function () {
+      SH.openModal(en ? 'Break-Glass Emergency Access' : 'تفعيل الوصول الطارئ المحدود (Break-Glass)',
+        '<div style="display:grid;gap:0.75rem;">' +
+          '<p class="sls-card-desc">' + AW.esc(en ? 'Temporary scoped access with mandatory reason and post-use audit review.' : 'صلاحية طارئة مؤقتة بمبرر إلزامي ومراجعة إلزامية بعد الانتهاء.') + '</p>' +
+          '<select id="bg-tgt" class="adm-usr-select">' + st.accounts.map(function (a) { return '<option value="' + a.id + '">' + a.id + '</option>'; }).join('') + '</select>' +
+          '<select id="bg-dur" class="adm-usr-select"><option value="15">' + AW.esc(en ? '15 min' : '١٥ دقيقة') + '</option><option value="30" selected>' + AW.esc(en ? '30 min' : '٣٠ دقيقة') + '</option><option value="60">' + AW.esc(en ? '60 min' : '٦٠ دقيقة') + '</option></select>' +
+          '<textarea id="bg-rsn" class="adm-usr-textarea" placeholder="' + AW.esc(en ? 'Mandatory emergency justification...' : 'مبرر الطوارئ الإلزامي...') + '"></textarea>' +
+        '</div>',
+        '<button type="button" class="acc-btn acc-btn-secondary" id="bg-x">' + AW.esc(en ? 'Cancel' : 'إلغاء') + '</button>' +
+        '<button type="button" class="acc-btn acc-btn-primary" id="bg-go">' + AW.esc(en ? 'Log & Activate' : 'تسجيل وتفعيل') + '</button>',
+        function (dlg) {
+          dlg.querySelector('#bg-x').addEventListener('click', SH.closeModal);
+          dlg.querySelector('#bg-go').addEventListener('click', function () {
+            var rsn = dlg.querySelector('#bg-rsn').value.trim();
+            if (!rsn) { AW.showToast(en ? 'Reason is required.' : 'المبرر إلزامي.'); return; }
+            D.createBreakGlass(dlg.querySelector('#bg-tgt').value, rsn, dlg.querySelector('#bg-dur').value);
+            SH.closeModal();
+            AW.showToast(en ? 'Break-Glass logged.' : 'تم تسجيل الوصول الطارئ.');
+            renderSecurity();
+          });
+        }
+      );
+    });
+  }
+
+  function renderAudit() {
+    var root = document.getElementById('usr-page-root');
+    var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
+    var en = AW.isEn(), st = D.getState();
+
+    root.innerHTML =
+      renderHeader('مركز النشاط وسجلات التدقيق', 'Activity & Immutable Audit Center',
+        'سجلات تدقيق محمية ضد التعديل العشوائي توضح الفاعل، الإجراء، الهدف، النتيجة، وحالة الاعتماد.',
+        'Protected audit records showing actor, action, target identity, result, and approval status.',
+        '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="aud-exp">' + AW.esc(en ? 'Export Audit CSV' : 'تصدير سجل التدقيق') + '</button>') +
+      '<section class="sls-card"><div style="display:flex;flex-direction:column;gap:0.55rem;">' +
+        st.auditLogs.map(function (a) {
+          return '<div class="adm-usr-feed-item">' +
+            '<div class="adm-usr-kpi-top"><strong>' + AW.esc(a.id + ' • ' + (en ? a.actor_en : a.actor_ar)) + '</strong>' +
+              '<div class="adm-acc-row-actions"><span class="status-pill status-pill-slate">' + AW.esc(en ? 'Simulated' : 'محاكاة') + '</span><span class="status-pill status-pill-navy">' + AW.esc(en ? a.approval_en : a.approval_ar) + '</span></div></div>' +
+            '<div style="font-size:0.83rem;margin:0.25rem 0;">' + AW.esc(en ? a.action_en : a.action_ar) + '</div>' +
+            '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(a.target + ' • ' + AW.formatDateTime(a.at)) + '</div>' +
+          '</div>';
+        }).join('') +
+      '</div></section>';
+
+    var exp = document.getElementById('aud-exp');
+    if (exp) exp.addEventListener('click', function () {
+      SH.downloadCsv('miqat-users-audit.csv', [['ID', 'Actor', 'Action', 'Target', 'Result', 'Time']].concat(
+        st.auditLogs.map(function (a) { return [a.id, en ? a.actor_en : a.actor_ar, en ? a.action_en : a.action_ar, a.target, a.result, a.at]; })
+      ));
+      AW.showToast(en ? 'Audit CSV exported.' : 'تم تصدير سجل التدقيق.');
+    });
+  }
+
+  /* --------------------------------------------------------------------------
+     PHASE 8: REQUESTS, REPORTS & BULK IMPORT / TASKS
+     -------------------------------------------------------------------------- */
+  function renderRequests() {
+    var root = document.getElementById('usr-page-root');
+    var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
+    var en = AW.isEn(), st = D.getState();
+
+    var typeAr = { account_activation: 'تفعيل حساب', permission_escalation: 'ترقية صلاحية حساسة', delegation_renewal: 'تجديد تفويض' };
+    root.innerHTML =
+      renderHeader('مركز الطلبات والاعتمادات', 'Requests & Approvals Center',
+        'لا يتم تنفيذ الطلبات الحساسة تلقائياً؛ تتطلب موافقة المشرف العام عند تصعيد الصلاحيات.',
+        'Requests requiring approval never auto-execute; privilege escalations enforce Super Admin approval.') +
+      '<section class="sls-card"><div class="adm-usr-2col">' +
+        st.requests.map(function (r) {
+          return '<div class="adm-usr-feed-item">' +
+            '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? (r.id + ' • ' + r.type) : (typeAr[r.type] || r.type)) + '</strong>' + SH.statusPill(r.status, en) + '</div>' +
+            '<div style="font-size:0.83rem;margin:0.3rem 0;">' + AW.esc(en ? r.reason_en : r.reason_ar) + '</div>' +
+            '<div style="font-size:0.75rem;color:var(--color-text-muted);margin-bottom:0.45rem;">' + AW.esc((en ? r.requester_en : r.requester_ar) + ' → ' + r.target_id + (r.requires_super_admin ? (en ? ' • Super Admin Required' : ' • يتطلب موافقة المشرف العام') : '')) + '</div>' +
+            (r.status === 'pending' ? '<div class="adm-acc-row-actions">' +
+              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-req="' + r.id + '" data-dec="approved">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
+              '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-req="' + r.id + '" data-dec="rejected">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' +
+            '</div>' : '') +
+          '</div>';
+        }).join('') +
+      '</div></section>';
+
+    root.querySelectorAll('[data-req]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        D.decideRequest(b.getAttribute('data-req'), b.getAttribute('data-dec'), '', true);
+        AW.showToast(en ? 'Decision saved.' : 'تم حفظ القرار.');
+        renderRequests();
+      });
+    });
+  }
+
+  function renderReports() {
+    var root = document.getElementById('usr-page-root');
+    var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
+    var en = AW.isEn(), st = D.getState();
+
+    root.innerHTML =
+      renderHeader('مركز التقارير والتحليلات ومنشئ التقارير', 'Reports, Analytics & Report Builder',
+        'قوالب عربية وإنجليزية مع تطبيق فحص الصلاحيات وإخفاء البيانات الحساسة قبل التصدير.',
+        'Bilingual report templates with permission checks and data masking before CSV/Print export.') +
+      '<section class="sls-card">' +
+        '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Configurable Report Builder' : 'منشئ التقارير القابل للتخصيص') + '</h2>' +
+        '<div class="adm-usr-3col" style="margin-bottom:0.75rem;">' +
+          '<select id="rep-src" class="adm-usr-select"><option value="accounts">' + AW.esc(en ? 'Users & Accounts' : 'المستخدمون والحسابات') + '</option><option value="audit">' + AW.esc(en ? 'Audit & Security' : 'التدقيق والأمن') + '</option></select>' +
+          '<select id="rep-cat" class="adm-usr-select"><option value="all">' + AW.esc(en ? 'All Categories' : 'كل الفئات') + '</option><option value="company_rep">' + AW.esc(en ? 'Company Reps' : 'ممثلو الشركات') + '</option><option value="admin">' + AW.esc(en ? 'Admins' : 'الإدارة') + '</option></select>' +
+          '<label class="adm-usr-check-label"><input type="checkbox" id="rep-mask" class="adm-usr-check" checked><span>' + AW.esc(en ? 'Mask PII (Email/Phone)' : 'إخفاء البيانات الشخصية الحساسة') + '</span></label>' +
+        '</div>' +
+        '<div class="adm-acc-row-actions">' +
+          '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="rep-csv">' + AW.esc(en ? 'Generate & Export CSV' : 'توليد وتصدير التقرير') + '</button>' +
+          '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="rep-print">' + AW.esc(en ? 'Print / PDF View' : 'نسخة الطباعة') + '</button>' +
+        '</div>' +
+      '</section>';
+
+    document.getElementById('rep-csv').addEventListener('click', function () {
+      var cat = document.getElementById('rep-cat').value;
+      var mask = document.getElementById('rep-mask').checked;
+      var rows = st.accounts.filter(function (a) { return cat === 'all' || a.category === cat; }).map(function (a) {
+        var p = D.getPerson(st, a.person_id) || {};
+        return [a.id, en ? p.name_en : p.name_ar, mask ? '***masked***' : p.email, a.category, a.status];
+      });
+      SH.downloadCsv('miqat-custom-report.csv', [['AccountID', 'Name', 'Email', 'Category', 'Status']].concat(rows));
+      AW.showToast(en ? 'Report exported.' : 'تم تصدير التقرير.');
+    });
+    document.getElementById('rep-print').addEventListener('click', function () { window.print(); });
+  }
+
+  function renderImportTasks() {
+    var root = document.getElementById('usr-page-root');
+    var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
+    var en = AW.isEn(), st = D.getState();
+
+    root.innerHTML =
+      renderHeader('مركز الاستيراد الجماعي ومهام الإدارة', 'Bulk Import & Administration Tasks',
+        'التحقق من البيانات وكشف التكرار والمعاينة قبل التنفيذ، مع منع استيراد السجلات غير الصالحة بصمت.',
+        'Field validation, duplicate detection, preview before execution, and Admin task tracking.') +
+      '<div class="adm-usr-2col">' +
+        '<section class="sls-card">' +
+          '<h2 class="sls-card-title" style="margin-bottom:0.55rem;">' + AW.esc(en ? 'Controlled Bulk Import (Simulated)' : 'الاستيراد الجماعي المتحكم به (محاكاة)') + '</h2>' +
+          '<p class="sls-card-desc">' + AW.esc(en ? 'Run validated sample batch (3 rows: 1 valid, 1 duplicate, 1 invalid rejected).' : 'تشغيل دفعة تجريبية للتحقق (٣ صفوف: ١ صالح، ١ مكرر، ١ غير صالح مرفوض).') + '</p>' +
+          '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="imp-run" style="margin:0.55rem 0;">' + AW.esc(en ? 'Validate & Execute Sample Import' : 'فحص وتنفيذ الاستيراد التجريبي') + '</button>' +
+          st.importHistory.map(function (h) {
+            return '<div class="adm-usr-feed-item" style="margin-top:0.45rem;"><strong>' + AW.esc(h.file_name) + '</strong><div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(en ? ('Total: ' + h.total + ' • Valid: ' + h.valid + ' • Dup: ' + h.duplicates + ' • Err: ' + h.errors) : ('الإجمالي: ' + h.total + ' • صالح: ' + h.valid + ' • مكرر: ' + h.duplicates + ' • مرفوض: ' + h.errors)) + '</div></div>';
+          }).join('') +
+        '</section>' +
+        '<section class="sls-card">' +
+          '<h2 class="sls-card-title" style="margin-bottom:0.55rem;">' + AW.esc(en ? 'User Administration Tasks' : 'مهام إدارة المستخدمين') + '</h2>' +
+          st.tasks.map(function (t) {
+            return '<label class="adm-usr-check-label" style="display:flex;padding:0.45rem;border:1px solid var(--color-border-subtle);border-radius:9px;margin-bottom:0.45rem;">' +
+              '<input type="checkbox" class="adm-usr-check tsk-cb" value="' + t.id + '"' + (t.done ? ' checked' : '') + '>' +
+              '<span style="' + (t.done ? 'text-decoration:line-through;opacity:0.65;' : '') + '">' + AW.esc(en ? t.title_en : t.title_ar) + ' (' + t.due + ')</span>' +
+            '</label>';
+          }).join('') +
+        '</section>' +
+      '</div>';
+
+    document.getElementById('imp-run').addEventListener('click', function () {
+      var res = D.runBulkImport('batch_sample_' + Date.now() + '.csv', [
+        { name_ar: 'حسام الدين علي', email: 'hossam.' + Date.now() + '@miqat.local', phone: '01099887766', category: 'customer' },
+        { name_ar: 'طارق العتيبي', email: 'tariq.cus@example.com', phone: '01033334001', category: 'customer' },
+        { name_ar: '', email: '', phone: '' }
+      ]);
+      AW.showToast(en ? ('Imported ' + res.valid + ', duplicates ' + res.duplicates + ', rejected ' + res.errors) : ('تم استيراد ' + res.valid + '، مكرر ' + res.duplicates + '، مرفوض ' + res.errors));
+      renderImportTasks();
+    });
+
+    root.querySelectorAll('.tsk-cb').forEach(function (cb) {
+      cb.addEventListener('change', function () { D.completeTask(cb.value); renderImportTasks(); });
+    });
+  }
+
+  function dispatch() {
+    if (route === 'admin-users-roles.html') renderRoles();
+    else if (route === 'admin-users-security.html') renderSecurity();
+    else if (route === 'admin-users-audit.html') renderAudit();
+    else if (route === 'admin-users-requests.html') renderRequests();
+    else if (route === 'admin-users-reports.html') renderReports();
+    else if (route === 'admin-users-import-tasks.html') renderImportTasks();
+  }
+
+  window.AdminUsersShell.mountPage(route, dispatch);
+})();

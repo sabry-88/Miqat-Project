@@ -1,0 +1,420 @@
+/* ==========================================================================
+   Miqat Admin Workspace — Page 5: All Users Connected Mock Data & State Engine
+   NOTE: Interconnected simulated prototype data persisted in localStorage.
+   Distinguishes: Person, Login Account, Company Entity, Role Assignment & Relations.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'miqat_adm_usr_state_v1';
+
+  var DEFAULT_DATA = {
+    lastUpdated: '2026-12-01T14:30:00.000Z',
+    persons: [
+      { id: 'PER-001', name_ar: 'عبدالرحمن المنصور', name_en: 'Abdulrahman Al-Mansour', phone: '01000001001', email: 'abdulrahman@miqat.local', city_ar: 'القاهرة', city_en: 'Cairo', lifecycle: 'active', duplicate_flag: false, joined_at: '2024-01-10', notes_ar: 'المالك والمشرف الأعلى للنظام.', notes_en: 'System Owner and Super Admin.' },
+      { id: 'PER-002', name_ar: 'نجلاء السبيعي', name_en: 'Najla Al-Subaie', phone: '01000001002', email: 'najla.exec@miqat.local', city_ar: 'القاهرة', city_en: 'Cairo', lifecycle: 'active', duplicate_flag: false, joined_at: '2024-03-14', notes_ar: 'مدير تنفيذي للحوكمة والاعتمادات.', notes_en: 'Executive Admin for governance and approvals.' },
+      { id: 'PER-003', name_ar: 'أحمد صبري', name_en: 'Ahmed Sabry', phone: '01012345001', email: 'ahmed.sabry@miqat.local', city_ar: 'القاهرة', city_en: 'Cairo', lifecycle: 'active', duplicate_flag: false, joined_at: '2024-06-01', notes_ar: 'قائد فريق مبيعات الحج والعائلات.', notes_en: 'Hajj & Family Sales Team Lead.' },
+      { id: 'PER-004', name_ar: 'سارة منصور', name_en: 'Sara Mansour', phone: '01012345002', email: 'sara.mansour@miqat.local', city_ar: 'الجيزة', city_en: 'Giza', lifecycle: 'active', duplicate_flag: false, joined_at: '2024-05-18', notes_ar: 'قائدة فريق النخبة VIP.', notes_en: 'VIP Elite Team Lead.' },
+      { id: 'PER-005', name_ar: 'محمود الشاذلي', name_en: 'Mahmoud El-Shazly', phone: '01022223001', email: 'mahmoud.acc@miqat.local', city_ar: 'القاهرة', city_en: 'Cairo', lifecycle: 'active', duplicate_flag: false, joined_at: '2024-08-05', notes_ar: 'محاسب أول — يعمل ضمن نموذج تسجيل الحسابات المشترك مع نسبة فردية.', notes_en: 'Senior Accountant — uses shared Accounts login with individual attribution.' },
+      { id: 'PER-006', name_ar: 'ليلى عبدالحميد', name_en: 'Laila Abdelhamid', phone: '01022223002', email: 'laila.ops@miqat.local', city_ar: 'الإسكندرية', city_en: 'Alexandria', lifecycle: 'active', duplicate_flag: false, joined_at: '2025-01-20', notes_ar: 'منسقة الجودة والتدقيق الداخلي.', notes_en: 'Quality & Internal Audit Coordinator.' },
+      { id: 'PER-007', name_ar: 'طارق العتيبي', name_en: 'Tariq Al-Otaibi', phone: '01033334001', email: 'tariq.cus@example.com', city_ar: 'القاهرة', city_en: 'Cairo', lifecycle: 'active', duplicate_flag: true, joined_at: '2025-04-12', notes_ar: 'عميل نشط وممثل احتياطي لشركة النور (حسابان منفصلان لنفس الشخص).', notes_en: 'Active customer & backup rep at Al-Nour (2 independent linked accounts).' },
+      { id: 'PER-008', name_ar: 'فاطمة الزهراء حسن', name_en: 'Fatima Hassan', phone: '01033334002', email: 'fatima.cus@example.com', city_ar: 'المنصورة', city_en: 'Mansoura', lifecycle: 'active', duplicate_flag: false, joined_at: '2025-07-08', notes_ar: 'عميلة مسجلة عبر المبيعات بدون حساب دخول إلكتروني.', notes_en: 'Sales-registered customer without a login account.' },
+      { id: 'PER-009', name_ar: 'خالد الغامدي', name_en: 'Khalid Al-Ghamdi', phone: '01044445001', email: 'khalid@alnour-travel.local', city_ar: 'القاهرة', city_en: 'Cairo', lifecycle: 'active', duplicate_flag: false, joined_at: '2024-09-01', notes_ar: 'الممثل الرئيسي لشركة النور للسياحة الدينية.', notes_en: 'Primary Representative of Al-Nour Religious Travel.' },
+      { id: 'PER-010', name_ar: 'منى الدسوقي', name_en: 'Mona El-Desouky', phone: '01044445002', email: 'mona@alrahma-hajj.local', city_ar: 'الجيزة', city_en: 'Giza', lifecycle: 'active', duplicate_flag: false, joined_at: '2025-02-11', notes_ar: 'ممثلة مفوضة لشركة الرحمة وشركة المروة (تضارب مصالح محتمل للمراجعة).', notes_en: 'Delegated rep linked to Al-Rahma & Al-Marwa (conflict check flagged).' },
+      { id: 'PER-011', name_ar: 'يوسف القحطاني', name_en: 'Youssef Al-Qahtani', phone: '01055556001', email: 'youssef@alsafwa-vip.local', city_ar: 'القاهرة', city_en: 'Cairo', lifecycle: 'active', duplicate_flag: false, joined_at: '2025-09-14', notes_ar: 'ممثل شركة الصفوة (الحساب معلق مؤقتاً).', notes_en: 'Representative for Al-Safwa (account temporarily suspended).' },
+      { id: 'PER-012', name_ar: 'عمر السعدني', name_en: 'Omar El-Saadany', phone: '01066667001', email: 'omar.new@miqat.local', city_ar: 'طنطا', city_en: 'Tanta', lifecycle: 'pending', duplicate_flag: false, joined_at: '2026-11-28', notes_ar: 'متقدم جديد لقسم المبيعات بانتظار التفعيل.', notes_en: 'New sales applicant pending activation.' }
+    ],
+    accounts: [
+      { id: 'ACC-ADM-01', person_id: 'PER-001', username: 'owner_abdulrahman', category: 'admin', sub_type: 'super_admin', role_id: 'ROL-SUPER', status: 'active', department_id: 'DEP-EXEC', secondary_departments: ['DEP-SEC'], company_id: null, branch_ids: [], access_level: 'full', mfa: true, risk: 'low', last_login: '2026-12-01T14:15:00.000Z', created_at: '2024-01-10', attr_mode: 'individual' },
+      { id: 'ACC-ADM-02', person_id: 'PER-002', username: 'exec_najla', category: 'admin', sub_type: 'executive_admin', role_id: 'ROL-EXEC', status: 'active', department_id: 'DEP-EXEC', secondary_departments: [], company_id: null, branch_ids: [], access_level: 'high', mfa: true, risk: 'low', last_login: '2026-12-01T12:40:00.000Z', created_at: '2024-03-14', attr_mode: 'individual' },
+      { id: 'ACC-SLS-01', person_id: 'PER-003', username: 'sls_ahmed_sabry', category: 'sales_employee', sub_type: 'team_lead', role_id: 'ROL-SLS-LEAD', status: 'active', department_id: 'DEP-SLS', secondary_departments: [], company_id: null, branch_ids: [], access_level: 'standard', mfa: true, risk: 'low', last_login: '2026-12-01T11:20:00.000Z', created_at: '2024-06-01', attr_mode: 'individual' },
+      { id: 'ACC-SLS-02', person_id: 'PER-004', username: 'sls_sara_mansour', category: 'sales_employee', sub_type: 'team_lead', role_id: 'ROL-SLS-LEAD', status: 'active', department_id: 'DEP-SLS', secondary_departments: ['DEP-VIP'], company_id: null, branch_ids: [], access_level: 'elevated', mfa: true, risk: 'low', last_login: '2026-12-01T10:05:00.000Z', created_at: '2024-05-18', attr_mode: 'individual' },
+      { id: 'ACC-ACC-01', person_id: 'PER-005', username: 'acc_shared_desk', category: 'accounts_employee', sub_type: 'shared_desk', role_id: 'ROL-ACC-SR', status: 'active', department_id: 'DEP-ACC', secondary_departments: [], company_id: null, branch_ids: [], access_level: 'financial', mfa: true, risk: 'low', last_login: '2026-12-01T13:10:00.000Z', created_at: '2024-08-05', attr_mode: 'shared_desk_attribution' },
+      { id: 'ACC-OTH-01', person_id: 'PER-006', username: 'ops_laila', category: 'other_employee', sub_type: 'quality_auditor', role_id: 'ROL-AUDITOR', status: 'active', department_id: 'DEP-QA', secondary_departments: ['DEP-SEC'], company_id: null, branch_ids: [], access_level: 'read_audit', mfa: true, risk: 'low', last_login: '2026-11-30T16:40:00.000Z', created_at: '2025-01-20', attr_mode: 'individual' },
+      { id: 'ACC-CUS-01', person_id: 'PER-007', username: 'cus_tariq_otaibi', category: 'customer', sub_type: 'portal_customer', role_id: 'ROL-CUSTOMER', status: 'active', department_id: null, secondary_departments: [], company_id: null, branch_ids: [], access_level: 'self', mfa: false, risk: 'low', last_login: '2026-11-29T19:00:00.000Z', created_at: '2025-04-12', attr_mode: 'individual' },
+      { id: 'ACC-REP-01', person_id: 'PER-007', username: 'rep_tariq_alnour', category: 'company_rep', sub_type: 'backup_rep', role_id: 'ROL-REP-STD', status: 'active', department_id: null, secondary_departments: [], company_id: 'CMP-NOUR', branch_ids: ['BR-NOUR-1'], access_level: 'branch', mfa: true, risk: 'medium', last_login: '2026-11-28T09:45:00.000Z', created_at: '2026-02-01', attr_mode: 'individual' },
+      { id: 'ACC-CUS-02', person_id: 'PER-008', username: null, category: 'customer', sub_type: 'offline_customer', role_id: 'ROL-NONE', status: 'no_login', department_id: null, secondary_departments: [], company_id: null, branch_ids: [], access_level: 'none', mfa: false, risk: 'low', last_login: null, created_at: '2025-07-08', attr_mode: 'none' },
+      { id: 'ACC-REP-02', person_id: 'PER-009', username: 'rep_khalid_alnour', category: 'company_rep', sub_type: 'primary_rep', role_id: 'ROL-REP-PRI', status: 'active', department_id: null, secondary_departments: [], company_id: 'CMP-NOUR', branch_ids: ['BR-NOUR-1', 'BR-NOUR-2'], access_level: 'company', mfa: true, risk: 'low', last_login: '2026-12-01T09:15:00.000Z', created_at: '2024-09-01', attr_mode: 'individual' },
+      { id: 'ACC-REP-03', person_id: 'PER-010', username: 'rep_mona_multi', category: 'company_rep', sub_type: 'delegated_rep', role_id: 'ROL-REP-PRI', status: 'restricted', department_id: null, secondary_departments: [], company_id: 'CMP-RAHMA', branch_ids: ['BR-RAHMA-1', 'BR-MARWA-1'], access_level: 'company', mfa: true, risk: 'high', last_login: '2026-11-25T15:30:00.000Z', created_at: '2025-02-11', attr_mode: 'individual' },
+      { id: 'ACC-REP-04', person_id: 'PER-011', username: 'rep_youssef_safwa', category: 'company_rep', sub_type: 'primary_rep', role_id: 'ROL-REP-PRI', status: 'suspended', department_id: null, secondary_departments: [], company_id: 'CMP-SAFWA', branch_ids: ['BR-SAFWA-1'], access_level: 'company', mfa: false, risk: 'high', last_login: '2026-10-18T11:00:00.000Z', created_at: '2025-09-14', attr_mode: 'individual' },
+      { id: 'ACC-PEND-01', person_id: 'PER-012', username: 'sls_omar_pending', category: 'pending_applicant', sub_type: 'sales_candidate', role_id: 'ROL-SLS-AGENT', status: 'pending_activation', department_id: 'DEP-SLS', secondary_departments: [], company_id: null, branch_ids: [], access_level: 'pending', mfa: false, risk: 'medium', last_login: null, created_at: '2026-11-28', attr_mode: 'individual' }
+    ],
+    companies: [
+      { id: 'CMP-NOUR', name_ar: 'شركة النور للسياحة الدينية', name_en: 'Al-Nour Religious Travel', status: 'active', branches: [{ id: 'BR-NOUR-1', name_ar: 'فرع القاهرة الرئيسي', name_en: 'Cairo HQ' }, { id: 'BR-NOUR-2', name_ar: 'فرع مدينة نصر', name_en: 'Nasr City Branch' }] },
+      { id: 'CMP-RAHMA', name_ar: 'شركة الرحمة للحج والعمرة', name_en: 'Al-Rahma Hajj & Umrah', status: 'active', branches: [{ id: 'BR-RAHMA-1', name_ar: 'فرع الجيزة', name_en: 'Giza Branch' }] },
+      { id: 'CMP-MARWA', name_ar: 'شركة المروة للسياحة', name_en: 'Al-Marwa Travel', status: 'active', branches: [{ id: 'BR-MARWA-1', name_ar: 'فرع الإسكندرية', name_en: 'Alexandria Branch' }] },
+      { id: 'CMP-SAFWA', name_ar: 'شركة الصفوة لكبار الشخصيات', name_en: 'Al-Safwa VIP Tours', status: 'suspended', branches: [{ id: 'BR-SAFWA-1', name_ar: 'فرع الزمالك', name_en: 'Zamalek Branch' }] }
+    ],
+    departments: [
+      { id: 'DEP-EXEC', name_ar: 'الإدارة التنفيذية', name_en: 'Executive Management', head_id: 'PER-001', teams: ['توجيه واستراتيجية'] },
+      { id: 'DEP-SLS', name_ar: 'إدارة المبيعات', name_en: 'Sales Management', head_id: 'PER-003', teams: ['فريق الحج والعائلات', 'فريق النخبة VIP'] },
+      { id: 'DEP-ACC', name_ar: 'إدارة الحسابات والمالية', name_en: 'Accounts & Finance', head_id: 'PER-005', teams: ['التسويات والتحصيل'] },
+      { id: 'DEP-QA', name_ar: 'الجودة والتدقيق', name_en: 'Quality & Audit', head_id: 'PER-006', teams: ['الامتثال'] },
+      { id: 'DEP-SEC', name_ar: 'الأمن والحوكمة', name_en: 'Security & Governance', head_id: 'PER-001', teams: ['مراجعة الصلاحيات'] },
+      { id: 'DEP-VIP', name_ar: 'خدمة كبار الشخصيات', name_en: 'VIP Concierge', head_id: 'PER-004', teams: ['برامج 5 نجوم'] }
+    ],
+    roles: [
+      { id: 'ROL-SUPER', name_ar: 'مدير عام النظام (Super Admin)', name_en: 'Super Admin', tier: 'super_admin', sensitive: true, modules: ['all'], scope: 'global', sod_tags: ['approve_super', 'edit_security'] },
+      { id: 'ROL-EXEC', name_ar: 'مدير تنفيذي (Executive Admin)', name_en: 'Executive Admin', tier: 'executive_admin', sensitive: true, modules: ['users', 'companies', 'reports', 'approvals'], scope: 'organization', sod_tags: ['approve_ops'] },
+      { id: 'ROL-SLS-LEAD', name_ar: 'قائد فريق مبيعات', name_en: 'Sales Team Lead', tier: 'department', sensitive: false, modules: ['sales', 'customers'], scope: 'team', sod_tags: ['sales_edit'] },
+      { id: 'ROL-SLS-AGENT', name_ar: 'موظف مبيعات', name_en: 'Sales Agent', tier: 'standard', sensitive: false, modules: ['sales'], scope: 'assigned_customers', sod_tags: ['sales_edit'] },
+      { id: 'ROL-ACC-SR', name_ar: 'محاسب أول (حساب مشترك)', name_en: 'Senior Accountant (Shared)', tier: 'department', sensitive: true, modules: ['accounts', 'settlements'], scope: 'financial_desk', sod_tags: ['finance_exec'] },
+      { id: 'ROL-AUDITOR', name_ar: 'مدقق جودة وحوكمة', name_en: 'Governance Auditor', tier: 'operations', sensitive: false, modules: ['audit', 'reports', 'security_read'], scope: 'read_all', sod_tags: ['audit_read'] },
+      { id: 'ROL-REP-PRI', name_ar: 'ممثل شركة رئيسي', name_en: 'Primary Company Rep', tier: 'external', sensitive: false, modules: ['company_portal', 'programs', 'bookings'], scope: 'company', sod_tags: ['rep_manage'] },
+      { id: 'ROL-REP-STD', name_ar: 'ممثل شركة فرعي', name_en: 'Branch Company Rep', tier: 'external', sensitive: false, modules: ['company_portal'], scope: 'branch', sod_tags: ['rep_read'] },
+      { id: 'ROL-CUSTOMER', name_ar: 'عميل البوابة', name_en: 'Portal Customer', tier: 'external', sensitive: false, modules: ['customer_portal'], scope: 'self', sod_tags: [] },
+      { id: 'ROL-NONE', name_ar: 'ملف بدون دخول', name_en: 'Offline Profile', tier: 'none', sensitive: false, modules: [], scope: 'none', sod_tags: [] }
+    ],
+    sodConflicts: [
+      { id: 'SOD-01', role_a: 'ROL-ACC-SR', role_b: 'ROL-SLS-LEAD', severity: 'high', desc_ar: 'لا يجوز الجمع بين تنفيذ التسويات المالية وإدارة صفقات المبيعات دون موافقة Super Admin.', desc_en: 'Cannot combine Financial Settlements execution with Sales Deals management without Super Admin approval.' },
+      { id: 'SOD-02', role_a: 'ROL-AUDITOR', role_b: 'ROL-EXEC', severity: 'high', desc_ar: 'تعارض واجبات: المدقق المستقل لا يملك صلاحية اعتماد العمليات التنفيذية.', desc_en: 'Segregation conflict: Independent Auditor cannot approve operational executions.' }
+    ],
+    sessions: [
+      { id: 'SES-01', account_id: 'ACC-ADM-01', device: 'Edge 135 • Windows 11', ip: '197.45.12.88', location_ar: 'القاهرة، مصر', location_en: 'Cairo, EG', trusted: true, status: 'active', started_at: '2026-12-01T08:30:00.000Z' },
+      { id: 'SES-02', account_id: 'ACC-SLS-02', device: 'Chrome 134 • macOS', ip: '41.234.90.14', location_ar: 'الجيزة، مصر', location_en: 'Giza, EG', trusted: true, status: 'active', started_at: '2026-12-01T09:10:00.000Z' },
+      { id: 'SES-03', account_id: 'ACC-REP-03', device: 'Safari • iOS 18', ip: '156.210.44.71', location_ar: 'الإسكندرية، مصر', location_en: 'Alexandria, EG', trusted: false, status: 'suspicious', started_at: '2026-11-30T23:18:00.000Z' }
+    ],
+    delegations: [
+      { id: 'DEL-01', account_id: 'ACC-REP-03', company_id: 'CMP-MARWA', title_ar: 'تفويض إدارة فرع الإسكندرية', title_en: 'Alexandria Branch Delegation', expires_at: '2026-12-08', status: 'expiring', scope_ar: 'إدارة البرامج والردود', scope_en: 'Programs & Responses' },
+      { id: 'DEL-02', account_id: 'ACC-ADM-02', company_id: null, title_ar: 'تفويض اعتماد تقارير الربع الرابع', title_en: 'Q4 Reports Approval Delegation', expires_at: '2026-12-31', status: 'active', scope_ar: 'اعتماد التقارير الدورية', scope_en: 'Periodic Reports Approval' }
+    ],
+    accessReviews: [
+      { id: 'REV-01', title_ar: 'حملة مراجعة صلاحيات ممثلي الشركات — Q4', title_en: 'Q4 Company Representatives Access Review', owner_ar: 'عبدالرحمن المنصور', owner_en: 'Abdulrahman Al-Mansour', due_date: '2026-12-10', progress: 65, status: 'in_review', total_targets: 4, reviewed_targets: 2 },
+      { id: 'REV-02', title_ar: 'مراجعة حسابات الإدارة التنفيذية', title_en: 'Executive Admin Accounts Certification', owner_ar: 'ليلى عبدالحميد', owner_en: 'Laila Abdelhamid', due_date: '2026-12-05', progress: 50, status: 'pending', total_targets: 2, reviewed_targets: 1 }
+    ],
+    securityIncidents: [
+      { id: 'INC-01', severity: 'high', account_id: 'ACC-REP-03', title_ar: 'تسجيل دخول من جهاز غير موثوق + تعدد شركات (محاكاة)', title_en: 'Untrusted device login + multi-company overlap (Simulated)', status: 'open', owner_ar: 'فريق الأمن', owner_en: 'Security Team', created_at: '2026-11-30T23:25:00.000Z' },
+      { id: 'INC-02', severity: 'medium', account_id: 'ACC-REP-04', title_ar: 'محاولات دخول متكررة لحساب شركة موقوفة (محاكاة)', title_en: 'Repeated sign-in attempts on suspended company account (Simulated)', status: 'in_review', owner_ar: 'عبدالرحمن المنصور', owner_en: 'Abdulrahman Al-Mansour', created_at: '2026-11-29T14:10:00.000Z' }
+    ],
+    breakGlassLogs: [
+      { id: 'BG-01', actor_ar: 'عبدالرحمن المنصور', actor_en: 'Abdulrahman Al-Mansour', target_id: 'ACC-REP-04', reason_ar: 'فحص طارئ لسجلات حجز متنازع عليه أثناء تعليق الحساب', reason_en: 'Emergency inspection of disputed booking during account suspension', duration_min: 30, status: 'completed', created_at: '2026-11-26T16:00:00.000Z' }
+    ],
+    duplicates: [
+      { id: 'DUP-01', confidence: 'confirmed', person_a: 'PER-007', person_b: 'PER-007', note_ar: 'تم ربط حساب العميل (ACC-CUS-01) وحساب الممثل (ACC-REP-01) تحت نفس الهوية PER-007 مع إبقاء كل حساب مستقلاً.', note_en: 'Customer account (ACC-CUS-01) and Rep account (ACC-REP-01) linked under PER-007 while keeping accounts independent.', status: 'resolved' },
+      { id: 'DUP-02', confidence: 'possible', person_a: 'PER-008', person_b: 'PER-012', note_ar: 'تشابه جزئي في رقم الهاتف أو المدينة يتطلب مراجعة إدارية قبل الربط.', note_en: 'Partial phone/city match requires admin review before linking.', status: 'pending' }
+    ],
+    requests: [
+      { id: 'REQ-U01', type: 'account_activation', target_id: 'ACC-PEND-01', requester_ar: 'أحمد صبري', requester_en: 'Ahmed Sabry', requires_super_admin: false, status: 'pending', reason_ar: 'تفعيل حساب موظف مبيعات جديد بعد اجتياز التدريب.', reason_en: 'Activate new sales employee account after onboarding.', created_at: '2026-11-29T10:00:00.000Z' },
+      { id: 'REQ-U02', type: 'permission_escalation', target_id: 'ACC-ADM-02', requester_ar: 'نجلاء السبيعي', requester_en: 'Najla Al-Subaie', requires_super_admin: true, status: 'pending', reason_ar: 'طلب صلاحية مؤقتة لإدارة السياسات الأمنية لمدة ٧ أيام.', reason_en: 'Temporary 7-day security policy management permission.', created_at: '2026-11-30T15:00:00.000Z' },
+      { id: 'REQ-U03', type: 'delegation_renewal', target_id: 'ACC-REP-03', requester_ar: 'منى الدسوقي', requester_en: 'Mona El-Desouky', requires_super_admin: true, status: 'pending', reason_ar: 'تجديد تفويض فرع الإسكندرية بعد مراجعة تضارب المصالح.', reason_en: 'Renew Alexandria branch delegation after conflict review.', created_at: '2026-12-01T09:00:00.000Z' }
+    ],
+    tasks: [
+      { id: 'UTSK-01', title_ar: 'مراجعة تضارب مصالح ممثلة شركتي الرحمة والمروة', title_en: 'Review multi-company conflict for Al-Rahma & Al-Marwa rep', priority: 'high', due: '2026-12-03', done: false },
+      { id: 'UTSK-02', title_ar: 'اعتماد تفعيل حساب عمر السعدني (مبيعات)', title_en: 'Approve activation for Omar El-Saadany (Sales)', priority: 'medium', due: '2026-12-04', done: false },
+      { id: 'UTSK-03', title_ar: 'إغلاق مراجعة الصلاحيات الربع سنوية', title_en: 'Close quarterly access review campaign', priority: 'high', due: '2026-12-10', done: false }
+    ],
+    auditLogs: [
+      { id: 'AUD-U01', actor_ar: 'عبدالرحمن المنصور', actor_en: 'Abdulrahman Al-Mansour', action_ar: 'اعتماد ربط هوية PER-007 بحسابين مستقلين', action_en: 'Approved identity link on PER-007 for 2 independent accounts', target: 'PER-007', result: 'success', approval_ar: 'معتمد (Super Admin)', approval_en: 'Approved (Super Admin)', at: '2026-11-29T14:20:00.000Z', simulated: true },
+      { id: 'AUD-U02', actor_ar: 'النظام الأمني (محاكاة)', actor_en: 'Security Engine (Simulated)', action_ar: 'رصد جلسة من جهاز غير موثوق لحساب ACC-REP-03', action_en: 'Flagged untrusted device session on ACC-REP-03', target: 'ACC-REP-03', result: 'flagged', approval_ar: 'قيد المراجعة', approval_en: 'In Review', at: '2026-11-30T23:20:00.000Z', simulated: true },
+      { id: 'AUD-U03', actor_ar: 'نجلاء السبيعي', actor_en: 'Najla Al-Subaie', action_ar: 'إيقاف مؤقت لحساب ممثل شركة الصفوة', action_en: 'Temporarily suspended Al-Safwa rep account', target: 'ACC-REP-04', result: 'success', approval_ar: 'معتمد إدارياً', approval_en: 'Admin Approved', at: '2026-11-28T11:00:00.000Z', simulated: true }
+    ],
+    importHistory: [
+      { id: 'IMP-01', file_name: 'november_sales_onboarding.csv', total: 12, valid: 11, duplicates: 1, errors: 0, status: 'completed', by_ar: 'عبدالرحمن المنصور', by_en: 'Abdulrahman Al-Mansour', at: '2026-11-22T10:15:00.000Z' }
+    ],
+    savedViews: [
+      { id: 'VW-ALL', name_ar: 'جميع الحسابات النشطة', name_en: 'All Active Accounts', filter: { status: 'active' } },
+      { id: 'VW-RISK', name_ar: 'الحسابات عالية المخاطر / المقيدة', name_en: 'High Risk / Restricted', filter: { risk: 'high' } }
+    ],
+    adminLayouts: {
+      'ADM-1': {
+        activeLayoutName: 'Default Executive',
+        pinnedKpis: ['total_identities', 'active_accounts', 'pending_approvals', 'security_alerts'],
+        hiddenWidgets: [],
+        sectionOrder: ['kpis', 'charts', 'categories', 'monitoring', 'activity']
+      }
+    }
+  };
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        var p = JSON.parse(raw);
+        if (p && Array.isArray(p.persons) && Array.isArray(p.accounts)) return p;
+      }
+    } catch (_) {}
+    var d = clone(DEFAULT_DATA);
+    save(d);
+    return d;
+  }
+
+  function save(st) {
+    st.lastUpdated = new Date().toISOString();
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(st)); } catch (_) {}
+  }
+
+  function getState() { return load(); }
+
+  function resetState() {
+    var d = clone(DEFAULT_DATA);
+    save(d);
+    return d;
+  }
+
+  function getPerson(st, personId) {
+    return st.persons.find(function (p) { return p.id === personId; }) || null;
+  }
+
+  function getRole(st, roleId) {
+    return st.roles.find(function (r) { return r.id === roleId; }) || null;
+  }
+
+  function getCompany(st, companyId) {
+    return st.companies.find(function (c) { return c.id === companyId; }) || null;
+  }
+
+  function getDept(st, deptId) {
+    return st.departments.find(function (d) { return d.id === deptId; }) || null;
+  }
+
+  function addAudit(st, actorAr, actorEn, actionAr, actionEn, target, result, approvalAr, approvalEn) {
+    st.auditLogs.unshift({
+      id: 'AUD-U' + String(st.auditLogs.length + 10),
+      actor_ar: actorAr, actor_en: actorEn,
+      action_ar: actionAr, action_en: actionEn,
+      target: target, result: result || 'success',
+      approval_ar: approvalAr || 'منفذ', approval_en: approvalEn || 'Executed',
+      at: new Date().toISOString(), simulated: true
+    });
+  }
+
+  function computeKpis() {
+    var st = load();
+    var acc = st.accounts;
+    return {
+      total_identities: st.persons.length,
+      active_accounts: acc.filter(function (a) { return a.status === 'active'; }).length,
+      pending_activation: acc.filter(function (a) { return a.status === 'pending_activation'; }).length,
+      suspended_restricted: acc.filter(function (a) { return a.status === 'suspended' || a.status === 'restricted' || a.status === 'locked'; }).length,
+      new_users: acc.filter(function (a) { return a.created_at >= '2026-11-01'; }).length,
+      inactive_accounts: acc.filter(function (a) { return a.status === 'deactivated' || a.status === 'closed' || a.status === 'no_login'; }).length,
+      pending_approvals: st.requests.filter(function (r) { return r.status === 'pending'; }).length,
+      security_alerts: st.securityIncidents.filter(function (i) { return i.status !== 'closed'; }).length + st.sessions.filter(function (s) { return s.status === 'suspicious'; }).length,
+      expiring_delegations: st.delegations.filter(function (d) { return d.status === 'expiring'; }).length,
+      access_reviews_due: st.accessReviews.filter(function (r) { return r.status !== 'completed'; }).length
+    };
+  }
+
+  function changeAccountStatus(accountId, newStatus, reason, actorIsSuperAdmin) {
+    var st = load();
+    var acc = st.accounts.find(function (a) { return a.id === accountId; });
+    if (!acc) return { ok: false, error: 'NOT_FOUND' };
+    if (acc.sub_type === 'super_admin' && !actorIsSuperAdmin) return { ok: false, error: 'SUPER_ADMIN_REQUIRED' };
+    var prev = acc.status;
+    acc.status = newStatus;
+    addAudit(st, 'مدير النظام', 'System Owner', 'تغيير حالة الحساب من ' + prev + ' إلى ' + newStatus + (reason ? ' — ' + reason : ''), 'Changed account status from ' + prev + ' to ' + newStatus + (reason ? ' — ' + reason : ''), acc.id, 'success', 'معتمد', 'Approved');
+    save(st);
+    return { ok: true, account: acc };
+  }
+
+  function createAccount(payload) {
+    var st = load();
+    var pId = payload.person_id;
+    if (!pId) {
+      pId = 'PER-' + String(st.persons.length + 101);
+      st.persons.push({
+        id: pId,
+        name_ar: payload.name_ar || payload.name_en,
+        name_en: payload.name_en || payload.name_ar,
+        phone: payload.phone || '01000009999',
+        email: payload.email || 'user@miqat.local',
+        city_ar: payload.city_ar || 'القاهرة',
+        city_en: payload.city_en || 'Cairo',
+        lifecycle: 'active',
+        duplicate_flag: false,
+        joined_at: new Date().toISOString().slice(0, 10),
+        notes_ar: payload.notes || '',
+        notes_en: payload.notes || ''
+      });
+    }
+    var aId = 'ACC-NEW-' + String(st.accounts.length + 1);
+    var newAcc = {
+      id: aId, person_id: pId,
+      username: payload.username || ('usr_' + aId.toLowerCase()),
+      category: payload.category || 'customer',
+      sub_type: payload.sub_type || 'standard',
+      role_id: payload.role_id || 'ROL-CUSTOMER',
+      status: payload.status || 'pending_activation',
+      department_id: payload.department_id || null,
+      secondary_departments: [],
+      company_id: payload.company_id || null,
+      branch_ids: [],
+      access_level: 'standard',
+      mfa: !!payload.mfa,
+      risk: 'low',
+      last_login: null,
+      created_at: new Date().toISOString().slice(0, 10),
+      attr_mode: payload.category === 'accounts_employee' ? 'shared_desk_attribution' : 'individual'
+    };
+    st.accounts.unshift(newAcc);
+    addAudit(st, 'مدير النظام', 'System Owner', 'إنشاء حساب مستقل جديد ' + aId + ' للهوية ' + pId, 'Created independent account ' + aId + ' for person ' + pId, aId, 'success', 'معتمد', 'Approved');
+    save(st);
+    return { ok: true, account: newAcc };
+  }
+
+  function submitPermissionChange(accountId, newRoleId, reason, isSuperAdmin) {
+    var st = load();
+    var acc = st.accounts.find(function (a) { return a.id === accountId; });
+    var role = getRole(st, newRoleId);
+    if (!acc || !role) return { ok: false, error: 'NOT_FOUND' };
+    if (role.sensitive && !isSuperAdmin) {
+      var reqId = 'REQ-U' + String(st.requests.length + 10);
+      st.requests.unshift({
+        id: reqId, type: 'permission_escalation', target_id: accountId,
+        requester_ar: 'مدير إداري', requester_en: 'Department Admin',
+        requires_super_admin: true, status: 'pending',
+        proposed_role_id: newRoleId,
+        reason_ar: reason || 'طلب تعديل صلاحية حساسة', reason_en: reason || 'Sensitive permission change request',
+        created_at: new Date().toISOString()
+      });
+      addAudit(st, 'مدير إداري', 'Department Admin', 'رفع طلب اعتماد Super Admin لتعديل صلاحية ' + accountId, 'Submitted Super Admin approval request for ' + accountId, reqId, 'pending', 'بانتظار Super Admin', 'Awaiting Super Admin');
+      save(st);
+      return { ok: true, queuedForSuperAdmin: true, requestId: reqId };
+    }
+    var oldRole = acc.role_id;
+    acc.role_id = newRoleId;
+    addAudit(st, 'مدير النظام الأعلى', 'Super Admin', 'تعديل الدور من ' + oldRole + ' إلى ' + newRoleId + (reason ? ' — ' + reason : ''), 'Updated role from ' + oldRole + ' to ' + newRoleId, accountId, 'success', 'معتمد (Super Admin)', 'Approved (Super Admin)');
+    save(st);
+    return { ok: true, queuedForSuperAdmin: false, account: acc };
+  }
+
+  function decideRequest(reqId, decision, note, isSuperAdmin) {
+    var st = load();
+    var req = st.requests.find(function (r) { return r.id === reqId; });
+    if (!req) return { ok: false, error: 'NOT_FOUND' };
+    if (req.requires_super_admin && decision === 'approved' && !isSuperAdmin) {
+      return { ok: false, error: 'SUPER_ADMIN_REQUIRED' };
+    }
+    req.status = decision;
+    if (decision === 'approved') {
+      var acc = st.accounts.find(function (a) { return a.id === req.target_id; });
+      if (acc && req.type === 'account_activation') acc.status = 'active';
+      if (acc && req.proposed_role_id) acc.role_id = req.proposed_role_id;
+      if (req.type === 'delegation_renewal') {
+        var del = st.delegations.find(function (d) { return d.account_id === req.target_id; });
+        if (del) { del.status = 'active'; del.expires_at = '2027-06-30'; }
+      }
+    }
+    addAudit(st, isSuperAdmin ? 'مدير النظام الأعلى' : 'مدير تنفيذي', isSuperAdmin ? 'Super Admin' : 'Executive Admin', (decision === 'approved' ? 'اعتماد' : 'رفض') + ' الطلب ' + reqId + (note ? ' — ' + note : ''), (decision === 'approved' ? 'Approved' : 'Rejected') + ' request ' + reqId, req.target_id, decision, decision === 'approved' ? 'معتمد' : 'مرفوض', decision === 'approved' ? 'Approved' : 'Rejected');
+    save(st);
+    return { ok: true, request: req };
+  }
+
+  function revokeSession(sessionId) {
+    var st = load();
+    var s = st.sessions.find(function (x) { return x.id === sessionId; });
+    if (!s) return { ok: false };
+    s.status = 'revoked';
+    addAudit(st, 'مدير النظام', 'System Owner', 'إنهاء الجلسة ' + sessionId, 'Revoked session ' + sessionId, s.account_id, 'success', 'منفذ', 'Executed');
+    save(st);
+    return { ok: true };
+  }
+
+  function createBreakGlass(targetId, reason, durationMin) {
+    var st = load();
+    var id = 'BG-' + String(st.breakGlassLogs.length + 10);
+    st.breakGlassLogs.unshift({
+      id: id, actor_ar: 'مدير النظام الأعلى', actor_en: 'Super Admin',
+      target_id: targetId, reason_ar: reason, reason_en: reason,
+      duration_min: Number(durationMin) || 30, status: 'active',
+      created_at: new Date().toISOString()
+    });
+    addAudit(st, 'مدير النظام الأعلى', 'Super Admin', 'تفعيل وصول طارئ (Break-Glass) لمدة ' + (durationMin || 30) + ' دقيقة: ' + reason, 'Activated Break-Glass emergency access (' + (durationMin || 30) + 'm): ' + reason, targetId, 'logged', 'مسجل للمراجعة اللاحقة', 'Logged for post-use review');
+    save(st);
+    return { ok: true, id: id };
+  }
+
+  function executeBulkAction(accountIds, action, reason, isSuperAdmin) {
+    var st = load();
+    var affected = 0;
+    var skippedSuper = 0;
+    accountIds.forEach(function (id) {
+      var acc = st.accounts.find(function (a) { return a.id === id; });
+      if (!acc) return;
+      if (acc.sub_type === 'super_admin' && !isSuperAdmin) { skippedSuper++; return; }
+      if (action === 'activate') acc.status = 'active';
+      else if (action === 'suspend') acc.status = 'suspended';
+      else if (action === 'restrict') acc.status = 'restricted';
+      affected++;
+    });
+    addAudit(st, 'مدير النظام', 'System Owner', 'عملية جماعية (' + action + ') على ' + affected + ' حساب' + (reason ? ' — ' + reason : ''), 'Bulk action (' + action + ') on ' + affected + ' accounts', 'BULK-' + affected, 'success', 'معتمد', 'Approved');
+    save(st);
+    return { ok: true, affected: affected, skippedSuper: skippedSuper };
+  }
+
+  function runBulkImport(fileName, rows) {
+    var st = load();
+    var valid = 0, dups = 0, errs = 0;
+    rows.forEach(function (r) {
+      if (!r.name_ar || !r.email) { errs++; return; }
+      var exists = st.persons.some(function (p) { return p.email === r.email || p.phone === r.phone; });
+      if (exists) { dups++; return; }
+      createAccount({ name_ar: r.name_ar, name_en: r.name_en || r.name_ar, email: r.email, phone: r.phone, category: r.category || 'customer', role_id: r.role_id || 'ROL-CUSTOMER', status: 'pending_activation' });
+      valid++;
+    });
+    st = load();
+    st.importHistory.unshift({ id: 'IMP-' + String(st.importHistory.length + 10), file_name: fileName, total: rows.length, valid: valid, duplicates: dups, errors: errs, status: 'completed', by_ar: 'مدير النظام', by_en: 'System Owner', at: new Date().toISOString() });
+    save(st);
+    return { ok: true, valid: valid, duplicates: dups, errors: errs };
+  }
+
+  function saveAdminLayout(adminId, layoutObj) {
+    var st = load();
+    st.adminLayouts[adminId || 'ADM-1'] = layoutObj;
+    save(st);
+    return { ok: true };
+  }
+
+  function completeTask(taskId) {
+    var st = load();
+    var t = st.tasks.find(function (x) { return x.id === taskId; });
+    if (!t) return { ok: false };
+    t.done = !t.done;
+    save(st);
+    return { ok: true, task: t };
+  }
+
+  function resolveDuplicate(dupId, action) {
+    var st = load();
+    var d = st.duplicates.find(function (x) { return x.id === dupId; });
+    if (!d) return { ok: false };
+    d.status = action;
+    addAudit(st, 'مدير النظام', 'System Owner', 'معالجة حالة ازدواجية ' + dupId + ': ' + action, 'Resolved duplicate ' + dupId + ': ' + action, dupId, 'success', 'معتمد', 'Approved');
+    save(st);
+    return { ok: true };
+  }
+
+  function revokeDelegation(delId) {
+    var st = load();
+    var d = st.delegations.find(function (x) { return x.id === delId; });
+    if (!d) return { ok: false };
+    d.status = 'revoked';
+    addAudit(st, 'مدير النظام', 'System Owner', 'سحب التفويض ' + delId, 'Revoked delegation ' + delId, d.account_id, 'success', 'منفذ', 'Executed');
+    save(st);
+    return { ok: true };
+  }
+
+  window.AdminUsersData = {
+    getState: getState,
+    resetState: resetState,
+    getPerson: getPerson,
+    getRole: getRole,
+    getCompany: getCompany,
+    getDept: getDept,
+    computeKpis: computeKpis,
+    changeAccountStatus: changeAccountStatus,
+    createAccount: createAccount,
+    submitPermissionChange: submitPermissionChange,
+    decideRequest: decideRequest,
+    revokeSession: revokeSession,
+    createBreakGlass: createBreakGlass,
+    executeBulkAction: executeBulkAction,
+    runBulkImport: runBulkImport,
+    saveAdminLayout: saveAdminLayout,
+    completeTask: completeTask,
+    resolveDuplicate: resolveDuplicate,
+    revokeDelegation: revokeDelegation
+  };
+})();

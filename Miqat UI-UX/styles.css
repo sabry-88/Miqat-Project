@@ -12964,3 +12964,30 @@ dialog.sls-dialog::backdrop {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+@media (max-width: 1200px) {
+  body.adm-usr-page .adm-usr-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  body.adm-usr-page .adm-usr-cat-grid,
+  body.adm-usr-page .adm-usr-3col,
+  body.adm-usr-page .adm-usr-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body.adm-usr-page .adm-usr-2col,
+  body.adm-usr-page .adm-usr-dir-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  body.adm-usr-page .adm-usr-kpi-grid,
+  body.adm-usr-page .adm-usr-cat-grid,
+  body.adm-usr-page .adm-usr-3col,
+  body.adm-usr-page .adm-usr-cards-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

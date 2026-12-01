@@ -2919,3 +2919,270 @@ html:has(.adm-cc-page) {
 .adm-acc-page .acc-filter-select {
   padding-inline-end: 2.25rem;
 }
+
+
+/* ==================== COMPANIES & PROGRAMS MANAGEMENT (.adm-cmp-page) ==================== */
+.adm-cmp-page #cmp-page-root {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.adm-cmp-page .adm-cmp-hybrid-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-lg, 14px);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.adm-cmp-page .adm-cmp-group-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.adm-cmp-page .adm-cmp-group-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-surface-secondary);
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.adm-cmp-page .adm-cmp-group-btn:hover {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+.adm-cmp-page .adm-cmp-group-btn.is-active {
+  background-color: var(--color-primary);
+  color: var(--color-surface);
+  border-color: var(--color-primary);
+}
+
+.adm-cmp-page .adm-cmp-sublinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.adm-cmp-page .adm-cmp-sublinks.is-collapsed {
+  display: none;
+}
+
+/* Custom Brand Navy/Gold Checkbox (No Browser Bright Blue) */
+.adm-cmp-page .adm-cmp-check-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.adm-cmp-page .adm-cmp-check {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1.5px solid var(--color-input-border-hover);
+  background-color: var(--color-input-bg);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.adm-cmp-page .adm-cmp-check:checked {
+  background-color: var(--color-primary);
+  border-color: var(--color-accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23F4EBD8' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.adm-cmp-page .adm-cmp-check:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--color-accent-subtle);
+}
+
+/* Side Drawer for Quick Inspection */
+.adm-cmp-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background-color: rgba(24, 54, 83, 0.42);
+  display: none;
+}
+
+.adm-cmp-drawer-backdrop.is-open {
+  display: block;
+}
+
+.adm-cmp-drawer {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  inset-inline-end: 0;
+  z-index: 960;
+  width: min(460px, 94vw);
+  background-color: var(--color-surface);
+  border-inline-start: 1px solid var(--color-border);
+  box-shadow: var(--shadow-lg);
+  display: none;
+  flex-direction: column;
+}
+
+.adm-cmp-drawer.is-open {
+  display: flex;
+}
+
+.adm-cmp-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.2rem;
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.adm-cmp-drawer-body {
+  padding: 1.15rem 1.2rem;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.adm-cmp-4col {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.adm-cmp-card-hover {
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.adm-cmp-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-sm);
+}
+
+
+/* ==================== COMPANIES & PROGRAMS: DARK MODE HIERARCHY & CARD RECOVERY ==================== */
+/* Distinct surface layering in Dark Mode so nested cards never blend into parent .sls-card */
+[data-theme="dark"] .adm-cmp-page .sls-card {
+  background-color: var(--color-surface); /* #22384B */
+  border-color: var(--color-border);
+}
+
+[data-theme="dark"] .adm-cmp-page .sls-card .adm-acc-kpi-card,
+[data-theme="dark"] .adm-cmp-page .sls-card .adm-acc-chart-card,
+[data-theme="dark"] .adm-cmp-page .sls-card .adm-acc-feed-item,
+[data-theme="dark"] .adm-cmp-page .sls-card .adm-det-kv,
+[data-theme="dark"] .adm-cmp-page .sls-card .adm-cmp-app-card,
+[data-theme="dark"] .adm-cmp-page .sls-card .adm-acc-emp-card {
+  background-color: var(--color-surface-tertiary); /* #1C3144 recessed distinct layer */
+  border-color: var(--color-border);
+}
+
+[data-theme="dark"] .adm-cmp-page .sls-card .adm-acc-kpi-card:hover,
+[data-theme="dark"] .adm-cmp-page .sls-card .adm-cmp-app-card:hover,
+[data-theme="dark"] .adm-cmp-page .sls-card .adm-cmp-card-hover:hover {
+  background-color: var(--color-surface-secondary); /* #2B4358 elevated hover */
+  border-color: var(--color-accent);
+}
+
+/* Light mode subtle nested card distinction */
+.adm-cmp-page .sls-card .adm-acc-kpi-card,
+.adm-cmp-page .sls-card .adm-cmp-app-card {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+/* Structured Application Cards Grid */
+.adm-cmp-page .adm-cmp-apps-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.adm-cmp-page .adm-cmp-app-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.15rem 1.25rem;
+  border-radius: var(--radius-lg, 14px);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+  min-width: 0;
+}
+
+.adm-cmp-page .adm-cmp-app-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.adm-cmp-page .adm-cmp-app-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.adm-cmp-page .adm-cmp-app-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.adm-cmp-page .adm-cmp-app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.adm-cmp-page .adm-cmp-kpi-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
+  color: var(--color-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+[data-theme="dark"] .adm-cmp-page .adm-cmp-kpi-icon {
+  color: var(--color-accent-text);
+}

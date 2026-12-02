@@ -4282,3 +4282,226 @@ dialog.adm-usr-dialog::backdrop {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ==========================================================================
+   Page 7 — Payment Records & Backup (.adm-pay-page)
+   Reuses Page 6 & Miqat tokens; zero #C9D7E4; full Light & Dark layering.
+   ========================================================================== */
+.adm-pay-page .adm-pay-dash-top-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: stretch;
+  margin-bottom: 1rem;
+}
+
+.adm-pay-page .adm-pay-dash-mid-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1.15fr);
+  gap: 1rem;
+  align-items: stretch;
+  margin-bottom: 1rem;
+}
+
+.adm-pay-page .adm-pay-compact-card {
+  padding: 1rem 1.1rem;
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.adm-pay-page .adm-pay-compact-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background-color: var(--color-surface);
+}
+
+.adm-pay-page .adm-pay-compact-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.adm-pay-page .adm-pay-compact-table th {
+  padding: 0.5rem 0.6rem;
+  text-align: start;
+  font-weight: 700;
+  color: var(--color-primary);
+  background-color: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .adm-pay-page .adm-pay-compact-table th {
+  color: var(--color-accent-text);
+  background-color: var(--color-surface-tertiary);
+}
+
+.adm-pay-page .adm-pay-compact-table td {
+  padding: 0.52rem 0.6rem;
+  border-bottom: 1px solid var(--color-border-subtle);
+  vertical-align: middle;
+}
+
+.adm-pay-page .adm-pay-compact-table tbody tr {
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.adm-pay-page .adm-pay-compact-table tbody tr:hover {
+  background-color: var(--color-accent-subtle);
+}
+
+.adm-pay-page .adm-pay-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+  background-color: var(--color-accent-soft);
+  border: 1px solid var(--color-accent);
+  color: var(--color-primary);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .adm-pay-page .adm-pay-chip {
+  color: var(--color-accent-text);
+}
+
+.adm-pay-page .adm-pay-chip button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-weight: 800;
+  padding: 0 0.15rem;
+}
+
+.adm-pay-page .adm-pay-adv-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.6rem;
+  padding-top: 0.75rem;
+  margin-top: 0.75rem;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.adm-pay-page .adm-pay-adv-filters.is-collapsed {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .adm-pay-page .adm-pay-adv-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .adm-pay-page .adm-pay-adv-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.adm-pay-page .adm-pay-seg {
+  display: inline-flex;
+  border-radius: 9px;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg);
+  padding: 0.2rem;
+  gap: 0.2rem;
+}
+
+[data-theme="dark"] .adm-pay-page .adm-pay-seg {
+  background-color: var(--color-surface-tertiary);
+}
+
+.adm-pay-page .adm-pay-seg-btn {
+  padding: 0.34rem 0.72rem;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.adm-pay-page .adm-pay-seg-btn.is-active {
+  background-color: var(--color-primary);
+  color: var(--color-surface);
+}
+
+[data-theme="dark"] .adm-pay-page .adm-pay-seg-btn.is-active {
+  background-color: var(--color-accent);
+  color: var(--color-bg);
+}
+
+.adm-pay-page .adm-pay-kpi-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  background-color: var(--color-bg);
+  border: 1px solid var(--color-border-subtle);
+  margin-bottom: 0.75rem;
+}
+
+[data-theme="dark"] .adm-pay-page .adm-pay-kpi-split {
+  background-color: var(--color-surface-tertiary);
+}
+
+.adm-pay-page .adm-pay-kpi-split-sep {
+  width: 1px;
+  height: 36px;
+  background-color: var(--color-border);
+}
+
+.adm-pay-page .adm-pay-divider {
+  height: 1px;
+  background-color: var(--color-border-subtle);
+  margin: 0.75rem 0;
+}
+
+.adm-pay-page .adm-pay-storage-bar {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background-color: var(--color-border-subtle);
+  overflow: hidden;
+  margin: 0.5rem 0;
+}
+
+.adm-pay-page .adm-pay-storage-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--color-primary);
+  transition: width 0.35s ease;
+}
+
+[data-theme="dark"] .adm-pay-page .adm-pay-storage-fill {
+  background-color: var(--color-accent);
+}
+
+.adm-pay-page .adm-pay-storage-fill.is-warn {
+  background-color: var(--color-warning);
+}
+
+@media (max-width: 1200px) {
+  .adm-pay-page .adm-pay-dash-mid-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  .adm-pay-page .adm-pay-dash-top-grid,
+  .adm-pay-page .adm-pay-dash-mid-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

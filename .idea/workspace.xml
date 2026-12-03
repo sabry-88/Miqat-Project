@@ -21,12 +21,73 @@
       <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-accounts-dashboard.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-accounts-dashboard.html" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-accounts-details.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-accounts-details.html" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-ai-assistant.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-ai-assistant.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-applications.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-applications.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-branches-docs.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-branches-docs.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-contracts.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-contracts.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-dashboard.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-dashboard.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-governance.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-governance.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-portfolio.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-portfolio.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-programs.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-companies-programs.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-company-profile.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-company-profile.html" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-control-center.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-control-center.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-create-account.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-create-account.html" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-pages.css" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-pages.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-alerts.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-alerts.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-backup.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-backup.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-bonuses.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-bonuses.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-commissions.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-commissions.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-companies.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-companies.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-company-profile.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-company-profile.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-compare.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-compare.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-employee-profile.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-employee-profile.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-ledger.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-ledger.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-reconciliation.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-reconciliation.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-reports.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-reports.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-transaction.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-payments-transaction.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-approval.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-approval.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-commissions.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-commissions.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-compare.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-compare.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-compensation.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-compensation.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-contracts.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-contracts.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-dashboard.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-dashboard.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-expenses.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-expenses.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-governance.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-governance.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-payouts.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-payouts.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-profitability.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-profitability.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-reconciliation.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-reconciliation.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-record.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-record.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-refunds.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-refunds.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-reports.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-reports.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-revenue.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-revenue.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-settings.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-settings.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-settlements.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-profits-settlements.html" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-record-details.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-record-details.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-analytics.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-analytics.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-command.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-command.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-compensation.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-compensation.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-customers.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-customers.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-dashboard.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-dashboard.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-employee-360.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-employee-360.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-employees.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-employees.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-governance.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-governance.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-onboarding.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-onboarding.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-workflows.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-sales-workflows.html" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-system-health.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-system-health.html" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-workspace.js" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-workspace.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/styles.css" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/styles.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-transactions.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-transactions.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-user-profile.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-user-profile.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-admins.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-admins.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-audit.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-audit.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-companies-reps.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-companies-reps.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-customers.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-customers.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-dashboard.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-dashboard.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-directory.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-directory.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-employees.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-employees.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-identity.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-identity.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-import-tasks.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-import-tasks.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-reports.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-reports.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-requests.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-requests.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-roles.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-roles.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Miqat UI-UX/admin-users-security.html" beforeDir="false" afterPath="$PROJECT_DIR$/Miqat UI-UX/admin-users-security.html" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -86,6 +147,7 @@
       <workItem from="1795862611985" duration="1164000" />
       <workItem from="1795892207703" duration="22000" />
       <workItem from="1796053569132" duration="121000" />
+      <workItem from="1796319740485" duration="23000" />
     </task>
     <servers />
   </component>

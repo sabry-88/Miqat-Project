@@ -1,0 +1,253 @@
+/* ==========================================================================
+   Miqat Admin Workspace — Page 9: Unified AI Marketing, Reports & Comparison
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var repType = 'campaigns';
+  var aiStatusFilter = 'all';
+  var cmpPeriodA = '2026-11';
+  var cmpPeriodB = '2026-10';
+
+  function renderAi() {
+    var root = document.getElementById('req-page-root');
+    var AW = window.AdminWorkspace, D = window.AdminRequestsData, SH = window.AdminRequestsShell;
+    if (!root || !AW || !D || !SH) return;
+    var en = AW.isEn(), st = D.getState(), perms = SH.getPermissions();
+
+    root.innerHTML =
+      '<div class="sls-card adm-usr-header">' +
+        '<div><h1 class="acc-page-title">' + AW.esc(en ? 'Unified AI Marketing Intelligence (Manager + Media Buyer)' : 'مركز ذكاء التسويق الموحد AI (مدير التسويق + مشتري الإعلانات)') + '</h1>' +
+        '<p class="acc-page-subtitle">' + AW.esc(en ? 'One unified AI system combining campaign diagnostics, seasonal Hajj/Umrah forecasting, and bounded approved execution (Q5 & Q8).' : 'نظام ذكاء اصطناعي موحد يجمع تشخيص الحملات، توقعات مواسم الحج والعمرة، والتنفيذ المقيد باعتماد الصلاحيات (Q5 و Q8).') + '</p></div>' +
+        '<div class="adm-usr-header-actions"><a href="admin-daily-requests.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Back to Dashboard' : 'العودة للوحة') + '</a></div>' +
+      '</div>' +
+
+      /* Seasonal Hajj & Umrah Intelligence + Forecasts */
+      '<div class="adm-crt-2col-split">' +
+        '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Seasonal Hajj & Umrah Forecasts (Predictions Only)' : 'توقعات الطلب الموسمي للحج والعمرة (تقديرات وليست نتائج فعلية)') + '</h2>' +
+          '<div class="adm-crt-inner-card" style="display:grid;gap:0.35rem;font-size:0.82rem;">' +
+            '<strong>' + AW.esc(en ? 'Forecast: Ramadan & Shaban Umrah (+28% Demand)' : 'توقع تقديري: طلب عمرة شعبان ورمضان (+٢٨٪)') + '</strong>' +
+            '<div>' + AW.esc(en ? 'Expected Qualified Leads: 145–170 | Expected Completed Bookings: 22–28 | Confidence: 78%' : 'العملاء المؤهلون المتوقعون: ١٤٥–١٧٠ | الحجوزات المكتملة المتوقعة: ٢٢–٢٨ | مستوى الثقة: ٧٨٪') + '</div>' +
+            '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Assumptions: Maintaining Google Hajj/Umrah search budget and <2h working SLA.' : 'الافتراضات: الحفاظ على ميزانية بحث جوجل والالتزام بمهلة ساعتين عمل للرد.') + '</div>' +
+          '</div>' +
+          '<div class="adm-crt-inner-card" style="display:grid;gap:0.35rem;font-size:0.82rem;">' +
+            '<strong>' + AW.esc(en ? 'Media Buyer & Funnel Root-Cause Diagnosis' : 'تشخيص مشتري الإعلانات وأسباب تسرب القمع') + '</strong>' +
+            '<div>' + AW.esc(en ? 'TikTok Economy ad creative attracts high raw clicks (195 leads) but only 15% qualify; shifting 25k EGP to Google Search raises projected verified ROAS.' : 'إعلان تيك توك الاقتصادي يجذب طلباً خاماً مرتفعاً (١٩٥ طلباً) بتأهيل ١٥٪ فقط؛ تحويل ٢٥ ألف ج.م لبحث جوجل يرفع العائد الموثق المتوقع.') + '</div>' +
+          '</div>' +
+        '</section>' +
+
+        '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'AI Marketing Plan & Strategy Assistant (Local Engine)' : 'مساعد خطة التسويق والتحليل الاستراتيجي (محرك محلي)') + '</h2>' +
+          '<textarea id="ai-prompt" class="adm-crt-textarea" placeholder="' + AW.esc(en ? 'Ask for a daily media-buying action plan, audience split, or lost-lead recovery...' : 'اطلب خطة عمل يومية لمشتري الإعلانات، أو تحليل الجماهير، أو استعادة الفرص المفقودة...') + '"></textarea>' +
+          '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="ai-ask-btn">' + AW.esc(en ? 'Generate Structured AI Plan' : 'توليد خطة وتوصية مهيكلة') + '</button>' +
+          '<div id="ai-ans-box" class="adm-crt-inner-card" style="font-size:0.8rem;display:none;"></div>' +
+        '</section>' +
+      '</div>' +
+
+      /* Bounded AI Execution Queue (Q5) — Structured Status Tabs & Before/After Comparison */
+      '<section class="sls-card" style="display:grid;gap:0.85rem;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">' +
+          '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Bounded AI Actions & Approval Governance' : 'إجراءات الذكاء الاصطناعي المقيدة والاعتماد') + '</h2>' +
+          '<p class="sls-card-subtitle">' + AW.esc(en ? 'Structured Before/After comparison, explicit approval limits, and reversible action audit.' : 'مقارنة منظمة قبل/بعد، حدود اعتماد صريحة، وإمكانية التراجع الموثقة.') + '</p></div>' +
+          '<div style="display:flex;gap:0.35rem;flex-wrap:wrap;">' +
+            [
+              ['all', 'الكل', 'All'],
+              ['pending_approval', 'بانتظار الاعتماد', 'Pending Approval'],
+              ['approved_ready', 'معتمد للتنفيذ', 'Approved Ready'],
+              ['executed', 'تم التنفيذ', 'Executed'],
+              ['rolled_back', 'تم التراجع', 'Rolled Back']
+            ].map(function (t) {
+              return '<button type="button" class="acc-btn ' + (aiStatusFilter === t[0] ? 'acc-btn-primary' : 'acc-btn-secondary') + ' acc-btn-sm" data-ai-flt="' + t[0] + '">' + AW.esc(en ? t[2] : t[1]) + '</button>';
+            }).join('') +
+          '</div>' +
+        '</div>' +
+        '<div class="adm-usr-2col">' +
+          (function () {
+            var list = st.aiActions.filter(function (a) { return aiStatusFilter === 'all' || a.status === aiStatusFilter; });
+            if (!list.length) return '<div class="adm-crt-inner-card" style="grid-column:1/-1;text-align:center;color:var(--color-text-muted);">' + AW.esc(en ? 'No AI actions in this status.' : 'لا توجد إجراءات ذكاء اصطناعي في هذه الحالة.') + '</div>';
+            return list.map(function (a) {
+              return '<div class="adm-crt-inner-card" style="display:grid;gap:0.65rem;align-content:space-between;">' +
+                '<div style="display:grid;gap:0.4rem;">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;">' +
+                    '<strong style="font-size:0.9rem;line-height:1.4;">' + AW.esc(en ? a.title_en : a.title_ar) + '</strong>' +
+                    SH.statusPill(a.status, en) +
+                  '</div>' +
+                  '<div class="adm-crt-form-grid" style="gap:0.5rem;">' +
+                    '<div style="padding:0.55rem 0.7rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);background:var(--color-surface);font-size:0.76rem;"><div style="color:var(--color-text-muted);font-weight:700;">' + AW.esc(en ? 'Before (Current)' : 'قبل (الوضع الحالي)') + '</div><div>' + AW.esc(a.beforeVal) + '</div></div>' +
+                    '<div style="padding:0.55rem 0.7rem;border:1px solid var(--color-accent);border-radius:var(--radius-sm);background:var(--color-accent-subtle);font-size:0.76rem;"><div style="color:var(--color-primary);font-weight:700;">' + AW.esc(en ? 'After (Proposed)' : 'بعد (المقترح)') + '</div><div>' + AW.esc(a.afterVal) + '</div></div>' +
+                  '</div>' +
+                  '<div style="font-size:0.78rem;"><strong>' + AW.esc(en ? 'Verified Fact: ' : 'حقيقة موثقة: ') + '</strong>' + AW.esc(en ? a.fact_en : a.fact_ar) + '</div>' +
+                  '<div style="font-size:0.78rem;"><strong>' + AW.esc(en ? 'Forecast: ' : 'توقع تقديري: ') + '</strong>' + AW.esc(en ? a.forecast_en : a.forecast_ar) + '</div>' +
+                  '<div style="font-size:0.76rem;color:var(--color-warning);"><strong>' + AW.esc(en ? 'Risk & Reversal: ' : 'المخاطرة والتراجع: ') + '</strong>' + AW.esc((en ? a.risk_en : a.risk_ar) + ' • ' + (en ? 'Reversible in prototype' : 'قابل للتراجع في النموذج')) + '</div>' +
+                '</div>' +
+                '<div style="display:flex;gap:0.45rem;flex-wrap:wrap;padding-top:0.5rem;border-top:1px solid var(--color-border-subtle);">' +
+                  (a.status !== 'executed' && ((a.requiresApproval && perms.canApproveAiMaterial) || (!a.requiresApproval && perms.canExecuteAi))
+                    ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-ai-exec="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Approve & Execute' : 'اعتماد وتنفيذ') + '</button>' : '') +
+                  (a.status === 'pending_approval'
+                    ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ai-rej="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' : '') +
+                  (a.status === 'executed'
+                    ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ai-rb="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Rollback Action' : 'التراجع عن الإجراء') + '</button>' : '') +
+                '</div>' +
+              '</div>';
+            }).join('');
+          })() +
+        '</div>' +
+      '</section>';
+
+    document.getElementById('ai-ask-btn').addEventListener('click', function () {
+      var box = document.getElementById('ai-ans-box');
+      box.style.display = 'block';
+      box.innerHTML =
+        '<div><strong>' + AW.esc(en ? '1. Verified Data: ' : '١. بيانات النظام الفعلية: ') + '</strong>' + AW.esc(en ? '2 unassigned hot/warm leads + 1 overdue 2h SLA lead (REQ-9003).' : 'طلبان غير موزعين + طلب متجاوز لمهلة ساعتين عمل (REQ-9003).') + '</div>' +
+        '<div><strong>' + AW.esc(en ? '2. Recommended Media Action: ' : '٢. إجراء الميديا باير المقترح: ') + '</strong>' + AW.esc(en ? 'Reallocate 25k EGP to Google Tourist Hajj Search & pause low-intent TikTok Economy hook.' : 'إعادة توجيه ٢٥ ألف ج.م لبحث جوجل (الحج السياحي) وإيقاف إعلان تيك توك منخفض الجودة.') + '</div>' +
+        '<div><strong>' + AW.esc(en ? '3. Expected Forecast (78% conf): ' : '٣. التوقع التقديري (ثقة ٧٨٪): ') + '</strong>' + AW.esc(en ? '+4 completed bookings over 30 days.' : '+٤ حجوزات مكتملة خلال ٣٠ يوماً.') + '</div>';
+    });
+
+    root.querySelectorAll('[data-ai-flt]').forEach(function (b) {
+      b.addEventListener('click', function () { aiStatusFilter = b.getAttribute('data-ai-flt'); renderAi(); });
+    });
+    root.querySelectorAll('[data-ai-rej]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        D.executeAiAction(b.getAttribute('data-ai-rej'), 'rejected');
+        SH.showToast(en ? 'AI action rejected & logged' : 'تم رفض إجراء الذكاء الاصطناعي وتوثيقه');
+        renderAi();
+      });
+    });
+    root.querySelectorAll('[data-ai-exec]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        D.executeAiAction(b.getAttribute('data-ai-exec'), 'executed');
+        SH.showToast(en ? 'Bounded AI action executed & audited' : 'تم تنفيذ إجراء الذكاء المقيد وتوثيقه');
+        renderAi();
+      });
+    });
+    root.querySelectorAll('[data-ai-rb]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        D.executeAiAction(b.getAttribute('data-ai-rb'), 'rolled_back');
+        SH.showToast(en ? 'Action rolled back & logged' : 'تم التراجع عن الإجراء وتوثيقه');
+        renderAi();
+      });
+    });
+  }
+
+  function renderReports() {
+    var root = document.getElementById('req-page-root');
+    var AW = window.AdminWorkspace, D = window.AdminRequestsData, SH = window.AdminRequestsShell;
+    if (!root || !AW || !D || !SH) return;
+    var en = AW.isEn(), st = D.getState(), perms = SH.getPermissions();
+
+    root.innerHTML =
+      '<div class="sls-card adm-usr-header">' +
+        '<div><h1 class="acc-page-title">' + AW.esc(en ? 'Acquisition, SLA & Marketing Reports' : 'تقارير الاستحواذ وSLA والأداء التسويقي') + '</h1>' +
+        '<p class="acc-page-subtitle">' + AW.esc(en ? 'Custom report builder with working CSV export and print/PDF view.' : 'منشئ تقارير مخصص مع تصدير CSV فعلي وطباعة/حفظ PDF.') + '</p></div>' +
+        '<div class="adm-usr-header-actions">' +
+          '<a href="admin-requests-compare.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Period Comparison' : 'مقارنة الفترات') + '</a>' +
+          (perms.canExport ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="rep-csv">' + AW.esc(en ? 'Export CSV' : 'تصدير CSV') + '</button>' : '') +
+          '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="rep-print">' + AW.esc(en ? 'Print / PDF' : 'طباعة / PDF') + '</button>' +
+        '</div>' +
+      '</div>' +
+
+      '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
+        '<div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">' +
+          '<label class="adm-usr-kpi-label" for="rep-kind">' + AW.esc(en ? 'Report Dataset:' : 'نوع التقرير:') + '</label>' +
+          '<select id="rep-kind" class="adm-usr-select" style="max-width:260px;">' +
+            '<option value="campaigns"' + (repType === 'campaigns' ? ' selected' : '') + '>' + AW.esc(en ? 'Campaigns & Verified ROAS' : 'الحملات والعائد الموثق') + '</option>' +
+            '<option value="sla"' + (repType === 'sla' ? ' selected' : '') + '>' + AW.esc(en ? 'Sales Workforce & SLA' : 'أداء الموظفين و SLA') + '</option>' +
+            '<option value="leads"' + (repType === 'leads' ? ' selected' : '') + '>' + AW.esc(en ? 'Leads Acquisition Register' : 'سجل الاستحواذ والطلبات') + '</option>' +
+          '</select>' +
+        '</div>' +
+        '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
+          (repType === 'campaigns'
+            ? '<th>' + AW.esc(en ? 'Campaign' : 'الحملة') + '</th><th>' + AW.esc(en ? 'Spend' : 'الإنفاق') + '</th><th>' + AW.esc(en ? 'Leads' : 'الطلبات') + '</th><th>' + AW.esc(en ? 'Completed' : 'المكتمل') + '</th><th>' + AW.esc(en ? 'Verified Revenue' : 'العائد الموثق') + '</th>'
+            : (repType === 'sla'
+              ? '<th>' + AW.esc(en ? 'Employee' : 'الموظف') + '</th><th>' + AW.esc(en ? 'Active' : 'النشط') + '</th><th>' + AW.esc(en ? 'Overdue' : 'المتأخر') + '</th><th>' + AW.esc(en ? 'Contact %' : 'نسبة التواصل') + '</th><th>' + AW.esc(en ? 'Conv %' : 'نسبة التحويل') + '</th>'
+              : '<th>' + AW.esc(en ? 'Lead' : 'العميل') + '</th><th>' + AW.esc(en ? 'Source' : 'المصدر') + '</th><th>' + AW.esc(en ? 'Program' : 'البرنامج') + '</th><th>' + AW.esc(en ? 'Stage' : 'المرحلة') + '</th><th>' + AW.esc(en ? 'Potential' : 'القيمة') + '</th>')) +
+        '</tr></thead><tbody>' +
+          (repType === 'campaigns'
+            ? st.campaigns.map(function (c) { return '<tr><td><strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</strong></td><td>' + AW.esc(SH.formatMoney(c.budget.spent, en)) + '</td><td>' + AW.formatNumber(c.leads) + '</td><td>' + AW.formatNumber(c.completedBookings) + '</td><td>' + AW.esc(SH.formatMoney(c.verifiedRevenue, en)) + '</td></tr>'; }).join('')
+            : (repType === 'sla'
+              ? st.workforce.map(function (w) { return '<tr><td><strong>' + AW.esc(en ? w.name_en : w.name_ar) + '</strong></td><td>' + AW.formatNumber(w.active) + '</td><td>' + AW.formatNumber(w.overdue) + '</td><td>' + AW.formatNumber(w.contactedRate) + '%</td><td>' + AW.formatNumber(w.convRate) + '%</td></tr>'; }).join('')
+              : st.leads.map(function (l) { return '<tr><td><strong>' + AW.esc(en ? l.name_en : l.name_ar) + '</strong></td><td>' + AW.esc(D.getSourceLabel(l.source, en)) + '</td><td>' + AW.esc(en ? l.program_en : l.program_ar) + '</td><td>' + SH.statusPill(l.status, en) + '</td><td>' + AW.esc(SH.formatMoney(l.potential_value, en)) + '</td></tr>'; }).join(''))) +
+        '</tbody></table></div>' +
+      '</section>';
+
+    document.getElementById('rep-kind').addEventListener('change', function (e) { repType = e.target.value; renderReports(); });
+    document.getElementById('rep-print').addEventListener('click', function () { window.print(); });
+    var csvBtn = document.getElementById('rep-csv');
+    if (csvBtn) {
+      csvBtn.addEventListener('click', function () {
+        var csv = '\uFEFFID,Name,Program,Source,Status,Potential\n' + st.leads.map(function (l) {
+          return [l.id, '"' + (en ? l.name_en : l.name_ar) + '"', '"' + (en ? l.program_en : l.program_ar) + '"', l.source, l.status, l.potential_value].join(',');
+        }).join('\n');
+        var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'miqat-daily-requests-' + repType + '.csv';
+        a.click();
+        SH.showToast(en ? 'CSV exported' : 'تم تصدير ملف CSV بنجاح');
+      });
+    }
+  }
+
+  function renderCompare() {
+    var root = document.getElementById('req-page-root');
+    var AW = window.AdminWorkspace, SH = window.AdminRequestsShell;
+    if (!root || !AW || !SH) return;
+    var en = AW.isEn();
+    var catalog = {
+      '2026-11': { ar: 'نوفمبر ٢٠٢٦', en: 'Nov 2026', leads: 421, qualified: 148, bookings: 35, completed: 21, spend: 189000, verifiedRev: 1295000 },
+      '2026-10': { ar: 'أكتوبر ٢٠٢٦', en: 'Oct 2026', leads: 365, qualified: 119, bookings: 28, completed: 16, spend: 172000, verifiedRev: 960000 },
+      '2026-09': { ar: 'سبتمبر ٢٠٢٦', en: 'Sep 2026', leads: 298, qualified: 94, bookings: 21, completed: 12, spend: 148000, verifiedRev: 710000 }
+    };
+    var pA = catalog[cmpPeriodA] || catalog['2026-11'];
+    var pB = catalog[cmpPeriodB] || catalog['2026-10'];
+    var rows = [
+      { ar: 'إجمالي الطلبات', en: 'Total Leads', a: pA.leads, b: pB.leads, fmt: 'num' },
+      { ar: 'العملاء المؤهلون', en: 'Qualified Leads', a: pA.qualified, b: pB.qualified, fmt: 'num' },
+      { ar: 'الحجوزات المكتملة', en: 'Completed Bookings', a: pA.completed, b: pB.completed, fmt: 'num' },
+      { ar: 'الإنفاق الإعلاني', en: 'Ad Spend', a: pA.spend, b: pB.spend, fmt: 'money' },
+      { ar: 'العائد الموثق (صفحة ٦/٧)', en: 'Verified Revenue (Page 6/7)', a: pA.verifiedRev, b: pB.verifiedRev, fmt: 'money' }
+    ];
+
+    root.innerHTML =
+      '<div class="sls-card adm-usr-header">' +
+        '<div><h1 class="acc-page-title">' + AW.esc(en ? 'Independent Period Comparison — Acquisition & Marketing' : 'صفحة مقارنة الفترات المستقلة — الاستحواذ والتسويق') + '</h1>' +
+        '<p class="acc-page-subtitle">' + AW.esc(en ? 'Compare two selected periods across leads, qualification, completed bookings, spend, and verified outcomes.' : 'مقارنة شاملة بين فترتين عبر الطلبات والتأهيل والحجوزات المكتملة والإنفاق والعائد الموثق.') + '</p></div>' +
+        '<div class="adm-usr-header-actions"><a href="admin-daily-requests.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Back to Dashboard' : 'العودة للوحة') + '</a></div>' +
+      '</div>' +
+
+      '<section class="sls-card" style="display:grid;gap:0.85rem;">' +
+        '<div class="adm-crt-form-grid">' +
+          '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="cmp-pa">' + AW.esc(en ? 'Selected Period (A)' : 'الفترة المختارة (أ)') + '</label><select id="cmp-pa" class="adm-usr-select">' +
+            Object.keys(catalog).map(function (k) { return '<option value="' + k + '"' + (cmpPeriodA === k ? ' selected' : '') + '>' + AW.esc(en ? catalog[k].en : catalog[k].ar) + '</option>'; }).join('') +
+          '</select></div>' +
+          '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="cmp-pb">' + AW.esc(en ? 'Comparison Period (B)' : 'فترة المقارنة (ب)') + '</label><select id="cmp-pb" class="adm-usr-select">' +
+            Object.keys(catalog).map(function (k) { return '<option value="' + k + '"' + (cmpPeriodB === k ? ' selected' : '') + '>' + AW.esc(en ? catalog[k].en : catalog[k].ar) + '</option>'; }).join('') +
+          '</select></div>' +
+        '</div>' +
+        '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
+          '<th>' + AW.esc(en ? 'Metric' : 'المؤشر') + '</th>' +
+          '<th>' + AW.esc(en ? pA.en : pA.ar) + '</th>' +
+          '<th>' + AW.esc(en ? pB.en : pB.ar) + '</th>' +
+          '<th>' + AW.esc(en ? 'Variance' : 'الفرق والنسبة') + '</th>' +
+        '</tr></thead><tbody>' +
+          rows.map(function (r) {
+            var diff = r.a - r.b;
+            var pct = r.b ? Math.round((diff / r.b) * 100) : 0;
+            var fmt = function (v) { return r.fmt === 'money' ? SH.formatMoney(v, en) : AW.formatNumber(v); };
+            return '<tr><td><strong>' + AW.esc(en ? r.en : r.ar) + '</strong></td>' +
+              '<td style="font-variant-numeric:tabular-nums;">' + AW.esc(fmt(r.a)) + '</td>' +
+              '<td style="font-variant-numeric:tabular-nums;">' + AW.esc(fmt(r.b)) + '</td>' +
+              '<td><span class="status-pill ' + (diff >= 0 ? 'status-pill-navy' : 'status-pill-gold') + '">' + AW.esc((diff >= 0 ? '+' : '') + fmt(diff) + ' (' + (pct >= 0 ? '+' : '') + AW.formatNumber(pct) + '%)') + '</span></td></tr>';
+          }).join('') +
+        '</tbody></table></div>' +
+      '</section>';
+
+    document.getElementById('cmp-pa').addEventListener('change', function (e) { cmpPeriodA = e.target.value; renderCompare(); });
+    document.getElementById('cmp-pb').addEventListener('change', function (e) { cmpPeriodB = e.target.value; renderCompare(); });
+  }
+
+  window.AdminRequestsShell.register('ai', renderAi);
+  window.AdminRequestsShell.register('reports', renderReports);
+  window.AdminRequestsShell.register('compare', renderCompare);
+})();

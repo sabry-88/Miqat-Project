@@ -25,3 +25,8 @@ scratch/
 
 # Modern Web Guidance
 .modern-web-guidance/
+
+# Local databases, backups and browser profiles
+data/*.db.bak
+data/edge_dev_profile/
+server/*.db

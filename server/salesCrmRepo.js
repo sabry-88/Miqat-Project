@@ -512,10 +512,13 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
       let existingEmp = getEmployeeByUserId(existingUser.id);
       if (!existingEmp && (existingUser.role === 'sales_employee' || passwordReset)) {
         const empId = `emp_sales_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
+        const empCode = db.prepare("SELECT id FROM sales_employees WHERE employee_code = 'SLS-2026-001'").get()
+          ? `SLS-${Date.now().toString().slice(-6)}`
+          : 'SLS-2026-001';
         db.prepare(`
           INSERT INTO sales_employees (id, user_id, employee_code, name_ar, name_en, email, phone, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(empId, existingUser.id, 'SLS-2026-001', nameAr || existingUser.name, nameEn || 'Ahmed Sabry', cleanEmail, cleanPhone, now, now);
+        `).run(empId, existingUser.id, empCode, nameAr || existingUser.name, nameEn || 'Ahmed Sabry', cleanEmail, cleanPhone, now, now);
         existingEmp = getEmployeeByUserId(existingUser.id);
       } else if (existingEmp && passwordReset) {
         db.prepare(`
@@ -543,12 +546,15 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
     const now = new Date().toISOString();
     const userId = `usr_sls_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
     const empId = `emp_sls_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    const empCode = db.prepare("SELECT id FROM sales_employees WHERE employee_code = 'SLS-2026-001'").get()
+      ? `SLS-${Date.now().toString().slice(-6)}`
+      : 'SLS-2026-001';
     const displayAr = nameAr || 'أحمد صبري';
     const displayEn = nameEn || 'Ahmed Sabry';
 
     db.prepare(`
-      INSERT INTO users (id, name, phone, email, governorate, role, password_salt, password_hash, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 'cairo', 'sales_employee', ?, ?, ?, ?)
+      INSERT INTO users (id, name, phone, email, governorate, role, status, password_salt, password_hash, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'cairo', 'sales_employee', 'active', ?, ?, ?, ?)
     `).run(userId, displayAr, cleanPhone, cleanEmail, salt, hash, now, now);
 
     db.prepare(`
@@ -557,8 +563,8 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
         workspace, role_title_ar, role_title_en, status,
         daily_target, weekly_target, monthly_target, created_at, updated_at
       )
-      VALUES (?, ?, 'SLS-2026-001', ?, ?, ?, ?, 'sales_crm', 'أخصائي مبيعات ومركز اتصال', 'Sales & Call Center Specialist', 'active', 60, 300, 1200, ?, ?)
-    `).run(empId, userId, displayAr, displayEn, cleanEmail, cleanPhone, now, now);
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'sales_crm', 'أخصائي مبيعات ومركز اتصال', 'Sales & Call Center Specialist', 'active', 60, 300, 1200, ?, ?)
+    `).run(empId, userId, empCode, displayAr, displayEn, cleanEmail, cleanPhone, now, now);
 
     seedSalesDemoDataIfEmpty(empId);
 

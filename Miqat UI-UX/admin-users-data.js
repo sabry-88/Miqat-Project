@@ -206,6 +206,16 @@
     acc.status = newStatus;
     addAudit(st, 'مدير النظام', 'System Owner', 'تغيير حالة الحساب من ' + prev + ' إلى ' + newStatus + (reason ? ' — ' + reason : ''), 'Changed account status from ' + prev + ' to ' + newStatus + (reason ? ' — ' + reason : ''), acc.id, 'success', 'معتمد', 'Approved');
     save(st);
+
+    if (String(accountId).indexOf('usr_') === 0 && window.AdminWorkspace && window.AdminWorkspace.apiFetch) {
+      var backendStatus = newStatus === 'pending_activation' ? 'pending_review' : (newStatus === 'closed' || newStatus === 'deactivated' ? 'disabled' : newStatus);
+      window.AdminWorkspace.apiFetch('/api/admin/users/' + encodeURIComponent(accountId) + '/status', {
+        method: 'PATCH',
+        body: JSON.stringify({ status: backendStatus, reason: reason || '' })
+      }).catch(function (err) {
+        console.warn('[AdminUsersData] Backend status sync notice:', err && err.message);
+      });
+    }
     return { ok: true, account: acc };
   }
 
@@ -396,7 +406,121 @@
     return { ok: true };
   }
 
+  async function syncFromBackend() {
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return false;
+    try {
+      var data = await window.AdminWorkspace.apiFetch('/api/admin/users', { method: 'GET' });
+      if (!data || !data.success || !Array.isArray(data.users)) return false;
+
+      var roleMap = {
+        admin: 'ROL-SUPER',
+        sales_employee: 'ROL-SLS-LEAD',
+        sales_agent: 'ROL-SLS-AGENT',
+        accounts_employee: 'ROL-ACC-SR',
+        accountant: 'ROL-ACC-SR',
+        company: 'ROL-REP-PRI',
+        partner_company: 'ROL-REP-PRI',
+        new_company: 'ROL-REP-STD',
+        customer: 'ROL-CUSTOMER'
+      };
+      var catMap = {
+        admin: 'admin',
+        sales_employee: 'sales_employee',
+        sales_agent: 'sales_employee',
+        accounts_employee: 'accounts_employee',
+        accountant: 'accounts_employee',
+        company: 'company_rep',
+        partner_company: 'company_rep',
+        new_company: 'pending_applicant',
+        customer: 'customer'
+      };
+      var statusMap = {
+        pending_review: 'pending_activation'
+      };
+
+      var st = load();
+      var livePersons = [];
+      var liveAccounts = [];
+      var liveCompanies = [];
+
+      data.users.forEach(function (u) {
+        var pid = 'PER-' + u.id;
+        livePersons.push({
+          id: pid,
+          name_ar: u.name || u.company_name || u.phone,
+          name_en: u.name_en || u.company_name_en || u.name || u.phone,
+          phone: u.phone,
+          email: u.email || '—',
+          city_ar: u.governorate || 'القاهرة',
+          city_en: u.governorate || 'Cairo',
+          lifecycle: u.status === 'active' ? 'active' : 'pending',
+          duplicate_flag: false,
+          joined_at: (u.created_at || '').slice(0, 10),
+          notes_ar: u.application_notes || '',
+          notes_en: u.application_notes || ''
+        });
+        var isComp = u.role === 'company' || u.role === 'partner_company' || u.role === 'new_company';
+        var compId = isComp ? ('CMP-' + u.id) : null;
+        if (isComp) {
+          liveCompanies.push({
+            id: compId,
+            name_ar: u.company_name || u.name,
+            name_en: u.company_name_en || u.company_name || u.name,
+            status: u.status === 'active' ? 'active' : 'pending',
+            branches: []
+          });
+        }
+        liveAccounts.push({
+          id: u.id,
+          person_id: pid,
+          username: u.phone,
+          category: catMap[u.role] || 'customer',
+          sub_type: u.role === 'admin' ? 'super_admin' : u.role,
+          role_id: roleMap[u.role] || 'ROL-CUSTOMER',
+          status: statusMap[u.status] || u.status || 'active',
+          department_id: (u.role === 'admin' ? 'DEP-EXEC' : (u.role.indexOf('sales') === 0 ? 'DEP-SLS' : (u.role.indexOf('account') === 0 ? 'DEP-ACC' : null))),
+          secondary_departments: [],
+          company_id: compId,
+          branch_ids: [],
+          access_level: u.role === 'admin' ? 'full' : 'standard',
+          mfa: true,
+          risk: u.status === 'suspended' ? 'high' : 'low',
+          last_login: u.last_login_at || u.updated_at || u.created_at,
+          created_at: (u.created_at || '').slice(0, 10),
+          attr_mode: u.role === 'accounts_employee' ? 'shared_desk_attribution' : 'individual'
+        });
+      });
+
+      st.persons = livePersons;
+      st.accounts = liveAccounts;
+      if (liveCompanies.length) st.companies = liveCompanies;
+      if (Array.isArray(data.auditLogs) && data.auditLogs.length) {
+        st.auditLogs = data.auditLogs.map(function (l) {
+          return {
+            id: l.id,
+            actor_ar: l.actor_role || 'النظام',
+            actor_en: l.actor_role || 'System',
+            action_ar: l.action,
+            action_en: l.action,
+            target: l.target_user_id || '—',
+            result: l.status || 'success',
+            approval_ar: l.status === 'success' ? 'معتمد' : l.status,
+            approval_en: l.status === 'success' ? 'Approved' : l.status,
+            at: l.created_at,
+            simulated: false
+          };
+        });
+      }
+      save(st);
+      return true;
+    } catch (err) {
+      console.warn('[AdminUsersData] syncFromBackend fallback:', err && err.message);
+      return false;
+    }
+  }
+
   window.AdminUsersData = {
+    syncFromBackend: syncFromBackend,
     getState: getState,
     resetState: resetState,
     getPerson: getPerson,

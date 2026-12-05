@@ -369,12 +369,18 @@
    */
   async function checkAuthSession() {
     let authenticatedUser = null;
+    let serverResponded = false;
+    const token = localStorage.getItem('miqat_token');
 
     try {
+      const headers = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
       const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
+        headers,
         credentials: 'include'
       });
       if (res.ok) {
+        serverResponded = true;
         const data = await res.json();
         if (data.authenticated && data.user) {
           authenticatedUser = data.user;
@@ -387,8 +393,8 @@
       console.warn('Auth session check error:', err);
     }
 
-    // Secondary fallback: local cache
-    if (!authenticatedUser) {
+    // Only use local cache if server was unreachable and a token exists
+    if (!authenticatedUser && !serverResponded && token) {
       try {
         const cached = localStorage.getItem('miqat_user');
         if (cached) authenticatedUser = JSON.parse(cached);
@@ -396,10 +402,10 @@
     }
 
     if (!authenticatedUser) {
-      // Unauthenticated visitor: route to existing Sign In flow with preserved destination
       currentUser = null;
       try {
         localStorage.removeItem('miqat_user');
+        localStorage.removeItem('miqat_token');
       } catch (e) {}
 
       const currentPath = window.location.pathname.split('/').pop() || 'programs.html';
@@ -486,15 +492,20 @@
   }
 
   async function handleLogout() {
+    const token = localStorage.getItem('miqat_token');
     try {
+      const headers = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
       await fetch(`${API_BASE_URL}/api/auth/logout`, {
         method: 'POST',
+        headers,
         credentials: 'include'
       });
     } catch (e) {}
     currentUser = null;
     try {
       localStorage.removeItem('miqat_user');
+      localStorage.removeItem('miqat_token');
     } catch (e) {}
     window.location.replace('index.html');
   }
@@ -886,11 +897,12 @@
         notes: notesVal || null
       };
 
+      const token = localStorage.getItem('miqat_token');
+      const reqHeaders = { 'Content-Type': 'application/json' };
+      if (token) reqHeaders['Authorization'] = `Bearer ${token}`;
       const response = await fetch(`${API_BASE_URL}/api/requests`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: reqHeaders,
         credentials: 'include',
         body: JSON.stringify(payload)
       });

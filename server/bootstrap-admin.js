@@ -30,10 +30,11 @@ const phone = args.phone || process.env.MIQAT_ADMIN_PHONE;
 const password = args.password || process.env.MIQAT_ADMIN_PASSWORD;
 const name = args.name || process.env.MIQAT_ADMIN_NAME || 'مدير النظام المعتمد';
 const email = args.email || process.env.MIQAT_ADMIN_EMAIL || 'admin@miqat.test';
+const resetPassword = Boolean(args['reset-password']);
 
 if (!phone || !password) {
   console.error('\n[Error] Admin phone and password are required.');
-  console.error('Usage: node server/bootstrap-admin.js --phone <PHONE> --password <PASSWORD> [--name <NAME>] [--email <EMAIL>]\n');
+  console.error('Usage: node server/bootstrap-admin.js --phone <PHONE> --password <PASSWORD> [--name <NAME>] [--email <EMAIL>] [--reset-password]\n');
   process.exit(1);
 }
 
@@ -43,7 +44,7 @@ if (String(password).length < 8) {
 }
 
 try {
-  const admin = db.provisionAdminUser({ phone, password, name, email });
+  const admin = db.provisionAdminUser({ phone, password, name, email, resetPassword });
   console.log('\n=======================================================');
   console.log('  MIQAT ADMIN ACCOUNT SUCCESSFULLY PROVISIONED        ');
   console.log(`  Admin ID:    ${admin.id}`);

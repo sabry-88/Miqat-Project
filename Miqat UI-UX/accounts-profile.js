@@ -49,11 +49,21 @@
     el.hidden = false;
   }
 
+  var liveProfileState = null;
+
   function renderProfile() {
     var prof = Data.getProfile();
-    var fullName = localizedText(prof, 'name_ar', 'name_en');
-    var title = localizedText(prof, 'title_ar', 'title_en');
-    var dept = localizedText(prof, 'department_ar', 'department_en');
+    var liveUser = liveProfileState && liveProfileState.user;
+    var liveEmp = liveProfileState && liveProfileState.employee;
+    var fullName = liveUser
+      ? (lang() === 'en' ? (liveEmp && liveEmp.name_en ? liveEmp.name_en : liveUser.name_en || liveUser.name) : (liveEmp && liveEmp.name_ar ? liveEmp.name_ar : liveUser.name))
+      : localizedText(prof, 'name_ar', 'name_en');
+    var title = liveEmp
+      ? (lang() === 'en' ? liveEmp.role_title_en : liveEmp.role_title_ar)
+      : localizedText(prof, 'title_ar', 'title_en');
+    var dept = liveEmp
+      ? (lang() === 'en' ? liveEmp.department_en : liveEmp.department_ar)
+      : localizedText(prof, 'department_ar', 'department_en');
 
     document.getElementById('prf-avatar').textContent = fullName ? fullName.trim().charAt(0).toUpperCase() : 'M';
     document.getElementById('prf-display-name').textContent = fullName;
@@ -62,11 +72,14 @@
     document.getElementById('prf-val-name').textContent = fullName;
     document.getElementById('prf-val-title').textContent = title;
     document.getElementById('prf-val-dept').textContent = dept;
-    document.getElementById('prf-val-id').textContent = prof.id;
-    document.getElementById('prf-val-join').textContent = prof.joinDate;
-    document.getElementById('prf-val-email').textContent = prof.email;
+    document.getElementById('prf-val-id').textContent = (liveEmp && liveEmp.employee_code) || (liveUser && liveUser.id) || prof.id;
+    document.getElementById('prf-val-join').textContent = (liveUser && liveUser.created_at ? liveUser.created_at.slice(0, 10) : prof.joinDate);
+    document.getElementById('prf-val-email').textContent = (liveUser && liveUser.email) || prof.email;
 
-    savedContact = { phone: prof.phone || '', whatsapp: prof.whatsapp || '' };
+    savedContact = {
+      phone: (liveUser && liveUser.phone) || prof.phone || '',
+      whatsapp: (liveEmp && liveEmp.whatsapp) || (liveUser && liveUser.whatsapp) || prof.whatsapp || ''
+    };
     document.getElementById('prf-input-phone').value = savedContact.phone;
     document.getElementById('prf-input-whatsapp').value = savedContact.whatsapp;
   }
@@ -74,8 +87,9 @@
   function renderSecurity() {
     var prof = Data.getProfile();
     var sec = Data.getSecurityState();
+    var liveUser = liveProfileState && liveProfileState.user;
 
-    document.getElementById('prf-sec-last-login').textContent = prof.lastLoginAt || '—';
+    document.getElementById('prf-sec-last-login').textContent = (liveUser && liveUser.last_login_at) ? liveUser.last_login_at.replace('T', ' ').slice(0, 16) : (prof.lastLoginAt || '—');
     document.getElementById('prf-sec-device').textContent = localizedText(prof, 'lastLoginDevice_ar', 'lastLoginDevice_en');
 
     var toggle2fa = document.getElementById('prf-sec-2fa-toggle');
@@ -88,7 +102,21 @@
   }
 
   function renderSessions() {
-    var sessions = Data.getSessions();
+    var sessions = (liveProfileState && Array.isArray(liveProfileState.sessions))
+      ? liveProfileState.sessions.map(function (s) {
+          return {
+            id: s.id,
+            device_ar: s.isCurrent ? 'الجلسة الحالية' : 'جلسة مسجلة',
+            device_en: s.isCurrent ? 'Current Session' : 'Active Session',
+            browser: s.userAgent || 'Browser',
+            os: 'SQLite Session',
+            location_ar: s.ipAddress || '127.0.0.1',
+            location_en: s.ipAddress || '127.0.0.1',
+            lastActive: (s.lastSeenAt || s.createdAt || '').replace('T', ' ').slice(0, 16),
+            isCurrent: Boolean(s.isCurrent)
+          };
+        })
+      : Data.getSessions();
     var listEl = document.getElementById('prf-sessions-list');
     var endOthersBtn = document.getElementById('prf-btn-end-others');
     var hasOthers = sessions.some(function (s) { return !s.isCurrent; });
@@ -250,17 +278,29 @@
       waInput.removeAttribute('aria-invalid');
       setProfileStatus('prf_state_saving', false);
 
-      setTimeout(function () {
-        var ok = Data.updateContact(pVal, wVal);
-        if (!ok) {
+      (async function () {
+        try {
+          if (WS.apiFetch) {
+            var res = await WS.apiFetch('/api/accounts/profile/contact', {
+              method: 'PATCH',
+              body: JSON.stringify({ phone: pVal, whatsapp: wVal })
+            });
+            var data = await res.json();
+            if (!res.ok || !data.success) {
+              setProfileStatus('prf_state_failed', true);
+              return;
+            }
+            liveProfileState = data;
+          }
+          Data.updateContact(pVal, wVal);
+          savedContact = { phone: pVal, whatsapp: wVal };
+          setProfileStatus('prf_state_saved', false);
+          renderActivity();
+          if (WS.showToast) WS.showToast(t('prf_state_saved'), 'success');
+        } catch (err) {
           setProfileStatus('prf_state_failed', true);
-          return;
         }
-        savedContact = { phone: pVal, whatsapp: wVal };
-        setProfileStatus('prf_state_saved', false);
-        renderActivity();
-        if (WS.showToast) WS.showToast(t('prf_state_saved'), 'success');
-      }, 150);
+      })();
     });
 
     document.getElementById('prf-sec-2fa-toggle').addEventListener('change', function (e) {
@@ -285,11 +325,18 @@
     });
 
     var dialog = document.getElementById('prf-session-dialog');
-    dialog.addEventListener('close', function () {
+    dialog.addEventListener('close', async function () {
       var rv = dialog.returnValue;
       dialog.returnValue = '';
       if (rv === 'confirm' && pendingSessionAction) {
         if (pendingSessionAction.mode === 'all') {
+          if (WS.apiFetch) {
+            try {
+              await WS.apiFetch('/api/accounts/profile/sessions/terminate-others', { method: 'POST' });
+              var profRes = await WS.apiFetch('/api/accounts/profile');
+              if (profRes.ok) liveProfileState = await profRes.json();
+            } catch (_) {}
+          }
           Data.endOtherSessions();
         } else if (pendingSessionAction.sessionId) {
           Data.terminateSession(pendingSessionAction.sessionId);
@@ -322,8 +369,23 @@
     }
   }
 
+  async function hydrateFromBackend() {
+    if (!WS.apiFetch) return;
+    try {
+      var res = await WS.apiFetch('/api/accounts/profile');
+      if (res.ok) {
+        var data = await res.json();
+        if (data && data.success) {
+          liveProfileState = data;
+          renderAll();
+        }
+      }
+    } catch (_) {}
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     renderAll();
     bindEvents();
+    hydrateFromBackend();
   });
 })();

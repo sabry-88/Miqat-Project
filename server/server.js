@@ -10,10 +10,51 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { loadEnv } = require('./env');
+loadEnv();
 const db = require('./db');
 const whatsapp = require('./whatsapp');
 const mockPaymentService = require('./mockPaymentService');
 const companyMockData = require('./companyMockData');
+
+// --- Rate Limiting Store (In-memory sliding window) ---
+const rateLimitBuckets = new Map();
+
+function getClientIp(req) {
+  const xff = req && req.headers ? req.headers['x-forwarded-for'] : null;
+  if (xff) return String(xff).split(',')[0].trim();
+  return (req && req.socket && req.socket.remoteAddress) || '127.0.0.1';
+}
+
+function checkRateLimit(key, maxAttempts = 10, windowMs = 15 * 60 * 1000) {
+  const now = Date.now();
+  const entry = rateLimitBuckets.get(key);
+  if (!entry || now > entry.resetAt) {
+    return { allowed: true, remaining: maxAttempts, retryAfterSec: 0 };
+  }
+  if (entry.count >= maxAttempts) {
+    return {
+      allowed: false,
+      remaining: 0,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000))
+    };
+  }
+  return { allowed: true, remaining: maxAttempts - entry.count, retryAfterSec: 0 };
+}
+
+function recordRateLimitHit(key, windowMs = 15 * 60 * 1000) {
+  const now = Date.now();
+  const entry = rateLimitBuckets.get(key);
+  if (!entry || now > entry.resetAt) {
+    rateLimitBuckets.set(key, { count: 1, resetAt: now + windowMs });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearRateLimit(key) {
+  rateLimitBuckets.delete(key);
+}
 
 const PORT = process.env.PORT || 4173;
 const ROOT_DIR = path.resolve(__dirname, '..', 'Miqat UI-UX');
@@ -77,7 +118,7 @@ function getCorsHeaders(req) {
   );
 
   const headers = {
-    'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization'
   };
 
@@ -104,32 +145,69 @@ function sendJson(res, statusCode, data, headers = {}) {
   res.end(JSON.stringify(data));
 }
 
-/**
- * Utility: Extract Session Token from Cookie or Header
- */
-function getSessionUser(req) {
+function extractSessionToken(req) {
   let token = null;
 
-  // Authorization Header
   const authHeader = req.headers['authorization'];
   if (authHeader && authHeader.startsWith('Bearer ')) {
     token = authHeader.substring(7).trim();
   }
 
-  // Cookie
   if (!token && req.headers.cookie) {
     const cookies = req.headers.cookie.split(';');
     for (const c of cookies) {
-      const [k, v] = c.trim().split('=');
-      if (k === 'miqat_session') {
-        token = decodeURIComponent(v);
-        break;
+      const idx = c.indexOf('=');
+      if (idx > 0) {
+        const k = c.slice(0, idx).trim();
+        const v = c.slice(idx + 1).trim();
+        if (k === 'miqat_session') {
+          token = decodeURIComponent(v);
+          break;
+        }
       }
     }
   }
 
+  return token || null;
+}
+
+/**
+ * Utility: Extract Session Token from Cookie or Header and validate active user
+ */
+function getSessionUser(req) {
+  const token = extractSessionToken(req);
   if (!token) return null;
   return db.getUserBySessionToken(token);
+}
+
+function buildSafeUserPayload(user) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    name: user.name,
+    name_en: user.name_en || null,
+    phone: user.phone,
+    email: user.email,
+    governorate: user.governorate,
+    role: user.role,
+    permissions: Array.isArray(user.permissions) ? user.permissions : [],
+    company_id: user.company_id || null,
+    company_name: user.company_name || (user.role === 'company' ? user.name : null),
+    company_name_en: user.company_name_en || null,
+    responsible_person: user.responsible_person || null,
+    license_number: user.license_number || null,
+    address: user.address || null,
+    whatsapp: user.whatsapp || null,
+    partnership_level: user.partnership_level || null,
+    contract_status: user.contract_status || null,
+    contract_ref: user.contract_ref || null,
+    status: user.status || 'active',
+    application_status: user.application_status || null,
+    application_submitted_at: user.application_submitted_at || null,
+    application_notes: user.application_notes || null,
+    last_login_at: user.last_login_at || null,
+    created_at: user.created_at
+  };
 }
 
 /**
@@ -252,16 +330,76 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { success: false, error: 'Identifier and password are required' });
       }
 
-      const user = db.getUserByPhoneOrEmail(identifier);
-      if (!user) {
+      const ip = getClientIp(req);
+      const ua = req.headers['user-agent'] || '';
+      const cleanIdentifier = String(identifier).trim();
+      const rateKey = `login:${ip}:${db.normalizePhone(cleanIdentifier) || cleanIdentifier.toLowerCase()}`;
+      const rl = checkRateLimit(rateKey, 10, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        db.recordAuditLog({
+          action: 'LOGIN_RATE_LIMITED',
+          status: 'blocked',
+          ipAddress: ip,
+          userAgent: ua,
+          details: { identifier: cleanIdentifier }
+        });
+        return sendJson(res, 429, {
+          success: false,
+          error: 'RATE_LIMITED',
+          message: 'Too many failed login attempts. Please wait before trying again.',
+          retryAfterSec: rl.retryAfterSec
+        }, { 'Retry-After': String(rl.retryAfterSec) });
+      }
+
+      const userRow = db.getUserByPhoneOrEmail(cleanIdentifier);
+      if (!userRow) {
+        recordRateLimitHit(rateKey);
+        db.recordAuditLog({
+          action: 'LOGIN_FAILED',
+          status: 'failed',
+          ipAddress: ip,
+          userAgent: ua,
+          details: { reason: 'USER_NOT_FOUND' }
+        });
         return sendJson(res, 401, { success: false, error: 'Invalid credentials' });
       }
 
-      const isMatch = db.verifyPassword(password, user.password_salt, user.password_hash);
+      const isMatch = db.verifyPassword(password, userRow.password_salt, userRow.password_hash);
       if (!isMatch) {
+        recordRateLimitHit(rateKey);
+        db.recordAuditLog({
+          actorUserId: userRow.id,
+          actorRole: userRow.role,
+          targetUserId: userRow.id,
+          action: 'LOGIN_FAILED',
+          status: 'failed',
+          ipAddress: ip,
+          userAgent: ua,
+          details: { reason: 'INVALID_PASSWORD' }
+        });
         return sendJson(res, 401, { success: false, error: 'Invalid credentials' });
       }
 
+      const userStatus = (userRow.status || 'active').toLowerCase();
+      if (userStatus === 'suspended' || userStatus === 'disabled' || userStatus === 'blocked' || userStatus === 'rejected') {
+        db.recordAuditLog({
+          actorUserId: userRow.id,
+          actorRole: userRow.role,
+          targetUserId: userRow.id,
+          action: 'LOGIN_BLOCKED_SUSPENDED',
+          status: 'blocked',
+          ipAddress: ip,
+          userAgent: ua,
+          details: { accountStatus: userStatus }
+        });
+        return sendJson(res, 403, {
+          success: false,
+          error: 'ACCOUNT_SUSPENDED',
+          message: 'This account is suspended or inactive. Contact Miqat administration.'
+        });
+      }
+
+      const user = db.getUserById(userRow.id);
       const destination = resolveUserDestination(user);
       if (!destination.valid) {
         return sendJson(res, 403, {
@@ -271,29 +409,20 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      const { token, expiresAt } = db.createSession(user.id);
-      const safeUser = {
-        id: user.id,
-        name: user.name,
-        phone: user.phone,
-        email: user.email,
-        governorate: user.governorate,
-        role: user.role,
-        company_name: user.company_name || (user.role === 'company' ? user.name : null),
-        company_name_en: user.company_name_en || null,
-        responsible_person: user.responsible_person || null,
-        license_number: user.license_number || null,
-        address: user.address || null,
-        whatsapp: user.whatsapp || null,
-        partnership_level: user.partnership_level || null,
-        contract_status: user.contract_status || null,
-        contract_ref: user.contract_ref || null,
-        status: user.status || 'active',
-        application_status: user.application_status || null,
-        application_submitted_at: user.application_submitted_at || null,
-        application_notes: user.application_notes || null,
-        created_at: user.created_at
-      };
+      clearRateLimit(rateKey);
+      const { token } = db.createSession(user.id, { ipAddress: ip, userAgent: ua });
+      const freshUser = db.getUserById(user.id);
+      const safeUser = buildSafeUserPayload(freshUser);
+
+      db.recordAuditLog({
+        actorUserId: user.id,
+        actorRole: user.role,
+        targetUserId: user.id,
+        action: 'LOGIN_SUCCESS',
+        status: 'success',
+        ipAddress: ip,
+        userAgent: ua
+      });
 
       const cookieHeader = `miqat_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`;
       return sendJson(res, 200, {
@@ -307,6 +436,213 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // 5b. POST /api/auth/register (Public Customer Registration — strictly role='customer')
+  if (pathname === '/api/auth/register' && req.method === 'POST') {
+    try {
+      const ip = getClientIp(req);
+      const ua = req.headers['user-agent'] || '';
+      const rl = checkRateLimit(`reg:${ip}`, 15, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return sendJson(res, 429, { success: false, error: 'RATE_LIMITED', retryAfterSec: rl.retryAfterSec });
+      }
+      recordRateLimitHit(`reg:${ip}`);
+
+      const body = await parseJsonBody(req);
+      const name = String(body.name || '').trim();
+      const phone = db.normalizePhone(body.phone || '');
+      const governorate = String(body.governorate || '').trim();
+      const email = body.email ? String(body.email).trim() : null;
+      const password = String(body.password || '');
+
+      if (name.length < 2) {
+        return sendJson(res, 400, { success: false, error: 'NAME_INVALID', message: 'Valid full name is required.' });
+      }
+      if (!/^01[0125][0-9]{8}$/.test(phone) && !/^\+?[0-9]{8,15}$/.test(phone)) {
+        return sendJson(res, 400, { success: false, error: 'PHONE_INVALID', message: 'Valid phone number is required.' });
+      }
+      if (!governorate) {
+        return sendJson(res, 400, { success: false, error: 'GOVERNORATE_REQUIRED', message: 'Governorate is required.' });
+      }
+      if (email && !/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(email)) {
+        return sendJson(res, 400, { success: false, error: 'EMAIL_INVALID', message: 'Invalid email address.' });
+      }
+      const policy = db.validatePasswordPolicy(password);
+      if (!policy.valid) {
+        return sendJson(res, 400, { success: false, error: policy.error, message: 'Password does not meet security policy.' });
+      }
+
+      const createdUser = db.createCustomerAccount({ name, phone, email, governorate, password });
+      const { token } = db.createSession(createdUser.id, { ipAddress: ip, userAgent: ua });
+      const safeUser = buildSafeUserPayload(createdUser);
+
+      db.recordAuditLog({
+        actorUserId: createdUser.id,
+        actorRole: 'customer',
+        targetUserId: createdUser.id,
+        action: 'CUSTOMER_REGISTERED',
+        status: 'success',
+        ipAddress: ip,
+        userAgent: ua
+      });
+
+      const cookieHeader = `miqat_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`;
+      return sendJson(res, 201, {
+        success: true,
+        user: safeUser,
+        token,
+        redirect_url: 'programs.html'
+      }, { 'Set-Cookie': cookieHeader });
+    } catch (err) {
+      if (err.code === 'PHONE_EXISTS' || err.code === 'EMAIL_EXISTS') {
+        return sendJson(res, 409, { success: false, error: err.code, message: 'Phone or email already registered.' });
+      }
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
+  // 5c. POST /api/auth/register-company (Public Tourism Company Application — strictly role='new_company', pending_review)
+  if (pathname === '/api/auth/register-company' && req.method === 'POST') {
+    try {
+      const ip = getClientIp(req);
+      const ua = req.headers['user-agent'] || '';
+      const rl = checkRateLimit(`regcomp:${ip}`, 10, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return sendJson(res, 429, { success: false, error: 'RATE_LIMITED', retryAfterSec: rl.retryAfterSec });
+      }
+      recordRateLimitHit(`regcomp:${ip}`);
+
+      const body = await parseJsonBody(req);
+      const companyName = String(body.companyName || '').trim();
+      const responsiblePerson = String(body.responsiblePerson || '').trim();
+      const phone = db.normalizePhone(body.phone || '');
+      const governorate = String(body.governorate || '').trim();
+      const licenseNumber = body.licenseNumber ? String(body.licenseNumber).trim() : null;
+      const email = body.email ? String(body.email).trim() : null;
+      const notes = body.notes ? String(body.notes).trim() : null;
+      const password = String(body.password || '');
+
+      if (companyName.length < 2) {
+        return sendJson(res, 400, { success: false, error: 'COMPANY_NAME_INVALID' });
+      }
+      if (responsiblePerson.length < 2) {
+        return sendJson(res, 400, { success: false, error: 'RESPONSIBLE_PERSON_INVALID' });
+      }
+      if (!phone || phone.length < 7) {
+        return sendJson(res, 400, { success: false, error: 'PHONE_INVALID' });
+      }
+      if (!governorate) {
+        return sendJson(res, 400, { success: false, error: 'GOVERNORATE_REQUIRED' });
+      }
+      if (email && !/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(email)) {
+        return sendJson(res, 400, { success: false, error: 'EMAIL_INVALID' });
+      }
+      const policy = db.validatePasswordPolicy(password);
+      if (!policy.valid) {
+        return sendJson(res, 400, { success: false, error: policy.error });
+      }
+
+      const createdUser = db.createNewCompanyAccount({
+        companyName,
+        responsiblePerson,
+        phone,
+        governorate,
+        licenseNumber,
+        email,
+        notes,
+        password
+      });
+      const { token } = db.createSession(createdUser.id, { ipAddress: ip, userAgent: ua });
+      const safeUser = buildSafeUserPayload(createdUser);
+
+      db.recordAuditLog({
+        actorUserId: createdUser.id,
+        actorRole: 'new_company',
+        targetUserId: createdUser.id,
+        action: 'COMPANY_APPLICATION_SUBMITTED',
+        status: 'success',
+        ipAddress: ip,
+        userAgent: ua
+      });
+
+      const cookieHeader = `miqat_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`;
+      return sendJson(res, 201, {
+        success: true,
+        user: safeUser,
+        token,
+        redirect_url: 'new-company-overview.html'
+      }, { 'Set-Cookie': cookieHeader });
+    } catch (err) {
+      if (err.code === 'PHONE_EXISTS' || err.code === 'EMAIL_EXISTS') {
+        return sendJson(res, 409, { success: false, error: err.code, message: 'Phone or email already registered.' });
+      }
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
+  // 5d. POST /api/auth/change-password (Authenticated User Password Change)
+  if (pathname === '/api/auth/change-password' && req.method === 'POST') {
+    try {
+      const user = getSessionUser(req);
+      if (!user) {
+        return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+      }
+      const body = await parseJsonBody(req);
+      const currentPassword = String(body.currentPassword || '');
+      const newPassword = String(body.newPassword || '');
+      if (!currentPassword || !newPassword) {
+        return sendJson(res, 400, { success: false, error: 'PASSWORDS_REQUIRED' });
+      }
+      const token = extractSessionToken(req);
+      db.changeUserPassword(user.id, currentPassword, newPassword, token);
+      return sendJson(res, 200, { success: true, message: 'Password updated successfully.' });
+    } catch (err) {
+      if (err.code === 'INVALID_CURRENT_PASSWORD') {
+        return sendJson(res, 401, { success: false, error: err.code });
+      }
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
+  // 5e. POST /api/auth/forgot-password (Password Reset Request)
+  if (pathname === '/api/auth/forgot-password' && req.method === 'POST') {
+    try {
+      const ip = getClientIp(req);
+      const rl = checkRateLimit(`forgot:${ip}`, 5, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return sendJson(res, 429, { success: false, error: 'RATE_LIMITED', retryAfterSec: rl.retryAfterSec });
+      }
+      recordRateLimitHit(`forgot:${ip}`);
+
+      const body = await parseJsonBody(req);
+      const identifier = String(body.identifier || '').trim();
+      if (!identifier) {
+        return sendJson(res, 400, { success: false, error: 'IDENTIFIER_REQUIRED' });
+      }
+      db.createPasswordResetRequest(identifier);
+      const smsEmailConfigured = Boolean(process.env.SMTP_HOST || process.env.SMS_API_KEY);
+      return sendJson(res, 200, {
+        success: true,
+        smsEmailConfigured,
+        message: smsEmailConfigured
+          ? 'If an account matches, recovery instructions were dispatched.'
+          : 'Password reset token recorded. External SMS/Email provider is not configured; contact administrator for reset assistance.'
+      });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
+  // 5f. POST /api/auth/reset-password (Complete Password Reset with Token)
+  if (pathname === '/api/auth/reset-password' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      db.resetPasswordWithToken(body.token, body.newPassword);
+      return sendJson(res, 200, { success: true, message: 'Password has been reset successfully.' });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
   // 6. GET /api/auth/me
   if (pathname === '/api/auth/me' && req.method === 'GET') {
     const user = getSessionUser(req);
@@ -314,19 +650,27 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, {
       success: true,
       authenticated: Boolean(user),
-      user: user || null,
+      user: buildSafeUserPayload(user),
       redirect_url: destination && destination.valid ? destination.target : null
     });
   }
 
   // 7. POST /api/auth/logout
   if (pathname === '/api/auth/logout' && req.method === 'POST') {
-    let token = null;
-    if (req.headers.cookie) {
-      const match = req.headers.cookie.match(/miqat_session=([^;]+)/);
-      if (match) token = decodeURIComponent(match[1]);
-    }
+    const token = extractSessionToken(req);
+    const user = token ? db.getUserBySessionToken(token) : null;
     if (token) db.deleteSession(token);
+    if (user) {
+      db.recordAuditLog({
+        actorUserId: user.id,
+        actorRole: user.role,
+        targetUserId: user.id,
+        action: 'LOGOUT',
+        status: 'success',
+        ipAddress: getClientIp(req),
+        userAgent: req.headers['user-agent'] || ''
+      });
+    }
 
     const clearCookie = `miqat_session=; Path=/; HttpOnly; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
     return sendJson(res, 200, { success: true }, { 'Set-Cookie': clearCookie });
@@ -1268,28 +1612,51 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, request: updated });
   }
 
-  // 10. GET /api/requests (Admin & Assignment Workflow)
+  // 10. GET /api/requests (Protected Staff / Customer-Scoped Requests Retrieval)
   if (pathname === '/api/requests' && req.method === 'GET') {
+    const sessionUser = getSessionUser(req);
+    if (!sessionUser) {
+      return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+    }
     const status = searchParams.get('status') || undefined;
     const programId = searchParams.get('programId') || undefined;
     const limit = parseInt(searchParams.get('limit') || '50', 10);
     const offset = parseInt(searchParams.get('offset') || '0', 10);
 
-    const requests = db.getAllRequests({ status, programId, limit, offset });
-    return sendJson(res, 200, {
-      success: true,
-      count: requests.length,
-      data: requests
-    });
+    const staffRoles = new Set(['admin', 'sales_employee', 'sales_agent', 'accounts_employee', 'accountant']);
+    if (staffRoles.has(sessionUser.role)) {
+      const requests = db.getAllRequests({ status, programId, limit, offset });
+      return sendJson(res, 200, {
+        success: true,
+        count: requests.length,
+        data: requests
+      });
+    }
+    if (sessionUser.role === 'customer') {
+      const allReqs = db.getAllRequests({ status, programId, limit: 200, offset: 0 });
+      const own = allReqs.filter(r => r.customer_id === sessionUser.id || r.customer_phone === sessionUser.phone);
+      return sendJson(res, 200, {
+        success: true,
+        count: own.length,
+        data: own
+      });
+    }
+    return sendJson(res, 403, { success: false, error: 'FORBIDDEN_ROLE' });
   }
 
-  // 11. PATCH /api/requests/:id (Status / Employee Assignment)
+  // 11. PATCH /api/requests/:id (Status / Employee Assignment — Admin or Sales Staff Only)
   if (pathname.startsWith('/api/requests/') && req.method === 'PATCH') {
     try {
+      const sessionUser = getSessionUser(req);
+      if (!sessionUser) {
+        return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+      }
+      if (!['admin', 'sales_employee', 'sales_agent'].includes(sessionUser.role)) {
+        return sendJson(res, 403, { success: false, error: 'FORBIDDEN_ROLE' });
+      }
       const requestId = pathname.replace('/api/requests/', '').trim();
       const body = await parseJsonBody(req);
-      const sessionUser = getSessionUser(req);
-      const actor = sessionUser ? sessionUser.name : 'Admin API';
+      const actor = sessionUser.name;
 
       const updated = db.updateRequestStatus(requestId, {
         status: body.status,
@@ -2063,7 +2430,76 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, items: db.salesRepo.getActivity(ctx.employee.id) });
   }
 
-  // ==================== ADMIN CONTROL CENTER API (PROTECTED) ====================
+  // ==================== ACCOUNTS EMPLOYEE WORKSPACE APIS (PROTECTED) ====================
+  function requireAccountsContext(req, res) {
+    const user = getSessionUser(req);
+    if (!user) {
+      sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+      return null;
+    }
+    if (!['accounts_employee', 'accountant', 'admin'].includes(user.role) || (user.status || 'active') !== 'active') {
+      sendJson(res, 403, { success: false, error: 'FORBIDDEN_ROLE' });
+      return null;
+    }
+    return user;
+  }
+
+  if (pathname === '/api/accounts/overview' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    return sendJson(res, 200, { success: true, ...db.getAccountsOverview(user) });
+  }
+
+  if (pathname === '/api/accounts/payments' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    const status = searchParams.get('status') || undefined;
+    const verificationStatus = searchParams.get('verificationStatus') || undefined;
+    const search = searchParams.get('search') || undefined;
+    const items = db.getAccountsPayments({ status, verificationStatus, search });
+    return sendJson(res, 200, { success: true, count: items.length, data: items });
+  }
+
+  const accPayVerifyMatch = pathname.match(/^\/api\/accounts\/payments\/([^/]+)\/verify$/);
+  if (accPayVerifyMatch && req.method === 'PATCH') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      const payment = db.verifyPaymentRecord(decodeURIComponent(accPayVerifyMatch[1]), user, body || {});
+      return sendJson(res, 200, { success: true, payment });
+    } catch (err) {
+      return sendJson(res, err.message === 'PAYMENT_NOT_FOUND' ? 404 : 400, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/accounts/profile' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    const token = extractSessionToken(req);
+    return sendJson(res, 200, { success: true, ...db.getAccountsProfileData(user, token) });
+  }
+
+  if (pathname === '/api/accounts/profile/contact' && req.method === 'PATCH') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      const data = db.updateAccountsContact(user.id, body || {});
+      return sendJson(res, 200, { success: true, ...data });
+    } catch (err) {
+      return sendJson(res, err.message === 'PHONE_EXISTS' ? 409 : 400, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/accounts/profile/sessions/terminate-others' && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    const token = extractSessionToken(req);
+    return sendJson(res, 200, { success: true, ...db.terminateOtherUserSessions(user.id, token) });
+  }
+
+  // ==================== ADMIN CONTROL CENTER & GOVERNANCE APIS (PROTECTED) ====================
   function requireAdminContext(req, res) {
     const user = getSessionUser(req);
     if (!user) {
@@ -2075,6 +2511,98 @@ const server = http.createServer(async (req, res) => {
       return null;
     }
     return user;
+  }
+
+  if (pathname === '/api/admin/users' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    return sendJson(res, 200, { success: true, ...db.getAdminUsersOverview() });
+  }
+
+  if (pathname === '/api/admin/users' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const user = db.adminCreateUser(body || {}, adminUser);
+      return sendJson(res, 201, { success: true, user: buildSafeUserPayload(user) });
+    } catch (err) {
+      const code = (err.message === 'PHONE_EXISTS' || err.message === 'EMAIL_EXISTS') ? 409 : 400;
+      return sendJson(res, code, { success: false, error: err.message });
+    }
+  }
+
+  const admUserStatusMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/status$/);
+  if (admUserStatusMatch && req.method === 'PATCH') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const user = db.adminUpdateUserStatus(decodeURIComponent(admUserStatusMatch[1]), body.status, body.reason || '', adminUser);
+      return sendJson(res, 200, { success: true, user: buildSafeUserPayload(user) });
+    } catch (err) {
+      return sendJson(res, err.message === 'USER_NOT_FOUND' ? 404 : 400, { success: false, error: err.message });
+    }
+  }
+
+  const admUserRoleMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/role$/);
+  if (admUserRoleMatch && req.method === 'PATCH') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const user = db.adminUpdateUserRole(decodeURIComponent(admUserRoleMatch[1]), body.role, body.reason || '', adminUser);
+      return sendJson(res, 200, { success: true, user: buildSafeUserPayload(user) });
+    } catch (err) {
+      return sendJson(res, err.message === 'USER_NOT_FOUND' ? 404 : 400, { success: false, error: err.message });
+    }
+  }
+
+  const admUserResetPwMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/reset-password$/);
+  if (admUserResetPwMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      db.adminResetUserPassword(decodeURIComponent(admUserResetPwMatch[1]), body.newPassword, adminUser);
+      return sendJson(res, 200, { success: true });
+    } catch (err) {
+      return sendJson(res, err.message === 'USER_NOT_FOUND' ? 404 : 400, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/companies' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const companies = db.db.prepare(`
+      SELECT id, name, phone, email, governorate, company_name, company_name_en, responsible_person,
+             license_number, partnership_level, contract_status, status, application_status,
+             application_submitted_at, application_notes, created_at
+      FROM users WHERE role IN ('company', 'partner_company', 'new_company')
+      ORDER BY created_at DESC
+    `).all();
+    return sendJson(res, 200, { success: true, count: companies.length, data: companies });
+  }
+
+  const admCompReviewMatch = pathname.match(/^\/api\/admin\/companies\/([^/]+)\/review$/);
+  if (admCompReviewMatch && req.method === 'PATCH') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const company = db.adminReviewCompanyApplication(decodeURIComponent(admCompReviewMatch[1]), body.decision, body.notes || '', adminUser);
+      return sendJson(res, 200, { success: true, company: buildSafeUserPayload(company) });
+    } catch (err) {
+      return sendJson(res, err.message === 'COMPANY_NOT_FOUND' ? 404 : 400, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/audit-logs' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const limit = parseInt(searchParams.get('limit') || '50', 10);
+    const action = searchParams.get('action') || null;
+    return sendJson(res, 200, { success: true, data: db.getAccountAuditLogs({ limit, action }) });
   }
 
   if (pathname === '/api/admin/control-center' && req.method === 'GET') {
@@ -2089,7 +2617,9 @@ const server = http.createServer(async (req, res) => {
       const programRows = sdb.prepare(`SELECT id, category, title_ar, title_en FROM programs`).all();
       const requestRows = sdb.prepare(`SELECT id, customer_name, customer_governorate, program_id, program_name, status, assigned_employee, created_at, updated_at FROM requests ORDER BY created_at DESC`).all();
       const salesEmpRows = sdb.prepare(`SELECT id, user_id, employee_code, name_ar, name_en, status, daily_target FROM sales_employees`).all();
+      const accEmpRows = sdb.prepare(`SELECT id, user_id, employee_code, name_ar, name_en, status FROM accounts_employees`).all();
       const salesCustRows = sdb.prepare(`SELECT id, owner_employee_id, name_ar, name_en, governorate, stage, program_id, booking_completed, contract_signed, payment_confirmed, updated_at FROM sales_customers ORDER BY updated_at DESC`).all();
+      const paymentStats = sdb.prepare(`SELECT COUNT(*) AS totalCount, COALESCE(SUM(CASE WHEN status = 'Paid' THEN total_amount ELSE 0 END), 0) AS paidTotal FROM payments`).get();
       const quickCheck = sdb.prepare('PRAGMA quick_check(1)').get();
       let dbSizeKb = 0;
       try { dbSizeKb = Math.round(fs.statSync(path.resolve(__dirname, '..', 'data', 'miqat.db')).size / 1024); } catch (_) {}
@@ -2128,7 +2658,11 @@ const server = http.createServer(async (req, res) => {
         success: true,
         companies: liveCompanies,
         salesEmployees: liveSales,
+        accountsEmployees: accEmpRows,
         customers: salesCustRows,
+        requests: requestRows,
+        paymentsSummary: paymentStats,
+        auditLogs: db.getAccountAuditLogs({ limit: 15 }),
         systemHealth: {
           uptime_seconds: Math.round(process.uptime()),
           memory_mb: Math.round(process.memoryUsage().rss / (1024 * 1024)),

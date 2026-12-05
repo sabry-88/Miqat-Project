@@ -175,17 +175,23 @@
   // --- Auth Verification Guard ---
   async function verifyCompanyAuth() {
     let user = null;
+    let serverResponded = false;
+    const token = localStorage.getItem('miqat_token');
     try {
       const res = await apiFetch('/api/auth/me');
-      const data = await res.json();
-      if (res.ok && data.success && data.user) {
-        user = data.user;
+      if (res.ok) {
+        serverResponded = true;
+        const data = await res.json();
+        if (data.authenticated && data.user) {
+          user = data.user;
+          try { localStorage.setItem('miqat_user', JSON.stringify(user)); } catch (e) {}
+        }
       }
     } catch (e) {
       console.warn('Could not verify /api/auth/me:', e);
     }
 
-    if (!user) {
+    if (!user && !serverResponded && token) {
       try {
         const stored = localStorage.getItem('miqat_user');
         if (stored) {
@@ -199,7 +205,10 @@
     const mainContent = document.getElementById('companyMainContent');
 
     if (!user) {
-      // Unauthenticated -> Redirect to login page with preserved redirect query
+      try {
+        localStorage.removeItem('miqat_user');
+        localStorage.removeItem('miqat_token');
+      } catch (e) {}
       if (window.location.replace) {
         window.location.replace('login.html?redirect=company-dashboard.html');
       } else {

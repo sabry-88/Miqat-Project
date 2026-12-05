@@ -196,17 +196,38 @@
   // --- Authentication & Role Guard ---
   async function checkAuth() {
     const token = localStorage.getItem('miqat_token');
-    const userStr = localStorage.getItem('miqat_user');
-
-    if (!token || !userStr) {
-      window.location.replace('login.html');
-      return;
-    }
+    let serverUser = null;
+    let serverResponded = false;
 
     try {
-      currentUser = JSON.parse(userStr);
+      const meRes = await apiFetch('/api/auth/me');
+      if (meRes.ok) {
+        serverResponded = true;
+        const meJson = await meRes.json();
+        if (meJson.authenticated && meJson.user) {
+          serverUser = meJson.user;
+          try { localStorage.setItem('miqat_user', JSON.stringify(serverUser)); } catch (e) {}
+        }
+      }
     } catch (e) {
-      window.location.replace('login.html');
+      console.warn('Partner Hub /api/auth/me check error:', e);
+    }
+
+    if (serverUser) {
+      currentUser = serverUser;
+    } else if (!serverResponded && token) {
+      try {
+        const userStr = localStorage.getItem('miqat_user');
+        if (userStr) currentUser = JSON.parse(userStr);
+      } catch (e) {}
+    }
+
+    if (!currentUser) {
+      try {
+        localStorage.removeItem('miqat_token');
+        localStorage.removeItem('miqat_user');
+      } catch (e) {}
+      window.location.replace('login.html?redirect=new-company-overview.html');
       return;
     }
 
@@ -219,8 +240,12 @@
       window.location.replace('accounts-dashboard.html');
       return;
     }
+    if (currentUser.role === 'sales_employee' || currentUser.role === 'sales_agent') {
+      window.location.replace('sales-dashboard.html');
+      return;
+    }
     if (currentUser.role === 'admin') {
-      window.location.replace('admin-transactions.html');
+      window.location.replace('admin-control-center.html');
       return;
     }
     if ((currentUser.role === 'company' || currentUser.role === 'partner_company') && (currentUser.contract_status === 'active' || currentUser.application_status === 'approved')) {
@@ -234,6 +259,12 @@
 
     try {
       const res = await apiFetch('/api/partner-hub/overview');
+      if (res.status === 401) {
+        localStorage.removeItem('miqat_token');
+        localStorage.removeItem('miqat_user');
+        window.location.replace('login.html?redirect=new-company-overview.html');
+        return;
+      }
       if (res.status === 403) {
         let redirectTarget = 'login.html';
         try {

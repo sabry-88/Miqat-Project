@@ -11,7 +11,10 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { loadEnv } = require('./env');
 const { createSalesRepository } = require('./salesCrmRepo');
+
+loadEnv();
 
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
 if (!fs.existsSync(DATA_DIR)) {
@@ -206,30 +209,338 @@ function initSchema() {
   // Data normalization: ensure application_status is only assigned to company applicants
   try {
     db.exec(`
-      UPDATE users SET application_status = NULL WHERE role NOT IN ('company', 'new_company');
-      UPDATE users SET application_status = 'approved' WHERE (id = 'usr_comp_01156379990' OR (role = 'company' AND contract_status = 'active'));
-      UPDATE users SET application_status = 'pending_review' WHERE (id = 'usr_newcomp_01156379991' OR role = 'new_company');
+      UPDATE users SET application_status = NULL WHERE role NOT IN ('company', 'partner_company', 'new_company');
+      UPDATE users SET application_status = 'approved' WHERE (id = 'usr_comp_01156379990' OR (role IN ('company', 'partner_company') AND contract_status = 'active')) AND application_status IS NULL;
+      UPDATE users SET application_status = 'pending_review' WHERE (id = 'usr_newcomp_01156379991' OR role = 'new_company') AND application_status IS NULL;
     `);
   } catch (e) {
     console.warn('application_status normalization notice:', e.message);
   }
+
+  // Normalized Roles, Profiles, Audit Logs, and Password Reset Tables
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS roles (
+      id TEXT PRIMARY KEY,
+      title_ar TEXT NOT NULL,
+      title_en TEXT NOT NULL,
+      workspace TEXT NOT NULL,
+      permissions_json TEXT NOT NULL,
+      is_system INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS customer_profiles (
+      id TEXT PRIMARY KEY,
+      user_id TEXT UNIQUE NOT NULL,
+      full_name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      email TEXT,
+      governorate TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS company_profiles (
+      id TEXT PRIMARY KEY,
+      user_id TEXT UNIQUE NOT NULL,
+      company_name TEXT NOT NULL,
+      company_name_en TEXT,
+      responsible_person TEXT,
+      license_number TEXT,
+      commercial_registry TEXT,
+      governorate TEXT,
+      address TEXT,
+      whatsapp TEXT,
+      partnership_level TEXT DEFAULT 'applicant',
+      contract_ref TEXT,
+      contract_start TEXT,
+      contract_end TEXT,
+      contract_signed_at TEXT,
+      contract_status TEXT NOT NULL DEFAULT 'pending',
+      application_status TEXT NOT NULL DEFAULT 'pending_review',
+      application_submitted_at TEXT,
+      application_notes TEXT,
+      reviewed_by TEXT,
+      reviewed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS accounts_employees (
+      id TEXT PRIMARY KEY,
+      user_id TEXT UNIQUE NOT NULL,
+      employee_code TEXT UNIQUE NOT NULL,
+      name_ar TEXT NOT NULL,
+      name_en TEXT NOT NULL,
+      email TEXT,
+      phone TEXT NOT NULL,
+      whatsapp TEXT,
+      department_ar TEXT NOT NULL DEFAULT 'إدارة الحسابات المالية والتسويات',
+      department_en TEXT NOT NULL DEFAULT 'Financial Accounts & Settlements',
+      role_title_ar TEXT NOT NULL DEFAULT 'مسؤول الحسابات المالية',
+      role_title_en TEXT NOT NULL DEFAULT 'Financial Accounts Officer',
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS admin_profiles (
+      id TEXT PRIMARY KEY,
+      user_id TEXT UNIQUE NOT NULL,
+      admin_level TEXT NOT NULL DEFAULT 'super_admin',
+      name_ar TEXT NOT NULL,
+      name_en TEXT NOT NULL,
+      email TEXT,
+      phone TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      token_hash TEXT UNIQUE NOT NULL,
+      channel TEXT NOT NULL DEFAULT 'internal',
+      expires_at INTEGER NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS account_audit_logs (
+      id TEXT PRIMARY KEY,
+      actor_user_id TEXT,
+      actor_role TEXT,
+      target_user_id TEXT,
+      action TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'success',
+      ip_address TEXT,
+      user_agent TEXT,
+      details_json TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_audit_target ON account_audit_logs(target_user_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_audit_action ON account_audit_logs(action, created_at);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone);
+  `);
+
+  try { db.exec("ALTER TABLE users ADD COLUMN name_en TEXT"); } catch (e) {}
+  try { db.exec("ALTER TABLE users ADD COLUMN last_login_at TEXT"); } catch (e) {}
+  try { db.exec("ALTER TABLE sessions ADD COLUMN ip_address TEXT"); } catch (e) {}
+  try { db.exec("ALTER TABLE sessions ADD COLUMN user_agent TEXT"); } catch (e) {}
+  try { db.exec("ALTER TABLE sessions ADD COLUMN last_seen_at TEXT"); } catch (e) {}
+  try { db.exec("ALTER TABLE payments ADD COLUMN verification_status TEXT DEFAULT 'pending_review'"); } catch (e) {}
+  try { db.exec("ALTER TABLE payments ADD COLUMN verified_by TEXT"); } catch (e) {}
+  try { db.exec("ALTER TABLE payments ADD COLUMN verified_at TEXT"); } catch (e) {}
+  try { db.exec("ALTER TABLE payments ADD COLUMN verification_notes TEXT"); } catch (e) {}
+}
+
+function seedRolesCatalog() {
+  const now = new Date().toISOString();
+  const roles = [
+    {
+      id: 'customer',
+      title_ar: 'عميل منصة ميقات',
+      title_en: 'Platform Customer',
+      workspace: 'customer_portal',
+      permissions: ['programs:read', 'requests:create', 'payments:create', 'payments:read_own', 'account:read_own', 'account:update_own']
+    },
+    {
+      id: 'company',
+      title_ar: 'شركة سياحة شريكة معتمدة',
+      title_en: 'Approved Partner Company',
+      workspace: 'company_portal',
+      permissions: ['company:dashboard', 'company:bookings', 'company:programs', 'company:financial_overview', 'company:notifications', 'company:profile_update']
+    },
+    {
+      id: 'partner_company',
+      title_ar: 'شركة سياحة شريكة',
+      title_en: 'Partner Company',
+      workspace: 'company_portal',
+      permissions: ['company:dashboard', 'company:bookings', 'company:programs', 'company:financial_overview', 'company:notifications', 'company:profile_update']
+    },
+    {
+      id: 'new_company',
+      title_ar: 'شركة سياحة جديدة (قيد المراجعة)',
+      title_en: 'New Company Applicant (Pending Review)',
+      workspace: 'partner_hub',
+      permissions: ['partner_hub:overview']
+    },
+    {
+      id: 'accounts_employee',
+      title_ar: 'موظف الحسابات المالية',
+      title_en: 'Accounts Employee',
+      workspace: 'accounts_workspace',
+      permissions: ['accounts:dashboard', 'accounts:payments_read', 'accounts:payments_verify', 'accounts:requests_read', 'accounts:profile_update']
+    },
+    {
+      id: 'accountant',
+      title_ar: 'محاسب مالي',
+      title_en: 'Accountant',
+      workspace: 'accounts_workspace',
+      permissions: ['accounts:dashboard', 'accounts:payments_read', 'accounts:payments_verify', 'accounts:requests_read', 'accounts:profile_update']
+    },
+    {
+      id: 'sales_employee',
+      title_ar: 'موظف المبيعات ومركز الاتصال',
+      title_en: 'Sales & Call Center Employee',
+      workspace: 'sales_crm',
+      permissions: ['sales:dashboard', 'sales:work_session', 'sales:customers', 'sales:calls', 'sales:followups', 'sales:programs', 'sales:profile_update']
+    },
+    {
+      id: 'sales_agent',
+      title_ar: 'وكيل مبيعات',
+      title_en: 'Sales Agent',
+      workspace: 'sales_crm',
+      permissions: ['sales:dashboard', 'sales:work_session', 'sales:customers', 'sales:calls', 'sales:followups', 'sales:programs', 'sales:profile_update']
+    },
+    {
+      id: 'admin',
+      title_ar: 'مدير النظام الأعلى',
+      title_en: 'System Administrator',
+      workspace: 'admin_control_center',
+      permissions: ['admin:*', 'users:manage', 'companies:review', 'payments:refund', 'requests:manage', 'audit:read']
+    }
+  ];
+
+  const stmt = db.prepare(`
+    INSERT OR IGNORE INTO roles (id, title_ar, title_en, workspace, permissions_json, is_system, created_at)
+    VALUES (?, ?, ?, ?, ?, 1, ?)
+  `);
+  for (const r of roles) {
+    stmt.run(r.id, r.title_ar, r.title_en, r.workspace, JSON.stringify(r.permissions), now);
+  }
 }
 
 /**
- * Password Security: Scrypt Key Derivation with Unique Salt
+ * Password Security: Scrypt Key Derivation with Unique Salt & Strong Cost Parameters
  */
+const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 };
+
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 64, SCRYPT_OPTIONS).toString('hex');
   return { salt, hash };
 }
 
 function verifyPassword(password, salt, storedHash) {
   if (!password || !salt || !storedHash) return false;
-  const computed = crypto.scryptSync(String(password), String(salt), 64).toString('hex');
+  const computed = crypto.scryptSync(String(password), String(salt), 64, SCRYPT_OPTIONS).toString('hex');
   const bufA = Buffer.from(computed, 'hex');
   const bufB = Buffer.from(String(storedHash), 'hex');
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function ensureProfileForUser(user) {
+  if (!user || !user.id) return;
+  const now = new Date().toISOString();
+  const role = user.role;
+
+  if (role === 'customer') {
+    const existing = db.prepare('SELECT id FROM customer_profiles WHERE user_id = ?').get(user.id);
+    if (!existing) {
+      db.prepare(`
+        INSERT INTO customer_profiles (id, user_id, full_name, phone, email, governorate, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        `prof_cust_${user.id}`,
+        user.id,
+        user.name,
+        user.phone,
+        user.email || null,
+        user.governorate || null,
+        user.status || 'active',
+        user.created_at || now,
+        now
+      );
+    }
+  } else if (role === 'company' || role === 'partner_company' || role === 'new_company') {
+    const existing = db.prepare('SELECT id FROM company_profiles WHERE user_id = ?').get(user.id);
+    if (!existing) {
+      db.prepare(`
+        INSERT INTO company_profiles (
+          id, user_id, company_name, company_name_en, responsible_person, license_number,
+          commercial_registry, governorate, address, whatsapp, partnership_level,
+          contract_ref, contract_start, contract_end, contract_signed_at,
+          contract_status, application_status, application_submitted_at, application_notes,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        user.id === 'usr_comp_01156379990' ? 'comp_aldorra_01' : `prof_comp_${user.id}`,
+        user.id,
+        user.company_name || user.name,
+        user.company_name_en || null,
+        user.responsible_person || null,
+        user.license_number || null,
+        user.commercial_registry || null,
+        user.governorate || null,
+        user.address || null,
+        user.whatsapp || user.phone,
+        user.partnership_level || (role === 'new_company' ? 'applicant' : 'platinum'),
+        user.contract_ref || null,
+        user.contract_start || null,
+        user.contract_end || null,
+        user.contract_signed_at || null,
+        user.contract_status || (role === 'new_company' ? 'pending' : 'active'),
+        user.application_status || (role === 'new_company' ? 'pending_review' : 'approved'),
+        user.application_submitted_at || user.created_at || now,
+        user.application_notes || null,
+        user.created_at || now,
+        now
+      );
+    }
+  } else if (role === 'accounts_employee' || role === 'accountant') {
+    const existing = db.prepare('SELECT id FROM accounts_employees WHERE user_id = ?').get(user.id);
+    if (!existing) {
+      const codeSuffix = String(user.phone || '').slice(-4) || crypto.randomBytes(2).toString('hex').toUpperCase();
+      let code = user.phone === '01156379993' ? 'ACC-2026-001' : `ACC-2026-${codeSuffix}`;
+      if (db.prepare('SELECT id FROM accounts_employees WHERE employee_code = ?').get(code)) {
+        code = `ACC-${Date.now().toString().slice(-6)}`;
+      }
+      db.prepare(`
+        INSERT INTO accounts_employees (
+          id, user_id, employee_code, name_ar, name_en, email, phone, whatsapp, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        `emp_acc_${user.id}`,
+        user.id,
+        code,
+        user.name,
+        user.name_en || 'Ahmed Sabry — Financial Accounts',
+        user.email || null,
+        user.phone,
+        user.whatsapp || user.phone,
+        user.created_at || now,
+        now
+      );
+    }
+  } else if (role === 'admin') {
+    const existing = db.prepare('SELECT id FROM admin_profiles WHERE user_id = ?').get(user.id);
+    if (!existing) {
+      db.prepare(`
+        INSERT INTO admin_profiles (
+          id, user_id, admin_level, name_ar, name_en, email, phone, status, created_at, updated_at
+        ) VALUES (?, ?, 'super_admin', ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        `prof_adm_${user.id}`,
+        user.id,
+        user.name,
+        user.name_en || 'System Administrator',
+        user.email || null,
+        user.phone,
+        user.status || 'active',
+        user.created_at || now,
+        now
+      );
+    }
+  }
 }
 
 /**
@@ -512,24 +823,24 @@ function normalizePhone(raw) {
 }
 
 /**
- * Seed Test Customer Account
+ * Seed / Verify Test Customer Account (Non-destructive)
  * Target: Phone: 01156379992
- * Password: Asabry753# (Secured with scrypt + salt. Never stored plaintext)
  */
 function seedTestCustomer() {
   const phone = '01156379992';
-  const initialPassword = process.env.TEST_CUSTOMER_PASSWORD || 'Asabry753#';
+  const existing = db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
+  if (existing) {
+    ensureProfileForUser(existing);
+    return;
+  }
+  const initialPassword = process.env.TEST_CUSTOMER_PASSWORD;
+  if (!initialPassword) return;
   const { salt, hash } = hashPassword(initialPassword);
   const now = new Date().toISOString();
 
-  const existing = db.prepare('SELECT id FROM users WHERE phone = ?').get(phone);
-  if (existing) {
-    return;
-  }
-
   db.prepare(`
-    INSERT INTO users (id, name, phone, email, governorate, role, password_salt, password_hash, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO users (id, name, phone, email, governorate, role, status, password_salt, password_hash, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
   `).run(
     'usr_cust_01156379992',
     'أحمد محمود الشريف (حساب العميل التجريبي)',
@@ -542,54 +853,24 @@ function seedTestCustomer() {
     now,
     now
   );
+  ensureProfileForUser(db.prepare('SELECT * FROM users WHERE phone = ?').get(phone));
 }
 
 /**
- * Seed Test Existing Partner Company Account
- * Target: AL DORRA TRAVEL
- * Phone: 01156379990
- * Email: aldorra@gmail.com
- * Responsible Person: محمد سعيد
- * License: 47852
- * Governorate: الجيزة
- * Password: Asabry753## (Secured with scrypt + salt. Never stored plaintext)
+ * Seed / Verify Existing Partner Company Account (Non-destructive)
+ * Target: AL DORRA TRAVEL (Phone: 01156379990)
  */
 function seedTestCompany() {
   const phone = '01156379990';
-  const initialPassword = process.env.TEST_COMPANY_PASSWORD || 'Asabry753##';
-  const { salt, hash } = hashPassword(initialPassword);
-  const now = new Date().toISOString();
-
-  const existing = db.prepare('SELECT id FROM users WHERE phone = ?').get(phone);
+  const existing = db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
   if (existing) {
-    db.prepare(`
-      UPDATE users
-      SET name = 'شركة الدرة للسياحة',
-          company_name = 'شركة الدرة للسياحة',
-          company_name_en = 'AL DORRA TRAVEL',
-          responsible_person = 'محمد سعيد',
-          license_number = '47852',
-          email = 'aldorra@gmail.com',
-          governorate = 'الجيزة',
-          address = 'شارع الهرم، الجيزة، مصر',
-          whatsapp = '01156379990',
-          commercial_registry = 'CR-104928',
-          contract_ref = 'MQ-CTR-2025-084',
-          contract_start = '2025-01-01',
-          contract_end = '2026-12-31',
-          contract_signed_at = '2024-12-20',
-          partnership_level = 'platinum',
-          contract_status = 'active',
-          application_status = 'approved',
-          role = 'company',
-          status = 'active',
-          password_salt = ?,
-          password_hash = ?,
-          updated_at = ?
-      WHERE phone = ?
-    `).run(salt, hash, now, phone);
+    ensureProfileForUser(existing);
     return;
   }
+  const initialPassword = process.env.TEST_COMPANY_PASSWORD;
+  if (!initialPassword) return;
+  const { salt, hash } = hashPassword(initialPassword);
+  const now = new Date().toISOString();
 
   db.prepare(`
     INSERT INTO users (
@@ -622,61 +903,25 @@ function seedTestCompany() {
     now,
     now
   );
+  ensureProfileForUser(db.prepare('SELECT * FROM users WHERE phone = ?').get(phone));
 }
 
 /**
- * Seed Test New Company Partner Account (Pending Review)
- * Target: New Tourism Partner Applicant (Development Test Account)
- * Phone: 01156379991
- * Password: Asabry753### (Secured with scrypt + salt. Never stored plaintext)
- * Role: new_company
- * Status: pending_review
- * Application Status: pending_review
+ * Seed / Verify New Company Partner Applicant Account (Non-destructive, Pending Review)
+ * Phone: 01156379991 | Role: new_company | Status: pending_review
  */
 function seedNewCompanyTestAccount() {
   const phone = '01156379991';
-  const initialPassword = process.env.TEST_NEW_COMPANY_PASSWORD || 'Asabry753###';
+  const existing = db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
+  if (existing) {
+    ensureProfileForUser(existing);
+    return;
+  }
+  const initialPassword = process.env.TEST_NEW_COMPANY_PASSWORD;
+  if (!initialPassword) return;
   const { salt, hash } = hashPassword(initialPassword);
   const now = new Date().toISOString();
   const submissionDate = '2026-11-01T10:00:00.000Z';
-
-  const existing = db.prepare('SELECT id, role, phone FROM users WHERE phone = ?').get(phone);
-  if (existing) {
-    if (existing.id === 'usr_newcomp_01156379991' || existing.role === 'new_company') {
-      db.prepare(`
-        UPDATE users
-        SET name = 'شركة تجريبية جديدة (قيد المراجعة)',
-            company_name = 'شركة تجريبية جديدة',
-            company_name_en = 'New Test Travel Agency',
-            responsible_person = 'مقدم الطلب (حساب تجريبي)',
-            license_number = NULL,
-            email = 'newpartner.test@miqat.test',
-            governorate = 'cairo',
-            address = 'شارع التحرير، الدقي، الجيزة',
-            whatsapp = '01156379991',
-            commercial_registry = NULL,
-            contract_ref = NULL,
-            contract_start = NULL,
-            contract_end = NULL,
-            contract_signed_at = NULL,
-            partnership_level = 'applicant',
-            contract_status = 'pending',
-            role = 'new_company',
-            status = 'pending_review',
-            application_status = 'pending_review',
-            application_submitted_at = COALESCE(application_submitted_at, ?),
-            application_notes = 'طلب شراكة جديد قيد المراجعة الإدارية والتحقق من المستندات',
-            password_salt = ?,
-            password_hash = ?,
-            updated_at = ?
-        WHERE phone = ?
-      `).run(submissionDate, salt, hash, now, phone);
-      return;
-    } else {
-      console.warn(`[WARNING] Phone ${phone} is already assigned to unexpected user ID ${existing.id}. Skipping overwrite to preserve integrity.`);
-      return;
-    }
-  }
 
   db.prepare(`
     INSERT INTO users (
@@ -711,48 +956,34 @@ function seedNewCompanyTestAccount() {
     submissionDate,
     now
   );
+  ensureProfileForUser(db.prepare('SELECT * FROM users WHERE phone = ?').get(phone));
 }
 
 /**
- * Seed Test Accounts Employee Account
- * Target: Ahmed Sabry - Financial Accounts Employee
- * Phone: 01156379993
- * Email / Identifier: ahmed-employee-Financial-accounts
- * Password: Asabry753#1 (Secured with scrypt + salt. Never stored plaintext)
- * Role: accounts_employee
+ * Seed / Verify Accounts Employee Account (Non-destructive)
+ * Phone: 01156379993 | Role: accounts_employee
  */
 function seedAccountsEmployeeTestAccount() {
   const phone = '01156379993';
   const email = 'ahmed-employee-Financial-accounts';
-  const initialPassword = process.env.TEST_ACCOUNTS_EMPLOYEE_PASSWORD || 'Asabry753#1';
+  const existing = db.prepare('SELECT * FROM users WHERE phone = ? OR LOWER(email) = LOWER(?)').get(phone, email);
+  if (existing) {
+    ensureProfileForUser(existing);
+    return;
+  }
+  const initialPassword = process.env.TEST_ACCOUNTS_EMPLOYEE_PASSWORD;
+  if (!initialPassword) return;
   const { salt, hash } = hashPassword(initialPassword);
   const now = new Date().toISOString();
 
-  const existing = db.prepare('SELECT id, phone, email, role FROM users WHERE phone = ? OR LOWER(email) = LOWER(?)').get(phone, email);
-  if (existing) {
-    db.prepare(`
-      UPDATE users
-      SET name = 'أحمد صبري — إدارة الحسابات المالية',
-          phone = ?,
-          email = ?,
-          role = 'accounts_employee',
-          status = 'active',
-          application_status = NULL,
-          password_salt = ?,
-          password_hash = ?,
-          updated_at = ?
-      WHERE id = ?
-    `).run(phone, email, salt, hash, now, existing.id);
-    return;
-  }
-
   db.prepare(`
     INSERT INTO users (
-      id, name, phone, email, governorate, role, status, application_status, password_salt, password_hash, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      id, name, name_en, phone, email, governorate, role, status, application_status, password_salt, password_hash, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     'usr_acc_01156379993',
     'أحمد صبري — إدارة الحسابات المالية',
+    'Ahmed Sabry — Financial Accounts',
     phone,
     email,
     'cairo',
@@ -764,15 +995,25 @@ function seedAccountsEmployeeTestAccount() {
     now,
     now
   );
+  ensureProfileForUser(db.prepare('SELECT * FROM users WHERE phone = ?').get(phone));
+}
+
+function backfillAllUserProfiles() {
+  const allUsers = db.prepare('SELECT * FROM users').all();
+  for (const u of allUsers) {
+    ensureProfileForUser(u);
+  }
 }
 
 // Initialize tables and initial data
 initSchema();
+seedRolesCatalog();
 seedPrograms();
 seedTestCustomer();
 seedTestCompany();
 seedNewCompanyTestAccount();
 seedAccountsEmployeeTestAccount();
+backfillAllUserProfiles();
 
 /**
  * Repository Methods
@@ -791,17 +1032,32 @@ function getUserByPhoneOrEmail(identifier) {
   `).get(clean, normalized, clean);
 }
 
+function getRoleRecord(roleId) {
+  if (!roleId) return null;
+  const r = db.prepare('SELECT * FROM roles WHERE id = ?').get(roleId);
+  if (!r) return null;
+  return { ...r, permissions: JSON.parse(r.permissions_json || '[]') };
+}
+
 function getUserById(id) {
   if (!id) return null;
-  return db.prepare(`
-    SELECT id, name, phone, email, governorate, role, company_name, company_name_en, 
-           responsible_person, license_number, address, whatsapp, commercial_registry, 
-           contract_ref, contract_start, contract_end, contract_signed_at, 
-           partnership_level, contract_status, status, application_status, 
-           application_submitted_at, application_notes, created_at, updated_at 
-    FROM users 
+  const user = db.prepare(`
+    SELECT id, name, name_en, phone, email, governorate, role, company_name, company_name_en,
+           responsible_person, license_number, address, whatsapp, commercial_registry,
+           contract_ref, contract_start, contract_end, contract_signed_at,
+           partnership_level, contract_status, status, application_status,
+           application_submitted_at, application_notes, last_login_at, created_at, updated_at
+    FROM users
     WHERE id = ? OR (id = 'usr_comp_01156379990' AND ? = 'comp_aldorra_01')
   `).get(id, id);
+  if (!user) return null;
+  const roleRec = getRoleRecord(user.role);
+  user.permissions = roleRec ? roleRec.permissions : [];
+  if (user.role === 'company' || user.role === 'partner_company') {
+    const compProf = db.prepare('SELECT id FROM company_profiles WHERE user_id = ?').get(user.id);
+    if (compProf) user.company_id = compProf.id;
+  }
+  return user;
 }
 
 function checkPhoneOrEmailExists(phone, email, excludeUserId) {
@@ -894,15 +1150,27 @@ function createUser({ name, phone, email, governorate, password, role = 'custome
   return getUserById(id);
 }
 
-function createSession(userId) {
+function createSession(userId, meta = {}) {
   const token = `mqt_sess_${crypto.randomBytes(32).toString('hex')}`;
   const expiresAt = Date.now() + 1000 * 60 * 60 * 24 * 30; // 30 days
   const now = new Date().toISOString();
 
   db.prepare(`
-    INSERT INTO sessions (token, user_id, expires_at, created_at)
-    VALUES (?, ?, ?, ?)
-  `).run(token, userId, expiresAt, now);
+    INSERT INTO sessions (token, user_id, expires_at, ip_address, user_agent, last_seen_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    token,
+    userId,
+    expiresAt,
+    meta.ipAddress || null,
+    meta.userAgent ? String(meta.userAgent).slice(0, 255) : null,
+    now,
+    now
+  );
+
+  try {
+    db.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?').run(now, now, userId);
+  } catch (e) {}
 
   return { token, expiresAt };
 }
@@ -917,12 +1185,60 @@ function getUserBySessionToken(token) {
     return null;
   }
 
-  return getUserById(sess.user_id);
+  const user = getUserById(sess.user_id);
+  if (!user) return null;
+
+  const userStatus = (user.status || 'active').toLowerCase();
+  if (userStatus === 'suspended' || userStatus === 'disabled' || userStatus === 'blocked' || userStatus === 'rejected') {
+    return null;
+  }
+
+  try {
+    db.prepare('UPDATE sessions SET last_seen_at = ? WHERE token = ?').run(new Date().toISOString(), token);
+  } catch (e) {}
+
+  return user;
 }
 
 function deleteSession(token) {
   if (!token) return;
   db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+}
+
+function recordAuditLog({
+  actorUserId = null,
+  actorRole = null,
+  targetUserId = null,
+  action,
+  status = 'success',
+  ipAddress = null,
+  userAgent = null,
+  details = null
+}) {
+  if (!action) return null;
+  const id = `aud_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const now = new Date().toISOString();
+  try {
+    db.prepare(`
+      INSERT INTO account_audit_logs (
+        id, actor_user_id, actor_role, target_user_id, action, status, ip_address, user_agent, details_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      actorUserId || null,
+      actorRole || null,
+      targetUserId || null,
+      action,
+      status,
+      ipAddress || null,
+      userAgent ? String(userAgent).slice(0, 255) : null,
+      details ? JSON.stringify(details) : null,
+      now
+    );
+  } catch (err) {
+    console.warn('[AuditLog] Failed to record audit entry:', err.message);
+  }
+  return id;
 }
 
 // --- Programs ---
@@ -1118,38 +1434,55 @@ function recordWhatsAppDispatched(id, { mode = 'prefilled_link_opened' } = {}) {
   return getRequestById(id);
 }
 
-// --- Admin Secure Provisioning ---
-function provisionAdminUser({ phone, password, name = 'مدير النظام (مسؤول المدفوعات)', email = 'admin@miqat.test' }) {
+// --- Admin Secure Provisioning (Non-destructive unless resetPassword=true) ---
+function provisionAdminUser({ phone, password, name = 'مدير النظام المعتمد', email = 'admin@miqat.test', resetPassword = false }) {
   if (!phone || !password) {
     throw new Error('ADMIN_PROVISION_MISSING_CREDENTIALS');
   }
   const cleanPhone = normalizePhone(phone);
-  const { salt, hash } = hashPassword(password);
   const now = new Date().toISOString();
 
-  const existing = db.prepare('SELECT id FROM users WHERE phone = ?').get(cleanPhone);
+  const existing = db.prepare('SELECT * FROM users WHERE phone = ?').get(cleanPhone);
   if (existing) {
-    db.prepare(`
-      UPDATE users
-      SET role = 'admin',
-          status = 'active',
-          application_status = NULL,
-          name = COALESCE(?, name),
-          email = COALESCE(?, email),
-          password_salt = ?,
-          password_hash = ?,
-          updated_at = ?
-      WHERE id = ?
-    `).run(name, email, salt, hash, now, existing.id);
-    return getUserById(existing.id);
-  } else {
-    const adminId = `usr_adm_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-    db.prepare(`
-      INSERT INTO users (id, name, phone, email, governorate, role, status, application_status, password_salt, password_hash, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, 'admin', 'active', NULL, ?, ?, ?, ?)
-    `).run(adminId, name, cleanPhone, email, 'cairo', salt, hash, now, now);
-    return getUserById(adminId);
+    if (resetPassword) {
+      const { salt, hash } = hashPassword(password);
+      db.prepare(`
+        UPDATE users
+        SET role = 'admin',
+            status = 'active',
+            application_status = NULL,
+            password_salt = ?,
+            password_hash = ?,
+            updated_at = ?
+        WHERE id = ?
+      `).run(salt, hash, now, existing.id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(existing.id);
+    } else if (existing.role !== 'admin') {
+      throw new Error(`PHONE_CONFLICT_NON_ADMIN:${existing.id}`);
+    }
+    const adminUser = getUserById(existing.id);
+    ensureProfileForUser(adminUser);
+    return adminUser;
   }
+
+  const { salt, hash } = hashPassword(password);
+  const adminId = `usr_adm_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  db.prepare(`
+    INSERT INTO users (id, name, name_en, phone, email, governorate, role, status, application_status, password_salt, password_hash, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'admin', 'active', NULL, ?, ?, ?, ?)
+  `).run(adminId, name, 'System Administrator', cleanPhone, email, 'cairo', salt, hash, now, now);
+
+  const created = getUserById(adminId);
+  ensureProfileForUser(created);
+  recordAuditLog({
+    actorUserId: adminId,
+    actorRole: 'system',
+    targetUserId: adminId,
+    action: 'ADMIN_PROVISIONED',
+    status: 'success',
+    details: { phone: cleanPhone }
+  });
+  return created;
 }
 
 // Check startup environment variables for initial admin bootstrap
@@ -1877,19 +2210,608 @@ function createCompanyNotificationInDb(notification) {
   }
 }
 
+// --- Registration, Password Lifecycle & Account Management ---
+
+function validatePasswordPolicy(password) {
+  const str = String(password || '');
+  if (str.length < 9) return { valid: false, error: 'PASSWORD_TOO_SHORT' };
+  if (!/[a-zA-Z]/.test(str)) return { valid: false, error: 'PASSWORD_MISSING_LETTER' };
+  if (!/[0-9]/.test(str)) return { valid: false, error: 'PASSWORD_MISSING_NUMBER' };
+  if (!/[^a-zA-Z0-9\s]/.test(str)) return { valid: false, error: 'PASSWORD_MISSING_SPECIAL' };
+  return { valid: true };
+}
+
+function createCustomerAccount({ name, phone, email = null, governorate = null, password }) {
+  const cleanPhone = normalizePhone(phone);
+  const cleanEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : null;
+  const conflict = checkPhoneOrEmailExists(cleanPhone, cleanEmail);
+  if (conflict) {
+    const err = new Error(conflict.conflict === 'phone' ? 'PHONE_EXISTS' : 'EMAIL_EXISTS');
+    err.code = conflict.conflict === 'phone' ? 'PHONE_EXISTS' : 'EMAIL_EXISTS';
+    throw err;
+  }
+
+  const { salt, hash } = hashPassword(password);
+  const id = `usr_cust_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    INSERT INTO users (id, name, phone, email, governorate, role, status, application_status, password_salt, password_hash, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'customer', 'active', NULL, ?, ?, ?, ?)
+  `).run(id, String(name).trim(), cleanPhone, cleanEmail, governorate || null, salt, hash, now, now);
+
+  const user = getUserById(id);
+  ensureProfileForUser(user);
+  return user;
+}
+
+function createNewCompanyAccount({
+  companyName,
+  responsiblePerson,
+  phone,
+  governorate,
+  licenseNumber = null,
+  email = null,
+  notes = null,
+  password
+}) {
+  const cleanPhone = normalizePhone(phone);
+  const cleanEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : null;
+  const conflict = checkPhoneOrEmailExists(cleanPhone, cleanEmail);
+  if (conflict) {
+    const err = new Error(conflict.conflict === 'phone' ? 'PHONE_EXISTS' : 'EMAIL_EXISTS');
+    err.code = conflict.conflict === 'phone' ? 'PHONE_EXISTS' : 'EMAIL_EXISTS';
+    throw err;
+  }
+
+  const { salt, hash } = hashPassword(password);
+  const id = `usr_newcomp_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    INSERT INTO users (
+      id, name, phone, email, governorate, role, company_name, responsible_person, license_number,
+      whatsapp, partnership_level, contract_status, status, application_status,
+      application_submitted_at, application_notes, password_salt, password_hash, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, 'new_company', ?, ?, ?, ?, 'applicant', 'pending', 'pending_review', 'pending_review', ?, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    String(companyName).trim(),
+    cleanPhone,
+    cleanEmail,
+    governorate || null,
+    String(companyName).trim(),
+    String(responsiblePerson).trim(),
+    licenseNumber ? String(licenseNumber).trim() : null,
+    cleanPhone,
+    now,
+    notes ? String(notes).trim() : 'طلب انضمام شركة سياحة جديدة قيد المراجعة الإدارية',
+    salt,
+    hash,
+    now,
+    now
+  );
+
+  const user = getUserById(id);
+  ensureProfileForUser(user);
+  return user;
+}
+
+function changeUserPassword(userId, currentPassword, newPassword, keepSessionToken = null) {
+  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (!row) throw new Error('USER_NOT_FOUND');
+  if (!verifyPassword(currentPassword, row.password_salt, row.password_hash)) {
+    const err = new Error('INVALID_CURRENT_PASSWORD');
+    err.code = 'INVALID_CURRENT_PASSWORD';
+    throw err;
+  }
+  const policy = validatePasswordPolicy(newPassword);
+  if (!policy.valid) {
+    const err = new Error(policy.error);
+    err.code = policy.error;
+    throw err;
+  }
+  const { salt, hash } = hashPassword(newPassword);
+  const now = new Date().toISOString();
+  db.prepare('UPDATE users SET password_salt = ?, password_hash = ?, updated_at = ? WHERE id = ?')
+    .run(salt, hash, now, userId);
+
+  if (keepSessionToken) {
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(userId, keepSessionToken);
+  } else {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  }
+  recordAuditLog({
+    actorUserId: userId,
+    actorRole: row.role,
+    targetUserId: userId,
+    action: 'PASSWORD_CHANGED',
+    status: 'success'
+  });
+  return true;
+}
+
+function createPasswordResetRequest(identifier) {
+  const user = getUserByPhoneOrEmail(identifier);
+  if (!user) return { found: false };
+  const rawToken = crypto.randomBytes(24).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+  const id = `prst_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const now = new Date().toISOString();
+  const expiresAt = Date.now() + 15 * 60 * 1000;
+  db.prepare(`
+    INSERT INTO password_resets (id, user_id, token_hash, channel, expires_at, created_at)
+    VALUES (?, ?, ?, 'internal', ?, ?)
+  `).run(id, user.id, tokenHash, expiresAt, now);
+
+  recordAuditLog({
+    actorUserId: user.id,
+    actorRole: user.role,
+    targetUserId: user.id,
+    action: 'PASSWORD_RESET_REQUESTED',
+    status: 'success'
+  });
+  return { found: true, userId: user.id, expiresAt };
+}
+
+function resetPasswordWithToken(rawToken, newPassword) {
+  if (!rawToken) throw new Error('RESET_TOKEN_REQUIRED');
+  const tokenHash = crypto.createHash('sha256').update(String(rawToken)).digest('hex');
+  const rec = db.prepare('SELECT * FROM password_resets WHERE token_hash = ?').get(tokenHash);
+  if (!rec || rec.used_at || rec.expires_at < Date.now()) {
+    throw new Error('RESET_TOKEN_INVALID_OR_EXPIRED');
+  }
+  const policy = validatePasswordPolicy(newPassword);
+  if (!policy.valid) throw new Error(policy.error);
+
+  const { salt, hash } = hashPassword(newPassword);
+  const now = new Date().toISOString();
+  db.prepare('UPDATE users SET password_salt = ?, password_hash = ?, updated_at = ? WHERE id = ?')
+    .run(salt, hash, now, rec.user_id);
+  db.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').run(now, rec.id);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(rec.user_id);
+
+  recordAuditLog({
+    actorUserId: rec.user_id,
+    actorRole: 'user',
+    targetUserId: rec.user_id,
+    action: 'PASSWORD_RESET_COMPLETED',
+    status: 'success'
+  });
+  return true;
+}
+
+function getUserSessions(userId, currentToken = null) {
+  const rows = db.prepare('SELECT token, ip_address, user_agent, last_seen_at, created_at, expires_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC')
+    .all(userId, Date.now());
+  return rows.map((r, idx) => ({
+    id: `SES-${idx + 1}`,
+    isCurrent: Boolean(currentToken && r.token === currentToken),
+    ipAddress: r.ip_address || '127.0.0.1',
+    userAgent: r.user_agent || 'Browser Session',
+    lastSeenAt: r.last_seen_at || r.created_at,
+    createdAt: r.created_at
+  }));
+}
+
+function terminateOtherUserSessions(userId, currentToken) {
+  const res = currentToken
+    ? db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(userId, currentToken)
+    : db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  return { terminatedCount: res.changes || 0 };
+}
+
+// --- Accounts Employee Workspace Repository ---
+
+function getAccountsProfileData(user, currentToken = null) {
+  ensureProfileForUser(user);
+  const profile = db.prepare('SELECT * FROM accounts_employees WHERE user_id = ?').get(user.id);
+  const sessions = getUserSessions(user.id, currentToken);
+  const activity = db.prepare('SELECT * FROM account_audit_logs WHERE actor_user_id = ? OR target_user_id = ? ORDER BY created_at DESC LIMIT 25')
+    .all(user.id, user.id)
+    .map(a => ({ ...a, details: a.details_json ? JSON.parse(a.details_json) : null }));
+  const roleRec = getRoleRecord(user.role);
+  return {
+    user: getUserById(user.id),
+    employee: profile,
+    permissions: roleRec ? roleRec.permissions : [],
+    sessions,
+    activity
+  };
+}
+
+function updateAccountsContact(userId, { phone, whatsapp } = {}) {
+  const user = getUserById(userId);
+  if (!user) throw new Error('USER_NOT_FOUND');
+  const now = new Date().toISOString();
+  const cleanPhone = phone !== undefined ? normalizePhone(phone) : user.phone;
+  if (cleanPhone !== user.phone) {
+    const conflict = checkPhoneOrEmailExists(cleanPhone, null, userId);
+    if (conflict) throw new Error('PHONE_EXISTS');
+  }
+  const cleanWa = whatsapp !== undefined ? (whatsapp ? normalizePhone(whatsapp) : null) : user.whatsapp;
+
+  db.prepare('UPDATE users SET phone = ?, whatsapp = COALESCE(?, whatsapp), updated_at = ? WHERE id = ?')
+    .run(cleanPhone, cleanWa, now, userId);
+  db.prepare('UPDATE accounts_employees SET phone = ?, whatsapp = COALESCE(?, whatsapp), updated_at = ? WHERE user_id = ?')
+    .run(cleanPhone, cleanWa, now, userId);
+
+  recordAuditLog({
+    actorUserId: userId,
+    actorRole: user.role,
+    targetUserId: userId,
+    action: 'ACCOUNTS_CONTACT_UPDATED',
+    status: 'success'
+  });
+  return getAccountsProfileData(getUserById(userId));
+}
+
+function getAccountsPayments({ status, verificationStatus, search, limit = 100, offset = 0 } = {}) {
+  let sql = 'SELECT * FROM payments WHERE 1=1';
+  const params = [];
+  if (status && status !== 'all') {
+    sql += ' AND status = ?';
+    params.push(status);
+  }
+  if (verificationStatus && verificationStatus !== 'all') {
+    sql += ' AND COALESCE(verification_status, "pending_review") = ?';
+    params.push(verificationStatus);
+  }
+  if (search && search.trim()) {
+    const q = `%${search.trim()}%`;
+    sql += ' AND (reference LIKE ? OR customer_name LIKE ? OR customer_phone LIKE ? OR program_title_ar LIKE ? OR program_title_en LIKE ?)';
+    params.push(q, q, q, q, q);
+  }
+  sql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
+  params.push(limit, offset);
+  return db.prepare(sql).all(...params).map(r => ({
+    ...r,
+    verification_status: r.verification_status || 'pending_review',
+    audit_log: JSON.parse(r.audit_log_json || '[]')
+  }));
+}
+
+function verifyPaymentRecord(reference, accountsUser, { verificationStatus = 'verified', notes = '' } = {}) {
+  const payment = getPaymentByReference(reference);
+  if (!payment) throw new Error('PAYMENT_NOT_FOUND');
+  const allowed = new Set(['verified', 'pending_review', 'flagged']);
+  if (!allowed.has(verificationStatus)) throw new Error('INVALID_VERIFICATION_STATUS');
+  const now = new Date().toISOString();
+  const audit = payment.audit_log || [];
+  audit.push({
+    timestamp: now,
+    action: `ACCOUNTS_VERIFICATION_${verificationStatus.toUpperCase()}`,
+    actor: accountsUser.name,
+    details: notes ? `${verificationStatus}: ${notes}` : `Accounts verification marked as ${verificationStatus}`
+  });
+  db.prepare(`
+    UPDATE payments
+    SET verification_status = ?, verified_by = ?, verified_at = ?, verification_notes = ?, updated_at = ?, audit_log_json = ?
+    WHERE reference = ?
+  `).run(verificationStatus, accountsUser.id, now, notes || null, now, JSON.stringify(audit), reference);
+
+  recordAuditLog({
+    actorUserId: accountsUser.id,
+    actorRole: accountsUser.role,
+    targetUserId: payment.customer_id,
+    action: 'PAYMENT_VERIFIED_BY_ACCOUNTS',
+    status: 'success',
+    details: { reference, verificationStatus }
+  });
+  return getPaymentByReference(reference);
+}
+
+function getAccountsOverview(user) {
+  ensureProfileForUser(user);
+  const employee = db.prepare('SELECT * FROM accounts_employees WHERE user_id = ?').get(user.id);
+  const payments = getAccountsPayments({ limit: 100 });
+  const refunds = db.prepare('SELECT * FROM refunds ORDER BY created_at DESC LIMIT 50').all();
+  const requests = getAllRequests({ limit: 50 });
+  const companies = db.prepare(`
+    SELECT id, name, company_name, company_name_en, phone, governorate, status, contract_status, application_status
+    FROM users WHERE role IN ('company', 'partner_company', 'new_company')
+  `).all();
+  const totalPaid = payments.filter(p => p.status === 'Paid').reduce((s, p) => s + (Number(p.total_amount) || 0), 0);
+  const totalRefunded = refunds.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  const verifiedCount = payments.filter(p => p.verification_status === 'verified').length;
+
+  return {
+    employee,
+    summary: {
+      totalPaymentsCount: payments.length,
+      paidAmountEgp: totalPaid,
+      refundsCount: refunds.length,
+      refundedAmountEgp: totalRefunded,
+      verifiedCount,
+      pendingRequestsCount: requests.filter(r => r.status === 'Pending Assignment').length,
+      companiesCount: companies.length
+    },
+    payments,
+    refunds,
+    requests,
+    companies
+  };
+}
+
+// --- Admin Users, Companies & Audit Repository ---
+
+function getAdminUsersOverview() {
+  const users = db.prepare(`
+    SELECT id, name, name_en, phone, email, governorate, role, company_name, company_name_en,
+           responsible_person, license_number, partnership_level, contract_status,
+           status, application_status, application_submitted_at, last_login_at, created_at, updated_at
+    FROM users
+    ORDER BY created_at DESC
+  `).all();
+
+  const roles = db.prepare('SELECT * FROM roles').all().map(r => ({
+    ...r,
+    permissions: JSON.parse(r.permissions_json || '[]')
+  }));
+
+  const salesEmployees = db.prepare('SELECT id, user_id, employee_code, name_ar, name_en, status FROM sales_employees').all();
+  const accountsEmployees = db.prepare('SELECT id, user_id, employee_code, name_ar, name_en, status FROM accounts_employees').all();
+  const activeSessions = db.prepare('SELECT user_id, COUNT(*) as count FROM sessions WHERE expires_at > ? GROUP BY user_id').all(Date.now());
+  const sessionMap = new Map(activeSessions.map(s => [s.user_id, s.count]));
+
+  const enrichedUsers = users.map(u => ({
+    ...u,
+    active_sessions: sessionMap.get(u.id) || 0
+  }));
+
+  const auditLogs = getAccountAuditLogs({ limit: 50 });
+
+  return {
+    users: enrichedUsers,
+    roles,
+    salesEmployees,
+    accountsEmployees,
+    auditLogs
+  };
+}
+
+function adminCreateUser({ name, nameEn = null, phone, email = null, governorate = 'cairo', role = 'customer', password, status = 'active', companyName = null, responsiblePerson = null, licenseNumber = null }, adminUser) {
+  const allowedRoles = new Set(['customer', 'company', 'partner_company', 'new_company', 'accounts_employee', 'accountant', 'sales_employee', 'sales_agent', 'admin']);
+  if (!allowedRoles.has(role)) throw new Error('INVALID_ROLE');
+  const cleanPhone = normalizePhone(phone);
+  if (!cleanPhone) throw new Error('INVALID_PHONE');
+  const cleanEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : null;
+  const conflict = checkPhoneOrEmailExists(cleanPhone, cleanEmail);
+  if (conflict) throw new Error(conflict.conflict === 'phone' ? 'PHONE_EXISTS' : 'EMAIL_EXISTS');
+  const policy = validatePasswordPolicy(password);
+  if (!policy.valid) throw new Error(policy.error);
+
+  if (role === 'sales_employee' || role === 'sales_agent') {
+    const res = salesRepo.provisionSalesEmployee({
+      email: cleanEmail || `sales_${cleanPhone}@miqat.local`,
+      phone: cleanPhone,
+      password,
+      nameAr: name,
+      nameEn: nameEn || name
+    });
+    if (role === 'sales_agent') {
+      db.prepare('UPDATE users SET role = ?, status = ? WHERE id = ?').run(role, status, res.user.id);
+    } else if (status !== 'active') {
+      db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, res.user.id);
+    }
+    recordAuditLog({
+      actorUserId: adminUser.id,
+      actorRole: adminUser.role,
+      targetUserId: res.user.id,
+      action: 'ADMIN_USER_CREATED',
+      status: 'success',
+      details: { role, phone: cleanPhone }
+    });
+    return getUserById(res.user.id);
+  }
+
+  const { salt, hash } = hashPassword(password);
+  const id = `usr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const now = new Date().toISOString();
+  const isCompany = role === 'company' || role === 'partner_company' || role === 'new_company';
+  const appStatus = role === 'new_company' ? 'pending_review' : (isCompany ? 'approved' : null);
+  const contractStatus = role === 'new_company' ? 'pending' : (isCompany ? 'active' : 'active');
+  const effectiveStatus = role === 'new_company' && status === 'active' ? 'pending_review' : status;
+
+  db.prepare(`
+    INSERT INTO users (
+      id, name, name_en, phone, email, governorate, role, company_name, responsible_person, license_number,
+      contract_status, status, application_status, application_submitted_at, password_salt, password_hash, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    String(name).trim(),
+    nameEn ? String(nameEn).trim() : null,
+    cleanPhone,
+    cleanEmail,
+    governorate || 'cairo',
+    role,
+    isCompany ? (companyName || name) : null,
+    isCompany ? (responsiblePerson || name) : null,
+    isCompany ? (licenseNumber || null) : null,
+    contractStatus,
+    effectiveStatus,
+    appStatus,
+    role === 'new_company' ? now : null,
+    salt,
+    hash,
+    now,
+    now
+  );
+
+  const created = getUserById(id);
+  ensureProfileForUser(created);
+  recordAuditLog({
+    actorUserId: adminUser.id,
+    actorRole: adminUser.role,
+    targetUserId: id,
+    action: 'ADMIN_USER_CREATED',
+    status: 'success',
+    details: { role, phone: cleanPhone }
+  });
+  return created;
+}
+
+function adminUpdateUserStatus(targetUserId, newStatus, reason = '', adminUser) {
+  const allowed = new Set(['active', 'suspended', 'pending_review', 'restricted', 'disabled', 'rejected']);
+  if (!allowed.has(newStatus)) throw new Error('INVALID_STATUS');
+  if (targetUserId === adminUser.id && newStatus !== 'active') {
+    throw new Error('CANNOT_SUSPEND_SELF');
+  }
+  const target = getUserById(targetUserId);
+  if (!target) throw new Error('USER_NOT_FOUND');
+
+  const now = new Date().toISOString();
+  db.prepare('UPDATE users SET status = ?, updated_at = ? WHERE id = ?').run(newStatus, now, targetUserId);
+  if (newStatus === 'suspended' || newStatus === 'disabled' || newStatus === 'rejected') {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetUserId);
+  }
+  try { db.prepare('UPDATE sales_employees SET status = ?, updated_at = ? WHERE user_id = ?').run(newStatus, now, targetUserId); } catch (_) {}
+  try { db.prepare('UPDATE accounts_employees SET status = ?, updated_at = ? WHERE user_id = ?').run(newStatus, now, targetUserId); } catch (_) {}
+
+  recordAuditLog({
+    actorUserId: adminUser.id,
+    actorRole: adminUser.role,
+    targetUserId,
+    action: 'ADMIN_USER_STATUS_CHANGED',
+    status: 'success',
+    details: { prevStatus: target.status, newStatus, reason }
+  });
+  return getUserById(targetUserId);
+}
+
+function adminUpdateUserRole(targetUserId, newRole, reason = '', adminUser) {
+  const roleRec = getRoleRecord(newRole);
+  if (!roleRec) throw new Error('INVALID_ROLE');
+  if (targetUserId === adminUser.id && newRole !== 'admin') {
+    throw new Error('CANNOT_DEMOTE_SELF');
+  }
+  const target = getUserById(targetUserId);
+  if (!target) throw new Error('USER_NOT_FOUND');
+  const now = new Date().toISOString();
+  db.prepare('UPDATE users SET role = ?, updated_at = ? WHERE id = ?').run(newRole, now, targetUserId);
+  const updated = getUserById(targetUserId);
+  ensureProfileForUser(updated);
+
+  recordAuditLog({
+    actorUserId: adminUser.id,
+    actorRole: adminUser.role,
+    targetUserId,
+    action: 'ADMIN_USER_ROLE_CHANGED',
+    status: 'success',
+    details: { prevRole: target.role, newRole, reason }
+  });
+  return updated;
+}
+
+function adminResetUserPassword(targetUserId, newPassword, adminUser) {
+  const target = getUserById(targetUserId);
+  if (!target) throw new Error('USER_NOT_FOUND');
+  const policy = validatePasswordPolicy(newPassword);
+  if (!policy.valid) throw new Error(policy.error);
+  const { salt, hash } = hashPassword(newPassword);
+  const now = new Date().toISOString();
+  db.prepare('UPDATE users SET password_salt = ?, password_hash = ?, updated_at = ? WHERE id = ?')
+    .run(salt, hash, now, targetUserId);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetUserId);
+
+  recordAuditLog({
+    actorUserId: adminUser.id,
+    actorRole: adminUser.role,
+    targetUserId,
+    action: 'ADMIN_PASSWORD_RESET',
+    status: 'success'
+  });
+  return true;
+}
+
+function adminReviewCompanyApplication(targetUserId, decision, notes = '', adminUser) {
+  const target = getUserById(targetUserId);
+  if (!target) throw new Error('COMPANY_NOT_FOUND');
+  if (!['company', 'partner_company', 'new_company'].includes(target.role)) {
+    throw new Error('NOT_A_COMPANY_ACCOUNT');
+  }
+  const now = new Date().toISOString();
+  if (decision === 'approve') {
+    db.prepare(`
+      UPDATE users
+      SET role = 'company', status = 'active', contract_status = 'active', application_status = 'approved',
+          partnership_level = COALESCE(NULLIF(partnership_level, 'applicant'), 'silver'),
+          application_notes = COALESCE(?, application_notes), updated_at = ?
+      WHERE id = ?
+    `).run(notes || null, now, targetUserId);
+    db.prepare(`
+      UPDATE company_profiles
+      SET contract_status = 'active', application_status = 'approved', reviewed_by = ?, reviewed_at = ?, updated_at = ?
+      WHERE user_id = ?
+    `).run(adminUser.id, now, now, targetUserId);
+  } else if (decision === 'reject') {
+    db.prepare(`
+      UPDATE users
+      SET status = 'rejected', contract_status = 'rejected', application_status = 'rejected',
+          application_notes = COALESCE(?, application_notes), updated_at = ?
+      WHERE id = ?
+    `).run(notes || null, now, targetUserId);
+    db.prepare(`
+      UPDATE company_profiles
+      SET contract_status = 'rejected', application_status = 'rejected', reviewed_by = ?, reviewed_at = ?, updated_at = ?
+      WHERE user_id = ?
+    `).run(adminUser.id, now, now, targetUserId);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetUserId);
+  } else {
+    throw new Error('INVALID_REVIEW_DECISION');
+  }
+
+  recordAuditLog({
+    actorUserId: adminUser.id,
+    actorRole: adminUser.role,
+    targetUserId,
+    action: decision === 'approve' ? 'COMPANY_APPLICATION_APPROVED' : 'COMPANY_APPLICATION_REJECTED',
+    status: 'success',
+    details: { notes }
+  });
+  return getUserById(targetUserId);
+}
+
+function getAccountAuditLogs({ limit = 50, action = null } = {}) {
+  let sql = 'SELECT * FROM account_audit_logs WHERE 1=1';
+  const params = [];
+  if (action) {
+    sql += ' AND action = ?';
+    params.push(action);
+  }
+  sql += ' ORDER BY created_at DESC LIMIT ?';
+  params.push(limit);
+  return db.prepare(sql).all(...params).map(r => ({
+    ...r,
+    details: r.details_json ? JSON.parse(r.details_json) : null
+  }));
+}
+
 module.exports = {
   db,
   normalizePhone,
   verifyPassword,
   hashPassword,
+  validatePasswordPolicy,
+  getRoleRecord,
+  ensureProfileForUser,
   getUserByPhoneOrEmail,
   getUserById,
   checkPhoneOrEmailExists,
   updateUserProfile,
   createUser,
+  createCustomerAccount,
+  createNewCompanyAccount,
+  changeUserPassword,
+  createPasswordResetRequest,
+  resetPasswordWithToken,
+  getUserSessions,
+  terminateOtherUserSessions,
   createSession,
   getUserBySessionToken,
   deleteSession,
+  recordAuditLog,
   getAllPrograms,
   getProgramById,
   createRequest,
@@ -1915,7 +2837,19 @@ module.exports = {
   markAllCompanyNotificationsReadInDb,
   createCompanyNotificationInDb,
   seedNewCompanyTestAccount,
-  seedAccountsEmployeeTestAccount
+  seedAccountsEmployeeTestAccount,
+  getAccountsProfileData,
+  updateAccountsContact,
+  getAccountsPayments,
+  verifyPaymentRecord,
+  getAccountsOverview,
+  getAdminUsersOverview,
+  adminCreateUser,
+  adminUpdateUserStatus,
+  adminUpdateUserRole,
+  adminResetUserPassword,
+  adminReviewCompanyApplication,
+  getAccountAuditLogs
 };
 
 const salesRepo = createSalesRepository({ db, normalizePhone, hashPassword });

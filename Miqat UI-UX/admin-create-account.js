@@ -65,10 +65,17 @@
           '<div class="adm-usr-3col">' +
             '<div><label class="adm-usr-kpi-label" for="ca-name-ar">' + AW.esc(en ? 'Full Name (Arabic)' : 'الاسم الكامل (عربي)') + '</label>' +
               '<input id="ca-name-ar" class="adm-usr-search-input" style="padding-inline-start:0.75rem;margin-top:0.35rem;" placeholder="' + AW.esc(en ? 'Arabic name' : 'مثال: كريم سامي') + '"></div>' +
-            '<div><label class="adm-usr-kpi-label" for="ca-name-en">' + AW.esc(en ? 'Full Name (English)' : 'الاسم الكامل (إنجليزي)') + '</label>' +
-              '<input id="ca-name-en" class="adm-usr-search-input" style="padding-inline-start:0.75rem;margin-top:0.35rem;" placeholder="' + AW.esc(en ? 'English name' : 'الاسم بالإنجليزية (اختياري)') + '"></div>' +
+            '<div><label class="adm-usr-kpi-label" for="ca-phone">' + AW.esc(en ? 'Phone Number (Primary Login)' : 'رقم الهاتف (المعرف الأساسي)') + '</label>' +
+              '<input id="ca-phone" type="tel" class="adm-usr-search-input" style="padding-inline-start:0.75rem;margin-top:0.35rem;" placeholder="01012345678" required></div>' +
             '<div><label class="adm-usr-kpi-label" for="ca-email">' + AW.esc(en ? 'Email Address' : 'البريد الإلكتروني') + '</label>' +
               '<input id="ca-email" type="email" class="adm-usr-search-input" style="padding-inline-start:0.75rem;margin-top:0.35rem;" placeholder="name@miqat.local"></div>' +
+          '</div>' +
+          '<div class="adm-usr-3col">' +
+            '<div><label class="adm-usr-kpi-label" for="ca-name-en">' + AW.esc(en ? 'Full Name (English)' : 'الاسم الكامل (إنجليزي)') + '</label>' +
+              '<input id="ca-name-en" class="adm-usr-search-input" style="padding-inline-start:0.75rem;margin-top:0.35rem;" placeholder="' + AW.esc(en ? 'English name' : 'الاسم بالإنجليزية (اختياري)') + '"></div>' +
+            '<div><label class="adm-usr-kpi-label" for="ca-password">' + AW.esc(en ? 'Initial Password (min 9 chars, letter + digit + symbol)' : 'كلمة المرور الأولية (٩+ أحرف، حرف + رقم + رمز)') + '</label>' +
+              '<input id="ca-password" type="password" class="adm-usr-search-input" style="padding-inline-start:0.75rem;margin-top:0.35rem;" required></div>' +
+            '<div></div>' +
           '</div>' +
           '<div class="adm-usr-2col">' +
             '<div>' +
@@ -95,29 +102,51 @@
         '</form>' +
       '</section>';
 
-    document.getElementById('crt-acc-form').addEventListener('submit', function (e) {
+    document.getElementById('crt-acc-form').addEventListener('submit', async function (e) {
       e.preventDefault();
       var pId = document.getElementById('ca-person').value;
       var nameAr = document.getElementById('ca-name-ar').value.trim();
       var nameEn = document.getElementById('ca-name-en').value.trim();
-      if (!pId && !nameAr) {
-        AW.showToast(en ? 'Please select a person or enter a full name.' : 'يرجى اختيار هوية أو إدخال الاسم الكامل.');
+      var phoneVal = document.getElementById('ca-phone').value.trim();
+      var passwordVal = document.getElementById('ca-password').value;
+      var catVal = document.getElementById('ca-cat').value;
+      var statusVal = document.getElementById('ca-status').value;
+
+      if ((!pId && !nameAr) || !phoneVal || !passwordVal) {
+        AW.showToast(en ? 'Name, phone number, and password are required.' : 'يرجى إدخال الاسم ورقم الهاتف وكلمة المرور.');
         return;
       }
-      var res = D.createAccount({
-        person_id: pId || null,
-        name_ar: nameAr || nameEn,
-        name_en: nameEn || nameAr,
-        email: document.getElementById('ca-email').value.trim() || 'user@miqat.local',
-        category: document.getElementById('ca-cat').value,
-        role_id: document.getElementById('ca-role').value,
-        status: document.getElementById('ca-status').value,
-        mfa: document.getElementById('ca-mfa').checked,
-        notes: document.getElementById('ca-notes').value.trim()
-      });
-      if (res.ok) {
-        AW.showToast(en ? 'Account created successfully.' : 'تم إنشاء الحساب المستقل بنجاح.');
-        setTimeout(function () { window.location.href = 'admin-user-profile.html?account=' + res.account.id; }, 450);
+
+      var roleBackendMap = {
+        customer: 'customer',
+        sales_employee: 'sales_employee',
+        accounts_employee: 'accounts_employee',
+        company_rep: 'company',
+        admin: 'admin'
+      };
+      var mappedRole = roleBackendMap[catVal] || 'customer';
+      var mappedStatus = statusVal === 'pending_activation' ? 'pending_review' : 'active';
+
+      try {
+        var apiRes = await AW.apiFetch('/api/admin/users', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: nameAr || nameEn || phoneVal,
+            nameEn: nameEn || nameAr || null,
+            phone: phoneVal,
+            email: document.getElementById('ca-email').value.trim() || null,
+            role: mappedRole,
+            status: mappedStatus,
+            password: passwordVal
+          })
+        });
+        if (apiRes && apiRes.success && apiRes.user) {
+          await D.syncFromBackend();
+          AW.showToast(en ? 'Account created in database successfully.' : 'تم إنشاء الحساب وحفظه في قاعدة البيانات بنجاح.');
+          setTimeout(function () { window.location.href = 'admin-users-directory.html'; }, 450);
+        }
+      } catch (err) {
+        AW.showToast((en ? 'Error creating account: ' : 'تعذر إنشاء الحساب: ') + (err && err.message ? err.message : 'ERROR'));
       }
     });
   }

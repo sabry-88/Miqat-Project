@@ -22,6 +22,23 @@
   const STORAGE_USER = 'miqat_user';
   const STORAGE_TOKEN = 'miqat_token';
 
+  const API_BASE_URL = (typeof window !== 'undefined' && window.location && window.location.port === '4173')
+    ? ''
+    : 'http://127.0.0.1:4173';
+
+  async function apiFetch(endpoint, options) {
+    const opts = Object.assign({ credentials: 'include' }, options || {});
+    opts.headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+    try {
+      const tok = localStorage.getItem(STORAGE_TOKEN);
+      if (tok && !opts.headers.Authorization) {
+        opts.headers.Authorization = 'Bearer ' + tok;
+      }
+    } catch (_) {}
+    const url = endpoint.startsWith('http') ? endpoint : (API_BASE_URL + endpoint);
+    return fetch(url, opts);
+  }
+
   let currentLang = localStorage.getItem(STORAGE_LANG) || 'ar';
   let currentTheme = localStorage.getItem(STORAGE_THEME) || 'light';
   let currentDict = null;
@@ -562,47 +579,57 @@
     });
   }
 
-  // --- 4. Authentication & Session Verification ---
-  function initUserSession() {
+  // --- 4. Authentication & Session Verification (Server-Authoritative) ---
+  async function initUserSession() {
     let storedUser = null;
     const token = localStorage.getItem(STORAGE_TOKEN);
-    try {
-      const raw = localStorage.getItem(STORAGE_USER);
-      if (raw) storedUser = JSON.parse(raw);
-    } catch (e) {}
+    let serverResponded = false;
 
-    // Strict authentication check
-    if (!token || !storedUser) {
-      if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.protocol === 'file:') {
-        storedUser = {
-          id: 'EMP-2026-088',
-          name: 'أحمد عبد الله المنشاوي',
-          name_en: 'Ahmed Abdullah El-Minshawy',
-          role: 'accounts_employee',
-          title: 'مدقق حسابات أول',
-          title_en: 'Senior Accounts Auditor'
-        };
-        try {
-          localStorage.setItem(STORAGE_TOKEN, 'demo_dev_token_2026');
-          localStorage.setItem(STORAGE_USER, JSON.stringify(storedUser));
-        } catch (e) {}
-      } else {
-        if (window.location.replace) {
-          window.location.replace('login.html?redirect=accounts-dashboard.html');
-        } else {
-          window.location.href = 'login.html?redirect=accounts-dashboard.html';
+    try {
+      const res = await apiFetch('/api/auth/me', { method: 'GET' });
+      if (res.ok) {
+        serverResponded = true;
+        const data = await res.json();
+        if (data.authenticated && data.user) {
+          storedUser = data.user;
+          try { localStorage.setItem(STORAGE_USER, JSON.stringify(storedUser)); } catch (e) {}
         }
-        return;
       }
+    } catch (e) {
+      console.warn('Accounts workspace /api/auth/me check error:', e);
     }
 
-    // Role guard: Only accounts employees or admins may access the accounts workspace
+    if (!storedUser && !serverResponded && token) {
+      try {
+        const raw = localStorage.getItem(STORAGE_USER);
+        if (raw) storedUser = JSON.parse(raw);
+      } catch (e) {}
+    }
+
+    if (!storedUser) {
+      try {
+        localStorage.removeItem(STORAGE_TOKEN);
+        localStorage.removeItem(STORAGE_USER);
+      } catch (e) {}
+      const page = window.location.pathname.split('/').pop() || 'accounts-dashboard.html';
+      const targetUrl = 'login.html?redirect=' + encodeURIComponent(page);
+      if (window.location.replace) {
+        window.location.replace(targetUrl);
+      } else {
+        window.location.href = targetUrl;
+      }
+      return false;
+    }
+
+    // Role guard: Only active accounts employees or admins may access the accounts workspace
     if (storedUser.role === 'accounts_employee' || storedUser.role === 'accountant' || storedUser.role === 'admin') {
       currentUser = storedUser;
     } else {
       let target = 'login.html';
       if (storedUser.role === 'customer') {
         target = 'programs.html';
+      } else if (storedUser.role === 'sales_employee' || storedUser.role === 'sales_agent') {
+        target = 'sales-dashboard.html';
       } else if (storedUser.role === 'new_company') {
         target = 'new-company-overview.html';
       } else if (storedUser.role === 'company' || storedUser.role === 'partner_company') {
@@ -617,17 +644,21 @@
       } else {
         window.location.href = target;
       }
-      return;
+      return false;
     }
 
-    // Hydrate User UI
+    // Hydrate User UI from authoritative session
     const nameEl = document.getElementById('acc-employee-name');
     const roleEl = document.getElementById('acc-employee-role');
     const avatarEl = document.getElementById('acc-employee-avatar');
 
-    if (nameEl) nameEl.textContent = currentLang === 'ar' ? (currentUser.name_ar || currentUser.name || 'أحمد صبري') : (currentUser.name_en || currentUser.name || 'Ahmed Sabry');
+    const displayName = currentLang === 'ar'
+      ? (currentUser.name_ar || currentUser.name || 'موظف الحسابات')
+      : (currentUser.name_en || currentUser.name || 'Accounts Officer');
+    if (nameEl) nameEl.textContent = displayName;
     if (roleEl) roleEl.textContent = currentLang === 'ar' ? (currentUser.role_title_ar || 'إدارة الحسابات المالية') : (currentUser.role_title_en || 'Financial Accounts Officer');
-    if (avatarEl) avatarEl.textContent = currentLang === 'ar' ? 'أ' : 'A';
+    if (avatarEl) avatarEl.textContent = displayName.trim().charAt(0).toUpperCase() || (currentLang === 'ar' ? 'أ' : 'A');
+    return true;
   }
 
   // --- 5. Direction-Aware Sidebar & Mobile Drawer Handling ---
@@ -766,17 +797,13 @@
   }
 
   function executeSignOut() {
-    try {
-      localStorage.removeItem(STORAGE_TOKEN);
-      localStorage.removeItem(STORAGE_USER);
-    } catch (e) {}
-    try {
-      fetch('/api/auth/logout', { method: 'POST' }).finally(() => {
-        window.location.href = 'login.html';
-      });
-    } catch (e) {
+    apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {}).finally(() => {
+      try {
+        localStorage.removeItem(STORAGE_TOKEN);
+        localStorage.removeItem(STORAGE_USER);
+      } catch (e) {}
       window.location.href = 'login.html';
-    }
+    });
   }
 
   function initLogoutModal() {
@@ -1880,6 +1907,8 @@
 
   // --- 12. Global Public API for workspace ---
   window.AccountsWorkspace = {
+    apiFetch,
+    getCurrentUser: () => currentUser,
     setLanguage,
     setTheme,
     t,
@@ -1993,7 +2022,8 @@
   // --- 13. Initialization on DOMContentLoaded ---
   document.addEventListener('DOMContentLoaded', async function () {
     html.setAttribute('data-theme', currentTheme);
-    initUserSession();
+    const ok = await initUserSession();
+    if (!ok) return;
     applyEmployeeDisplayPrefsFromStorage();
     syncHeaderNotificationBadge();
     const empCardNav = document.getElementById('acc-employee-card');

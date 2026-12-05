@@ -200,6 +200,9 @@
       var AW = window.AdminWorkspace;
       if (!AW) return;
       try { await AW.init({ pageTitleAr: 'جميع المستخدمين | مركز تحكم ميقات', pageTitleEn: 'All Users | Miqat Admin' }); } catch (_) {}
+      if (window.AdminUsersData && typeof window.AdminUsersData.syncFromBackend === 'function') {
+        try { await window.AdminUsersData.syncFromBackend(); } catch (_) {}
+      }
       var bd = document.getElementById('adm-usr-drawer-bd');
       var cl = document.getElementById('adm-usr-drawer-close');
       if (bd) bd.addEventListener('click', closeDrawer);

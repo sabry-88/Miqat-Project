@@ -940,6 +940,22 @@
         const data = await res.json();
         if (res.ok && data.success) {
           return { success: true, user: data.user, token: data.token, redirect_url: data.redirect_url };
+        } else if (res.status === 429 || data.error === 'RATE_LIMITED') {
+          return {
+            success: false,
+            errorKey: currentLang === 'ar'
+              ? 'تم تجاوز الحد المسموح لمحاولات تسجيل الدخول. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.'
+              : 'Too many failed sign-in attempts. Please wait a few minutes and try again.'
+          };
+        } else if (res.status === 403 && data.error === 'ACCOUNT_SUSPENDED') {
+          return {
+            success: false,
+            isUnauthorizedRole: true,
+            errorKey: currentLang === 'ar'
+              ? 'هذا الحساب موقوف أو غير نشط حالياً. يرجى التواصل مع إدارة ميقات.'
+              : 'This account is currently suspended or inactive. Please contact Miqat administration.',
+            noticeTitleKey: currentLang === 'ar' ? 'الحساب موقوف' : 'Account Suspended'
+          };
         } else if (res.status === 403 || data.error === 'UNAUTHORIZED_ROLE') {
           return {
             success: false,
@@ -962,23 +978,31 @@
     }
 
     async function performCustomerRegistration(customerData) {
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      return {
-        success: true,
-        isBackendAwaiting: true,
-        noticeTitleKey: 'auth.customer_reg_notice_title',
-        noticeDescKey: 'auth.customer_reg_notice_desc'
-      };
+      const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(customerData)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        return { success: true, user: data.user, token: data.token, redirect_url: data.redirect_url || 'programs.html' };
+      }
+      return { success: false, status: res.status, error: data.error, message: data.message };
     }
 
     async function performCompanyRegistration(companyData) {
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      return {
-        success: true,
-        isBackendAwaiting: true,
-        noticeTitleKey: 'auth.company_reg_notice_title',
-        noticeDescKey: 'auth.company_reg_notice_desc'
-      };
+      const res = await fetch(`${API_BASE_URL}/api/auth/register-company`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(companyData)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        return { success: true, user: data.user, token: data.token, redirect_url: data.redirect_url || 'new-company-overview.html' };
+      }
+      return { success: false, status: res.status, error: data.error, message: data.message };
     }
 
     function validateCompanyName(name) {
@@ -1131,10 +1155,29 @@
           password: passVal
         });
 
-        if (result.isBackendAwaiting) {
-          showStatusAlert('info', result.noticeTitleKey, result.noticeDescKey);
-        } else if (result.success) {
-          showStatusAlert('success', 'auth.company_reg_heading', 'تم استلام طلب انضمام شركتكم بنجاح.');
+        if (result.success) {
+          if (result.user) {
+            try { localStorage.setItem('miqat_user', JSON.stringify(result.user)); } catch (e) {}
+          }
+          if (result.token) {
+            try { localStorage.setItem('miqat_token', result.token); } catch (e) {}
+          }
+          showStatusAlert('success', 'auth.company_reg_heading', currentLang === 'ar'
+            ? 'تم تسجيل طلب شركتكم بنجاح وحفظه للمراجعة الإدارية. جاري تحويلكم إلى بوابة الشركاء...'
+            : 'Company application submitted for review. Redirecting to Partner Hub...');
+          setTimeout(() => {
+            window.location.replace(result.redirect_url || 'new-company-overview.html');
+          }, 500);
+        } else if (result.error === 'PHONE_EXISTS' || result.error === 'EMAIL_EXISTS') {
+          showStatusAlert('error', 'auth.company_reg_heading', currentLang === 'ar'
+            ? 'رقم الهاتف أو البريد الإلكتروني مسجل مسبقاً في منصة ميقات.'
+            : 'Phone number or email address is already registered.');
+        } else if (result.error === 'RATE_LIMITED') {
+          showStatusAlert('error', 'auth.company_reg_heading', currentLang === 'ar'
+            ? 'تم تجاوز الحد المسموح لمحاولات التسجيل. يرجى المحاولة لاحقاً.'
+            : 'Too many registration attempts. Please try again later.');
+        } else {
+          showStatusAlert('error', 'auth.company_reg_heading', result.message || (currentLang === 'ar' ? 'تعذر إتمام تسجيل الشركة.' : 'Unable to register company.'));
         }
       } catch (err) {
         showStatusAlert('error', 'auth.val_network_error', 'auth.val_network_error');
@@ -1253,10 +1296,32 @@
           tripType: trip || null
         });
 
-        if (result.isBackendAwaiting) {
-          showStatusAlert('info', result.noticeTitleKey, result.noticeDescKey);
-        } else if (result.success) {
-          showStatusAlert('success', 'auth.register_heading', 'تم حفظ بياناتك بنجاح.');
+        if (result.success) {
+          if (result.user) {
+            try { localStorage.setItem('miqat_user', JSON.stringify(result.user)); } catch (e) {}
+          }
+          if (result.token) {
+            try { localStorage.setItem('miqat_token', result.token); } catch (e) {}
+          }
+          const targetUrl = programId
+            ? `programs.html?programId=${encodeURIComponent(programId)}`
+            : (result.redirect_url || 'programs.html');
+          showStatusAlert('success', 'auth.register_heading', currentLang === 'ar'
+            ? 'تم إنشاء حسابك بنجاح. جاري نقلك إلى البرامج...'
+            : 'Account created successfully. Redirecting to programs...');
+          setTimeout(() => {
+            window.location.replace(targetUrl);
+          }, 500);
+        } else if (result.error === 'PHONE_EXISTS' || result.error === 'EMAIL_EXISTS') {
+          showStatusAlert('error', 'auth.register_heading', currentLang === 'ar'
+            ? 'رقم الموبايل أو البريد الإلكتروني مسجل بالفعل. يمكنك تسجيل الدخول مباشرة.'
+            : 'Phone number or email is already registered. Please sign in instead.');
+        } else if (result.error === 'RATE_LIMITED') {
+          showStatusAlert('error', 'auth.register_heading', currentLang === 'ar'
+            ? 'تم تجاوز الحد المسموح لمحاولات التسجيل. يرجى المحاولة لاحقاً.'
+            : 'Too many registration attempts. Please try again later.');
+        } else {
+          showStatusAlert('error', 'auth.register_heading', result.message || (currentLang === 'ar' ? 'تعذر إنشاء الحساب.' : 'Unable to create account.'));
         }
       } catch (err) {
         showStatusAlert('error', 'auth.val_network_error', 'auth.val_network_error');

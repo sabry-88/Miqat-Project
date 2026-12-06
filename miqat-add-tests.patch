@@ -1,0 +1,653 @@
+From 9fb25f53399127a43f41b4258f1d1b7f62bf6404 Mon Sep 17 00:00:00 2001
+From: Ahmed Bakr <a200b5@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 18:25:39 +0200
+Subject: [PATCH] Add auth and account verification tests, drop the stray patch
+ file
+
+- tests/auth-accounts.test.js: boots the real server, checks the six initial accounts, negative cases, the role matrix, /api/requests scoping, rate limiting and persistence across a restart
+- Removes miqat-backend-fix.patch, which was committed as a file instead of being applied
+---
+ .gitignore                  |   5 +
+ miqat-backend-fix.patch     | 462 ------------------------------------
+ tests/auth-accounts.test.js | 147 ++++++++++++
+ 3 files changed, 152 insertions(+), 462 deletions(-)
+ delete mode 100644 miqat-backend-fix.patch
+ create mode 100644 tests/auth-accounts.test.js
+
+diff --git a/.gitignore b/.gitignore
+index 0ae6f4b..d561785 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -25,3 +25,8 @@ scratch/
+ 
+ # Modern Web Guidance
+ .modern-web-guidance/
++
++# Local databases, backups and browser profiles
++data/*.db.bak
++data/edge_dev_profile/
++server/*.db
+diff --git a/miqat-backend-fix.patch b/miqat-backend-fix.patch
+deleted file mode 100644
+index 7644dde..0000000
+--- a/miqat-backend-fix.patch
++++ /dev/null
+@@ -1,462 +0,0 @@
+-From 8bbcbf753c4f94226c69c7e0ad39a9f6b0cf5dc8 Mon Sep 17 00:00:00 2001
+-From: Ahmed Bakr <a200b5@users.noreply.github.com>
+-Date: Sat, 5 Dec 2026 15:02:37 +0200
+-Subject: [PATCH] Backend auth hardening and six-account verification tests
+-
+-- Move the six initial account passwords out of source into env; no plaintext fallbacks or comments left
+-- Stop the boot seeders from resetting passwords and forcing status=active on every restart
+-- Require an active admin session for GET /api/requests and PATCH /api/requests/:id
+-- Reject suspended, disabled, inactive, blocked and banned accounts at login and invalidate their sessions
+-- Add in-memory login rate limiting (5 failures per 15 minutes per IP and phone)
+-- Add tests/auth-accounts.test.js covering the six accounts, negative cases, the role matrix and restart persistence
+-- Ignore local database files, backups and browser profiles
+----
+- .env.example                |   8 ++-
+- .gitignore                  |   5 ++
+- server/db.js                |  68 +++++++++++--------
+- server/server.js            |  43 +++++++++++-
+- tests/auth-accounts.test.js | 130 ++++++++++++++++++++++++++++++++++++
+- 5 files changed, 222 insertions(+), 32 deletions(-)
+- create mode 100644 tests/auth-accounts.test.js
+-
+-diff --git a/.env.example b/.env.example
+-index d357f67..546c482 100644
+---- a/.env.example
+-+++ b/.env.example
+-@@ -2,7 +2,7 @@
+- PORT=4173
+- 
+- # Initial Admin Provisioning (Supply securely in local .env, never commit)
+--MIQAT_ADMIN_PHONE=
+-+MIQAT_ADMIN_PHONE=01156379995
+- MIQAT_ADMIN_PASSWORD=
+- MIQAT_ADMIN_NAME=
+- MIQAT_ADMIN_EMAIL=
+-@@ -13,3 +13,9 @@ MIQAT_SALES_PHONE=01156379994
+- MIQAT_SALES_PASSWORD=
+- MIQAT_SALES_NAME_AR=
+- MIQAT_SALES_NAME_EN=
+-+
+-+# Initial test accounts seeded on boot (no code fallback: account is NOT created if unset)
+-+TEST_CUSTOMER_PASSWORD=
+-+TEST_COMPANY_PASSWORD=
+-+TEST_NEW_COMPANY_PASSWORD=
+-+TEST_ACCOUNTS_EMPLOYEE_PASSWORD=
+-diff --git a/.gitignore b/.gitignore
+-index 0ae6f4b..d561785 100644
+---- a/.gitignore
+-+++ b/.gitignore
+-@@ -25,3 +25,8 @@ scratch/
+- 
+- # Modern Web Guidance
+- .modern-web-guidance/
+-+
+-+# Local databases, backups and browser profiles
+-+data/*.db.bak
+-+data/edge_dev_profile/
+-+server/*.db
+-diff --git a/server/db.js b/server/db.js
+-index 89ed6dc..012f69b 100644
+---- a/server/db.js
+-+++ b/server/db.js
+-@@ -514,12 +514,13 @@ function normalizePhone(raw) {
+- /**
+-  * Seed Test Customer Account
+-  * Target: Phone: 01156379992
+-- * Password: Asabry753# (Secured with scrypt + salt. Never stored plaintext)
+-+ * Password: supplied via environment (stored only as a scrypt hash)
+-  */
+- function seedTestCustomer() {
+-   const phone = '01156379992';
+--  const initialPassword = process.env.TEST_CUSTOMER_PASSWORD || 'Asabry753#';
+--  const { salt, hash } = hashPassword(initialPassword);
+-+  const initialPassword = process.env.TEST_CUSTOMER_PASSWORD || '';
+-+  let _h = null;
+-+  const creds = () => (_h = _h || hashPassword(initialPassword));
+-   const now = new Date().toISOString();
+- 
+-   const existing = db.prepare('SELECT id FROM users WHERE phone = ?').get(phone);
+-@@ -527,6 +528,11 @@ function seedTestCustomer() {
+-     return;
+-   }
+- 
+-+  if (!initialPassword) {
+-+    console.warn(`[Security] ${phone}: password env var not set; account not created.`);
+-+    return;
+-+  }
+-+  const { salt, hash } = creds();
+-   db.prepare(`
+-     INSERT INTO users (id, name, phone, email, governorate, role, password_salt, password_hash, created_at, updated_at)
+-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+-@@ -552,12 +558,13 @@ function seedTestCustomer() {
+-  * Responsible Person: محمد سعيد
+-  * License: 47852
+-  * Governorate: الجيزة
+-- * Password: Asabry753## (Secured with scrypt + salt. Never stored plaintext)
+-+ * Password: supplied via environment (stored only as a scrypt hash)
+-  */
+- function seedTestCompany() {
+-   const phone = '01156379990';
+--  const initialPassword = process.env.TEST_COMPANY_PASSWORD || 'Asabry753##';
+--  const { salt, hash } = hashPassword(initialPassword);
+-+  const initialPassword = process.env.TEST_COMPANY_PASSWORD || '';
+-+  let _h = null;
+-+  const creds = () => (_h = _h || hashPassword(initialPassword));
+-   const now = new Date().toISOString();
+- 
+-   const existing = db.prepare('SELECT id FROM users WHERE phone = ?').get(phone);
+-@@ -582,15 +589,17 @@ function seedTestCompany() {
+-           contract_status = 'active',
+-           application_status = 'approved',
+-           role = 'company',
+--          status = 'active',
+--          password_salt = ?,
+--          password_hash = ?,
+-           updated_at = ?
+-       WHERE phone = ?
+--    `).run(salt, hash, now, phone);
+-+    `).run(now, phone);
+-     return;
+-   }
+- 
+-+  if (!initialPassword) {
+-+    console.warn(`[Security] ${phone}: password env var not set; account not created.`);
+-+    return;
+-+  }
+-+  const { salt, hash } = creds();
+-   db.prepare(`
+-     INSERT INTO users (
+-       id, name, phone, email, governorate, role, company_name, company_name_en, responsible_person, license_number, address, whatsapp, commercial_registry, contract_ref, contract_start, contract_end, contract_signed_at, partnership_level, contract_status, status, application_status, password_salt, password_hash, created_at, updated_at
+-@@ -628,15 +637,16 @@ function seedTestCompany() {
+-  * Seed Test New Company Partner Account (Pending Review)
+-  * Target: New Tourism Partner Applicant (Development Test Account)
+-  * Phone: 01156379991
+-- * Password: Asabry753### (Secured with scrypt + salt. Never stored plaintext)
+-+ * Password: supplied via environment (stored only as a scrypt hash)
+-  * Role: new_company
+-  * Status: pending_review
+-  * Application Status: pending_review
+-  */
+- function seedNewCompanyTestAccount() {
+-   const phone = '01156379991';
+--  const initialPassword = process.env.TEST_NEW_COMPANY_PASSWORD || 'Asabry753###';
+--  const { salt, hash } = hashPassword(initialPassword);
+-+  const initialPassword = process.env.TEST_NEW_COMPANY_PASSWORD || '';
+-+  let _h = null;
+-+  const creds = () => (_h = _h || hashPassword(initialPassword));
+-   const now = new Date().toISOString();
+-   const submissionDate = '2026-11-01T10:00:00.000Z';
+- 
+-@@ -662,15 +672,12 @@ function seedNewCompanyTestAccount() {
+-             partnership_level = 'applicant',
+-             contract_status = 'pending',
+-             role = 'new_company',
+--            status = 'pending_review',
+-             application_status = 'pending_review',
+-             application_submitted_at = COALESCE(application_submitted_at, ?),
+-             application_notes = 'طلب شراكة جديد قيد المراجعة الإدارية والتحقق من المستندات',
+--            password_salt = ?,
+--            password_hash = ?,
+-             updated_at = ?
+-         WHERE phone = ?
+--      `).run(submissionDate, salt, hash, now, phone);
+-+      `).run(submissionDate, now, phone);
+-       return;
+-     } else {
+-       console.warn(`[WARNING] Phone ${phone} is already assigned to unexpected user ID ${existing.id}. Skipping overwrite to preserve integrity.`);
+-@@ -678,6 +685,11 @@ function seedNewCompanyTestAccount() {
+-     }
+-   }
+- 
+-+  if (!initialPassword) {
+-+    console.warn(`[Security] ${phone}: password env var not set; account not created.`);
+-+    return;
+-+  }
+-+  const { salt, hash } = creds();
+-   db.prepare(`
+-     INSERT INTO users (
+-       id, name, phone, email, governorate, role, company_name, company_name_en, responsible_person, license_number, address, whatsapp, commercial_registry, contract_ref, contract_start, contract_end, contract_signed_at, partnership_level, contract_status, status, application_status, application_submitted_at, application_notes, password_salt, password_hash, created_at, updated_at
+-@@ -718,14 +730,15 @@ function seedNewCompanyTestAccount() {
+-  * Target: Ahmed Sabry - Financial Accounts Employee
+-  * Phone: 01156379993
+-  * Email / Identifier: ahmed-employee-Financial-accounts
+-- * Password: Asabry753#1 (Secured with scrypt + salt. Never stored plaintext)
+-+ * Password: supplied via environment (stored only as a scrypt hash)
+-  * Role: accounts_employee
+-  */
+- function seedAccountsEmployeeTestAccount() {
+-   const phone = '01156379993';
+-   const email = 'ahmed-employee-Financial-accounts';
+--  const initialPassword = process.env.TEST_ACCOUNTS_EMPLOYEE_PASSWORD || 'Asabry753#1';
+--  const { salt, hash } = hashPassword(initialPassword);
+-+  const initialPassword = process.env.TEST_ACCOUNTS_EMPLOYEE_PASSWORD || '';
+-+  let _h = null;
+-+  const creds = () => (_h = _h || hashPassword(initialPassword));
+-   const now = new Date().toISOString();
+- 
+-   const existing = db.prepare('SELECT id, phone, email, role FROM users WHERE phone = ? OR LOWER(email) = LOWER(?)').get(phone, email);
+-@@ -736,16 +749,18 @@ function seedAccountsEmployeeTestAccount() {
+-           phone = ?,
+-           email = ?,
+-           role = 'accounts_employee',
+--          status = 'active',
+-           application_status = NULL,
+--          password_salt = ?,
+--          password_hash = ?,
+-           updated_at = ?
+-       WHERE id = ?
+--    `).run(phone, email, salt, hash, now, existing.id);
+-+    `).run(phone, email, now, existing.id);
+-     return;
+-   }
+- 
+-+  if (!initialPassword) {
+-+    console.warn(`[Security] ${phone}: password env var not set; account not created.`);
+-+    return;
+-+  }
+-+  const { salt, hash } = creds();
+-   db.prepare(`
+-     INSERT INTO users (
+-       id, name, phone, email, governorate, role, status, application_status, password_salt, password_hash, created_at, updated_at
+-@@ -1132,15 +1147,12 @@ function provisionAdminUser({ phone, password, name = 'مدير النظام (م
+-     db.prepare(`
+-       UPDATE users
+-       SET role = 'admin',
+--          status = 'active',
+-           application_status = NULL,
+-           name = COALESCE(?, name),
+-           email = COALESCE(?, email),
+--          password_salt = ?,
+--          password_hash = ?,
+-           updated_at = ?
+-       WHERE id = ?
+--    `).run(name, email, salt, hash, now, existing.id);
+-+    `).run(name, email, now, existing.id);
+-     return getUserById(existing.id);
+-   } else {
+-     const adminId = `usr_adm_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+-diff --git a/server/server.js b/server/server.js
+-index 00703ff..6d2885c 100644
+---- a/server/server.js
+-+++ b/server/server.js
+-@@ -129,7 +129,30 @@ function getSessionUser(req) {
+-   }
+- 
+-   if (!token) return null;
+--  return db.getUserBySessionToken(token);
+-+  const u = db.getUserBySessionToken(token);
+-+  if (u && BLOCKED_STATUSES.has(String(u.status || 'active').toLowerCase())) return null;
+-+  return u;
+-+}
+-+
+-+const BLOCKED_STATUSES = new Set(['suspended', 'disabled', 'inactive', 'blocked', 'banned']);
+-+
+-+// Login throttling (in-memory): max failures per phone+IP per window
+-+const LOGIN_MAX_FAILS = 5;
+-+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+-+const loginFails = new Map();
+-+function loginKey(req, identifier) {
+-+  return `${req.socket.remoteAddress || 'ip'}|${String(identifier).trim().toLowerCase()}`;
+-+}
+-+function loginLocked(key) {
+-+  const e = loginFails.get(key);
+-+  if (!e) return false;
+-+  if (Date.now() - e.first > LOGIN_WINDOW_MS) { loginFails.delete(key); return false; }
+-+  return e.count >= LOGIN_MAX_FAILS;
+-+}
+-+function loginFailed(key) {
+-+  const e = loginFails.get(key);
+-+  if (!e || Date.now() - e.first > LOGIN_WINDOW_MS) loginFails.set(key, { count: 1, first: Date.now() });
+-+  else e.count += 1;
+- }
+- 
+- /**
+-@@ -252,15 +275,27 @@ const server = http.createServer(async (req, res) => {
+-         return sendJson(res, 400, { success: false, error: 'Identifier and password are required' });
+-       }
+- 
+-+      const rlKey = loginKey(req, db.normalizePhone ? db.normalizePhone(String(identifier)) : identifier);
+-+      if (loginLocked(rlKey)) {
+-+        return sendJson(res, 429, { success: false, error: 'TOO_MANY_ATTEMPTS', message: 'Too many failed login attempts. Try again later.' });
+-+      }
+-+
+-       const user = db.getUserByPhoneOrEmail(identifier);
+-       if (!user) {
+-+        loginFailed(rlKey);
+-         return sendJson(res, 401, { success: false, error: 'Invalid credentials' });
+-       }
+- 
+-       const isMatch = db.verifyPassword(password, user.password_salt, user.password_hash);
+-       if (!isMatch) {
+-+        loginFailed(rlKey);
+-         return sendJson(res, 401, { success: false, error: 'Invalid credentials' });
+-       }
+-+      loginFails.delete(rlKey);
+-+
+-+      if (BLOCKED_STATUSES.has(String(user.status || 'active').toLowerCase())) {
+-+        return sendJson(res, 403, { success: false, error: 'ACCOUNT_SUSPENDED', message: 'This account is not active' });
+-+      }
+- 
+-       const destination = resolveUserDestination(user);
+-       if (!destination.valid) {
+-@@ -1270,6 +1305,7 @@ const server = http.createServer(async (req, res) => {
+- 
+-   // 10. GET /api/requests (Admin & Assignment Workflow)
+-   if (pathname === '/api/requests' && req.method === 'GET') {
+-+    if (!requireAdminContext(req, res)) return;
+-     const status = searchParams.get('status') || undefined;
+-     const programId = searchParams.get('programId') || undefined;
+-     const limit = parseInt(searchParams.get('limit') || '50', 10);
+-@@ -1286,10 +1322,11 @@ const server = http.createServer(async (req, res) => {
+-   // 11. PATCH /api/requests/:id (Status / Employee Assignment)
+-   if (pathname.startsWith('/api/requests/') && req.method === 'PATCH') {
+-     try {
+-+      const sessionUser = requireAdminContext(req, res);
+-+      if (!sessionUser) return;
+-       const requestId = pathname.replace('/api/requests/', '').trim();
+-       const body = await parseJsonBody(req);
+--      const sessionUser = getSessionUser(req);
+--      const actor = sessionUser ? sessionUser.name : 'Admin API';
+-+      const actor = sessionUser.name;
+- 
+-       const updated = db.updateRequestStatus(requestId, {
+-         status: body.status,
+-diff --git a/tests/auth-accounts.test.js b/tests/auth-accounts.test.js
+-new file mode 100644
+-index 0000000..b418816
+---- /dev/null
+-+++ b/tests/auth-accounts.test.js
+-@@ -0,0 +1,130 @@
+-+// Integration test: boots the real server against data/miqat.db and exercises auth over HTTP.
+-+// Passwords come only from env (see .env.example); never printed.
+-+const { spawn } = require('child_process');
+-+const crypto = require('crypto');
+-+const path = require('path');
+-+const { DatabaseSync } = require('node:sqlite');
+-+const PORT = process.env.TEST_PORT || 4199;
+-+const BASE = `http://127.0.0.1:${PORT}`;
+-+const root = path.resolve(__dirname, '..');
+-+const A = [
+-+  ['client', '01156379992', 'TEST_CUSTOMER_PASSWORD', 'customer', 'programs.html'],
+-+  ['old company', '01156379990', 'TEST_COMPANY_PASSWORD', 'company', 'company-dashboard.html'],
+-+  ['new company', '01156379991', 'TEST_NEW_COMPANY_PASSWORD', 'new_company', 'new-company-overview.html'],
+-+  ['accounts', '01156379993', 'TEST_ACCOUNTS_EMPLOYEE_PASSWORD', 'accounts_employee', 'accounts-dashboard.html'],
+-+  ['sales', '01156379994', 'MIQAT_SALES_PASSWORD', 'sales_employee', 'sales-dashboard.html'],
+-+  ['admin', '01156379995', 'MIQAT_ADMIN_PASSWORD', 'admin', 'admin-control-center.html'],
+-+];
+-+let fails = 0, srv;
+-+const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) fails++; };
+-+const sleep = ms => new Promise(r => setTimeout(r, ms));
+-+async function call(method, p, { token, body } = {}) {
+-+  const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+-+  let j = null; try { j = await r.json(); } catch (_) {}
+-+  return { s: r.status, j };
+-+}
+-+async function start() {
+-+  srv = spawn(process.execPath, ['server/server.js'], { cwd: root, env: { ...process.env, PORT }, stdio: 'ignore' });
+-+  for (let i = 0; i < 40; i++) { try { if ((await fetch(BASE + '/api/health')).ok) return; } catch (_) {} await sleep(250); }
+-+  throw new Error('server did not start');
+-+}
+-+const stop = async () => { srv.kill(); await sleep(500); };
+-+(async () => {
+-+  await start();
+-+  const tok = {};
+-+  for (const [n, phone, env, role, dest] of A) {
+-+    const r = await call('POST', '/api/auth/login', { body: { identifier: phone, password: process.env[env] } });
+-+    ok(r.s === 200 && r.j.user.role === role && r.j.redirect_url === dest, `login ${n}: HTTP ${r.s} role=${r.j.user && r.j.user.role} redirect=${r.j.redirect_url}`);
+-+    ok(r.j.user && !('password_hash' in r.j.user) && !JSON.stringify(r.j).includes(process.env[env]), `login ${n}: no password material in response`);
+-+    tok[n] = r.j.token;
+-+    const me = await call('GET', '/api/auth/me', { token: r.j.token });
+-+    ok(me.s === 200 && me.j.authenticated && me.j.user.phone === phone, `me ${n}: HTTP ${me.s}`);
+-+  }
+-+  // negatives
+-+  let r = await call('POST', '/api/auth/login', { body: { identifier: '01156379992', password: 'wrong-pass-x' } });
+-+  ok(r.s === 401, `wrong password: HTTP ${r.s}`);
+-+  r = await call('POST', '/api/auth/login', { body: { identifier: '01000000099', password: 'whatever1' } });
+-+  ok(r.s === 401, `unknown phone: HTTP ${r.s}`);
+-+  r = await call('POST', '/api/auth/login', { body: { identifier: '01156379992' } });
+-+  ok(r.s === 400, `missing password: HTTP ${r.s}`);
+-+  // suspended: temp user inserted straight into DB
+-+  const d = new DatabaseSync(path.join(root, 'data', 'miqat.db'));
+-+  const salt = crypto.randomBytes(16).toString('hex');
+-+  const hash = crypto.scryptSync('TmpSuspended#1', salt, 64).toString('hex');
+-+  d.prepare('DELETE FROM users WHERE phone=?').run('01000000077');
+-+  d.prepare("INSERT INTO users (id,name,phone,email,governorate,role,status,password_salt,password_hash,created_at,updated_at) VALUES ('usr_tmp_susp','tmp','01000000077','tmp-susp@miqat.test','cairo','customer','active',?,?,?,?)").run(salt, hash, 'x', 'x');
+-+  r = await call('POST', '/api/auth/login', { body: { identifier: '01000000077', password: 'TmpSuspended#1' } });
+-+  const tmpTok = r.j && r.j.token; ok(r.s === 200, `temp user login before suspension: HTTP ${r.s}`);
+-+  d.prepare("UPDATE users SET status='suspended' WHERE id='usr_tmp_susp'").run();
+-+  r = await call('POST', '/api/auth/login', { body: { identifier: '01000000077', password: 'TmpSuspended#1' } });
+-+  ok(r.s === 403 && r.j.error === 'ACCOUNT_SUSPENDED', `suspended login: HTTP ${r.s}`);
+-+  r = await call('GET', '/api/auth/me', { token: tmpTok });
+-+  ok(r.s === 200 && r.j.authenticated === false, `existing session of suspended user rejected: authenticated=${r.j.authenticated}`);
+-+  d.prepare("DELETE FROM sessions WHERE user_id='usr_tmp_susp'").run(); d.prepare("DELETE FROM users WHERE id='usr_tmp_susp'").run();
+-+  // pending company: logs in to review page, but is refused company/admin APIs
+-+  r = await call('GET', '/api/company/dashboard', { token: tok['new company'] });
+-+  ok(r.s === 403, `pending company -> /api/company/dashboard: HTTP ${r.s}`);
+-+  r = await call('GET', '/api/company/dashboard', { token: tok['old company'] });
+-+  ok(r.s === 200, `old company -> /api/company/dashboard: HTTP ${r.s}`);
+-+  // role matrix
+-+  const m = [
+-+    ['GET', '/api/admin/control-center', 'admin'],
+-+    ['GET', '/api/requests', 'admin'],
+-+    ['GET', '/api/payments/admin', 'admin'],
+-+    ['GET', '/api/sales/dashboard', 'sales'],
+-+    ['GET', '/api/company/profile', 'old company'],
+-+  ];
+-+  for (const [meth, p, allowed] of m) {
+-+    const anon = await call(meth, p);
+-+    ok(anon.s === 401, `${meth} ${p} anonymous: HTTP ${anon.s}`);
+-+    for (const [n] of A) {
+-+      const x = await call(meth, p, { token: tok[n] });
+-+      if (n === allowed) ok(x.s === 200, `${meth} ${p} as ${n}: HTTP ${x.s}`);
+-+      else ok(x.s === 403, `${meth} ${p} as ${n}: HTTP ${x.s}`);
+-+    }
+-+  }
+-+  r = await call('GET', '/api/requests', { token: 'mqt_sess_invalid' });
+-+  ok(r.s === 401, `invalid token: HTTP ${r.s}`);
+-+  // expired token
+-+  d.prepare("INSERT INTO sessions (token,user_id,expires_at,created_at) SELECT 'mqt_sess_expiredtest',id,?,'x' FROM users WHERE phone='01156379995'").run(Date.now() - 1000);
+-+  r = await call('GET', '/api/requests', { token: 'mqt_sess_expiredtest' });
+-+  ok(r.s === 401, `expired token: HTTP ${r.s}`);
+-+  // PATCH /api/requests/:id
+-+  const pr = await call('GET', '/api/programs');
+-+  const pid = pr.j.data[0].id;
+-+  const cr = await call('POST', '/api/requests', { body: { customerName: 'Test', customerPhone: '01000000055', programId: pid } });
+-+  ok(cr.s === 201, `anonymous request submission still works (frontend caller): HTTP ${cr.s}`);
+-+  const rid = cr.j.request.id;
+-+  r = await call('PATCH', '/api/requests/' + rid, { body: { status: 'contacted' } });
+-+  ok(r.s === 401, `PATCH request anonymous: HTTP ${r.s}`);
+-+  r = await call('PATCH', '/api/requests/' + rid, { token: tok.client, body: { status: 'contacted' } });
+-+  ok(r.s === 403, `PATCH request as client: HTTP ${r.s}`);
+-+  r = await call('PATCH', '/api/requests/' + rid, { token: tok.admin, body: { notes: 'ok' } });
+-+  ok(r.s === 200, `PATCH request as admin: HTTP ${r.s}`);
+-+  r = await call('POST', `/api/requests/${rid}/whatsapp-dispatched`);
+-+  ok(r.s === 200, `whatsapp-dispatched (frontend caller): HTTP ${r.s}`);
+-+  // rate limit (own phone key, never a real account)
+-+  let last; for (let i = 0; i < 7; i++) last = await call('POST', '/api/auth/login', { body: { identifier: '01000000088', password: 'bad-guess-1' } });
+-+  ok(last.s === 429, `rate limit after repeated failures: HTTP ${last.s}`);
+-+  // logout: cookie-based
+-+  const lr = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier: '01156379992', password: process.env.TEST_CUSTOMER_PASSWORD }) });
+-+  const cookie = lr.headers.get('set-cookie').split(';')[0];
+-+  const lo = await fetch(BASE + '/api/auth/logout', { method: 'POST', headers: { cookie } });
+-+  const me2 = await (await fetch(BASE + '/api/auth/me', { headers: { cookie } })).json();
+-+  ok(lo.status === 200 && me2.authenticated === false, `logout: HTTP ${lo.status}, authenticated afterwards=${me2.authenticated}`);
+-+  // duplicates + persistence across restart
+-+  const count = () => d.prepare("SELECT phone, count(*) c FROM users WHERE phone IN ('01156379990','01156379991','01156379992','01156379993','01156379994','01156379995') GROUP BY phone").all();
+-+  const before = count();
+-+  ok(before.length === 6 && before.every(x => x.c === 1), `six accounts, no duplicates (${before.length} phones)`);
+-+  const reqBefore = d.prepare('SELECT count(*) c FROM requests').get().c;
+-+  await stop(); await start();
+-+  const after = count(); ok(JSON.stringify(after) === JSON.stringify(before), 'after restart: still six accounts, no duplicates');
+-+  ok(d.prepare('SELECT count(*) c FROM requests').get().c === reqBefore, 'after restart: request records persisted');
+-+  r = await call('GET', '/api/auth/me', { token: tok.admin });
+-+  ok(r.j.authenticated === true, 'after restart: pre-restart admin session still valid');
+-+  r = await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: process.env.MIQAT_ADMIN_PASSWORD } });
+-+  ok(r.s === 200, `after restart: admin login HTTP ${r.s} (password not reset by boot)`);
+-+  await stop();
+-+  console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
+-+  process.exit(fails ? 1 : 0);
+-+})().catch(async e => { console.error(e.message); try { await stop(); } catch (_) {} process.exit(2); });
+--- 
+-2.34.1
+-
+diff --git a/tests/auth-accounts.test.js b/tests/auth-accounts.test.js
+new file mode 100644
+index 0000000..2044f6b
+--- /dev/null
++++ b/tests/auth-accounts.test.js
+@@ -0,0 +1,147 @@
++// Integration test: boots the real server against data/miqat.db and exercises auth over HTTP.
++// Passwords come only from env (see .env.example); never printed.
++const { spawn } = require('child_process');
++const crypto = require('crypto');
++const path = require('path');
++const { DatabaseSync } = require('node:sqlite');
++const PORT = process.env.TEST_PORT || 4199;
++const BASE = `http://127.0.0.1:${PORT}`;
++const root = path.resolve(__dirname, '..');
++const A = [
++  ['client', '01156379992', 'TEST_CUSTOMER_PASSWORD', 'customer', 'programs.html'],
++  ['old company', '01156379990', 'TEST_COMPANY_PASSWORD', 'company', 'company-dashboard.html'],
++  ['new company', '01156379991', 'TEST_NEW_COMPANY_PASSWORD', 'new_company', 'new-company-overview.html'],
++  ['accounts', '01156379993', 'TEST_ACCOUNTS_EMPLOYEE_PASSWORD', 'accounts_employee', 'accounts-dashboard.html'],
++  ['sales', '01156379994', 'MIQAT_SALES_PASSWORD', 'sales_employee', 'sales-dashboard.html'],
++  ['admin', '01156379995', 'MIQAT_ADMIN_PASSWORD', 'admin', 'admin-control-center.html'],
++];
++let fails = 0, srv;
++const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) fails++; };
++const sleep = ms => new Promise(r => setTimeout(r, ms));
++async function call(method, p, { token, body } = {}) {
++  const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
++  let j = null; try { j = await r.json(); } catch (_) {}
++  return { s: r.status, j };
++}
++async function start() {
++  srv = spawn(process.execPath, ['server/server.js'], { cwd: root, env: { ...process.env, PORT }, stdio: 'ignore' });
++  for (let i = 0; i < 40; i++) { try { if ((await fetch(BASE + '/api/health')).ok) return; } catch (_) {} await sleep(250); }
++  throw new Error('server did not start');
++}
++const stop = async () => { srv.kill(); await sleep(500); };
++(async () => {
++  await start();
++  const tok = {};
++  for (const [n, phone, env, role, dest] of A) {
++    const r = await call('POST', '/api/auth/login', { body: { identifier: phone, password: process.env[env] } });
++    ok(r.s === 200 && r.j.user.role === role && r.j.redirect_url === dest, `login ${n}: HTTP ${r.s} role=${r.j.user && r.j.user.role} redirect=${r.j.redirect_url}`);
++    ok(r.j.user && !('password_hash' in r.j.user) && !JSON.stringify(r.j).includes(process.env[env]), `login ${n}: no password material in response`);
++    tok[n] = r.j.token;
++    const me = await call('GET', '/api/auth/me', { token: r.j.token });
++    ok(me.s === 200 && me.j.authenticated && me.j.user.phone === phone, `me ${n}: HTTP ${me.s}`);
++  }
++  // negatives
++  let r = await call('POST', '/api/auth/login', { body: { identifier: '01156379992', password: 'wrong-pass-x' } });
++  ok(r.s === 401, `wrong password: HTTP ${r.s}`);
++  r = await call('POST', '/api/auth/login', { body: { identifier: '01000000099', password: 'whatever1' } });
++  ok(r.s === 401, `unknown phone: HTTP ${r.s}`);
++  r = await call('POST', '/api/auth/login', { body: { identifier: '01156379992' } });
++  ok(r.s === 400, `missing password: HTTP ${r.s}`);
++  // suspended: temp user inserted straight into DB
++  const d = new DatabaseSync(path.join(root, 'data', 'miqat.db'));
++  const salt = crypto.randomBytes(16).toString('hex');
++  const hash = crypto.scryptSync('TmpSuspended#1', salt, 64).toString('hex');
++  d.prepare('DELETE FROM users WHERE phone=?').run('01000000077');
++  d.prepare("INSERT INTO users (id,name,phone,email,governorate,role,status,password_salt,password_hash,created_at,updated_at) VALUES ('usr_tmp_susp','tmp','01000000077','tmp-susp@miqat.test','cairo','customer','active',?,?,?,?)").run(salt, hash, 'x', 'x');
++  r = await call('POST', '/api/auth/login', { body: { identifier: '01000000077', password: 'TmpSuspended#1' } });
++  const tmpTok = r.j && r.j.token; ok(r.s === 200, `temp user login before suspension: HTTP ${r.s}`);
++  d.prepare("UPDATE users SET status='suspended' WHERE id='usr_tmp_susp'").run();
++  r = await call('POST', '/api/auth/login', { body: { identifier: '01000000077', password: 'TmpSuspended#1' } });
++  ok(r.s === 403 && r.j.error === 'ACCOUNT_SUSPENDED', `suspended login: HTTP ${r.s}`);
++  r = await call('GET', '/api/auth/me', { token: tmpTok });
++  ok(r.s === 200 && r.j.authenticated === false, `existing session of suspended user rejected: authenticated=${r.j.authenticated}`);
++  d.prepare("DELETE FROM sessions WHERE user_id='usr_tmp_susp'").run(); d.prepare("DELETE FROM users WHERE id='usr_tmp_susp'").run();
++  // pending company: logs in to review page, but is refused company/admin APIs
++  r = await call('GET', '/api/company/dashboard', { token: tok['new company'] });
++  ok(r.s === 403, `pending company -> /api/company/dashboard: HTTP ${r.s}`);
++  r = await call('GET', '/api/company/dashboard', { token: tok['old company'] });
++  ok(r.s === 200, `old company -> /api/company/dashboard: HTTP ${r.s}`);
++  // role matrix
++  const m = [
++    ['GET', '/api/admin/control-center', 'admin'],
++    ['GET', '/api/payments/admin', 'admin'],
++    ['GET', '/api/sales/dashboard', 'sales'],
++    ['GET', '/api/company/profile', 'old company'],
++  ];
++  for (const [meth, p, allowed] of m) {
++    const anon = await call(meth, p);
++    ok(anon.s === 401, `${meth} ${p} anonymous: HTTP ${anon.s}`);
++    for (const [n] of A) {
++      const x = await call(meth, p, { token: tok[n] });
++      if (n === allowed) ok(x.s === 200, `${meth} ${p} as ${n}: HTTP ${x.s}`);
++      else ok(x.s === 403, `${meth} ${p} as ${n}: HTTP ${x.s}`);
++    }
++  }
++  r = await call('GET', '/api/requests', { token: 'mqt_sess_invalid' });
++  ok(r.s === 401, `invalid token: HTTP ${r.s}`);
++  // expired token
++  d.prepare("INSERT INTO sessions (token,user_id,expires_at,created_at) SELECT 'mqt_sess_expiredtest',id,?,'x' FROM users WHERE phone='01156379995'").run(Date.now() - 1000);
++  r = await call('GET', '/api/requests', { token: 'mqt_sess_expiredtest' });
++  ok(r.s === 401, `expired token: HTTP ${r.s}`);
++  // PATCH /api/requests/:id
++  const pr = await call('GET', '/api/programs');
++  const pid = pr.j.data[0].id;
++  const cr = await call('POST', '/api/requests', { body: { customerName: 'Test', customerPhone: '01000000055', programId: pid } });
++  ok(cr.s === 201, `anonymous request submission still works (frontend caller): HTTP ${cr.s}`);
++  const rid = cr.j.request.id;
++  r = await call('PATCH', '/api/requests/' + rid, { body: { status: 'contacted' } });
++  ok(r.s === 401, `PATCH request anonymous: HTTP ${r.s}`);
++  r = await call('PATCH', '/api/requests/' + rid, { token: tok.client, body: { status: 'contacted' } });
++  ok(r.s === 403, `PATCH request as client: HTTP ${r.s}`);
++  r = await call('PATCH', '/api/requests/' + rid, { token: tok.admin, body: { notes: 'ok' } });
++  ok(r.s === 200, `PATCH request as admin: HTTP ${r.s}`);
++  r = await call('POST', `/api/requests/${rid}/whatsapp-dispatched`);
++  ok(r.s === 200, `whatsapp-dispatched (frontend caller): HTTP ${r.s}`);
++
++  // GET /api/requests: staff see every request, a customer only their own
++  const ownReq = await call('POST', '/api/requests', { body: { customerName: 'Own', customerPhone: '01156379992', programId: pid } });
++  const otherReq = await call('POST', '/api/requests', { body: { customerName: 'Other', customerPhone: '01000000077', programId: pid } });
++  ok(ownReq.s === 201 && otherReq.s === 201, 'seeded two requests for the scoping test');
++  r = await call('GET', '/api/requests');
++  ok(r.s === 401, `GET /api/requests anonymous: HTTP ${r.s}`);
++  r = await call('GET', '/api/requests', { token: tok.client });
++  const rows = r.j.data || [];
++  ok(r.s === 200 && rows.length >= 1 && rows.every(x => x.customer_phone === '01156379992' || x.customer_id === 'usr_cust_01156379992'), `client sees only own requests (${rows.length})`);
++  for (const n of ['admin', 'accounts', 'sales']) {
++    r = await call('GET', '/api/requests', { token: tok[n] });
++    ok(r.s === 200, `GET /api/requests as ${n}: HTTP ${r.s}`);
++  }
++  for (const n of ['old company', 'new company']) {
++    r = await call('GET', '/api/requests', { token: tok[n] });
++    ok(r.s === 403, `GET /api/requests as ${n}: HTTP ${r.s}`);
++  }
++  // rate limit (own phone key, never a real account)
++  let last; for (let i = 0; i < 12; i++) last = await call('POST', '/api/auth/login', { body: { identifier: '01000000088', password: 'bad-guess-1' } });
++  ok(last.s === 429, `rate limit after repeated failures: HTTP ${last.s}`);
++  // logout: cookie-based
++  const lr = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier: '01156379992', password: process.env.TEST_CUSTOMER_PASSWORD }) });
++  const cookie = lr.headers.get('set-cookie').split(';')[0];
++  const lo = await fetch(BASE + '/api/auth/logout', { method: 'POST', headers: { cookie } });
++  const me2 = await (await fetch(BASE + '/api/auth/me', { headers: { cookie } })).json();
++  ok(lo.status === 200 && me2.authenticated === false, `logout: HTTP ${lo.status}, authenticated afterwards=${me2.authenticated}`);
++  // duplicates + persistence across restart
++  const count = () => d.prepare("SELECT phone, count(*) c FROM users WHERE phone IN ('01156379990','01156379991','01156379992','01156379993','01156379994','01156379995') GROUP BY phone").all();
++  const before = count();
++  ok(before.length === 6 && before.every(x => x.c === 1), `six accounts, no duplicates (${before.length} phones)`);
++  const reqBefore = d.prepare('SELECT count(*) c FROM requests').get().c;
++  await stop(); await start();
++  const after = count(); ok(JSON.stringify(after) === JSON.stringify(before), 'after restart: still six accounts, no duplicates');
++  ok(d.prepare('SELECT count(*) c FROM requests').get().c === reqBefore, 'after restart: request records persisted');
++  r = await call('GET', '/api/auth/me', { token: tok.admin });
++  ok(r.j.authenticated === true, 'after restart: pre-restart admin session still valid');
++  r = await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: process.env.MIQAT_ADMIN_PASSWORD } });
++  ok(r.s === 200, `after restart: admin login HTTP ${r.s} (password not reset by boot)`);
++  await stop();
++  console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
++  process.exit(fails ? 1 : 0);
++})().catch(async e => { console.error(e.message); try { await stop(); } catch (_) {} process.exit(2); });
+-- 
+2.34.1
+

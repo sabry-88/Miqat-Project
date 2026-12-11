@@ -615,6 +615,14 @@
     renderMonthChart();
     renderFunnel();
     renderRegions();
+
+    // The section note says where the figures come from, in the reader's language.
+    var note = document.getElementById('net-stats-note');
+    if (note) {
+      note.textContent = currentLang === 'en'
+        ? 'Every figure in this section is read from the database: contracted companies, pilgrims reached, booking requests received and directed, completed bookings, signed partnership agreements, and the month and governorate breakdowns.'
+        : 'كل رقم في القسم ده مقروء من قاعدة البيانات: الشركات المتعاقدة، والمعتمرين اللي وصلوا، وطلبات الحجز المستلمة والمحالة، والحجوزات المكتملة، واتفاقيات الشراكة الموقعة، وتوزيع الشهور والمحافظات.';
+    }
   }
 
   // The six-month bar chart, drawn from the monthly request counts the route

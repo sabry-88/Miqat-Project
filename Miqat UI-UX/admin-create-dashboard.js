@@ -139,7 +139,8 @@
       /* C. Synchronized Distribution Analytics */
       '<section class="adm-crt-analytics-grid">' +
         '<div class="sls-card" style="display:grid;gap:0.65rem;">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;"><h2 class="sls-card-title">' + AW.esc(en ? 'Accounts by Type' : 'توزيع الحسابات حسب النوع') + '</h2><span style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Click to filter' : 'انقر للتصفية') + '</span></div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;"><h2 class="sls-card-title">' + AW.esc(en ? 'Accounts by Type' : 'توزيع الحسابات حسب النوع') +
+          '<span class="adm-live-badge" title="' + AW.esc(en ? 'Counted from the accounts the database returned.' : 'معدود من الحسابات التي رجعتها قاعدة البيانات.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2><span style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Click to filter' : 'انقر للتصفية') + '</span></div>' +
           '<div class="adm-acc-donut-layout">' +
             '<svg width="112" height="112" viewBox="0 0 112 112" role="img" aria-label="Account Distribution">' +
               '<circle cx="56" cy="56" r="' + rDon + '" fill="none" stroke="var(--color-surface-secondary)" stroke-width="14"></circle>' +
@@ -159,23 +160,29 @@
         '</div>' +
 
         '<div class="sls-card" style="display:grid;gap:0.65rem;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Activation & Governance Status' : 'تقدم التفعيل وحالة الحوكمة') + '</h2>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Activation & Governance Status' : 'تقدم التفعيل وحالة الحوكمة') +
+            '<span class="adm-live-badge" title="' + AW.esc(en ? 'The activation counts are read from the accounts the database returned.' : 'أعداد التفعيل مقروءة من الحسابات التي رجعتها قاعدة البيانات.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           [
             { ar: 'نشط ومفعّل', en: 'Active & Activated', v: dash.active, col: 'var(--color-primary)' },
             { ar: 'بانتظار التفعيل', en: 'Pending Activation', v: dash.pendingActivation, col: 'var(--color-accent)' },
-            { ar: 'بانتظار المراجعة', en: 'Pending Review', v: dash.pendingReview, col: 'var(--color-warning)' },
+            // The review queue is the prototype approvals list, so its count is
+            // labelled demo on the row itself rather than passing as real.
+            { ar: 'بانتظار المراجعة', en: 'Pending Review', v: dash.pendingReview, col: 'var(--color-warning)', demo: true },
             { ar: 'موقوف / مقيد', en: 'Suspended / Restricted', v: dash.suspendedRestricted, col: 'var(--color-text-muted)' }
           ].map(function (bar) {
             var p = Math.round((bar.v / Math.max(1, dash.totalFiltered)) * 100);
             return '<div style="display:grid;gap:0.25rem;">' +
-              '<div style="display:flex;justify-content:space-between;font-size:0.78rem;"><span>' + AW.esc(en ? bar.en : bar.ar) + '</span><strong>' + AW.formatNumber(bar.v) + ' (' + AW.formatNumber(p) + '%)</strong></div>' +
+              '<div style="display:flex;justify-content:space-between;font-size:0.78rem;"><span>' + AW.esc(en ? bar.en : bar.ar) +
+                (bar.demo ? '<span class="adm-demo-badge" title="' + AW.esc(en ? 'This count comes from the prototype approvals list, not the database.' : 'هذا العدد من قائمة الموافقات التجريبية وليس من قاعدة البيانات.') + '">' + AW.esc(en ? 'Demo data' : 'بيانات تجريبية') + '</span>' : '') +
+              '</span><strong>' + AW.formatNumber(bar.v) + ' (' + AW.formatNumber(p) + '%)</strong></div>' +
               '<div style="height:6px;border-radius:99px;background:var(--color-surface-secondary);overflow:hidden;"><div style="height:100%;width:' + Math.min(100, p) + '%;background:' + bar.col + ';"></div></div>' +
             '</div>';
           }).join('') +
         '</div>' +
 
         '<div class="sls-card" style="display:grid;gap:0.55rem;">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;"><h2 class="sls-card-title">' + AW.esc(en ? 'Account Creation Trend' : 'اتجاه إنشاء الحسابات') + '</h2><span style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Last 4 Months' : 'آخر ٤ أشهر') + '</span></div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;"><h2 class="sls-card-title">' + AW.esc(en ? 'Account Creation Trend' : 'اتجاه إنشاء الحسابات') +
+            '<span class="adm-demo-badge" title="' + AW.esc(en ? 'This four-month trend is a prototype series in the page data file, not a database count.' : 'هذا الاتجاه لأربعة أشهر سلسلة تجريبية في ملف بيانات الصفحة، وليس عدداً من قاعدة البيانات.') + '">' + AW.esc(en ? 'Demo data' : 'بيانات تجريبية') + '</span></h2><span style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Last 4 Months' : 'آخر ٤ أشهر') + '</span></div>' +
           '<svg viewBox="0 0 320 120" style="width:100%;height:auto;" role="img" aria-label="Account Creation Trend">' +
             '<line x1="28" y1="96" x2="306" y2="96" stroke="var(--color-border)"></line>' +
             '<text x="24" y="22" text-anchor="end" font-size="8.5" fill="var(--color-text-muted)">' + AW.formatNumber(maxTrend) + '</text>' +
@@ -234,7 +241,7 @@
                     '<td><strong>' + AW.esc(en ? r.name_en : r.name_ar) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);font-variant-numeric:tabular-nums;">' + AW.esc(r.id) + '</div></td>' +
                     '<td style="white-space:nowrap;">' + AW.esc(SH.typeLabel(r.type, en)) + '</td>' +
                     '<td>' + AW.esc(en ? r.role_en : r.role_ar) + '</td>' +
-                    '<td style="white-space:nowrap;font-variant-numeric:tabular-nums;">' + AW.esc(r.created_at) + '</td>' +
+                    '<td style="white-space:nowrap;font-variant-numeric:tabular-nums;">' + AW.esc(AW.formatDate(r.created_at)) + '</td>' +
                     '<td style="white-space:nowrap;">' + SH.statusPill(r.status, en) + '</td>' +
                     '<td><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-crt-inspect="' + AW.esc(r.id) + '">' + AW.esc(en ? 'View' : 'عرض') + '</button></td>' +
                   '</tr>';
@@ -253,7 +260,7 @@
           '<div style="font-size:0.78rem;font-weight:700;color:var(--color-text-muted);padding-top:0.25rem;">' + AW.esc(en ? 'Saved Drafts (' + dash.drafts.length + ')' : 'المسودات المحفوظة (' + AW.formatNumber(dash.drafts.length) + ')') + '</div>' +
           dash.drafts.slice(0, 2).map(function (d) {
             return '<div class="adm-crt-inner-card" style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">' +
-              '<div><strong style="font-size:0.82rem;">' + AW.esc(en ? d.title_en : d.title_ar) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(d.updated_at) + '</div></div>' +
+              '<div><strong style="font-size:0.82rem;">' + AW.esc(en ? d.title_en : d.title_ar) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(AW.formatDate(d.updated_at)) + '</div></div>' +
               '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-crt-resume="' + AW.esc(d.id) + '" data-crt-rtype="' + AW.esc(d.type) + '">' + AW.esc(en ? 'Resume' : 'استكمال') + '</button>' +
             '</div>';
           }).join('') +

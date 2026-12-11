@@ -107,7 +107,7 @@
         return '<section class="sls-card" style="margin-bottom:1rem;">' +
           '<div class="adm-acc-row-actions" style="justify-content:space-between;margin-bottom:0.75rem;">' +
             '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Executive & Operational KPIs' : 'مؤشرات الأداء التنفيذية والتشغيلية') + '</h2>' +
-            '<p class="sls-card-desc">' + AW.esc(en ? 'Click any KPI to open the matching filtered workspace (Simulated data).' : 'انقر على أي مؤشر للانتقال مباشرة إلى مساحة العمل المصفاة (بيانات محاكاة).') + '</p></div>' +
+            '<p class="sls-card-desc">' + AW.esc(en ? 'Click any KPI to open the matching filtered workspace. The counts are read from the database; the change percentages and the sparklines beside them are demo data.' : 'انقر على أي مؤشر للانتقال إلى مساحة العمل المصفاة. الأعداد مقروءة من قاعدة البيانات، أما نسب التغير والخطوط المصغرة جانبها فبيانات تجريبية.') + '</p></div>' +
             '<span class="status-pill status-pill-navy">' + AW.esc(en ? '10 Live Metrics' : '١٠ مؤشرات متصلة') + '</span>' +
           '</div>' +
           '<div class="adm-usr-kpi-grid">' +
@@ -224,7 +224,7 @@
           items.push({ pri: i.severity, title_ar: i.title_ar, title_en: i.title_en, meta: i.id + ' • ' + i.account_id, href: 'admin-users-security.html' });
         });
         st.delegations.filter(function (d) { return d.status === 'expiring'; }).forEach(function (d) {
-          items.push({ pri: 'medium', title_ar: d.title_ar + ' (ينتهي ' + d.expires_at + ')', title_en: d.title_en + ' (Expires ' + d.expires_at + ')', meta: d.id, href: 'admin-users-companies-reps.html' });
+          items.push({ pri: 'medium', title_ar: d.title_ar + ' (ينتهي ' + AW.formatDate(d.expires_at) + ')', title_en: d.title_en + ' (Expires ' + AW.formatDate(d.expires_at) + ')', meta: d.id, href: 'admin-users-companies-reps.html' });
         });
         return '<section class="sls-card" style="margin-bottom:1rem;">' +
           '<div class="adm-acc-row-actions" style="justify-content:space-between;margin-bottom:0.75rem;">' +
@@ -248,7 +248,7 @@
         return '<section class="sls-card">' +
           '<div class="adm-acc-row-actions" style="justify-content:space-between;margin-bottom:0.75rem;">' +
             '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Recent Identity & Access Activity' : 'سجل النشاط الحديث للهويات والصلاحيات') + '</h2>' +
-            '<p class="sls-card-desc">' + AW.esc(en ? 'Simulated demonstration audit events — clearly labeled.' : 'أحداث محاكاة توضيحية للعرض والتدقيق.') + '</p></div>' +
+            '<p class="sls-card-desc">' + AW.esc(en ? 'The newest rows of the audit trail the database holds.' : 'أحدث صفوف سجل التدقيق الموجودة في قاعدة البيانات.') + '</p></div>' +
             '<div class="adm-acc-row-actions">' +
               '<select id="usr-act-filter" class="adm-usr-select" aria-label="Filter Activity">' +
                 '<option value="all"' + (activityFilter === 'all' ? ' selected' : '') + '>' + AW.esc(en ? 'All Results' : 'كل النتائج') + '</option>' +

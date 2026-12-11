@@ -3646,3 +3646,16 @@ html[dir="ltr"] .account-page .account-btn {
   line-height: 1.55;
   margin: 0 0 1.5rem;
 }
+
+/* ---- client portal: my bookings ---- */
+.client-summary-line { color: var(--text-muted, #667); margin: 8px 0 16px; font-weight: 600; }
+.client-bookings-list { display: grid; gap: 18px; }
+.client-booking-card { border: 1px solid rgba(0,0,0,.08); border-radius: 14px; padding: 16px 18px; background: #fff; }
+.client-booking-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin-bottom: 10px; }
+.client-booking-ref { font-family: monospace; color: #555; }
+.client-booking-status { margin-inline-start: auto; background: #eef6ee; color: #24682a; border-radius: 999px; padding: 2px 10px; font-size: .82rem; }
+.client-booking-facts { display: flex; gap: 18px; flex-wrap: wrap; font-size: .9rem; color: #444; margin-bottom: 12px; }
+.client-booking-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: .88rem; }
+.client-booking-table th, .client-booking-table td { border-bottom: 1px solid rgba(0,0,0,.06); padding: 6px 8px; text-align: start; }
+.client-booking-note { font-size: .82rem; color: #667; margin: 4px 0 10px; }
+.client-empty, .client-error { font-size: .9rem; color: #667; }

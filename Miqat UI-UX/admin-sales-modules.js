@@ -6,6 +6,12 @@
 (function () {
   'use strict';
 
+  // A percentage with no value behind it is a dash, never a zero.
+  function pctCell(v) {
+    if (v === null || v === undefined || v === '') return '\u2014';
+    return window.AdminWorkspace.formatNumber(v) + '%';
+  }
+
   var AW = window.AdminWorkspace;
   var D = window.AdminSalesData;
   var SH = window.AdminSalesShell;
@@ -73,7 +79,7 @@
                 '<span>' + AW.esc(c.id) + ' • ' + AW.formatNumber(c.wait_hours) + (en ? 'h' : 'س') + '</span>' +
               '</div>' +
               '<strong>' + AW.esc(en ? c.title_en : c.title_ar) + '</strong>' +
-              '<p class="sls-card-desc">' + (en ? 'Impact: ' : 'الأثر: ') + AW.esc(en ? c.impact_en : c.impact_ar) + ' • ' + (en ? 'Employee: ' : 'الموظف: ') + (emp ? '<a class="adm-acc-link" href="admin-sales-employee-360.html?id=' + encodeURIComponent(emp.id) + '">' + AW.esc(en ? emp.name_en : emp.name_ar) + '</a>' : '--') + '</p>' +
+              '<p class="sls-card-desc">' + (en ? 'Impact: ' : 'الأثر: ') + AW.esc(en ? c.impact_en : c.impact_ar) + ' • ' + (en ? 'Employee: ' : 'الموظف: ') + (emp ? '<a class="adm-acc-link" href="admin-sales-employee-360.html?id=' + encodeURIComponent(emp.id) + '">' + AW.esc(en ? emp.name_en : emp.name_ar) + '</a>' : '—') + '</p>' +
               '<p class="adm-acc-kpi-sub">' + AW.esc(en ? c.notes_en : c.notes_ar) + '</p>' +
               '<div class="adm-acc-row-actions" style="margin-top:0.4rem;">' +
                 '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-case-act="resolve" data-case-id="' + c.id + '">' + (en ? 'Mark Resolved' : 'اعتماد الحل') + '</button>' +
@@ -156,7 +162,7 @@
           '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Employee' : 'الموظف') + '</th><th>' + (en ? 'Username' : 'الحساب') + '</th><th>' + (en ? 'Team' : 'الفريق') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Target %' : 'الهدف %') + '</th><th>360</th></tr></thead><tbody>' +
             filtered.map(function (e) {
               var tm = D.getTeam(e.team_id);
-              return '<tr><td><strong>' + AW.esc(en ? e.name_en : e.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(e.id) + '</div></td><td>' + AW.esc(e.username) + '</td><td>' + AW.esc(tm ? (en ? tm.name_en : tm.name_ar) : '--') + '</td><td>' + SH.statusPill(e.status, en) + '</td><td class="adm-acc-num">' + AW.formatNumber(e.target_pct) + '%</td><td><div class="adm-acc-row-actions"><a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-sales-employee-360.html?id=' + e.id + '">' + (en ? 'Open 360' : 'ملف ٣٦٠') + '</a><a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-sales-customers.html?emp=' + e.id + '">' + (en ? 'Customers' : 'العملاء') + '</a></div></td></tr>';
+              return '<tr><td><strong>' + AW.esc(en ? e.name_en : e.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(e.id) + '</div></td><td>' + AW.esc(e.username) + '</td><td>' + AW.esc(tm ? (en ? tm.name_en : tm.name_ar) : '—') + '</td><td>' + SH.statusPill(e.status, en) + '</td><td class="adm-acc-num">' + AW.formatNumber(e.target_pct) + '%</td><td><div class="adm-acc-row-actions"><a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-sales-employee-360.html?id=' + e.id + '">' + (en ? 'Open 360' : 'ملف ٣٦٠') + '</a><a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-sales-customers.html?emp=' + e.id + '">' + (en ? 'Customers' : 'العملاء') + '</a></div></td></tr>';
             }).join('') +
           '</tbody></table></div>'
         ) : (
@@ -201,7 +207,7 @@
         var leader = D.getEmployee(t.leader_id);
         var pct = Math.round((t.achieved / t.monthly_target) * 100);
         return '<div class="adm-acc-chart-card"><h3 class="adm-acc-chart-title">' + AW.esc(en ? t.name_en : t.name_ar) + '</h3>' +
-          '<p class="sls-card-desc">' + (en ? 'Leader: ' : 'القائد: ') + AW.esc(leader ? (en ? leader.name_en : leader.name_ar) : '--') + ' • ' + AW.formatNumber(members.length) + (en ? ' members' : ' أعضاء') + '</p>' +
+          '<p class="sls-card-desc">' + (en ? 'Leader: ' : 'القائد: ') + AW.esc(leader ? (en ? leader.name_en : leader.name_ar) : '—') + ' • ' + AW.formatNumber(members.length) + (en ? ' members' : ' أعضاء') + '</p>' +
           '<div class="adm-acc-bar-meta"><span>' + AW.formatNumber(t.achieved) + ' / ' + AW.formatNumber(t.monthly_target) + '</span><span>' + AW.formatNumber(pct) + '%</span></div>' +
           '<div class="adm-acc-bar-track"><div class="adm-acc-bar-fill" style="width:' + pct + '%"></div></div>' +
         '</div>';
@@ -273,7 +279,7 @@
       secBody = '<div class="adm-det-kv-grid">' +
         '<div class="adm-det-kv"><span>' + (en ? 'Full Name' : 'الاسم') + '</span><strong>' + AW.esc(en ? emp.name_en : emp.name_ar) + '</strong></div>' +
         '<div class="adm-det-kv"><span>' + (en ? 'Title / Grade' : 'المسمى / الدرجة') + '</span><strong>' + AW.esc(en ? emp.title_en : emp.title_ar) + ' (' + AW.esc(emp.grade) + ')</strong></div>' +
-        '<div class="adm-det-kv"><span>' + (en ? 'Team & Manager' : 'الفريق والمدير') + '</span><strong>' + AW.esc(team ? (en ? team.name_en : team.name_ar) : '--') + ' • ' + AW.esc(en ? emp.manager_en : emp.manager_ar) + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Team & Manager' : 'الفريق والمدير') + '</span><strong>' + AW.esc(team ? (en ? team.name_en : team.name_ar) : '—') + ' • ' + AW.esc(en ? emp.manager_en : emp.manager_ar) + '</strong></div>' +
         '<div class="adm-det-kv"><span>' + (en ? 'Phone / Email' : 'الهاتف / البريد') + '</span><strong>' + AW.esc(emp.phone + ' • ' + emp.email) + '</strong></div>' +
         '<div class="adm-det-kv"><span>' + (en ? 'Education' : 'التعليم') + '</span><strong>' + AW.esc(en ? emp.education_en : emp.education_ar) + '</strong></div>' +
         '<div class="adm-det-kv"><span>' + (en ? 'Skills' : 'المهارات') + '</span><strong>' + AW.esc(emp.skills.join(' • ')) + '</strong></div>' +
@@ -353,9 +359,45 @@
   function renderAnalyticsPage(root) {
     var en = AW.isEn();
     var emps = D.getEmployees().filter(function (e) { return e.employment_status !== 'suspended'; });
-    var empA = D.getEmployee(localState.compEmpA) || emps[0];
-    var empB = D.getEmployee(localState.compEmpB) || emps[1];
-    var ranked = emps.slice().sort(function (a, b) { return (b[localState.rankMetric] || 0) - (a[localState.rankMetric] || 0); });
+    var empA = D.getEmployee(localState.compEmpA) || emps[0] || null;
+    // With one employee in the database there is no second person to compare
+    // against. The page used to throw here and render nothing at all.
+    var empB = D.getEmployee(localState.compEmpB) || emps[1] || empA;
+    if (!empA) {
+      root.innerHTML = headerCard(
+        'تحليلات أداء المبيعات والمقارنات والتصنيفات',
+        'Sales Performance Analytics, Comparisons & Rankings',
+        'لا يوجد موظف مبيعات في قاعدة البيانات بعد، فلا يوجد ما يُقارن.',
+        'There is no sales employee in the database yet, so there is nothing to compare.'
+      ) + '<section class="sls-card"><h2 class="sls-card-title">' + AW.esc(en ? 'No sales employee in the database yet' : 'لا يوجد موظف مبيعات في قاعدة البيانات بعد') + '</h2></section>';
+      return;
+    }
+    // A metric the database has no value for is not a zero: it sorts last and
+    // shows a dash, so the ranking never invents a number, and a metric no
+    // employee has is not offered in the picker at all.
+    var numOf = function (v) {
+      if (v === null || v === undefined || v === '' || v === '—') return null;
+      var n = Number(v);
+      return isNaN(n) ? null : n;
+    };
+    var st0 = (D && typeof D.getState === 'function') ? D.getState() : null;
+    var rankIsLive = !!(st0 && st0.live && st0.live.employees);
+    var rankMetrics = [
+      { key: 'sales_volume', ar: 'حجم المبيعات', en: 'Sales Volume' },
+      { key: 'conversion_pct', ar: 'معدل التحويل %', en: 'Conversion %' },
+      { key: 'target_pct', ar: 'تحقيق الهدف %', en: 'Target Achievement %' },
+      { key: 'quality_score', ar: 'جودة التواصل', en: 'Communication Quality' }
+    ].filter(function (m) { return emps.some(function (e) { return numOf(e[m.key]) !== null; }); });
+    if (!rankMetrics.some(function (m) { return m.key === localState.rankMetric; })) {
+      localState.rankMetric = rankMetrics.length ? rankMetrics[0].key : 'sales_volume';
+    }
+    var ranked = emps.slice().sort(function (a, b) {
+      var av = numOf(a[localState.rankMetric]), bv = numOf(b[localState.rankMetric]);
+      if (av === null && bv === null) return 0;
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      return bv - av;
+    });
 
     root.innerHTML =
       headerCard(
@@ -373,21 +415,24 @@
           '</div>' +
           '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Metric' : 'المعيار') + '</th><th>' + AW.esc(en ? empA.name_en : empA.name_ar) + '</th><th>' + AW.esc(en ? empB.name_en : empB.name_ar) + '</th></tr></thead><tbody>' +
             [
-              [en ? 'Sales Volume' : 'حجم المبيعات', AW.formatNumber(empA.sales_volume), AW.formatNumber(empB.sales_volume)],
-              [en ? 'Bookings' : 'الحجوزات', AW.formatNumber(empA.bookings), AW.formatNumber(empB.bookings)],
-              [en ? 'Conversion %' : 'التحويل %', AW.formatNumber(empA.conversion_pct) + '%', AW.formatNumber(empB.conversion_pct) + '%'],
-              [en ? 'Target %' : 'تحقيق الهدف %', AW.formatNumber(empA.target_pct) + '%', AW.formatNumber(empB.target_pct) + '%'],
-              [en ? 'Quality Score' : 'جودة التواصل', AW.formatNumber(empA.quality_score) + '%', AW.formatNumber(empB.quality_score) + '%']
-            ].map(function (r) { return '<tr><td>' + r[0] + '</td><td class="adm-acc-num">' + r[1] + '</td><td class="adm-acc-num">' + r[2] + '</td></tr>'; }).join('') +
+              { ar: 'حجم المبيعات', en: 'Sales Volume', a: AW.formatNumber(empA.sales_volume), b: AW.formatNumber(empB.sales_volume), ra: numOf(empA.sales_volume), rb: numOf(empB.sales_volume) },
+              { ar: 'الحجوزات', en: 'Bookings', a: AW.formatNumber(empA.bookings), b: AW.formatNumber(empB.bookings), ra: numOf(empA.bookings), rb: numOf(empB.bookings) },
+              { ar: 'التحويل %', en: 'Conversion %', a: pctCell(empA.conversion_pct), b: pctCell(empB.conversion_pct), ra: numOf(empA.conversion_pct), rb: numOf(empB.conversion_pct) },
+              { ar: 'تحقيق الهدف %', en: 'Target %', a: pctCell(empA.target_pct), b: pctCell(empB.target_pct), ra: numOf(empA.target_pct), rb: numOf(empB.target_pct) },
+              { ar: 'جودة التواصل', en: 'Quality Score', a: pctCell(empA.quality_score), b: pctCell(empB.quality_score), ra: numOf(empA.quality_score), rb: numOf(empB.quality_score) }
+            ].filter(function (r) { return r.ra !== null || r.rb !== null; })
+             .map(function (r) { return '<tr><td>' + AW.esc(en ? r.en : r.ar) + '</td><td class="adm-acc-num">' + r.a + '</td><td class="adm-acc-num">' + r.b + '</td></tr>'; }).join('') +
           '</tbody></table></div>' +
         '</section>' +
         '<section class="sls-card">' +
-          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Rankings (Sample: ' + emps.length + ' • Nov 2026)' : 'التصنيفات (العينة: ' + AW.formatNumber(emps.length) + ' • نوفمبر ٢٠٢٦)') + '</h2></div>' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Rankings (n = ' + emps.length + ')' : 'التصنيفات (العينة: ' + AW.formatNumber(emps.length) + ')') + '</h2>' +
+            '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(en
+              ? (rankIsLive ? 'Period: everything recorded in the database.' : 'Period: November 2026 (prototype data).')
+              : (rankIsLive ? 'الفترة: كل ما سُجّل في قاعدة البيانات.' : 'الفترة: نوفمبر ٢٠٢٦ (بيانات تجريبية).')) + '</div></div>' +
             '<select id="rank-metric-sel" class="acc-filter-select" style="width:auto;">' +
-              '<option value="sales_volume"' + (localState.rankMetric === 'sales_volume' ? ' selected' : '') + '>' + (en ? 'Sales Volume' : 'حجم المبيعات') + '</option>' +
-              '<option value="conversion_pct"' + (localState.rankMetric === 'conversion_pct' ? ' selected' : '') + '>' + (en ? 'Conversion %' : 'معدل التحويل %') + '</option>' +
-              '<option value="target_pct"' + (localState.rankMetric === 'target_pct' ? ' selected' : '') + '>' + (en ? 'Target Achievement %' : 'تحقيق الهدف %') + '</option>' +
-              '<option value="quality_score"' + (localState.rankMetric === 'quality_score' ? ' selected' : '') + '>' + (en ? 'Communication Quality' : 'جودة التواصل') + '</option>' +
+              rankMetrics.map(function (m) {
+                return '<option value="' + m.key + '"' + (localState.rankMetric === m.key ? ' selected' : '') + '>' + AW.esc(en ? m.en : m.ar) + '</option>';
+              }).join('') +
             '</select>' +
           '</div>' +
           '<ul class="adm-det-checklist">' +
@@ -493,17 +538,20 @@
           '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Active Lifecycle & PIP Workflows' : 'مسارات دورة الحياة وخطط التحسين') + '</h2></div></div>' +
           '<ul class="adm-det-checklist">' + wfs.map(function (w) {
             var emp = D.getEmployee(w.employee_id);
-            return '<li><div><strong>' + AW.esc(en ? w.title_en : w.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : w.employee_id) + ' • ' + AW.esc(w.due) + '</div></div>' + SH.statusPill(w.stage, en) + '</li>';
+            return '<li><div><strong>' + AW.esc(en ? w.title_en : w.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : w.employee_id) + ' • ' + AW.esc(AW.formatDate(w.due)) + '</div></div>' + SH.statusPill(w.stage, en) + '</li>';
           }).join('') + '</ul>' +
         '</section>' +
         '<section class="sls-card">' +
-          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Employee Requests Queue' : 'طلبات الموظفين (إجازات / ورديات / اعتراضات)') + '</h2></div></div>' +
-          '<div class="adm-acc-feed-list">' + reqs.map(function (r) {
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Employee Requests Queue' : 'طلبات الموظفين (إجازات / ورديات / اعتراضات)') + '<span class="adm-live-badge" title="' + (en ? 'Read from the employee_requests table.' : 'مقروءة من جدول طلبات الموظفين.') + '">' + (en ? 'Live data' : 'بيانات مباشرة') + '</span>' + '</h2></div></div>' +
+          '<div class="adm-acc-feed-list">' + (reqs.length ? reqs.map(function (r) {
             var emp = D.getEmployee(r.employee_id);
-            return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(r.status, en) + '<span>' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : r.employee_id) + '</span></div><strong>' + AW.esc(en ? r.title_en : r.title_ar) + '</strong>' +
+            var empName = r.employee_name_ar
+              ? (en ? (r.employee_name_en || r.employee_name_ar) : r.employee_name_ar)
+              : (emp ? (en ? emp.name_en : emp.name_ar) : r.employee_id);
+            return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(r.status, en) + '<span>' + AW.esc(empName) + '</span></div><strong>' + AW.esc(en ? r.title_en : r.title_ar) + '</strong>' +
               (r.status === 'pending' ? '<div class="adm-acc-row-actions" style="margin-top:0.35rem;"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-req-dec="approved" data-req-id="' + r.id + '">' + (en ? 'Approve' : 'موافقة') + '</button><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-req-dec="rejected" data-req-id="' + r.id + '">' + (en ? 'Reject' : 'رفض') + '</button></div>' : '') +
             '</div>';
-          }).join('') + '</div>' +
+          }).join('') : '<p class="adm-acc-kpi-sub">' + (en ? 'No employee requests are waiting.' : 'لا توجد طلبات موظفين حالياً.') + '</p>') + '</div>' +
         '</section>' +
       '</div>';
 
@@ -628,9 +676,9 @@
         customers.map(function (c) {
           var emp = D.getEmployee(c.employee_id);
           return '<tr><td><strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.id + ' • ' + (en ? c.source_en : c.source_ar)) + '</div></td>' +
-            '<td>' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : '--') + '</td>' +
+            '<td>' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : '—') + '</td>' +
             '<td>' + SH.statusPill(c.stage, en) + '</td>' +
-            '<td class="adm-acc-num">' + (c.first_response_min != null ? AW.formatNumber(c.first_response_min) + (en ? 'm' : 'د') : '--') + ' / ' + (c.time_to_close_hours != null ? AW.formatNumber(c.time_to_close_hours) + (en ? 'h' : 'س') : '--') + '</td>' +
+            '<td class="adm-acc-num">' + (c.first_response_min != null ? AW.formatNumber(c.first_response_min) + (en ? 'm' : 'د') : '—') + ' / ' + (c.time_to_close_hours != null ? AW.formatNumber(c.time_to_close_hours) + (en ? 'h' : 'س') : '—') + '</td>' +
             '<td>' + AW.esc(en ? c.last_result_en : c.last_result_ar) + '</td>' +
             '<td><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-view-tl="' + c.id + '">' + (en ? 'View Timeline' : 'عرض السجل') + '</button></td></tr>';
         }).join('') + '</tbody></table></div>';
@@ -644,15 +692,15 @@
             '<td>' + AW.esc(cu ? (en ? cu.name_en : cu.name_ar) : f.customer_id) + '</td>' +
             '<td>' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : f.employee_id) + '</td>' +
             '<td>' + SH.statusPill(f.status, en) + '</td>' +
-            '<td class="adm-acc-num">' + (f.delay_hours ? AW.formatNumber(f.delay_hours) + (en ? 'h' : ' ساعة') : '--') + '</td>' +
-            '<td>' + (f.status !== 'completed' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-complete-fu="' + f.id + '">' + (en ? 'Complete' : 'إتمام المتابعة') + '</button>' : '--') + '</td></tr>';
+            '<td class="adm-acc-num">' + (f.delay_hours ? AW.formatNumber(f.delay_hours) + (en ? 'h' : ' ساعة') : '—') + '</td>' +
+            '<td>' + (f.status !== 'completed' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-complete-fu="' + f.id + '">' + (en ? 'Complete' : 'إتمام المتابعة') + '</button>' : '—') + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     } else if (tab === 'alerts12h') {
       body.innerHTML = alerts12h.length ? ('<div class="adm-acc-feed-list" style="max-height:none;">' + alerts12h.map(function (a) {
         var emp = D.getEmployee(a.customer.employee_id);
         return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill('overdue', en) + '<span>' + AW.formatNumber(a.elapsed_hours) + (en ? 'h without actual contact (Rule: 12h)' : ' ساعة بلا تواصل فعلي (القاعدة: ١٢ ساعة)') + '</span></div>' +
           '<strong>' + AW.esc(en ? a.customer.name_en : a.customer.name_ar) + '</strong>' +
-          '<p class="sls-card-desc">' + (en ? 'Employee: ' : 'الموظف المسؤول: ') + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : '--') + ' • ' + AW.esc(en ? a.customer.last_result_en : a.customer.last_result_ar) + '</p>' +
+          '<p class="sls-card-desc">' + (en ? 'Employee: ' : 'الموظف المسؤول: ') + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : '—') + ' • ' + AW.esc(en ? a.customer.last_result_en : a.customer.last_result_ar) + '</p>' +
           '<div class="adm-acc-row-actions"><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-view-tl="' + a.customer.id + '">' + (en ? 'Inspect & Reassign' : 'فحص وإعادة إسناد') + '</button></div></div>';
       }).join('') + '</div>') : '<p class="sls-card-desc">' + (en ? 'No customers exceed the 12-hour no-contact threshold.' : 'لا يوجد عملاء تجاوزوا ١٢ ساعة بدون تواصل فعلي.') + '</p>';
     } else {
@@ -745,7 +793,7 @@
       stepBody = '<div class="adm-det-kv-grid">' +
         '<div class="adm-det-kv"><span>' + (en ? 'Employee Name' : 'اسم الموظف') + '</span><strong>' + AW.esc(wiz.name || '--') + '</strong></div>' +
         '<div class="adm-det-kv"><span>' + (en ? 'Independent Username' : 'اسم المستخدم المستقل') + '</span><strong>' + AW.esc(wiz.username || '--') + '</strong></div>' +
-        '<div class="adm-det-kv"><span>' + (en ? 'Team' : 'الفريق') + '</span><strong>' + AW.esc(tm ? (en ? tm.name_en : tm.name_ar) : '--') + '</strong></div>' +
+        '<div class="adm-det-kv"><span>' + (en ? 'Team' : 'الفريق') + '</span><strong>' + AW.esc(tm ? (en ? tm.name_en : tm.name_ar) : '—') + '</strong></div>' +
         '<div class="adm-det-kv"><span>' + (en ? 'Monthly Target' : 'الهدف الشهري') + '</span><strong>' + AW.formatNumber(wiz.target) + '</strong></div>' +
       '</div>';
     }
@@ -814,15 +862,24 @@
     var root = document.getElementById('sls-page-root');
     if (!root) return;
     SH.renderSubnav(route);
-    if (route === 'admin-sales-command.html') renderCommandCenter(root);
-    else if (route === 'admin-sales-customers.html') renderCustomersPage(root);
-    else if (route === 'admin-sales-onboarding.html') renderOnboardingPage(root);
-    else if (route === 'admin-sales-employees.html') renderEmployeesPage(root);
-    else if (route === 'admin-sales-employee-360.html') renderEmployee360(root);
-    else if (route === 'admin-sales-analytics.html') renderAnalyticsPage(root);
-    else if (route === 'admin-sales-compensation.html') renderCompensationPage(root);
-    else if (route === 'admin-sales-workflows.html') renderWorkflowsPage(root);
-    else renderGovernancePage(root);
+    // A page that throws while drawing used to end up blank with the error
+    // swallowed. Say so on the page instead: a blank page reads as "nothing to
+    // show", which is a lie.
+    try {
+      if (route === 'admin-sales-command.html') renderCommandCenter(root);
+      else if (route === 'admin-sales-customers.html') renderCustomersPage(root);
+      else if (route === 'admin-sales-onboarding.html') renderOnboardingPage(root);
+      else if (route === 'admin-sales-employees.html') renderEmployeesPage(root);
+      else if (route === 'admin-sales-employee-360.html') renderEmployee360(root);
+      else if (route === 'admin-sales-analytics.html') renderAnalyticsPage(root);
+      else if (route === 'admin-sales-compensation.html') renderCompensationPage(root);
+      else if (route === 'admin-sales-workflows.html') renderWorkflowsPage(root);
+      else renderGovernancePage(root);
+    } catch (err) {
+      root.innerHTML = '<section class="sls-card"><h2 class="sls-card-title">' + AW.esc(AW.isEn() ? 'This page failed to draw' : 'تعذر رسم هذه الصفحة') + '</h2>' +
+        '<p style="font-size:0.85rem;color:var(--color-text-muted);">' + AW.esc(String((err && err.message) || err)) + '</p></section>';
+      if (window.console && console.warn) console.warn('[admin-sales-modules] render failed:', err);
+    }
   }
 
   AW.init().then(function () {

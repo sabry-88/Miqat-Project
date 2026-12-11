@@ -9,9 +9,13 @@
   var STORAGE_TOKEN = 'miqat_token';
   var STORAGE_USER = 'miqat_user';
 
-  var API_BASE_URL = (typeof window !== 'undefined' && window.location && window.location.port === '4173')
-    ? ''
-    : 'http://127.0.0.1:4173';
+  var API_BASE_URL = (function () {
+    // Same origin whenever the app serves the page, whatever port it
+    // listens on. Only a page opened from disk needs the local address.
+    if (typeof window === 'undefined' || !window.location) return 'http://127.0.0.1:4173';
+    if (window.location.protocol === 'file:') return 'http://127.0.0.1:4173';
+    return '';
+  })();
 
   var currentLang = 'ar';
   var currentTheme = 'light';
@@ -197,7 +201,37 @@
     });
   }
 
+  // A page stamped as real data must never print "null" or "undefined".
+  // Any field the database does not hold reads as a dash instead.
+  function dash(v) { return (v === null || v === undefined || v === '') ? '—' : v; }
+  function dashRow(row) {
+    if (!row || typeof row !== 'object') return row;
+    Object.keys(row).forEach(function (k) { row[k] = dash(row[k]); });
+    return row;
+  }
+  // List version: a field is dashed only when every value it holds is text
+  // (or empty), so numeric columns keep their numbers and stay summable.
+  function dashRows(list) {
+    if (!Array.isArray(list) || !list.length) return list;
+    var textKey = {};
+    list.forEach(function (row) {
+      if (!row || typeof row !== 'object') return;
+      Object.keys(row).forEach(function (k) {
+        var v = row[k];
+        if (v === null || v === undefined || v === '') return;
+        if (typeof v !== 'string') textKey[k] = false;
+        else if (textKey[k] === undefined) textKey[k] = true;
+      });
+    });
+    list.forEach(function (row) {
+      if (!row || typeof row !== 'object') return;
+      Object.keys(row).forEach(function (k) { if (textKey[k]) row[k] = dash(row[k]); });
+    });
+    return list;
+  }
+
   function formatNumber(val) {
+    if (val === null || val === undefined || val === '') return '—';
     var num = Number(val);
     if (isNaN(num)) return String(val == null ? '' : val);
     return num.toLocaleString(currentLang === 'ar' ? 'ar-EG' : 'en-US');
@@ -214,6 +248,29 @@
     } catch (_) {
       return String(iso);
     }
+  }
+
+  function formatDate(iso) {
+    if (!iso) return isEn() ? 'Not available' : 'غير متوفر';
+    try {
+      var raw = String(iso);
+      var d = new Date(raw);
+      if (isNaN(d.getTime())) return raw;
+      return d.toLocaleDateString(isEn() ? 'en-US' : 'ar-EG', {
+        year: 'numeric', month: 'short', day: 'numeric'
+      });
+    } catch (_) {
+      return String(iso);
+    }
+  }
+
+  function formatMonth(ym) {
+    if (!ym) return isEn() ? 'Not available' : 'غير متوفر';
+    var raw = String(ym);
+    var m = /^(\d{4})-(\d{2})$/.exec(raw);
+    var d = m ? new Date(Number(m[1]), Number(m[2]) - 1, 1) : new Date(raw);
+    if (isNaN(d.getTime())) return raw;
+    return d.toLocaleDateString(isEn() ? 'en-US' : 'ar-EG', { year: 'numeric', month: 'long' });
   }
 
   async function apiFetch(url, options) {
@@ -414,9 +471,16 @@
     getLang: function () { return currentLang; },
     getTheme: function () { return currentTheme; },
     getUser: function () { return currentUser; },
+    dashRow: dashRow,
+    dashRows: dashRows,
     formatNumber: formatNumber,
     formatDateTime: formatDateTime,
+    formatDate: formatDate,
+    formatMonth: formatMonth,
     showToast: showToast,
-    onRefresh: function (cb) { if (typeof cb === 'function') refreshCallbacks.push(cb); }
+    onRefresh: function (cb) { if (typeof cb === 'function') refreshCallbacks.push(cb); },
+    refresh: function () {
+      refreshCallbacks.forEach(function (cb) { try { cb(); } catch (err) { console.warn('[AdminWorkspace] Refresh callback failed:', err); } });
+    }
   };
 })();

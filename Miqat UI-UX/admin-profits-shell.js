@@ -124,7 +124,12 @@
       medium: { ar: 'متوسط', en: 'Medium', cls: 'status-pill-blue' },
       low: { ar: 'منخفض', en: 'Low', cls: 'status-pill-navy' },
       returned: { ar: 'مرتجع للمراجعة', en: 'Returned', cls: 'status-pill-amber' },
-      rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'status-pill-slate' }
+      rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'status-pill-slate' },
+      // the contract's own states (one contract per booking, scan or e-signature)
+      draft: { ar: 'مسودة', en: 'Draft', cls: 'status-pill-slate' },
+      sent: { ar: 'مُرسل للعميل', en: 'Sent', cls: 'status-pill-blue' },
+      signed: { ar: 'موقّع', en: 'Signed', cls: 'status-pill-navy' },
+      cancelled: { ar: 'ملغي', en: 'Cancelled', cls: 'status-pill-slate' }
     };
     var m = map[status] || { ar: status, en: status, cls: 'status-pill-slate' };
     return '<span class="status-pill ' + m.cls + '">' + window.AdminWorkspace.esc(en ? m.en : m.ar) + '</span>';

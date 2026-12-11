@@ -11,15 +11,16 @@
 
 const crypto = require('crypto');
 const db = require('./db');
+const catalogRepo = require('./repos/catalogRepo');
+const companiesRepo = require('./repos/companiesRepo');
+const gatewayFees = require('./gatewayFees');
+const clientPortal = require('./clientPortal');
 
 /**
- * Verified Program Base Prices (Authoritative Integer in EGP)
- * Only programs with price_verified === 1 in the database have authoritative numeric prices.
+ * Program prices are NOT kept in this file.
+ * The authoritative price is the active offer row in the database
+ * (offers.price_per_person_piastres), read through the program record.
  */
-const VERIFIED_PROGRAM_BASE_PRICES = {
-  umrah_economy: 33000,
-  umrah_premium: 62000
-};
 
 /**
  * Generate Unique Payment Transaction Reference
@@ -48,8 +49,8 @@ function getProgramPricing(programId) {
     return { isEligible: false, reason: 'PROGRAM_NOT_FOUND' };
   }
 
-  // Check database price_verified flag
-  if (program.price_verified !== 1 || !VERIFIED_PROGRAM_BASE_PRICES[program.id]) {
+  // Check the database price: an active offer must exist for one of the program's trips
+  if (program.price_verified !== 1 || program.price_piastres == null) {
     return {
       isEligible: false,
       isPriceUnverified: true,
@@ -63,7 +64,9 @@ function getProgramPricing(programId) {
     };
   }
 
-  const unitPrice = VERIFIED_PROGRAM_BASE_PRICES[program.id];
+  // offers.price_per_person_piastres is stored in integer piastres; the payment
+  // engine and the pages speak EGP pounds.
+  const unitPrice = Math.round(program.price_piastres) / 100;
   return {
     isEligible: true,
     isPriceUnverified: false,
@@ -79,22 +82,45 @@ function getProgramPricing(programId) {
 /**
  * Preview Payment Calculation
  */
-function previewPayment({ programId, travelersCount = 1, paymentOption = 'full' }) {
+function planFromOption(paymentOption) {
+  const raw = String(paymentOption || 'full').toLowerCase().trim();
+  if (raw === 'deposit_installments' || raw === 'installments' || raw === 'installment') return 'deposit_installments';
+  if (raw === 'deposit_30' || raw === 'deposit' || raw === 'deposit_balance') return 'deposit_balance';
+  return 'full';
+}
+
+function previewPayment({ programId, travelersCount = 1, paymentOption = 'full', method = 'card', installmentsCount = null }) {
   const count = parseInt(travelersCount, 10);
-  if (isNaN(count) || count < 1 || count > 5) {
+  if (isNaN(count) || count < 1 || count > clientPortal.maxTravelers()) {
     throw new Error('TRAVELERS_COUNT_INVALID');
   }
 
+  const maxTravelers = clientPortal.maxTravelers();
   const pricing = getProgramPricing(programId);
   if (!pricing.isEligible) {
     return pricing;
   }
 
+  // The deposit percentage and the installment ceiling belong to the company,
+  // not to this file: read them from the company that owns the program.
+  const program = catalogRepo.getProgram(programId);
+  const company = program ? companiesRepo.getCompany(program.company_id) : null;
+  const depositPercent = Number(company && company.default_deposit_percent != null ? company.default_deposit_percent : 30);
+  const maxInstallments = Math.max(1, Number(company && company.max_installments ? company.max_installments : 3));
+  const planType = planFromOption(paymentOption);
+
   const packageTotal = pricing.unitPrice * count;
-  const isDeposit = String(paymentOption || '').toLowerCase() === 'deposit_30' || String(paymentOption || '').toLowerCase() === 'deposit';
-  const depositAmount = Math.round((packageTotal * 30) / 100);
+  const isDeposit = planType !== 'full';
+  const depositAmount = Math.round((packageTotal * depositPercent) / 100);
   const remainingAmount = isDeposit ? (packageTotal - depositAmount) : 0;
   const totalAmount = isDeposit ? depositAmount : packageTotal;
+  const installments = planType === 'deposit_installments'
+    ? Math.max(1, Math.min(maxInstallments, Math.round(Number(installmentsCount) || maxInstallments)))
+    : 0;
+  const installmentAmount = installments ? Math.floor((remainingAmount / installments) * 100) / 100 : 0;
+
+  // The gateway fee is the customer's, on top of the amount, as its own line.
+  const fee = gatewayFees.feeFor(method, Math.round(totalAmount * 100));
 
   return {
     isEligible: true,
@@ -103,13 +129,31 @@ function previewPayment({ programId, travelersCount = 1, paymentOption = 'full' 
     programTitleEn: pricing.programTitleEn,
     category: pricing.category,
     travelersCount: count,
+    maxTravelers,
     currency: pricing.currency,
     unitPrice: pricing.unitPrice,
     packageTotal,
-    paymentOption: isDeposit ? 'deposit_30' : 'full',
+    paymentOption: planType === 'full' ? 'full' : planType,
+    planType,
+    depositPercent,
+    maxInstallments,
+    installmentsCount: installments,
+    installmentAmount,
     depositAmount,
     remainingAmount,
     totalAmount,
+    gatewayFee: {
+      method: fee.method,
+      method_ar: fee.method_ar,
+      method_en: fee.method_en,
+      fee_bps: fee.fee_bps,
+      fee_percent: fee.fee_percent,
+      fee_piastres: fee.fee_piastres,
+      fee_egp: fee.fee_piastres / 100,
+      charged_to: 'customer',
+      is_separate_line: true
+    },
+    amountDue: totalAmount + fee.fee_piastres / 100,
     isSimulated: true,
     noticeAr: 'عملية دفع تجريبية — لا يتم خصم أي أموال حقيقية',
     noticeEn: 'Simulated Test Payment — No real money will be charged'
@@ -125,7 +169,11 @@ function initiatePayment({
   travelersCount = 1,
   paymentOption = 'full',
   requestId = null,
-  idempotencyKey = null
+  idempotencyKey = null,
+  method = null,
+  tripId = null,
+  offerId = null,
+  installmentsCount = null
 }) {
   if (!customerUser || !customerUser.id) {
     throw new Error('AUTHENTICATION_REQUIRED');
@@ -143,7 +191,7 @@ function initiatePayment({
   }
 
   const count = parseInt(travelersCount, 10);
-  if (isNaN(count) || count < 1 || count > 5) {
+  if (isNaN(count) || count < 1 || count > clientPortal.maxTravelers()) {
     throw new Error('TRAVELERS_COUNT_INVALID');
   }
 
@@ -165,9 +213,14 @@ function initiatePayment({
     }
   }
 
+  const program = catalogRepo.getProgram(programId);
+  const company = program ? companiesRepo.getCompany(program.company_id) : null;
+  const depositPercent = Number(company && company.default_deposit_percent != null ? company.default_deposit_percent : 30);
+  const planType = planFromOption(paymentOption);
+
   const packageTotal = pricing.unitPrice * count;
-  const isDeposit = String(paymentOption || '').toLowerCase() === 'deposit_30' || String(paymentOption || '').toLowerCase() === 'deposit';
-  const depositAmount = Math.round((packageTotal * 30) / 100);
+  const isDeposit = planType !== 'full';
+  const depositAmount = Math.round((packageTotal * depositPercent) / 100);
   const remainingAmount = isDeposit ? (packageTotal - depositAmount) : 0;
   const totalAmount = isDeposit ? depositAmount : packageTotal;
 
@@ -189,11 +242,15 @@ function initiatePayment({
     currency: pricing.currency,
     unitPrice: pricing.unitPrice,
     packageTotal,
-    paymentOption: isDeposit ? 'deposit_30' : 'full',
+    paymentOption: planType,
     remainingAmount,
     totalAmount,
     status: 'Pending',
     simulatedMethod: 'mock_card',
+    method: method && gatewayFees.isMethod(method) ? method : null,
+    tripId: tripId || null,
+    offerId: offerId || null,
+    installmentsCount: installmentsCount,
     idempotencyKey: idempotencyKey || null
   });
 }
@@ -302,7 +359,7 @@ function executeMockRefund({ paymentReference, reason, adminUser }) {
 }
 
 module.exports = {
-  VERIFIED_PROGRAM_BASE_PRICES,
+  planFromOption,
   generatePaymentReference,
   getProgramPricing,
   previewPayment,

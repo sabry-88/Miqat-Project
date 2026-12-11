@@ -89,26 +89,42 @@
     ].filter(function (k) { return (activeLayout.hiddenKpis || []).indexOf(k.id) < 0; });
 
     // Component A data (4 periods)
-    var periods = [
-      { ar: 'أغسطس', en: 'Aug', f: 0.19, cf: 0.22 },
-      { ar: 'سبتمبر', en: 'Sep', f: 0.23, cf: 0.24 },
-      { ar: 'أكتوبر', en: 'Oct', f: 0.27, cf: 0.26 },
-      { ar: 'نوفمبر', en: 'Nov', f: 0.31, cf: 0.28 }
-    ].map(function (p) {
-      var rev = Math.round(dash.incoming * p.f);
-      var cost = Math.round((dash.outgoing + dash.totalCosts) * p.cf);
-      return { ar: p.ar, en: p.en, rev: rev, cost: cost, prof: rev - cost };
-    });
-    var selP = periods[selectedPeriodIdx] || periods[3];
+    // The four months end at the current one, and every bar is the sum of the
+    // dated rows that fall in that month. A month with no rows shows an empty
+    // bar instead of a share of a total spread over the months by hand.
+    var monthNamesAr = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+    var monthNamesEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var periods = [];
+    for (var mi = 3; mi >= 0; mi--) {
+      var d0 = new Date();
+      d0.setDate(1);
+      d0.setMonth(d0.getMonth() - mi);
+      var my = d0.getFullYear();
+      var mm = d0.getMonth();
+      var prefix = my + '-' + ('0' + (mm + 1)).slice(-2);
+      var revM = 0, outM = 0, costM = 0;
+      dash.txns.forEach(function (t) {
+        if (!t.date || String(t.date).slice(0, 7) !== prefix) return;
+        if (t.direction === 'incoming') revM += t.amount_egp;
+        else outM += t.amount_egp;
+      });
+      (st.expenses || []).forEach(function (x) {
+        if (x.status !== 'approved' && x.status !== 'paid') return;
+        if (!x.date || String(x.date).slice(0, 7) !== prefix) return;
+        costM += x.amount_egp;
+      });
+      periods.push({
+        ar: monthNamesAr[mm], en: monthNamesEn[mm],
+        rev: revM, cost: costM + outM, prof: revM - outM - costM,
+        grossMargin: revM > 0 ? Math.round(((revM - outM) / revM) * 100) : 0,
+        opMargin: revM > 0 ? Math.round(((revM - outM - costM) / revM) * 100) : 0
+      });
+    }
+    var selP = periods[selectedPeriodIdx] || periods[periods.length - 1];
     var aMax = Math.max.apply(null, periods.map(function (p) { return Math.max(p.rev, p.cost, 1); }));
 
-    // Component B Dual-Line Margin points
-    var mSeries = [
-      { ar: 'أغسطس', en: 'Aug', op: Math.max(10, dash.opMargin - 6), gr: Math.max(15, dash.grossMargin - 5) },
-      { ar: 'سبتمبر', en: 'Sep', op: Math.max(12, dash.opMargin - 4), gr: Math.max(18, dash.grossMargin - 3) },
-      { ar: 'أكتوبر', en: 'Oct', op: Math.max(14, dash.opMargin - 2), gr: Math.max(20, dash.grossMargin - 1) },
-      { ar: 'نوفمبر', en: 'Nov', op: dash.opMargin, gr: dash.grossMargin }
-    ];
+    // Component B Dual-Line Margin points, from the same monthly rows.
+    var mSeries = periods.map(function (p) { return { ar: p.ar, en: p.en, op: p.opMargin, gr: p.grossMargin }; });
     function mY(pctVal) { return 84 - Math.round((Math.min(100, Math.max(0, pctVal)) / 100) * 68); }
 
     // Component C Donut
@@ -156,6 +172,32 @@
     var costChgPct = dash.prevCosts > 0 ? Math.round(((dash.totalCosts - dash.prevCosts) / dash.prevCosts) * 100) : 0;
 
     var hiddenComps = activeLayout.hiddenComponents || [];
+    // The advanced filters list the employees and customers that actually
+    // appear on the filtered movements, not a prototype name list. A movement
+    // with no employee attributed to it simply does not offer that name.
+    var empOptions = (function () {
+      var seen = {}, ids = [];
+      dash.txns.forEach(function (t) {
+        if (!t.employee_id || seen[t.employee_id]) return;
+        seen[t.employee_id] = 1; ids.push(t.employee_id);
+      });
+      return ids.map(function (id) {
+        var row = dash.txns.filter(function (t) { return t.employee_id === id; })[0];
+        var label = row ? (en ? (row.employee_en || row.employee_ar) : row.employee_ar) : id;
+        return '<option value="' + AW.esc(id) + '"' + (filters.employee_id === id ? ' selected' : '') + '>' + AW.esc(label || id) + '</option>';
+      }).join('');
+    })();
+    var custOptions = (function () {
+      var seen = {}, names = [];
+      dash.txns.forEach(function (t) {
+        var n = en ? (t.customer_en || t.customer_ar) : t.customer_ar;
+        if (!n || n === '\u2014' || seen[n]) return;
+        seen[n] = 1; names.push(n);
+      });
+      return names.map(function (n) {
+        return '<option value="' + AW.esc(n) + '"' + (filters.customer === n ? ' selected' : '') + '>' + AW.esc(n) + '</option>';
+      }).join('');
+    })();
 
     root.innerHTML =
       '<div class="sls-card adm-usr-header" style="padding:1rem 1.2rem;margin-bottom:0.9rem;">' +
@@ -196,9 +238,9 @@
           '<select id="gf7-mth" class="adm-usr-select" data-gf="method" aria-label="Method"><option value="all">' + AW.esc(en ? 'All Methods' : 'كل وسائل الدفع') + '</option>' + revMethods.map(function (m) { return '<option value="' + m + '"' + (filters.method === m ? ' selected' : '') + '>' + AW.esc(en ? revMeta[m].en : revMeta[m].ar) + '</option>'; }).join('') + '</select>' +
         '</div>' +
         '<div class="adm-pay-adv-filters' + (advOpen ? '' : ' is-collapsed') + '" id="p7-adv-panel">' +
-          '<select class="adm-usr-select" data-gf="employee_id" aria-label="Employee"><option value="all">' + AW.esc(en ? 'All Employees' : 'كل الموظفين') + '</option><option value="EMP-SLS-02"' + (filters.employee_id === 'EMP-SLS-02' ? ' selected' : '') + '>' + AW.esc(en ? 'Sara Mansour' : 'سارة منصور') + '</option><option value="EMP-SLS-01"' + (filters.employee_id === 'EMP-SLS-01' ? ' selected' : '') + '>' + AW.esc(en ? 'Ahmed Sabry' : 'أحمد صبري') + '</option><option value="ACC-EMP-1"' + (filters.employee_id === 'ACC-EMP-1' ? ' selected' : '') + '>' + AW.esc(en ? 'Mahmoud El-Shazly' : 'محمود الشاذلي') + '</option></select>' +
+          '<select class="adm-usr-select" data-gf="employee_id" aria-label="Employee"><option value="all">' + AW.esc(en ? 'All Employees' : 'كل الموظفين') + '</option>' + empOptions + '</select>' +
           '<select class="adm-usr-select" data-gf="department" aria-label="Department"><option value="all">' + AW.esc(en ? 'All Departments' : 'كل الإدارات') + '</option><option value="sales"' + (filters.department === 'sales' ? ' selected' : '') + '>' + AW.esc(en ? 'Sales' : 'المبيعات') + '</option><option value="accounts"' + (filters.department === 'accounts' ? ' selected' : '') + '>' + AW.esc(en ? 'Accounts' : 'الحسابات') + '</option></select>' +
-          '<select class="adm-usr-select" data-gf="customer" aria-label="Customer"><option value="all">' + AW.esc(en ? 'All Customers' : 'كل العملاء') + '</option><option value="طارق العتيبي"' + (filters.customer === 'طارق العتيبي' ? ' selected' : '') + '>طارق العتيبي</option><option value="محمود عبد الفتاح"' + (filters.customer === 'محمود عبد الفتاح' ? ' selected' : '') + '>محمود عبد الفتاح</option><option value="فاطمة الزهراء حسن"' + (filters.customer === 'فاطمة الزهراء حسن' ? ' selected' : '') + '>فاطمة الزهراء حسن</option></select>' +
+          '<select class="adm-usr-select" data-gf="customer" aria-label="Customer"><option value="all">' + AW.esc(en ? 'All Customers' : 'كل العملاء') + '</option>' + custOptions + '</select>' +
           '<select class="adm-usr-select" data-gf="booking_id" aria-label="Booking"><option value="all">' + AW.esc(en ? 'All Bookings' : 'كل الحجوزات') + '</option><option value="BKG-901"' + (filters.booking_id === 'BKG-901' ? ' selected' : '') + '>BKG-901</option><option value="BKG-902"' + (filters.booking_id === 'BKG-902' ? ' selected' : '') + '>BKG-902</option><option value="BKG-903"' + (filters.booking_id === 'BKG-903' ? ' selected' : '') + '>BKG-903</option></select>' +
           '<select class="adm-usr-select" data-gf="contract_id" aria-label="Contract"><option value="all">' + AW.esc(en ? 'All Contracts' : 'كل العقود') + '</option><option value="CNT-501"' + (filters.contract_id === 'CNT-501' ? ' selected' : '') + '>CNT-501</option><option value="CNT-502"' + (filters.contract_id === 'CNT-502' ? ' selected' : '') + '>CNT-502</option><option value="CNT-503"' + (filters.contract_id === 'CNT-503' ? ' selected' : '') + '>CNT-503</option></select>' +
           '<select class="adm-usr-select" data-gf="program" aria-label="Program"><option value="all">' + AW.esc(en ? 'All Programs' : 'كل البرامج') + '</option><option value="عمرة النخبة ٥ نجوم"' + (filters.program === 'عمرة النخبة ٥ نجوم' ? ' selected' : '') + '>عمرة النخبة ٥ نجوم</option><option value="عمرة رجب العائلية"' + (filters.program === 'عمرة رجب العائلية' ? ' selected' : '') + '>عمرة رجب العائلية</option></select>' +
@@ -359,6 +401,7 @@
               return '<tr data-acc-drill="' + a.id + '"><td><strong>' + AW.esc(en ? a.name_en : a.name_ar) + '</strong></td><td>' + AW.esc(SH.formatMoney(a.filtered_costs, en)) + '</td><td>' + (chg >= 0 ? '▲ +' : '▼ ') + AW.formatNumber(chg) + '%</td></tr>';
             }).join('') +
           '</tbody></table></div>' +
+          (dash.expensesPending ? '<p class="sls-card-desc" style="margin:0.4rem 0 0;">' + AW.esc(en ? ('Expenses awaiting approval: ' + SH.formatMoney(dash.expensesPendingAmount, en) + ' — not counted in the costs above') : ('مصروفات بانتظار الاعتماد: ' + SH.formatMoney(dash.expensesPendingAmount, en) + ' — غير محتسبة في التكاليف أعلاه')) + '</p>' : '') +
           '<a href="admin-payments-ledger.html" class="acc-btn acc-btn-secondary acc-btn-sm" style="align-self:flex-start;">' + AW.esc(en ? 'Compare All Accounts' : 'مقارنة جميع الحسابات') + '</a>' +
         '</section>' : '') +
       '</div>' +

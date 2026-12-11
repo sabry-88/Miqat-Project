@@ -14,6 +14,10 @@
     return val;
   }
 
+  function lang() {
+    return (document.documentElement.lang || 'ar').toLowerCase() === 'en' ? 'en' : 'ar';
+  }
+
   function loadPreferencesIntoForm() {
     var prefs = Data.getPreferences();
     document.getElementById('pref-sound').checked = Boolean(prefs.soundEnabled);
@@ -43,12 +47,18 @@
     });
 
     var banner = document.getElementById('prefs-status-banner');
+    var failed = window.__miqatPrefsSaveFailed === true;
     if (banner) {
-      banner.textContent = t('ntf_prefs_saved_toast');
+      banner.textContent = failed
+        ? (lang() === 'ar' ? 'مقدرناش نحفظ التفضيلات على حسابك. جرّب تاني.' : 'The settings did not save on your account. Try again.')
+        : t('ntf_prefs_saved_toast');
+      banner.classList.toggle('is-error', failed);
       banner.hidden = false;
     }
     if (WS.showToast) {
-      WS.showToast(t('ntf_prefs_saved_toast'), 'success');
+      WS.showToast(failed
+        ? (lang() === 'ar' ? 'فشل الحفظ' : 'Save failed')
+        : t('ntf_prefs_saved_toast'), failed ? 'error' : 'success');
     }
   }
 

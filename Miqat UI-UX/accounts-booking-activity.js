@@ -70,7 +70,7 @@
 
   function init() {
     const urlParams = new URLSearchParams(window.location.search);
-    const bookingId = urlParams.get('id') || 'BK-2026-1045';
+    const bookingId = urlParams.get('id') || null;
 
     loadBookingData(bookingId);
     setupFilters();
@@ -189,7 +189,7 @@
       const custName = lang === 'en' 
         ? (b.customer_name_en || b.customer_name_ar || b.customer_name)
         : (b.customer_name_ar || b.customer_name_en || b.customer_name);
-      elCust.textContent = custName || 'أحمد محمود الشريف';
+      elCust.textContent = custName || '—';
     }
 
     const elComp = document.getElementById('act-company-name');
@@ -197,7 +197,7 @@
       const compName = lang === 'en'
         ? (b.company_name_en || b.company_en || b.company_name_ar || b.company_ar || b.company_name)
         : (b.company_name_ar || b.company_ar || b.company_name_en || b.company_en || b.company_name);
-      elComp.textContent = compName || 'شركة الدرة للسياحة';
+      elComp.textContent = compName || '—';
     }
 
     const elCount = document.getElementById('act-total-count');

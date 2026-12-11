@@ -41,7 +41,7 @@
       deactivated: { ar: 'معطل', en: 'Deactivated' },
       no_login: { ar: 'بدون حساب دخول', en: 'No Login Account' }
     };
-    return (m[st] && (en ? m[st].en : m[st].ar)) || st;
+    return (m[st] && (en ? m[st].en : m[st].ar)) || st || (en ? '—' : '—');
   }
 
   function riskLabel(rk, en) {
@@ -573,7 +573,7 @@
         '</section>' +
         '<section class="sls-card">' +
           '<div class="adm-usr-kpi-top"><h2 class="sls-card-title">' + AW.esc(en ? ('Account: ' + (acc.username || acc.id)) : ('الحساب: ' + (acc.username || 'ملف بدون دخول'))) + '</h2>' + SH.statusPill(acc.status, en) + '</div>' +
-          '<div style="font-size:0.82rem;margin:0.5rem 0;">' + AW.esc(catLabel(acc.category, en) + ' • ' + (SH.isSuperAdmin() ? (en ? role.name_en : role.name_ar) : subTypeLabel(acc.sub_type, en))) + '</div>' +
+          '<div style="font-size:0.82rem;margin:0.5rem 0;">' + AW.esc(catLabel(acc.category, en) + ' • ' + (SH.isSuperAdmin() ? ((role && (en ? role.name_en : role.name_ar)) || subTypeLabel(acc.sub_type, en)) : subTypeLabel(acc.sub_type, en))) + '</div>' +
           '<div class="adm-acc-row-actions" style="flex-wrap:wrap;margin-top:0.65rem;">' +
             '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="prf-status-btn">' + AW.esc(en ? 'Lifecycle Transition' : 'تغيير حالة الحساب') + '</button>' +
             '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="prf-close-btn">' + AW.esc(en ? 'Closure & Retention Review' : 'إغلاق وحفظ السجلات') + '</button>' +

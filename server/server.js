@@ -13,9 +13,17 @@ const path = require('path');
 const { loadEnv } = require('./env');
 loadEnv();
 const db = require('./db');
+const opsRepo = require('./repos/opsRepo');
+const slaRepo = require('./repos/slaRepo');
+const workforceRepo = require('./repos/workforceRepo');
 const whatsapp = require('./whatsapp');
 const mockPaymentService = require('./mockPaymentService');
-const companyMockData = require('./companyMockData');
+const companyPortal = require('./companyPortal');
+const clientPortal = require('./clientPortal');
+const salesPortal = require('./salesPortal');
+const accountsPortal = require('./accountsPortal');
+const uiVisibilityRepo = require('./uiVisibilityRepo');
+const reportsRepo = require('./reportsRepo');
 
 // --- Rate Limiting Store (In-memory sliding window) ---
 const rateLimitBuckets = new Map();
@@ -56,7 +64,7 @@ function clearRateLimit(key) {
   rateLimitBuckets.delete(key);
 }
 
-const PORT = process.env.PORT || 4173;
+const PORT = process.env.PORT || 3000;
 const ROOT_DIR = path.resolve(__dirname, '..', 'Miqat UI-UX');
 
 const MIME_TYPES = {
@@ -98,6 +106,48 @@ function parseJsonBody(req) {
     });
     req.on('error', err => reject(err));
   });
+}
+
+/**
+ * A JSON body big enough to carry one uploaded document as a data: URL.
+ * parseJsonBody stops at 2 MB, which a 10 MB document overruns.
+ */
+function readUploadBody(req, maxBytes = 16 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    let size = 0;
+    req.on('data', chunk => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        const err = new Error('Payload Too Large');
+        err.status = 413;
+        err.code = 'FILE_TOO_LARGE';
+        reject(err);
+        req.destroy();
+        return;
+      }
+      body += chunk;
+    });
+    req.on('end', () => {
+      if (!body) return resolve({});
+      try { resolve(JSON.parse(body)); }
+      catch (err) { const e = new Error('Invalid JSON payload'); e.status = 400; e.code = 'INVALID_JSON'; reject(e); }
+    });
+    req.on('error', reject);
+  });
+}
+
+/** Send a stored document's bytes. Never cached, never indexed. */
+function sendDocumentBytes(res, file) {
+  const name = String((file.row && file.row.file_path) || 'document').split('/').pop();
+  res.writeHead(200, {
+    'Content-Type': file.mime_type,
+    'Content-Length': file.buffer.length,
+    'Content-Disposition': 'inline; filename="' + name.replace(/[^a-zA-Z0-9._-]/g, '_') + '"',
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff'
+  });
+  res.end(file.buffer);
 }
 
 /**
@@ -279,6 +329,21 @@ const server = http.createServer(async (req, res) => {
   const searchParams = urlObj.searchParams;
 
   // ==================== REST APIS ====================
+
+  // A page hidden for an employee is unreachable, not merely undrawn: the data
+  // routes that exist only for that page refuse their token too. The refusal is
+  // 403 with code PAGE_HIDDEN and no data, the same shape as any other forbidden
+  // call, so a client cannot mistake it for an empty result.
+  if (pathname.indexOf('/api/') === 0 && pathname !== '/api/health') {
+    const visitor = getSessionUser(req);
+    if (visitor && uiVisibilityRepo.isDenied(visitor.id, pathname)) {
+      return sendJson(res, 403, {
+        success: false,
+        error: 'PAGE_HIDDEN',
+        message: 'This page is hidden for this account.'
+      });
+    }
+  }
 
   // 1. GET /api/health
   if (pathname === '/api/health' && req.method === 'GET') {
@@ -799,22 +864,11 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 403, { success: false, error: 'Partner company authorization required' });
     }
 
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
     const period = searchParams.get('period') || 'all';
     const specificDate = searchParams.get('date') || null;
-    const metrics = companyMockData.getDashboardMetrics(period, specificDate);
-
-    // Merge authoritative session user details
-    metrics.company = {
-      ...metrics.company,
-      id: sessionUser.id,
-      name: sessionUser.name,
-      responsible_person: sessionUser.responsible_person || 'محمد سعيد',
-      phone: sessionUser.phone,
-      email: sessionUser.email,
-      governorate: sessionUser.governorate || 'الجيزة',
-      license_number: sessionUser.license_number || '47852',
-      status: sessionUser.status || 'active'
-    };
+    const metrics = companyPortal.getDashboard(companyId, period, specificDate);
 
     return sendJson(res, 200, {
       success: true,
@@ -999,13 +1053,16 @@ const server = http.createServer(async (req, res) => {
     const bookingStatus = searchParams.get('bookingStatus') || '';
     const paymentStatus = searchParams.get('paymentStatus') || '';
 
-    const bookings = companyMockData.getBookings({ search, program, dateFrom, dateTo, bookingStatus, paymentStatus });
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const result = companyPortal.listBookings(companyId, { search, program, dateFrom, dateTo, bookingStatus, paymentStatus });
 
     return sendJson(res, 200, {
       success: true,
-      totalCount: companyMockData.RAW_BOOKINGS.length,
-      filteredCount: bookings.length,
-      data: bookings
+      totalCount: result.totalCount,
+      filteredCount: result.filteredCount,
+      summary: result.summary,
+      data: result.data
     });
   }
 
@@ -1026,7 +1083,9 @@ const server = http.createServer(async (req, res) => {
     const method = searchParams.get('method') || 'all';
     const verification = searchParams.get('verification') || 'all';
 
-    const finData = companyMockData.getFinancialOverviewData({
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const finData = companyPortal.financialOverview(companyId, {
       period,
       search,
       program,
@@ -1034,18 +1093,6 @@ const server = http.createServer(async (req, res) => {
       method,
       verification
     });
-
-    finData.company = {
-      ...finData.company,
-      id: sessionUser.id,
-      name: sessionUser.name,
-      responsible_person: sessionUser.responsible_person || 'محمد سعيد',
-      phone: sessionUser.phone,
-      email: sessionUser.email,
-      governorate: sessionUser.governorate || 'الجيزة',
-      license_number: sessionUser.license_number || '47852',
-      status: sessionUser.status || 'active'
-    };
 
     return sendJson(res, 200, {
       success: true,
@@ -1064,7 +1111,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     const bookingId = decodeURIComponent(pathname.replace('/api/company/bookings/', '').trim());
-    const booking = companyMockData.getBookingById(bookingId);
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const booking = companyPortal.getBooking(companyId, bookingId);
     if (!booking) {
       return sendJson(res, 404, { success: false, error: 'Booking not found' });
     }
@@ -1083,8 +1132,10 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 403, { success: false, error: 'Partner company authorization required' });
     }
     const bookingId = decodeURIComponent(pathname.replace('/api/company/bookings/', '').replace('/confirm', '').trim());
-    const result = companyMockData.confirmBooking(bookingId, sessionUser);
-    if (!result.success) return sendJson(res, 400, result);
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const result = companyPortal.confirmBooking(companyId, bookingId, sessionUser);
+    if (!result.success) return sendJson(res, result.error === 'BOOKING_NOT_FOUND' ? 404 : 400, result);
     return sendJson(res, 200, result);
   }
 
@@ -1097,8 +1148,10 @@ const server = http.createServer(async (req, res) => {
     }
     const bookingId = decodeURIComponent(pathname.replace('/api/company/bookings/', '').replace('/report-payment', '').trim());
     const body = await parseJsonBody(req);
-    const result = companyMockData.reportPayment(bookingId, body, sessionUser);
-    if (!result.success) return sendJson(res, 400, result);
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const result = companyPortal.reportPayment(companyId, bookingId, body, sessionUser);
+    if (!result.success) return sendJson(res, result.error === 'BOOKING_NOT_FOUND' ? 404 : 400, result);
     return sendJson(res, 200, result);
   }
 
@@ -1111,8 +1164,10 @@ const server = http.createServer(async (req, res) => {
     }
     const bookingId = decodeURIComponent(pathname.replace('/api/company/bookings/', '').replace('/reject', '').trim());
     const body = await parseJsonBody(req);
-    const result = companyMockData.rejectBooking(bookingId, body, sessionUser);
-    if (!result.success) return sendJson(res, 400, result);
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const result = companyPortal.rejectBooking(companyId, bookingId, body, sessionUser);
+    if (!result.success) return sendJson(res, result.error === 'BOOKING_NOT_FOUND' ? 404 : 400, result);
     return sendJson(res, 200, result);
   }
 
@@ -1125,8 +1180,10 @@ const server = http.createServer(async (req, res) => {
     }
     const bookingId = decodeURIComponent(pathname.replace('/api/company/bookings/', '').replace('/request-program-change', '').trim());
     const body = await parseJsonBody(req);
-    const result = companyMockData.requestProgramChange(bookingId, body, sessionUser);
-    if (!result.success) return sendJson(res, 400, result);
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const result = companyPortal.requestProgramChange(companyId, bookingId, body, sessionUser);
+    if (!result.success) return sendJson(res, result.error === 'BOOKING_NOT_FOUND' ? 404 : 400, result);
     return sendJson(res, 200, result);
   }
 
@@ -1151,14 +1208,15 @@ const server = http.createServer(async (req, res) => {
       duration: searchParams.get('duration') || 'all'
     };
 
-    const programs = companyMockData.getCompanyPrograms(filters);
-    const summary = companyMockData.getCompanyProgramsSummary();
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const result = companyPortal.listPrograms(companyId, filters);
 
     return sendJson(res, 200, {
       success: true,
-      data: programs,
-      summary,
-      totalCount: programs.length
+      data: result.data,
+      summary: result.summary,
+      totalCount: result.totalCount
     });
   }
 
@@ -1171,7 +1229,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     const programId = decodeURIComponent(pathname.replace('/api/company/programs/', '').trim());
-    const program = companyMockData.getCompanyProgramById(programId);
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const program = companyPortal.getProgram(companyId, programId);
     if (!program) {
       return sendJson(res, 404, { success: false, error: 'Program not found' });
     }
@@ -1191,7 +1251,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     const body = await parseJsonBody(req);
-    const result = companyMockData.createCompanyProgram(body, sessionUser);
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const result = companyPortal.createProgram(companyId, body, sessionUser);
     if (!result.success) return sendJson(res, 400, result);
     return sendJson(res, 201, result);
   }
@@ -1206,8 +1268,10 @@ const server = http.createServer(async (req, res) => {
 
     const programId = decodeURIComponent(pathname.replace('/api/company/programs/', '').trim());
     const body = await parseJsonBody(req);
-    const result = companyMockData.updateCompanyProgram(programId, body, sessionUser);
-    if (!result.success) return sendJson(res, 400, result);
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const result = companyPortal.updateProgram(companyId, programId, body, sessionUser);
+    if (!result.success) return sendJson(res, result.error === 'PROGRAM_NOT_FOUND' ? 404 : 400, result);
     return sendJson(res, 200, result);
   }
 
@@ -1220,9 +1284,78 @@ const server = http.createServer(async (req, res) => {
     }
 
     const programId = decodeURIComponent(pathname.replace('/api/company/programs/', '').trim());
-    const result = companyMockData.archiveOrDeleteCompanyProgram(programId, sessionUser);
-    if (!result.success) return sendJson(res, 400, result);
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const result = companyPortal.deleteProgram(companyId, programId, sessionUser);
+    if (!result.success) return sendJson(res, result.error === 'PROGRAM_NOT_FOUND' ? 404 : 400, result);
     return sendJson(res, 200, result);
+  }
+
+  // A contracted company's own documents: list, upload, read. The owner is
+  // always the company of the session; a company_id in the request is ignored,
+  // so one company can never see or write another's files.
+  if (pathname === '/api/company/documents' && req.method === 'GET') {
+    const sessionUser = getSessionUser(req);
+    if (!sessionUser) return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+    if (sessionUser.role !== 'company' && sessionUser.role !== 'partner_company') {
+      return sendJson(res, 403, { success: false, error: 'Partner company authorization required' });
+    }
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    try {
+      const store = require('./repos/documentStore');
+      const rows = store.list('company', companyId, 200);
+      return sendJson(res, 200, { success: true, company_id: companyId, count: rows.length, data: rows });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'DOCUMENTS_READ_FAILED' });
+    }
+  }
+
+  if (pathname === '/api/company/documents' && req.method === 'POST') {
+    const sessionUser = getSessionUser(req);
+    if (!sessionUser) return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+    if (sessionUser.role !== 'company' && sessionUser.role !== 'partner_company') {
+      return sendJson(res, 403, { success: false, error: 'Partner company authorization required' });
+    }
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    try {
+      const body = await readUploadBody(req);
+      const store = require('./repos/documentStore');
+      const row = store.save({
+        ownerType: 'company',
+        ownerId: companyId,
+        kind: body && body.kind,
+        filename: body && body.filename,
+        data: body && body.data,
+        uploadedByUserId: sessionUser.id,
+        actorRole: sessionUser.role,
+        // A company's document is not approved until the administrator says so.
+        reviewStatus: 'pending'
+      });
+      return sendJson(res, 201, { success: true, data: row });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { success: false, error: err.code || 'DOCUMENT_UPLOAD_FAILED', message: err.message });
+    }
+  }
+
+  const companyDocFile = pathname.match(/^\/api\/company\/documents\/([^/]+)\/file$/);
+  if (companyDocFile && req.method === 'GET') {
+    const sessionUser = getSessionUser(req);
+    if (!sessionUser) return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+    if (sessionUser.role !== 'company' && sessionUser.role !== 'partner_company') {
+      return sendJson(res, 403, { success: false, error: 'Partner company authorization required' });
+    }
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    try {
+      const store = require('./repos/documentStore');
+      const file = store.readForOwner(decodeURIComponent(companyDocFile[1]), 'company', companyId);
+      if (!file) return sendJson(res, 404, { success: false, error: 'DOCUMENT_NOT_FOUND' });
+      return sendDocumentBytes(res, file);
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'DOCUMENT_READ_FAILED' });
+    }
   }
 
   // 7p. POST /api/company/upload (Image Upload with Persistence)
@@ -1300,18 +1433,16 @@ const server = http.createServer(async (req, res) => {
     const bookingRef = searchParams.get('bookingRef') || '';
     const search = searchParams.get('search') || '';
 
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
     const filters = { period, dateFrom, dateTo, type, status, bookingRef, search };
-    let notifications = db.getCompanyNotificationsFromDb(sessionUser.company_id || 'comp_aldorra_01', filters);
-    if (!notifications || notifications.length === 0) {
-      notifications = companyMockData.getCompanyNotifications(filters);
-    }
-    const summary = db.getCompanyNotificationsSummaryFromDb(sessionUser.company_id || 'comp_aldorra_01');
+    const result = companyPortal.listNotifications(companyId, filters);
 
     return sendJson(res, 200, {
       success: true,
-      totalCount: summary.total,
-      filteredCount: notifications.length,
-      data: notifications
+      totalCount: result.summary.total,
+      filteredCount: result.data.length,
+      data: result.data
     });
   }
 
@@ -1323,10 +1454,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 403, { success: false, error: 'Partner company authorization required' });
     }
 
-    let summary = db.getCompanyNotificationsSummaryFromDb(sessionUser.company_id || 'comp_aldorra_01');
-    if (!summary || summary.total === 0) {
-      summary = companyMockData.getCompanyNotificationsSummary();
-    }
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const summary = companyPortal.listNotifications(companyId, {}).summary;
 
     return sendJson(res, 200, {
       success: true,
@@ -1346,8 +1476,9 @@ const server = http.createServer(async (req, res) => {
     const body = await parseJsonBody(req).catch(() => ({}));
     const isUnread = Boolean(body.unread);
 
-    db.markCompanyNotificationReadInDb(notifId, isUnread);
-    const updated = companyMockData.markCompanyNotificationRead(notifId, isUnread);
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    const updated = companyPortal.markNotificationRead(companyId, notifId, isUnread);
 
     return sendJson(res, 200, {
       success: true,
@@ -1363,8 +1494,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 403, { success: false, error: 'Partner company authorization required' });
     }
 
-    db.markAllCompanyNotificationsReadInDb(sessionUser.company_id || 'comp_aldorra_01');
-    companyMockData.markAllCompanyNotificationsRead();
+    const companyId = companyPortal.companyIdForUser(sessionUser);
+    if (!companyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
+    companyPortal.markAllNotificationsRead(companyId);
 
     return sendJson(res, 200, {
       success: true,
@@ -1683,7 +1815,9 @@ const server = http.createServer(async (req, res) => {
       const programId = searchParams.get('programId');
       const travelersCount = searchParams.get('travelers') || searchParams.get('travelersCount') || 1;
       const paymentOption = searchParams.get('paymentOption') || searchParams.get('option') || 'full';
-      const preview = mockPaymentService.previewPayment({ programId, travelersCount, paymentOption });
+      const method = searchParams.get('method') || 'card';
+      const installmentsCount = searchParams.get('installments') || searchParams.get('installmentsCount') || null;
+      const preview = mockPaymentService.previewPayment({ programId, travelersCount, paymentOption, method, installmentsCount });
       return sendJson(res, 200, { success: true, data: preview });
     } catch (err) {
       return sendJson(res, 400, { success: false, error: err.message });
@@ -1843,6 +1977,191 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, payment });
   }
 
+  // ==================== CLIENT PORTAL REST APIS ====================
+
+  function clientContext(req, res) {
+    const user = getSessionUser(req);
+    if (!user) {
+      sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+      return null;
+    }
+    if (user.role !== 'customer') {
+      sendJson(res, 403, { success: false, error: 'FORBIDDEN_ROLE' });
+      return null;
+    }
+    return user;
+  }
+
+  function clientFailure(res, err) {
+    const status = err && err.status ? err.status : 500;
+    return sendJson(res, status, { success: false, error: err.message, code: err.code || 'ERROR' });
+  }
+
+  if (pathname === '/api/client/summary' && req.method === 'GET') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: clientPortal.summary(user) }); }
+    catch (err) { return clientFailure(res, err); }
+  }
+
+  if (pathname === '/api/client/requests' && req.method === 'GET') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    try {
+      const data = clientPortal.listRequests(user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return clientFailure(res, err); }
+  }
+
+  if (pathname === '/api/client/bookings' && req.method === 'GET') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    try {
+      const data = clientPortal.listBookings(user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return clientFailure(res, err); }
+  }
+
+  // 6c. The customer's contract for one of their bookings, and signing it in the app.
+  const clientBookingContractMatch = pathname.match(/^\/api\/client\/bookings\/([^/]+)\/contract$/);
+  if (clientBookingContractMatch && req.method === 'GET') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    try {
+      const contract = clientPortal.getContractForBooking(user, decodeURIComponent(clientBookingContractMatch[1]));
+      return sendJson(res, 200, { success: true, data: contract });
+    } catch (err) { return clientFailure(res, err); }
+  }
+
+  const clientContractSignMatch = pathname.match(/^\/api\/client\/contracts\/([^/]+)\/sign$/);
+  if (clientContractSignMatch && req.method === 'POST') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      const contract = clientPortal.signContractAsClient(user, decodeURIComponent(clientContractSignMatch[1]), body || {});
+      return sendJson(res, 200, { success: true, data: contract });
+    } catch (err) { return clientFailure(res, err); }
+  }
+
+  // notifications for the customer portal, written by real events only
+  if (pathname === '/api/client/notifications' && req.method === 'GET') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const unreadOnly = url.searchParams.get('unread') === '1';
+      const rows = opsRepo.listUserNotifications(user.id, { unreadOnly, limit: 100 }).filter((n) => n.portal === 'customer');
+      return sendJson(res, 200, { success: true, count: rows.length, summary: opsRepo.userNotificationSummary(user.id), data: rows });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  const customerNotifReadMatch = pathname.match(/^\/api\/client\/notifications\/([^/]+)\/read$/);
+  if (customerNotifReadMatch && req.method === 'POST') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    const row = opsRepo.markNotificationRead(decodeURIComponent(customerNotifReadMatch[1]), true);
+    if (!row || row.recipient_user_id !== user.id) return sendJson(res, 404, { success: false, error: 'NOTIFICATION_NOT_FOUND' });
+    return sendJson(res, 200, { success: true, data: row });
+  }
+
+  if (pathname === '/api/client/notifications/read-all' && req.method === 'POST') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    return sendJson(res, 200, { success: true, ...opsRepo.markAllUserNotificationsRead(user.id) });
+  }
+
+  if (pathname === '/api/client/bookings/preview' && req.method === 'POST') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 200, { success: true, data: clientPortal.previewPlan(body) });
+    } catch (err) { return clientFailure(res, err); }
+  }
+
+  if (pathname === '/api/client/bookings' && req.method === 'POST') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: clientPortal.createBooking(user, body) });
+    } catch (err) { return clientFailure(res, err); }
+  }
+
+  if (pathname === '/api/client/payments' && req.method === 'GET') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    try {
+      const data = clientPortal.listPayments(user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return clientFailure(res, err); }
+  }
+
+  if (pathname === '/api/client/cancellations' && req.method === 'GET') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    try {
+      const data = clientPortal.listCancellations(user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return clientFailure(res, err); }
+  }
+
+  if (pathname === '/api/client/gateway-fees' && req.method === 'GET') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    const amount = Math.max(0, Math.round(Number(searchParams.get('amountPiastres') || 0)));
+    return sendJson(res, 200, { success: true, data: clientPortal.listFees(amount) });
+  }
+
+  if (pathname.startsWith('/api/client/bookings/') && req.method === 'GET') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    const bookingId = pathname.replace('/api/client/bookings/', '').trim();
+    try { return sendJson(res, 200, { success: true, data: clientPortal.getBooking(user, bookingId) }); }
+    catch (err) { return clientFailure(res, err); }
+  }
+
+  if (pathname.startsWith('/api/client/bookings/') && pathname.endsWith('/pay') && req.method === 'POST') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    const bookingId = pathname.replace('/api/client/bookings/', '').replace('/pay', '').trim();
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: clientPortal.paySchedule(user, bookingId, body) });
+    } catch (err) { return clientFailure(res, err); }
+  }
+
+  if (pathname.startsWith('/api/client/bookings/') && pathname.endsWith('/cancel') && req.method === 'POST') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    const bookingId = pathname.replace('/api/client/bookings/', '').replace('/cancel', '').trim();
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 200, { success: true, data: clientPortal.requestCancellation(user, bookingId, body.reason) });
+    } catch (err) { return clientFailure(res, err); }
+  }
+
+  if (pathname.startsWith('/api/client/payments/') && pathname.endsWith('/confirm') && req.method === 'POST') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    const paymentReference = pathname.replace('/api/client/payments/', '').replace('/confirm', '').trim();
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 200, { success: true, data: clientPortal.confirmPayment(user, paymentReference, body.outcome || 'success') });
+    } catch (err) { return clientFailure(res, err); }
+  }
+
+  if (pathname.startsWith('/api/client/payments/') && req.method === 'GET') {
+    const user = clientContext(req, res);
+    if (!user) return;
+    const paymentReference = pathname.replace('/api/client/payments/', '').trim();
+    try { return sendJson(res, 200, { success: true, data: clientPortal.getPayment(user, paymentReference) }); }
+    catch (err) { return clientFailure(res, err); }
+  }
+
   // ==================== SALES & CALL CENTER CRM APIS ====================
   function requireSalesContext(req, res) {
     const user = getSessionUser(req);
@@ -1860,6 +2179,117 @@ const server = http.createServer(async (req, res) => {
       return null;
     }
     return { user, employee };
+  }
+
+  // --- the sales portal: everything scoped to the logged-in employee
+  function salesFailure(res, err) {
+    const status = err && err.status ? err.status : 500;
+    return sendJson(res, status, { success: false, error: err.message, code: err.code || 'ERROR' });
+  }
+
+  if (pathname === '/api/sales/portal/requests' && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      const data = salesPortal.listRequests(ctx.user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return salesFailure(res, err); }
+  }
+
+  if (pathname.startsWith('/api/sales/portal/requests/') && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    const id = pathname.replace('/api/sales/portal/requests/', '').trim();
+    try { return sendJson(res, 200, { success: true, data: salesPortal.getRequest(ctx.user, id) }); }
+    catch (err) { return salesFailure(res, err); }
+  }
+
+  if (pathname === '/api/sales/portal/opportunities' && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      const data = salesPortal.listOpportunities(ctx.user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return salesFailure(res, err); }
+  }
+
+  if (pathname === '/api/sales/portal/leads' && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      const data = salesPortal.listLeads(ctx.user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return salesFailure(res, err); }
+  }
+
+  if (pathname === '/api/sales/portal/customers' && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      const data = salesPortal.listCustomers(ctx.user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return salesFailure(res, err); }
+  }
+
+  if (pathname === '/api/sales/portal/followups' && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      const data = salesPortal.listFollowups(ctx.user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return salesFailure(res, err); }
+  }
+
+  if (pathname === '/api/sales/portal/bookings' && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      const data = salesPortal.listBookings(ctx.user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return salesFailure(res, err); }
+  }
+
+  if (pathname.startsWith('/api/sales/portal/bookings/') && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    const id = pathname.replace('/api/sales/portal/bookings/', '').trim();
+    try { return sendJson(res, 200, { success: true, data: salesPortal.getBooking(ctx.user, id) }); }
+    catch (err) { return salesFailure(res, err); }
+  }
+
+  if (pathname === '/api/sales/portal/accruals' && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      const data = salesPortal.listAccruals(ctx.user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return salesFailure(res, err); }
+  }
+
+  if (pathname === '/api/sales/portal/commission-term' && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try { return sendJson(res, 200, { success: true, data: salesPortal.currentTerm(ctx.user) }); }
+    catch (err) { return salesFailure(res, err); }
+  }
+
+  if (pathname === '/api/sales/portal/route' && req.method === 'POST') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: salesPortal.routeBooking(ctx.user, body) });
+    } catch (err) { return salesFailure(res, err); }
+  }
+
+  if (pathname.startsWith('/api/sales/portal/accruals/') && pathname.endsWith('/condition') && req.method === 'POST') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    const bookingId = pathname.replace('/api/sales/portal/accruals/', '').replace('/condition', '').trim();
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 200, { success: true, data: salesPortal.markAccrualCondition(ctx.user, bookingId, body.condition) });
+    } catch (err) { return salesFailure(res, err); }
   }
 
   if (pathname === '/api/sales/dashboard' && req.method === 'GET') {
@@ -1887,7 +2317,12 @@ const server = http.createServer(async (req, res) => {
       const session = db.salesRepo.startWorkSession(ctx.employee.id, body.shiftType);
       return sendJson(res, 200, { success: true, workSession: session });
     } catch (err) {
-      return sendJson(res, 400, { success: false, error: err.message });
+      return sendJson(res, err.status || 400, {
+        success: false,
+        error: err.code || err.message,
+        message: err.message,
+        expected_kind: err.expected || null
+      });
     }
   }
 
@@ -1933,12 +2368,20 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/sales/work-session/break/start' && req.method === 'POST') {
     const ctx = requireSalesContext(req, res);
     if (!ctx) return;
+    // The owner's shift model has no break: six continuous hours from the start.
+    return sendJson(res, 409, { success: false, error: 'SHIFT_HAS_NO_BREAK' });
+    // eslint-disable-next-line no-unreachable
     const result = db.salesRepo.startBreak(ctx.employee.id);
     if (!result.ok) return sendJson(res, 400, { success: false, error: result.error });
     return sendJson(res, 200, { success: true, workSession: result.session });
   }
 
   if (pathname === '/api/sales/work-session/break/end' && req.method === 'POST') {
+    {
+      const ctx = requireSalesContext(req, res);
+      if (!ctx) return;
+      return sendJson(res, 409, { success: false, error: 'SHIFT_HAS_NO_BREAK' });
+    }
     const ctx = requireSalesContext(req, res);
     if (!ctx) return;
     const result = db.salesRepo.endBreak(ctx.employee.id);
@@ -2358,6 +2801,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/sales/profile/permission-requests' && req.method === 'POST') {
     const ctx = requireSalesContext(req, res);
     if (!ctx) return;
+    try { uiVisibilityRepo.requireCapability(ctx.user, 'sales.permission_requests.create'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);
       const request = db.salesRepo.submitPermissionRequest(ctx.employee.id, body || {});
@@ -2444,6 +2889,87 @@ const server = http.createServer(async (req, res) => {
     return user;
   }
 
+
+  // notifications for the accounts portal, written by real events only
+  if (pathname === '/api/accounts/notifications' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const unreadOnly = url.searchParams.get('unread') === '1';
+      const rows = opsRepo.listUserNotifications(user.id, { unreadOnly, limit: 100 }).filter((n) => n.portal === 'accounts');
+      return sendJson(res, 200, { success: true, count: rows.length, summary: opsRepo.userNotificationSummary(user.id), task_counts: accountsPortal.taskCounters(user), data: rows });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  const accountsNotifReadMatch = pathname.match(/^\/api\/accounts\/notifications\/([^/]+)\/read$/);
+  if (accountsNotifReadMatch && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    const row = opsRepo.markNotificationRead(decodeURIComponent(accountsNotifReadMatch[1]), true);
+    if (!row || row.recipient_user_id !== user.id) return sendJson(res, 404, { success: false, error: 'NOTIFICATION_NOT_FOUND' });
+    return sendJson(res, 200, { success: true, data: row });
+  }
+
+  if (pathname === '/api/accounts/notifications/read-all' && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    return sendJson(res, 200, { success: true, ...opsRepo.markAllUserNotificationsRead(user.id) });
+  }
+
+  // --- the accounts task list: rows, one task, create, edit, status --------
+  if (pathname === '/api/accounts/tasks' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, count: accountsPortal.listTasksForDesk(user).length, data: accountsPortal.listTasksForDesk(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/tasks' && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: accountsPortal.createTaskForDesk(user, body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/tasks/assignees' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.taskAssignees(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accTaskStatusMatch = pathname.match(/^\/api\/accounts\/tasks\/([^/]+)\/status$/);
+  if (accTaskStatusMatch && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 200, { success: true, data: accountsPortal.setTaskStatusForDesk(user, decodeURIComponent(accTaskStatusMatch[1]), (body || {}).status, (body || {}).note) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accTaskMatch = pathname.match(/^\/api\/accounts\/tasks\/([^/]+)$/);
+  if (accTaskMatch && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.getTaskForDesk(user, decodeURIComponent(accTaskMatch[1])) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (accTaskMatch && req.method === 'PATCH') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 200, { success: true, data: accountsPortal.updateTaskForDesk(user, decodeURIComponent(accTaskMatch[1]), body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
   if (pathname === '/api/accounts/overview' && req.method === 'GET') {
     const user = requireAccountsContext(req, res);
     if (!user) return;
@@ -2466,8 +2992,16 @@ const server = http.createServer(async (req, res) => {
     if (!user) return;
     try {
       const body = await parseJsonBody(req);
-      const payment = db.verifyPaymentRecord(decodeURIComponent(accPayVerifyMatch[1]), user, body || {});
-      return sendJson(res, 200, { success: true, payment });
+      const reference = decodeURIComponent(accPayVerifyMatch[1]);
+      // Verifying a payment is one action with one effect: it marks the payment,
+      // allocates it against its schedule line and posts the ledger entries.
+      // The old route only flipped a flag, which left the ledger empty.
+      if (body && body.verificationStatus && body.verificationStatus !== 'verified') {
+        const flagged = db.verifyPaymentRecord(reference, user, body);
+        return sendJson(res, 200, { success: true, payment: flagged });
+      }
+      const data = accountsPortal.verifyPayment(user, reference, { note: (body && body.notes) || null });
+      return sendJson(res, 200, { success: true, payment: data.payment, allocation: data.allocation, ledger_group_id: data.ledger_group_id });
     } catch (err) {
       return sendJson(res, err.message === 'PAYMENT_NOT_FOUND' ? 404 : 400, { success: false, error: err.message });
     }
@@ -2476,6 +3010,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/accounts/profile' && req.method === 'GET') {
     const user = requireAccountsContext(req, res);
     if (!user) return;
+    try { uiVisibilityRepo.requireCapability(user, 'accounts.profile.read'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     const token = extractSessionToken(req);
     return sendJson(res, 200, { success: true, ...db.getAccountsProfileData(user, token) });
   }
@@ -2483,6 +3019,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/accounts/profile/contact' && req.method === 'PATCH') {
     const user = requireAccountsContext(req, res);
     if (!user) return;
+    try { uiVisibilityRepo.requireCapability(user, 'accounts.profile.write'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);
       const data = db.updateAccountsContact(user.id, body || {});
@@ -2492,11 +3030,547 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (pathname === '/api/accounts/profile/security/alerts' && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { uiVisibilityRepo.requireCapability(user, 'accounts.profile.write'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    try {
+      const body = await parseJsonBody(req);
+      if (!body || typeof body.enabled !== 'boolean') {
+        return sendJson(res, 400, { success: false, error: 'ALERT_FLAG_REQUIRED' });
+      }
+      const data = db.saveSecurityAlertPref(user.id, body.enabled);
+      return sendJson(res, 200, { success: true, ...data });
+    } catch (err) {
+      const status = err.message === 'STAFF_PROFILE_MISSING' ? 409 : 400;
+      return sendJson(res, status, { success: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/accounts/profile/sessions/terminate-others' && req.method === 'POST') {
     const user = requireAccountsContext(req, res);
     if (!user) return;
+    try { uiVisibilityRepo.requireCapability(user, 'accounts.profile.sessions'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     const token = extractSessionToken(req);
     return sendJson(res, 200, { success: true, ...db.terminateOtherUserSessions(user.id, token) });
+  }
+
+  // ==================== ACCOUNTS PORTAL: THE SIX MONEY AREAS ====================
+  function accountsFailure(res, err) {
+    const status = err && err.status ? err.status : 500;
+    return sendJson(res, status, {
+      success: false, error: err.message, code: err.code || 'ERROR', details: err.details || undefined
+    });
+  }
+
+  if (pathname === '/api/accounts/portal/summary' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.summary(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/collections' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.collections(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accCollectionDetail = pathname.match(/^\/api\/accounts\/portal\/collections\/([^/]+)(?:\/(approve|reject|reupload|notes))?$/);
+  if (accCollectionDetail) {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    const id = decodeURIComponent(accCollectionDetail[1]);
+    const action = accCollectionDetail[2] || null;
+    try {
+      if (req.method === 'GET' && !action) {
+        return sendJson(res, 200, { success: true, data: accountsPortal.collectionDetail(user, id) });
+      }
+      if (req.method === 'POST' && action) {
+        const body = await parseJsonBody(req);
+        let data;
+        if (action === 'approve') data = accountsPortal.approveCollection(user, id, body || {});
+        else if (action === 'reject') data = accountsPortal.rejectCollection(user, id, body || {});
+        else if (action === 'reupload') data = accountsPortal.requestCollectionReupload(user, id, body || {});
+        else data = accountsPortal.addPaymentComment(user, id, body || {});
+        return sendJson(res, action === 'notes' ? 201 : 200, { success: true, data });
+      }
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/bookings' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.bookingsRegister(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accBookingDetail = pathname.match(/^\/api\/accounts\/portal\/bookings\/([^/]+)(?:\/(notes|activity))?$/);
+  if (accBookingDetail && req.method === 'GET' && accBookingDetail[2] === 'activity') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      return sendJson(res, 200, { success: true, data: accountsPortal.bookingActivityLog(user, decodeURIComponent(accBookingDetail[1])) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (accBookingDetail && req.method === 'GET' && !accBookingDetail[2]) {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      return sendJson(res, 200, { success: true, data: accountsPortal.bookingDetail(user, decodeURIComponent(accBookingDetail[1])) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (accBookingDetail && req.method === 'POST' && accBookingDetail[2] === 'notes') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: accountsPortal.addBookingNote(user, decodeURIComponent(accBookingDetail[1]), body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accPaymentAction = pathname.match(/^\/api\/accounts\/portal\/payments\/([^/]+)\/(approve|comments)$/);
+  if (accPaymentAction && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      const id = decodeURIComponent(accPaymentAction[1]);
+      const data = accPaymentAction[2] === 'approve'
+        ? accountsPortal.approveBookingPayment(user, id, body || {})
+        : accountsPortal.addPaymentComment(user, id, body || {});
+      return sendJson(res, accPaymentAction[2] === 'comments' ? 201 : 200, { success: true, data });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/trip-changes' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.tripChangeCompanies(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accTripChangeCompany = pathname.match(/^\/api\/accounts\/portal\/trip-changes\/([^/]+)$/);
+  if (accTripChangeCompany && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      return sendJson(res, 200, { success: true, data: accountsPortal.tripChangeCompany(user, decodeURIComponent(accTripChangeCompany[1])) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/presence' && (req.method === 'GET' || req.method === 'POST')) {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      if (req.method === 'GET') return sendJson(res, 200, { success: true, data: accountsPortal.presenceState(user) });
+      const body = await parseJsonBody(req);
+      return sendJson(res, 200, { success: true, data: accountsPortal.setPresenceState(user, body && body.state) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/reports/catalogue' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: reportsRepo.catalogue() }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/reports/runs' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      return sendJson(res, 200, { success: true, data: reportsRepo.listReportRuns({
+        kind: searchParams.get('kind') || 'all',
+        from: searchParams.get('from') || '',
+        to: searchParams.get('to') || ''
+      }) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/reports/generate' && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: reportsRepo.generateReport(user, body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accReportDownload = pathname.match(/^\/api\/accounts\/portal\/reports\/runs\/([^/]+)\/download$/);
+  if (accReportDownload && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const file = reportsRepo.reportFile(decodeURIComponent(accReportDownload[1]));
+      if (!file) return sendJson(res, 404, { success: false, error: 'REPORT_FILE_MISSING' });
+      const bytes = require('fs').readFileSync(file.path);
+      res.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Length': bytes.length,
+        'Content-Disposition': 'attachment; filename="' + file.filename.replace(/[^a-zA-Z0-9._-]/g, '_') + '"',
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      return res.end(bytes);
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/reports/templates' && (req.method === 'GET' || req.method === 'POST')) {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      if (req.method === 'GET') return sendJson(res, 200, { success: true, data: reportsRepo.listTemplates() });
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: reportsRepo.createTemplate(user, body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accReportTemplateStatus = pathname.match(/^\/api\/accounts\/portal\/reports\/templates\/([^/]+)\/status$/);
+  if (accReportTemplateStatus && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 200, { success: true, data: reportsRepo.setTemplateStatus(user, decodeURIComponent(accReportTemplateStatus[1]), (body || {}).status) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/backups' && (req.method === 'GET' || req.method === 'POST')) {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      if (req.method === 'GET') {
+        return sendJson(res, 200, { success: true, data: reportsRepo.listBackups({
+          kind: searchParams.get('kind') || 'all',
+          from: searchParams.get('from') || '',
+          to: searchParams.get('to') || ''
+        }) });
+      }
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: reportsRepo.runBackup(user, body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accBackupRestore = pathname.match(/^\/api\/accounts\/portal\/backups\/([^/]+)\/restore$/);
+  if (accBackupRestore && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      return sendJson(res, 201, { success: true, data: reportsRepo.runRestore(user, decodeURIComponent(accBackupRestore[1])) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/storage' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: reportsRepo.storagePanel() }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/cancellations' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const filters = {
+        section: searchParams.get('section') || 'all',
+        query: searchParams.get('q') || '',
+        source: searchParams.get('source') || 'all',
+        cancellation_status: searchParams.get('cancellation_status') || 'all',
+        refund_status: searchParams.get('refund_status') || 'all',
+        dateFrom: searchParams.get('from') || '',
+        dateTo: searchParams.get('to') || '',
+        hasPendingPayments: searchParams.get('has_pending') === '1'
+      };
+      return sendJson(res, 200, { success: true, data: accountsPortal.cancellationRegister(user, filters) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  // The employee's own settings: notification and display preferences.
+  if (pathname === '/api/accounts/portal/preferences' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.preferencesState(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accPrefsSave = pathname.match(/^\/api\/accounts\/portal\/preferences\/(notifications|display)$/);
+  if (accPrefsSave && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 200, { success: true, data: accountsPortal.savePreferences(user, accPrefsSave[1], body) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  // What the employee's role allows, and the permission requests they filed.
+  if (pathname === '/api/accounts/portal/permissions' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.permissionCatalogue(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/permission-requests' && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: accountsPortal.requestPermissionChange(user, body) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/profile' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.staffProfile(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/settlements/summary' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.settlementCounts(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/customers' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.customers(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accCustomerDetail = pathname.match(/^\/api\/accounts\/portal\/customers\/([^/]+)$/);
+  if (accCustomerDetail && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      return sendJson(res, 200, { success: true, data: accountsPortal.customerDetail(user, decodeURIComponent(accCustomerDetail[1])) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/dashboard' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.dashboard(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/verification' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const data = accountsPortal.listVerificationQueue(user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accVerifyMatch = pathname.match(/^\/api\/accounts\/portal\/verification\/([^/]+)\/(confirm|reject)$/);
+  if (accVerifyMatch && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    const reference = decodeURIComponent(accVerifyMatch[1]);
+    const action = accVerifyMatch[2];
+    try {
+      const body = await parseJsonBody(req);
+      const data = action === 'confirm'
+        ? accountsPortal.verifyPayment(user, reference, body || {})
+        : accountsPortal.rejectPayment(user, reference, body || {});
+      return sendJson(res, 200, { success: true, data });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/refunds' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const data = accountsPortal.listRefunds(user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/refunds' && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: accountsPortal.prepareRefund(user, body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accRefundDecision = pathname.match(/^\/api\/accounts\/portal\/refunds\/([^/]+)\/decision$/);
+  if (accRefundDecision && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { uiVisibilityRepo.requireCapability(user, 'refunds.decide'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 200, { success: true, data: accountsPortal.decideRefund(user, decodeURIComponent(accRefundDecision[1]), body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accRefundAdjDecision = pathname.match(/^\/api\/accounts\/portal\/refunds\/adjustments\/([^/]+)\/decision$/);
+  if (accRefundAdjDecision && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 200, { success: true, data: accountsPortal.decideRefundAdjustment(user, decodeURIComponent(accRefundAdjDecision[1]), body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accRefundAction = pathname.match(/^\/api\/accounts\/portal\/refunds\/([^/]+)\/(notes|adjustments|disputes|disputes\/resolve|transfer|transfer-failed|retry-transfer|confirm-receipt|reminder)$/);
+  const REFUND_TRANSFER_ACTIONS = ['transfer', 'retry-transfer', 'transfer-failed'];
+  if (accRefundAction && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    const id = decodeURIComponent(accRefundAction[1]);
+    const action = accRefundAction[2];
+    if (REFUND_TRANSFER_ACTIONS.indexOf(action) !== -1) {
+      try { uiVisibilityRepo.requireCapability(user, 'refunds.transfer'); }
+      catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    }
+    try {
+      const body = await parseJsonBody(req);
+      let data;
+      if (action === 'notes') data = accountsPortal.addRefundNote(user, id, body || {});
+      else if (action === 'adjustments') data = accountsPortal.requestRefundAdjustment(user, id, body || {});
+      else if (action === 'disputes') data = accountsPortal.openRefundDispute(user, id, body || {});
+      else if (action === 'disputes/resolve') data = accountsPortal.resolveRefundDispute(user, id, body || {});
+      else if (action === 'transfer') data = accountsPortal.recordRefundTransfer(user, id, body || {});
+      else if (action === 'transfer-failed') data = accountsPortal.markRefundTransferFailed(user, id, body || {});
+      else if (action === 'retry-transfer') data = accountsPortal.retryRefundTransfer(user, id);
+      else if (action === 'confirm-receipt') data = accountsPortal.confirmRefundReceipt(user, id, body || {});
+      else data = accountsPortal.scheduleRefundReminder(user, id, body || {});
+      return sendJson(res, (action === 'notes' || action === 'adjustments' || action === 'disputes') ? 201 : 200, { success: true, data });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accRefundDetail = pathname.match(/^\/api\/accounts\/portal\/refunds\/([^/]+)$/);
+  if (accRefundDetail && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      return sendJson(res, 200, { success: true, data: accountsPortal.getRefundDetail(user, decodeURIComponent(accRefundDetail[1])) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/settlements' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const data = accountsPortal.listSettlements(user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/settlements' && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: accountsPortal.prepareSettlement(user, body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accSettlementMatch = pathname.match(/^\/api\/accounts\/portal\/settlements\/([^/]+)(?:\/(approve|execute|prepare|submit|return|notes))?$/);
+  if (accSettlementMatch && req.method === 'GET' && !accSettlementMatch[2]) {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      return sendJson(res, 200, { success: true, data: accountsPortal.settlementDetail(user, decodeURIComponent(accSettlementMatch[1])) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (accSettlementMatch && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    const id = decodeURIComponent(accSettlementMatch[1]);
+    const action = accSettlementMatch[2] || 'approve';
+    try { uiVisibilityRepo.requireCapability(user, action === 'execute' ? 'settlements.execute' : 'settlements.approve'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    try {
+      const body = await parseJsonBody(req);
+      let data;
+      if (action === 'execute') data = accountsPortal.executeSettlement(user, id, body || {});
+      else if (action === 'prepare') data = accountsPortal.prepareSettlementAgain(user, id);
+      else if (action === 'submit') data = accountsPortal.submitSettlementForApproval(user, id);
+      else if (action === 'return') data = accountsPortal.returnSettlement(user, id, body || {});
+      else if (action === 'notes') data = accountsPortal.addSettlementNote(user, id, body || {});
+      else data = accountsPortal.approveSettlement(user, id);
+      return sendJson(res, action === 'notes' ? 201 : 200, { success: true, data });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/ledger' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const data = accountsPortal.listLedger(user, {
+        bookingId: searchParams.get('bookingId') || null,
+        accountCode: searchParams.get('accountCode') || null,
+        limit: searchParams.get('limit') || null
+      });
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/ledger/balances' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { return sendJson(res, 200, { success: true, data: accountsPortal.ledgerBalances(user) }); }
+    catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/reconciliation' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const data = accountsPortal.listReconciliation(user);
+      return sendJson(res, 200, { success: true, count: data.length, data });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/payroll' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const data = accountsPortal.listPayroll(user, {
+        year: searchParams.get('year') || null,
+        month: searchParams.get('month') || null
+      });
+      return sendJson(res, 200, { success: true, data });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/accounts/portal/payroll/run' && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { uiVisibilityRepo.requireCapability(user, 'payroll.run'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: accountsPortal.runPayroll(user, body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accPayrollApprove = pathname.match(/^\/api\/accounts\/portal\/payroll\/([^/]+)\/approve$/);
+  if (accPayrollApprove && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { uiVisibilityRepo.requireCapability(user, 'payroll.approve'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    try {
+      return sendJson(res, 200, { success: true, data: accountsPortal.approvePayroll(user, decodeURIComponent(accPayrollApprove[1])) });
+    } catch (err) { return accountsFailure(res, err); }
   }
 
   // ==================== ADMIN CONTROL CENTER & GOVERNANCE APIS (PROTECTED) ====================
@@ -2513,6 +3587,705 @@ const server = http.createServer(async (req, res) => {
     return user;
   }
 
+
+  // What this person must leave out of the interface. The pages read this and
+  // render nothing at all for what it names; there is no locked placeholder.
+  if (pathname === '/api/ui/visibility' && req.method === 'GET') {
+    const user = getSessionUser(req);
+    if (!user) {
+      sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED', message: 'Authentication required' });
+      return;
+    }
+    try {
+      return sendJson(res, 200, { success: true, data: uiVisibilityRepo.visibilityFor(user.id) });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/ui-visibility' && req.method === 'GET') {
+    const admin = requireAdminContext(req, res);
+    if (!admin) return;
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const userId = url.searchParams.get('user_id') || '';
+      const board = uiVisibilityRepo.visibilityBoard({ user_id: userId });
+      return sendJson(res, 200, { success: true, data: board });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/ui-visibility/hide' && req.method === 'POST') {
+    const admin = requireAdminContext(req, res);
+    if (!admin) return;
+    try {
+      const body = await parseJsonBody(req);
+      const data = uiVisibilityRepo.hideForUser(admin, body || {});
+      return sendJson(res, data.created ? 201 : 200, { success: true, data });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { success: false, error: err.code || 'ERROR', message: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/ui-visibility/show' && req.method === 'POST') {
+    const admin = requireAdminContext(req, res);
+    if (!admin) return;
+    try {
+      const body = await parseJsonBody(req);
+      const data = uiVisibilityRepo.showForUser(admin, body || {});
+      return sendJson(res, 200, { success: true, data });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { success: false, error: err.code || 'ERROR', message: err.message });
+    }
+  }
+
+  // notifications for the admin portal, written by real events only
+  if (pathname === '/api/admin/notifications' && req.method === 'GET') {
+    const user = requireAdminContext(req, res);
+    if (!user) return;
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const unreadOnly = url.searchParams.get('unread') === '1';
+      const rows = opsRepo.listUserNotifications(user.id, { unreadOnly, limit: 100 }).filter((n) => n.portal === 'admin');
+      return sendJson(res, 200, { success: true, count: rows.length, summary: opsRepo.userNotificationSummary(user.id), data: rows });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  const adminNotifReadMatch = pathname.match(/^\/api\/admin\/notifications\/([^/]+)\/read$/);
+  if (adminNotifReadMatch && req.method === 'POST') {
+    const user = requireAdminContext(req, res);
+    if (!user) return;
+    const row = opsRepo.markNotificationRead(decodeURIComponent(adminNotifReadMatch[1]), true);
+    if (!row || row.recipient_user_id !== user.id) return sendJson(res, 404, { success: false, error: 'NOTIFICATION_NOT_FOUND' });
+    return sendJson(res, 200, { success: true, data: row });
+  }
+
+  if (pathname === '/api/admin/notifications/read-all' && req.method === 'POST') {
+    const user = requireAdminContext(req, res);
+    if (!user) return;
+    return sendJson(res, 200, { success: true, ...opsRepo.markAllUserNotificationsRead(user.id) });
+  }
+
+  // 7m2. The internal request clock: the board, one request's clocks, its settings.
+  if (pathname === '/api/admin/sla/board' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    return sendJson(res, 200, { success: true, data: slaRepo.boardSummary() });
+  }
+
+  if (pathname === '/api/admin/sla/settings' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    return sendJson(res, 200, { success: true, data: slaRepo.getSettings() });
+  }
+
+  if (pathname === '/api/admin/sla/settings' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      if (body && body.first_response_minutes != null) slaRepo.saveSetting('internal_request_sla_minutes', body.first_response_minutes);
+      if (body && body.reassignment_minutes != null) slaRepo.saveSetting('internal_reassignment_sla_minutes', body.reassignment_minutes);
+      return sendJson(res, 200, { success: true, data: slaRepo.getSettings() });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
+  const requestSlaMatch = pathname.match(/^\/api\/admin\/requests\/([^/]+)\/sla$/);
+  if (requestSlaMatch && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const requestId = decodeURIComponent(requestSlaMatch[1]);
+    const request = db.getRequestById(requestId);
+    if (!request) return sendJson(res, 404, { success: false, error: 'NOT_FOUND' });
+    return sendJson(res, 200, { success: true, data: slaRepo.listForRequest(request.id) });
+  }
+
+  // 7m3. Assignment: the rule, and putting a request on a named employee.
+  if (pathname === '/api/admin/requests/assignment-rule' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const crm = require('./repos/crmRepo');
+    return sendJson(res, 200, { success: true, data: Object.assign({}, crm.assignmentSettings(), { pick: crm.pickAssignee(), candidates: crm.assignmentCandidates() }) });
+  }
+
+  if (pathname === '/api/admin/requests/assignment-rule' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const crm = require('./repos/crmRepo');
+    try {
+      const body = await parseJsonBody(req);
+      if (!body || typeof body !== 'object') return sendJson(res, 400, { success: false, error: 'EMPTY_BODY' });
+      if (body.auto_assign_on_create !== undefined && typeof body.auto_assign_on_create !== 'boolean') {
+        return sendJson(res, 400, { success: false, error: 'auto_assign_on_create must be true or false' });
+      }
+      if (body.daily_capacity !== undefined && (typeof body.daily_capacity !== 'number' || !Number.isFinite(body.daily_capacity))) {
+        return sendJson(res, 400, { success: false, error: 'daily_capacity must be a number' });
+      }
+      if (body.auto_assign_on_create !== undefined) crm.saveAssignmentSetting('auto_assign_on_create', body.auto_assign_on_create);
+      if (body.daily_capacity !== undefined) crm.saveAssignmentSetting('assignment_daily_capacity', body.daily_capacity);
+      return sendJson(res, 200, { success: true, data: Object.assign({}, crm.assignmentSettings(), { pick: crm.pickAssignee(), candidates: crm.assignmentCandidates() }) });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
+  const autoAssignMatch = pathname.match(/^\/api\/admin\/requests\/([^/]+)\/auto-assign$/);
+  if (autoAssignMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const crm = require('./repos/crmRepo');
+    const requestId = decodeURIComponent(autoAssignMatch[1]);
+    if (!db.getRequestById(requestId)) return sendJson(res, 404, { success: false, error: 'NOT_FOUND' });
+    const assignment = crm.autoAssign(requestId, { assignedByUserId: adminUser.id, reason: 'توزيع آلي من لوحة الطلبات' });
+    if (!assignment) return sendJson(res, 409, { success: false, error: 'NO_EMPLOYEE_AVAILABLE' });
+    return sendJson(res, 200, { success: true, data: assignment });
+  }
+
+  // Who is working today and on which shift, from sales_work_sessions.
+  // The rule that says which shift kind belongs to which time of day. One named
+  // value, set by the administrator; until it is set the rule is not active.
+  if (pathname === '/api/admin/shifts/rules' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const shifts = require('./repos/shiftsRepo');
+      return sendJson(res, 200, { success: true, data: shifts.rules() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'SHIFT_RULES_READ_FAILED' });
+    }
+  }
+
+  if (pathname === '/api/admin/shifts/rules' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const shifts = require('./repos/shiftsRepo');
+      const saved = shifts.setWindow({ morningFrom: body && body.morningFrom, morningTo: body && body.morningTo }, adminUser);
+      return sendJson(res, 200, { success: true, data: shifts.rules(), saved: saved });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { success: false, error: err.code || 'SHIFT_RULES_SAVE_FAILED', message: err.message });
+    }
+  }
+
+  // Exceptions: a second shift in the same day, approved for one employee and
+  // one day. Every grant and revocation is in the audit trail.
+  if (pathname === '/api/admin/shifts/exceptions' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const shifts = require('./repos/shiftsRepo');
+      const day = searchParams.get('date') || '';
+      const rows = shifts.listExceptions(day || undefined);
+      return sendJson(res, 200, { success: true, count: rows.length, data: rows });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'SHIFT_EXCEPTIONS_READ_FAILED' });
+    }
+  }
+
+  if (pathname === '/api/admin/shifts/exceptions' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const shifts = require('./repos/shiftsRepo');
+      const row = shifts.grantException(body || {}, adminUser);
+      return sendJson(res, 201, { success: true, data: row });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { success: false, error: err.code || 'SHIFT_EXCEPTION_FAILED', message: err.message });
+    }
+  }
+
+  const shiftExceptionRevoke = pathname.match(/^\/api\/admin\/shifts\/exceptions\/([^/]+)\/revoke$/);
+  if (shiftExceptionRevoke && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const shifts = require('./repos/shiftsRepo');
+      const row = shifts.revokeException(decodeURIComponent(shiftExceptionRevoke[1]), adminUser);
+      return sendJson(res, 200, { success: true, data: row });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { success: false, error: err.code || 'SHIFT_EXCEPTION_REVOKE_FAILED', message: err.message });
+    }
+  }
+
+  // The administrator records a bonus decision on a shift's overtime hours.
+  // This is not payroll: it records the decision, nothing more.
+  const shiftBonus = pathname.match(/^\/api\/admin\/shifts\/([^/]+)\/bonus$/);
+  if (shiftBonus && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const shifts = require('./repos/shiftsRepo');
+      const row = shifts.recordBonus({
+        sessionId: decodeURIComponent(shiftBonus[1]),
+        amountPiastres: body && body.amountPiastres,
+        note: body && body.note
+      }, adminUser);
+      return sendJson(res, 201, { success: true, data: row });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { success: false, error: err.code || 'SHIFT_BONUS_FAILED', message: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/shifts/today' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const shifts = require('./repos/shiftsRepo');
+      // One day at a time, today unless a date is asked for, so the card can also
+      // answer for yesterday when a shift ran past midnight.
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const day = url.searchParams.get('date') || '';
+      const at = /^\d{4}-\d{2}-\d{2}$/.test(day) ? new Date(day + 'T12:00:00') : null;
+      return sendJson(res, 200, { success: true, data: shifts.today(new Date(), at) });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'SHIFTS_READ_FAILED' });
+    }
+  }
+
+  // Marketing channels and campaigns, read from the tables.
+  if (pathname === '/api/admin/marketing/overview' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const marketing = require('./repos/marketingRepo');
+      return sendJson(res, 200, {
+        success: true,
+        data: { channels: marketing.listChannels(), campaigns: marketing.listCampaigns(100) }
+      });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'MARKETING_READ_FAILED' });
+    }
+  }
+
+  // Company documents the database holds.
+  if (pathname === '/api/admin/companies/documents' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const documents = require('./repos/documentsRepo');
+      const rows = documents.listCompanyDocuments(200);
+      return sendJson(res, 200, { success: true, data: rows, summary: documents.summary(rows) });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'DOCUMENTS_READ_FAILED' });
+    }
+  }
+
+  // The administrator uploads a document: Miqat's own, or a company's file on
+  // that company's behalf. The bytes go into a folder inside the project.
+  if (pathname === '/api/admin/documents' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await readUploadBody(req);
+      const store = require('./repos/documentStore');
+      const scope = String((body && body.scope) || 'company');
+      let ownerType;
+      let ownerId;
+      if (scope === 'miqat') {
+        ownerType = store.MIQAT.owner_type;
+        ownerId = store.MIQAT.owner_id;
+      } else {
+        ownerType = 'company';
+        ownerId = String((body && body.companyId) || '');
+        const companiesRepo = require('./repos/companiesRepo');
+        const company = ownerId ? companiesRepo.getCompany(ownerId) : null;
+        if (!company) return sendJson(res, 404, { success: false, error: 'COMPANY_NOT_FOUND' });
+      }
+      const row = store.save({
+        ownerType: ownerType,
+        ownerId: ownerId,
+        kind: body && body.kind,
+        filename: body && body.filename,
+        data: body && body.data,
+        uploadedByUserId: adminUser.id,
+        actorRole: adminUser.role
+      });
+      return sendJson(res, 201, { success: true, data: row });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { success: false, error: err.code || 'DOCUMENT_UPLOAD_FAILED', message: err.message });
+    }
+  }
+
+  // The administrator approves a document a company uploaded.
+  const adminDocApprove = pathname.match(/^\/api\/admin\/documents\/([^/]+)\/approve$/);
+  if (adminDocApprove && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const store = require('./repos/documentStore');
+      const row = store.approve(decodeURIComponent(adminDocApprove[1]), adminUser);
+      return sendJson(res, 200, { success: true, data: row });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { success: false, error: err.code || 'DOCUMENT_APPROVE_FAILED', message: err.message });
+    }
+  }
+
+  // The bytes of one document for an administrator.
+  const adminDocFile = pathname.match(/^\/api\/admin\/documents\/([^/]+)\/file$/);
+  if (adminDocFile && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const store = require('./repos/documentStore');
+      const file = store.readAny(decodeURIComponent(adminDocFile[1]));
+      if (!file) return sendJson(res, 404, { success: false, error: 'DOCUMENT_NOT_FOUND' });
+      return sendDocumentBytes(res, file);
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'DOCUMENT_READ_FAILED' });
+    }
+  }
+
+  // Overdue instalments: what the payment schedule says is late.
+  if (pathname === '/api/admin/instalments/overdue' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const instalments = require('./repos/instalmentsRepo');
+      const rows = instalments.listOverdue(200);
+      return sendJson(res, 200, { success: true, data: rows, summary: instalments.summary(rows) });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'INSTALMENTS_READ_FAILED' });
+    }
+  }
+
+  const instalmentAlertMatch = pathname.match(/^\/api\/admin\/instalments\/([^/]+)\/alert$/);
+  if (instalmentAlertMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const instalments = require('./repos/instalmentsRepo');
+    const raised = instalments.raiseAlert({
+      id: decodeURIComponent(instalmentAlertMatch[1]),
+      actorUserId: adminUser.id,
+      actorRole: adminUser.role
+    });
+    if (!raised) return sendJson(res, 404, { success: false, error: 'NOT_FOUND' });
+    return sendJson(res, 200, { success: true, data: raised });
+  }
+
+  // Follow-up tasks the sales desk owes, read from crm_followups.
+  if (pathname === '/api/admin/followups' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const followups = require('./repos/followupsRepo');
+      const list = followups.listFollowups({ limit: 200 });
+      return sendJson(res, 200, { success: true, data: list, summary: followups.summary(list) });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'FOLLOWUPS_READ_FAILED' });
+    }
+  }
+
+  const followupCompleteMatch = pathname.match(/^\/api\/admin\/followups\/([^/]+)\/complete$/);
+  if (followupCompleteMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const followups = require('./repos/followupsRepo');
+    const body = await parseJsonBody(req);
+    const done = followups.completeFollowup({
+      id: decodeURIComponent(followupCompleteMatch[1]),
+      actorUserId: adminUser.id,
+      note: body && typeof body.note === 'string' ? body.note.slice(0, 500) : null
+    });
+    if (!done) return sendJson(res, 404, { success: false, error: 'NOT_FOUND' });
+    return sendJson(res, 200, { success: true, data: done });
+  }
+
+  // The reconciliation list itself, read from reconciliation_cases.
+  if (pathname === '/api/admin/profits/reconciliation' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const money = require('./repos/moneyRepo');
+      return sendJson(res, 200, { success: true, data: money.listReconciliationCases() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'RECONCILIATION_READ_FAILED' });
+    }
+  }
+
+  // Writing off a reconciliation difference is the Super Admin's decision too, and
+  // with no ceiling the audit row is the whole safeguard: who, how much, when.
+  const writeOffMatch = pathname.match(/^\/api\/admin\/profits\/reconciliation\/([^/]+)\/write-off$/);
+  if (writeOffMatch && req.method === 'POST') {
+    const approver = requireAdminContext(req, res);
+    if (!approver) return;
+    try { uiVisibilityRepo.requireCapability(approver, 'reconciliation.writeoff'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+
+    const money = require('./repos/moneyRepo');
+    const caseId = decodeURIComponent(writeOffMatch[1]);
+    try {
+      const body = await parseJsonBody(req);
+      const note = body && typeof body.note === 'string' ? body.note.slice(0, 500) : null;
+      const written = money.writeOffReconciliation({ caseId, actorUserId: approver.id, actorRole: approver.role, note });
+      if (!written) return sendJson(res, 404, { success: false, error: 'NOT_FOUND' });
+      return sendJson(res, 200, { success: true, data: written });
+    } catch (err) {
+      return sendJson(res, 409, { success: false, error: err.message });
+    }
+  }
+
+  // Approving a company contract is the Super Admin's decision. In this system the
+  // top administrator is the active user with role 'admin': it is the only role
+  // requireAdminContext admits, and the super_admin row in the roles table has no
+  // holder and no route behind it.
+  const approveAgreementMatch = pathname.match(/^\/api\/admin\/companies\/agreements\/([^/]+)\/approve$/);
+  if (approveAgreementMatch && req.method === 'POST') {
+    const approver = requireAdminContext(req, res);
+    if (!approver) return;
+    const companies = require('./repos/companiesRepo');
+    const agreementId = decodeURIComponent(approveAgreementMatch[1]);
+    const agreement = companies.getAgreement(agreementId);
+    if (!agreement) return sendJson(res, 404, { success: false, error: 'NOT_FOUND' });
+    try {
+      const approved = companies.approveAgreement(agreementId, {
+        actorUserId: approver.id,
+        note: 'اعتماد عقد الشركة من مدير النظام الأعلى'
+      });
+      return sendJson(res, 200, { success: true, data: approved });
+    } catch (err) {
+      return sendJson(res, 409, { success: false, error: err.message });
+    }
+  }
+
+  const activityMatch = pathname.match(/^\/api\/admin\/requests\/([^/]+)\/activity$/);
+  if (activityMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const crm = require('./repos/crmRepo');
+    const requestId = decodeURIComponent(activityMatch[1]);
+    // crmRepo's row, not the shaped one: the shaped request renames its status.
+    const request = crm.getRequest(requestId);
+    if (!request) return sendJson(res, 404, { success: false, error: 'NOT_FOUND' });
+    try {
+      const body = await parseJsonBody(req);
+      const kind = body && body.kind === 'message' ? 'message' : 'call';
+      const note = body && typeof body.note === 'string' ? body.note.slice(0, 500) : null;
+      // The activity belongs to whoever holds the request; an unassigned request
+      // is logged against the admin who recorded the contact.
+      const assignee = crm.getAssignee(request.id);
+      const activity = crm.logActivity({
+        requestId: request.id,
+        employeeUserId: (assignee && assignee.employee_user_id) || adminUser.id,
+        kind, direction: 'outbound', notes: note
+      });
+      // A logged contact is the qualifying action: the request moves to contacted
+      // and its first-response clock is met, both written to the database.
+      if (request.status === 'new' || request.status === 'assigned') {
+        crm.updateRequest(request.id, { status: 'contacted' }, { actorUserId: adminUser.id, note: note || 'إجراء تأهيلي من ملف الطلب' });
+      }
+      crm.completeSla(request.id, 'first_response_2h');
+      return sendJson(res, 200, { success: true, data: activity });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
+  const manualAssignMatch = pathname.match(/^\/api\/admin\/requests\/([^/]+)\/assign$/);
+  if (manualAssignMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const crm = require('./repos/crmRepo');
+    const requestId = decodeURIComponent(manualAssignMatch[1]);
+    if (!db.getRequestById(requestId)) return sendJson(res, 404, { success: false, error: 'NOT_FOUND' });
+    try {
+      const body = await parseJsonBody(req);
+      const employeeUserId = body && (body.employeeUserId || body.employee_user_id);
+      if (!employeeUserId) return sendJson(res, 400, { success: false, error: 'EMPLOYEE_REQUIRED' });
+      const assignment = crm.assignRequest({ requestId, employeeUserId, assignedByUserId: adminUser.id, reason: (body && body.reason) || 'إسناد يدوي من لوحة الطلبات' });
+      return sendJson(res, 200, { success: true, data: assignment });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
+  // 7m4. Who is working the requests right now, read from the tables that know.
+  if (pathname === '/api/admin/workforce' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    return sendJson(res, 200, { success: true, data: workforceRepo.snapshot() });
+  }
+
+  // 7n. A signed contract scan, uploaded by an administrator.
+  if (pathname === '/api/admin/contracts/upload' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const raw = String((body && (body.data || body.file)) || '');
+      if (!raw) return sendJson(res, 400, { success: false, error: 'NO_FILE' });
+      const matches = raw.match(/^data:([A-Za-z0-9.+\/-]+);base64,(.+)$/);
+      if (!matches) return sendJson(res, 400, { success: false, error: 'INVALID_FILE_DATA' });
+      const mime = matches[1].toLowerCase();
+      const allowed = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+      const ext = allowed[mime];
+      if (!ext) return sendJson(res, 400, { success: false, error: 'UNSUPPORTED_FILE_TYPE' });
+      const buffer = Buffer.from(matches[2], 'base64');
+      if (!buffer.length) return sendJson(res, 400, { success: false, error: 'EMPTY_FILE' });
+      if (buffer.length > 10 * 1024 * 1024) return sendJson(res, 400, { success: false, error: 'FILE_TOO_LARGE' });
+      const base = String((body && body.filename) || 'contract-scan').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60);
+      const name = 'contract_' + Date.now() + '_' + base + ext;
+      const dir = path.join(ROOT_DIR, 'assets', 'uploads', 'contracts');
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, name), buffer);
+      return sendJson(res, 201, { success: true, url: './assets/uploads/contracts/' + name, filename: name, size: buffer.length });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // 7o. Contracts: one per booking, signed by an uploaded scan or in the app.
+  if (pathname === '/api/admin/contracts' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const contracts = db.contractsRepo.listContracts({
+        status: url.searchParams.get('status') || undefined,
+        companyId: url.searchParams.get('companyId') || undefined,
+        method: url.searchParams.get('method') || undefined,
+        q: url.searchParams.get('q') || undefined
+      });
+      return sendJson(res, 200, { success: true, count: contracts.length, contracts });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  const adminBookingContractMatch = pathname.match(/^\/api\/admin\/bookings\/([^/]+)\/contract$/);
+  if (adminBookingContractMatch && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const contract = db.contractsRepo.getContractByBooking(decodeURIComponent(adminBookingContractMatch[1]));
+    if (!contract) return sendJson(res, 404, { success: false, error: 'CONTRACT_NOT_FOUND' });
+    return sendJson(res, 200, { success: true, contract });
+  }
+
+  if (adminBookingContractMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const contract = db.contractsRepo.ensureContract(decodeURIComponent(adminBookingContractMatch[1]), body || {});
+      return sendJson(res, 201, { success: true, contract });
+    } catch (err) {
+      const status = err && err.status ? err.status : 400;
+      return sendJson(res, status, { success: false, error: err.message });
+    }
+  }
+
+  // The closing queue: the bookings the administrator may close, the ones already
+  // closed, and the rest still waiting on money or a signature. Reading it also
+  // delivers any notice that an earlier path could not write.
+  if (pathname === '/api/admin/bookings/closing' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const queue = db.bookingsRepo.closingQueue();
+      for (const item of queue.ready) { try { db.bookingsRepo.notifyReadyToClose(item.id); } catch (_) {} }
+      return sendJson(res, 200, { success: true, data: queue });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // The administrator closes a booking. The repository checks both conditions,
+  // so this route cannot close anything that is not paid in full and signed.
+  const adminBookingCompleteMatch = pathname.match(/^\/api\/admin\/bookings\/([^/]+)\/complete$/);
+  if (adminBookingCompleteMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'bookings.complete'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    try {
+      const body = await parseJsonBody(req).catch(() => ({}));
+      const result = db.bookingsRepo.completeBooking(decodeURIComponent(adminBookingCompleteMatch[1]), adminUser, (body && body.reason) || null);
+      return sendJson(res, 200, { success: true, booking: result.booking, state: result.state });
+    } catch (err) {
+      const status = err && err.status ? err.status : 400;
+      const payload = { success: false, error: (err && err.code) || (err && err.message) };
+      if (err && err.state) {
+        Object.assign(payload, {
+          paid_piastres: err.state.paid_piastres, due_piastres: err.state.due_piastres,
+          remaining_piastres: err.state.remaining_piastres, contract_signed: err.state.contract_signed,
+          contract_number: err.state.contract_number, completed_at: err.state.completed_at
+        });
+      }
+      return sendJson(res, status, payload);
+    }
+  }
+
+  const adminContractMatch = pathname.match(/^\/api\/admin\/contracts\/([^/]+)$/);
+  if (adminContractMatch && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const contract = db.contractsRepo.getContract(decodeURIComponent(adminContractMatch[1]));
+    if (!contract) return sendJson(res, 404, { success: false, error: 'CONTRACT_NOT_FOUND' });
+    return sendJson(res, 200, { success: true, contract });
+  }
+
+  const adminContractSendMatch = pathname.match(/^\/api\/admin\/contracts\/([^/]+)\/send$/);
+  if (adminContractSendMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const contract = db.contractsRepo.markSent(decodeURIComponent(adminContractSendMatch[1]));
+      return sendJson(res, 200, { success: true, contract });
+    } catch (err) {
+      const status = err && err.status ? err.status : 400;
+      return sendJson(res, status, { success: false, error: err.message });
+    }
+  }
+
+  const adminContractSignMatch = pathname.match(/^\/api\/admin\/contracts\/([^/]+)\/sign$/);
+  if (adminContractSignMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const contract = db.contractsRepo.signContract(decodeURIComponent(adminContractSignMatch[1]), body || {});
+      return sendJson(res, 200, { success: true, contract });
+    } catch (err) {
+      const status = err && err.status ? err.status : 400;
+      return sendJson(res, status, { success: false, error: err.message });
+    }
+  }
+
+  const adminContractVersionMatch = pathname.match(/^\/api\/admin\/contracts\/([^/]+)\/versions$/);
+  if (adminContractVersionMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const contract = db.contractsRepo.addVersion(decodeURIComponent(adminContractVersionMatch[1]), body || {});
+      return sendJson(res, 201, { success: true, contract });
+    } catch (err) {
+      const status = err && err.status ? err.status : 400;
+      return sendJson(res, status, { success: false, error: err.message });
+    }
+  }
+
+  const adminContractCancelMatch = pathname.match(/^\/api\/admin\/contracts\/([^/]+)\/cancel$/);
+  if (adminContractCancelMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const contract = db.contractsRepo.cancelContract(decodeURIComponent(adminContractCancelMatch[1]), body && body.note);
+      return sendJson(res, 200, { success: true, contract });
+    } catch (err) {
+      const status = err && err.status ? err.status : 400;
+      return sendJson(res, status, { success: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/admin/users' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
@@ -2522,6 +4295,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/admin/users' && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'users.create'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);
       const user = db.adminCreateUser(body || {}, adminUser);
@@ -2536,6 +4311,8 @@ const server = http.createServer(async (req, res) => {
   if (admUserStatusMatch && req.method === 'PATCH') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'users.status'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);
       const user = db.adminUpdateUserStatus(decodeURIComponent(admUserStatusMatch[1]), body.status, body.reason || '', adminUser);
@@ -2549,6 +4326,8 @@ const server = http.createServer(async (req, res) => {
   if (admUserRoleMatch && req.method === 'PATCH') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'users.role'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);
       const user = db.adminUpdateUserRole(decodeURIComponent(admUserRoleMatch[1]), body.role, body.reason || '', adminUser);
@@ -2562,6 +4341,9 @@ const server = http.createServer(async (req, res) => {
   if (admUserResetPwMatch && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'users.reset_password'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+
     try {
       const body = await parseJsonBody(req);
       db.adminResetUserPassword(decodeURIComponent(admUserResetPwMatch[1]), body.newPassword, adminUser);
@@ -2571,17 +4353,299 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (pathname === '/api/admin/requests/overview' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, Object.assign({ success: true }, db.getAdminRequestsOverview()));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/sales/overview' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, Object.assign({ success: true }, db.getAdminSalesOverview()));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // The employee requests queue the sales workspace shows. The page has a list
+  // and an Approve / Reject pair; there is no create control on it, so there is
+  // no create route here.
+  if (pathname === '/api/admin/employee-requests' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const rows = db.listEmployeeRequests();
+      return sendJson(res, 200, { success: true, count: rows.length, data: rows });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // The permission requests employees file from their own page. The admin side
+  // gets a list and a decision; nothing here writes roles.permissions_json,
+  // because granting the permission is a decision the owner has not made.
+  if (pathname === '/api/admin/permission-requests' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      try { uiVisibilityRepo.requireCapability(adminUser, 'permissions.queue.read'); }
+      catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+      const hiddenRows = uiVisibilityRepo.hiddenScopesFor(adminUser.id, 'permissions.request.read');
+      const data = accountsPortal.permissionRequestsQueue(adminUser, {
+        status: url.searchParams.get('status') || 'all',
+        source: url.searchParams.get('source') || 'all',
+        q: url.searchParams.get('q') || '',
+        page: url.searchParams.get('page') || 1,
+        limit: url.searchParams.get('limit') || 10
+      });
+      if (hiddenRows.length) {
+        data.rows = data.rows.filter((row) => hiddenRows.indexOf(row.raw_id) === -1 && hiddenRows.indexOf(row.id) === -1);
+        data.total = data.rows.length;
+        data.pages = 1;
+        data.hidden_rows = hiddenRows.length;
+      }
+      return sendJson(res, 200, { success: true, count: data.rows.length, data });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/admin/permission-grants' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      return sendJson(res, 200, { success: true, data: accountsPortal.permissionGrantsBoard(adminUser, { user_id: url.searchParams.get('user_id') || '' }) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const grantRevoke = pathname.match(/^\/api\/admin\/permission-grants\/([^/]+)\/revoke$/);
+  if (grantRevoke && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'permissions.revoke'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    let body = {};
+    try { body = await parseJsonBody(req); } catch (err) { return sendJson(res, 400, { success: false, error: 'BAD_JSON' }); }
+    try {
+      const row = accountsPortal.revokePermissionGrant(adminUser, decodeURIComponent(grantRevoke[1]), body || {});
+      db.recordAuditLog({
+        actorUserId: adminUser.id,
+        actorRole: adminUser.role,
+        action: 'PERMISSION_GRANT_REVOKED',
+        details: { grant_id: row.id, user_id: row.user_id, permission_key: row.permission_key }
+      });
+      return sendJson(res, 200, { success: true, data: row });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const permReqDecide = pathname.match(/^\/api\/admin\/permission-requests\/([^/]+)\/decide$/);
+  if (permReqDecide && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const decideId = decodeURIComponent(permReqDecide[1]);
+    try { uiVisibilityRepo.requireCapability(adminUser, 'permissions.decide'); uiVisibilityRepo.requireCapability(adminUser, 'permissions.request.read', decideId); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    let body = {};
+    try { body = await parseJsonBody(req); } catch (err) { return sendJson(res, 400, { success: false, error: 'BAD_JSON' }); }
+    try {
+      const row = accountsPortal.decidePermissionRequest(adminUser, decodeURIComponent(permReqDecide[1]), body || {});
+      db.recordAuditLog({
+        actorUserId: adminUser.id,
+        actorRole: adminUser.role,
+        action: 'PERMISSION_REQUEST_' + String(row.status).toUpperCase(),
+        details: { request_id: row.raw_id, reference: row.id, note: row.decision_note }
+      });
+      return sendJson(res, 200, { success: true, data: row });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const empReqDecide = pathname.match(/^\/api\/admin\/employee-requests\/([^/]+)\/decide$/);
+  if (empReqDecide && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    let body = {};
+    try { body = await parseJsonBody(req); } catch (err) { return sendJson(res, 400, { success: false, error: 'BAD_JSON' }); }
+    const decision = body && body.decision;
+    const note = body && body.note ? String(body.note) : null;
+    if (decision !== 'approved' && decision !== 'rejected') {
+      return sendJson(res, 400, { success: false, error: 'DECISION_INVALID' });
+    }
+    try {
+      const row = db.decideEmployeeRequest(decodeURIComponent(empReqDecide[1]), decision, note, adminUser.id);
+      db.recordAuditLog({
+        actorUserId: adminUser.id,
+        actorRole: adminUser.role,
+        action: 'EMPLOYEE_REQUEST_' + decision.toUpperCase(),
+        details: { request_id: row.id, employee_id: row.employee_id, note }
+      });
+      return sendJson(res, 200, { success: true, data: row });
+    } catch (err) {
+      if (err.code === 'REQUEST_NOT_FOUND') return sendJson(res, 404, { success: false, error: 'REQUEST_NOT_FOUND' });
+      if (err.code === 'DECISION_INVALID') return sendJson(res, 400, { success: false, error: 'DECISION_INVALID' });
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/admin/companies' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
-    const companies = db.db.prepare(`
-      SELECT id, name, phone, email, governorate, company_name, company_name_en, responsible_person,
-             license_number, partnership_level, contract_status, status, application_status,
-             application_submitted_at, application_notes, created_at
-      FROM users WHERE role IN ('company', 'partner_company', 'new_company')
-      ORDER BY created_at DESC
-    `).all();
+    const companies = db.getAdminCompanies();
     return sendJson(res, 200, { success: true, count: companies.length, data: companies });
+  }
+
+  if (pathname === '/api/admin/payments/overview' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, Object.assign({ success: true }, db.getAdminPaymentsOverview()));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/profits/overview' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, Object.assign({ success: true }, db.getAdminProfitsOverview()));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/companies/overview' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, Object.assign({ success: true }, db.getAdminCompaniesOverview()));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // The four live cards the admin pages read instead of a prototype list: the
+  // money notices that actually arrived, the money slice of the audit trail,
+  // the agreement history and the weekly working hours. Read-only, admin only.
+  if (pathname === '/api/admin/payments/notices' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, Object.assign({ success: true }, db.liveFeed.adminMoneyNotices(searchParams.get('limit'))));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/profits/audit' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, Object.assign({ success: true }, db.liveFeed.moneyAuditTrail(searchParams.get('limit'))));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/companies/agreement-history' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, Object.assign({ success: true }, db.liveFeed.agreementHistory(searchParams.get('limit'))));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/profits/approvals' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, Object.assign({ success: true }, db.liveFeed.approvalLog(searchParams.get('limit'))));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/payments/bonuses' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, Object.assign({ success: true }, db.liveFeed.shiftBonuses(searchParams.get('limit'))));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/sales/working-hours' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, Object.assign({ success: true }, db.liveFeed.workingHours()));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/companies' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const b = await parseJsonBody(req);
+      const created = db.createCompanyAccount({
+        nameAr: b.name_ar || b.nameAr,
+        nameEn: b.name_en || b.nameEn || null,
+        licenseNumber: b.license_number || b.licenseNumber || null,
+        commercialRegistry: b.commercial_registry || b.cr_number || b.commercialRegistry || null,
+        responsiblePerson: b.responsible_person || b.responsiblePerson || null,
+        phone: b.phone,
+        email: b.email || null,
+        whatsapp: b.whatsapp || null,
+        governorate: b.governorate || b.city || null,
+        address: b.address || b.hq_address || null,
+        depositPercent: b.deposit_percent != null ? b.deposit_percent : 30,
+        commissionBp: b.rate_bp != null ? b.rate_bp
+          : (b.commission_percent != null ? Math.round(Number(b.commission_percent) * 100)
+          : (b.miqat_share != null ? Math.round(Number(b.miqat_share) * 100) : null)),
+        password: b.password || b.init_pass,
+        accountName: b.account_name || b.accountName || null,
+        adminUser
+      });
+      return sendJson(res, 201, {
+        success: true,
+        company: created.company,
+        agreement: created.agreement,
+        commission_rate_bp: created.rule ? created.rule.rate_bp : null,
+        commission_rate_percent: created.rule ? created.rule.rate_bp / 100 : null,
+        user: buildSafeUserPayload(created.user)
+      });
+    } catch (err) {
+      const notFound = ['COMPANY_NAME_REQUIRED', 'INVALID_PHONE', 'PHONE_EXISTS', 'EMAIL_EXISTS', 'LICENSE_EXISTS',
+                        'INVALID_COMMISSION_RATE', 'INVALID_DEPOSIT_PERCENT'].includes(err.message);
+      return sendJson(res, notFound ? 400 : 400, { success: false, error: err.message });
+    }
+  }
+
+  const admCompCommissionMatch = pathname.match(/^\/api\/admin\/companies\/([^/]+)\/commission$/);
+  if (admCompCommissionMatch && req.method === 'PATCH') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const pct = body.rate_percent != null ? body.rate_percent
+        : (body.commission_percent != null ? body.commission_percent : null);
+      const rateBp = body.rate_bp != null ? Number(body.rate_bp) : Math.round(Number(pct) * 100);
+      const company = db.setCompanyCommissionRate(decodeURIComponent(admCompCommissionMatch[1]), rateBp, adminUser);
+      return sendJson(res, 200, { success: true, company });
+    } catch (err) {
+      const status = (err.message === 'COMPANY_NOT_FOUND' || err.message === 'AGREEMENT_NOT_FOUND') ? 404 : 400;
+      return sendJson(res, status, { success: false, error: err.message });
+    }
   }
 
   const admCompReviewMatch = pathname.match(/^\/api\/admin\/companies\/([^/]+)\/review$/);
@@ -2609,60 +4673,12 @@ const server = http.createServer(async (req, res) => {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
     try {
-      const sdb = db.db;
-      const companyRows = sdb.prepare(`
-        SELECT id, name, company_name, company_name_en, governorate, status, contract_status, application_status, partnership_level, created_at
-        FROM users WHERE role IN ('company', 'partner_company', 'new_company')
-      `).all();
-      const programRows = sdb.prepare(`SELECT id, category, title_ar, title_en FROM programs`).all();
-      const requestRows = sdb.prepare(`SELECT id, customer_name, customer_governorate, program_id, program_name, status, assigned_employee, created_at, updated_at FROM requests ORDER BY created_at DESC`).all();
-      const salesEmpRows = sdb.prepare(`SELECT id, user_id, employee_code, name_ar, name_en, status, daily_target FROM sales_employees`).all();
-      const accEmpRows = sdb.prepare(`SELECT id, user_id, employee_code, name_ar, name_en, status FROM accounts_employees`).all();
-      const salesCustRows = sdb.prepare(`SELECT id, owner_employee_id, name_ar, name_en, governorate, stage, program_id, booking_completed, contract_signed, payment_confirmed, updated_at FROM sales_customers ORDER BY updated_at DESC`).all();
-      const paymentStats = sdb.prepare(`SELECT COUNT(*) AS totalCount, COALESCE(SUM(CASE WHEN status = 'Paid' THEN total_amount ELSE 0 END), 0) AS paidTotal FROM payments`).get();
-      const quickCheck = sdb.prepare('PRAGMA quick_check(1)').get();
+      const data = db.getAdminControlCenter();
+      const quickCheck = db.db.prepare('PRAGMA quick_check(1)').get();
       let dbSizeKb = 0;
       try { dbSizeKb = Math.round(fs.statSync(path.resolve(__dirname, '..', 'data', 'miqat.db')).size / 1024); } catch (_) {}
 
-      const liveCompanies = companyRows.map(c => {
-        const compReqCount = requestRows.filter(r => r.program_name && c.company_name && r.program_name.includes(c.company_name)).length;
-        return {
-          id: c.id,
-          name_ar: c.company_name || c.name,
-          name_en: c.company_name_en || c.company_name || c.name,
-          governorate: c.governorate || 'cairo',
-          status: (c.application_status === 'pending_review' || c.contract_status === 'pending') ? 'pending_application' : (c.status || 'active'),
-          active_programs: programRows.length,
-          requests_count: compReqCount
-        };
-      });
-
-      const liveSales = salesEmpRows.map(emp => {
-        const empCalls = sdb.prepare(`SELECT COUNT(*) AS n FROM sales_calls WHERE employee_id = ?`).get(emp.id).n;
-        const empFollowups = sdb.prepare(`SELECT COUNT(*) AS n FROM sales_followups WHERE employee_id = ?`).get(emp.id).n;
-        const empCusts = salesCustRows.filter(c => c.owner_employee_id === emp.id).length;
-        const openSess = sdb.prepare(`SELECT id FROM sales_work_sessions WHERE employee_id = ? AND ended_at IS NULL LIMIT 1`).get(emp.id);
-        return {
-          id: emp.id,
-          name_ar: emp.name_ar,
-          name_en: emp.name_en || emp.name_ar,
-          presence: openSess ? 'online' : (emp.status === 'active' ? 'online' : 'offline'),
-          calls: empCalls,
-          followups: empFollowups,
-          customers: empCusts,
-          adherence: Math.min(100, 82 + Math.min(18, empCalls + empFollowups))
-        };
-      });
-
-      return sendJson(res, 200, {
-        success: true,
-        companies: liveCompanies,
-        salesEmployees: liveSales,
-        accountsEmployees: accEmpRows,
-        customers: salesCustRows,
-        requests: requestRows,
-        paymentsSummary: paymentStats,
-        auditLogs: db.getAccountAuditLogs({ limit: 15 }),
+      return sendJson(res, 200, Object.assign({ success: true }, data, {
         systemHealth: {
           uptime_seconds: Math.round(process.uptime()),
           memory_mb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
@@ -2670,7 +4686,7 @@ const server = http.createServer(async (req, res) => {
           db_integrity: (quickCheck && quickCheck.quick_check) || 'ok'
         },
         sourceMeta: { checkedAt: new Date().toISOString() }
-      });
+      }));
     } catch (err) {
       return sendJson(res, 500, { success: false, error: err.message });
     }

@@ -66,7 +66,18 @@
     { id: 'total_bookings', group: 'business', ar: 'إجمالي الحجوزات', en: 'Total Bookings', hint_ar: 'حجوزات قائمة ومؤكدة', hint_en: 'Active & confirmed bookings', drill: 'customer', val: function (s) { return s.customers.filter(function (c) { return c.stage === 'booked' || c.stage === 'contract_completed'; }).length; }, delta_ar: '+١٨٪', delta_en: '+18%', dir: 'up', spark: [2, 3, 2, 4, 3, 4, 5], icon: 'calendar' },
     { id: 'completed_contracts', group: 'business', ar: 'العقود المكتملة', en: 'Completed Contracts', hint_ar: 'عقود موثقة ومسدد التزامها', hint_en: 'Verified & signed contracts', drill: 'customer', val: function (s) { return s.customers.filter(function (c) { return c.stage === 'contract_completed'; }).length; }, delta_ar: '+١١٪', delta_en: '+11%', dir: 'up', spark: [1, 2, 2, 2, 3, 3, 4], icon: 'check' },
     { id: 'active_companies', group: 'business', ar: 'الشركات النشطة', en: 'Active Companies', hint_ar: 'شركاء معتمدون', hint_en: 'Approved active partners', drill: 'company', val: function () { return D.COMPANIES.filter(function (c) { return c.status === 'active'; }).length; }, delta_ar: 'مستقر', delta_en: 'Steady', dir: 'flat', spark: [3, 3, 3, 3, 3, 3, 3], icon: 'building' },
-    { id: 'employees_online', group: 'workforce', ar: 'الموظفون المتصلون', en: 'Employees Online', hint_ar: 'المبيعات + الحسابات', hint_en: 'Sales + Shared Accounts', drill: 'employee', val: function () { return D.SALES_EMPLOYEES.filter(function (e) { return e.status === 'online'; }).length + (D.ACCOUNTS_SHARED.status === 'online' ? 1 : 0); }, delta_ar: 'متصل', delta_en: 'Live', dir: 'up', spark: [1, 2, 2, 3, 2, 2, 2], icon: 'team' },
+    { id: 'employees_online', group: 'workforce', ar: 'الموظفون المتصلون', en: 'Employees Online', hint_ar: 'المبيعات + الحسابات', hint_en: 'Sales + Shared Accounts', drill: 'employee',
+      live: function () {
+        var lw = state && state.liveWorkforce;
+        return !!(lw && lw.employees && lw.employees.length);
+      },
+      val: function () {
+        var lw = state && state.liveWorkforce;
+        if (lw && lw.employees && lw.employees.length) {
+          return lw.employees.filter(function (e) { return e.is_online; }).length + ((lw.accounts && lw.accounts.online_staff) || 0);
+        }
+        return D.SALES_EMPLOYEES.filter(function (e) { return e.status === 'online'; }).length + (D.ACCOUNTS_SHARED.status === 'online' ? 1 : 0);
+      }, delta_ar: 'متصل', delta_en: 'Live', dir: 'up', spark: [1, 2, 2, 3, 2, 2, 2], icon: 'team' },
     { id: 'admin_intervention', group: 'health', ar: 'طلبات تتطلب تدخل الإدارة', en: 'Requests Needing Admin', hint_ar: 'مركز الإجراءات المعلق', hint_en: 'Pending Action Center items', drill: 'request', val: function (s) { return s.actionItems.filter(function (a) { return a.status === 'pending'; }).length; }, delta_ar: 'إجراء', delta_en: 'Action', dir: 'warn', spark: [2, 3, 4, 3, 5, 4, 4], icon: 'shield' },
     { id: 'critical_alerts', group: 'health', ar: 'تنبيهات حرجة مفتوحة', en: 'Open Critical Alerts', hint_ar: 'الأمان وSLA والشركاء', hint_en: 'Security, SLA & Partners', drill: 'incident', val: function () { return D.SYSTEM_HEALTH.issues.filter(function (i) { return i.severity === 'critical' || i.severity === 'high'; }).length; }, delta_ar: 'تنبيه', delta_en: 'Alert', dir: 'warn', spark: [3, 2, 3, 2, 2, 3, 2], icon: 'alert' },
     { id: 'overdue_requests', group: 'business', ar: 'طلبات شركات متأخرة', en: 'Overdue Company Requests', hint_ar: 'تجاوزت مهلة الرد', hint_en: 'Exceeded response SLA', drill: 'request', val: function () { return D.EMP_TO_COMPANY_REQUESTS.filter(function (r) { return r.status === 'overdue'; }).length; }, delta_ar: 'مهلة', delta_en: 'SLA', dir: 'warn', spark: [1, 2, 1, 2, 1, 1, 1], icon: 'clock' },
@@ -147,6 +158,7 @@
     analyticsRange: 'weekly',
     analyticsTab: 'trends',
     salesRankingMetric: 'contracts',
+    liveWorkforce: null,
     selectedLifecycleStage: 'all',
     selectedGeoRegion: 'africa',
     seriesVisible: { customers: true, bookings: true, contracts: true, forecast: true },
@@ -442,13 +454,19 @@
         '<div class="adm-kpi-grid">' +
         activeKpis.map(function (k) {
           var val = k.val(fd);
+          var kpiLive = typeof k.live === 'function' ? k.live() : null;
+          var kpiBadge = kpiLive === true
+            ? '<span class="adm-live-badge" title="هذا الرقم مقروء من قاعدة البيانات.">' + (en ? 'Live data' : 'بيانات مباشرة') + '</span>'
+            : (kpiLive === false
+              ? '<span class="adm-demo-badge" title="هذا الرقم من البيانات التجريبية وليس من قاعدة البيانات.">' + (en ? 'Prototype data' : 'بيانات تجريبية') + '</span>'
+              : '');
           var isHealth = k.group === 'health';
           var deltaText = en ? k.delta_en : k.delta_ar;
           return '<a href="' + AW.esc(drillUrl(k.drill, k.id)) + '" class="adm-kpi-tile ' + (isHealth ? 'is-health-kpi' : 'is-business-kpi') + '">' +
             '<div class="adm-kpi-top">' +
             '<div class="adm-kpi-label-wrap">' +
             '<span class="adm-kpi-icon-box" aria-hidden="true">' + buildKpiIconSvg(k.icon) + '</span>' +
-            '<span class="sls-kpi-label">' + AW.esc(en ? k.en : k.ar) + '</span>' +
+            '<span class="sls-kpi-label">' + AW.esc(en ? k.en : k.ar) + '</span>' + kpiBadge +
             '</div>' +
             (deltaText ? '<span class="status-pill ' + (k.dir === 'warn' ? 'status-pill-amber' : 'status-pill-navy') + '">' + AW.esc(deltaText) + '</span>' : '') +
             '</div>' +
@@ -469,23 +487,101 @@
       animateKpiCounters();
     }
 
+    // Widgets paint after the page's badge pass has already run, so a section
+    // that is still prototype would sit unlabelled beside live cards. Stamp the
+    // prototype sections here, once their markup exists.
+    var LIVE_SECTIONS = { 'sec-workforce': true, 'sec-sla': true };
+    function stampPrototypeSections() {
+      var en = AW.isEn();
+      var sections = document.querySelectorAll('.adm-widget-section');
+      for (var i = 0; i < sections.length; i++) {
+        var sec = sections[i];
+        if (LIVE_SECTIONS[sec.id]) continue;
+        var cards = sec.querySelectorAll('article, .sls-card');
+        for (var c = 0; c < cards.length; c++) {
+          var card = cards[c];
+          if (card.querySelector('.adm-demo-badge, .adm-live-badge')) continue;
+          var badge = document.createElement('span');
+          badge.className = 'adm-demo-badge';
+          badge.setAttribute('title', en ? 'This part still shows the prototype list, not the database.' : 'هذا الجزء ما زال يعرض بيانات تجريبية وليس قاعدة البيانات.');
+          badge.textContent = en ? 'Prototype data' : 'بيانات تجريبية';
+          var head = card.querySelector('h2, h3, h4');
+          if (head) head.appendChild(badge); else card.insertBefore(badge, card.firstChild);
+        }
+      }
+    }
+
     function renderWorkforce(fd) {
       var en = AW.isEn();
       var wrap = byId('adm-workforce-wrap');
       if (!wrap) return;
       var acc = D.ACCOUNTS_SHARED;
       var rankMetric = state.salesRankingMetric || 'contracts';
+      var nv = function (x) { return x == null ? -1 : Number(x); };
+      var fnum = function (x) { return x == null ? '—' : AW.formatNumber(x); };
+      var live = state.liveWorkforce && state.liveWorkforce.employees && state.liveWorkforce.employees.length ? state.liveWorkforce.employees : null;
+      var liveRows = live ? live.map(function (e) {
+        return {
+          name_ar: e.name_ar, name_en: e.name_en,
+          status: e.is_online ? 'online' : 'offline',
+          shift_completion_pct: e.daily_target ? Math.min(100, Math.round((e.assigned_today / e.daily_target) * 100)) : null,
+          completed_contracts: e.contracts_signed,
+          bookings: e.bookings,
+          conversion_pct: e.conversion_percent,
+          calls_count: e.calls_today,
+          worked_min: e.worked_minutes_today,
+          idle_min: null,
+          call_duration_min: e.worked_minutes_today,
+          followup_punctuality_pct: e.followup_punctuality_percent,
+          target_achievement_pct: e.daily_target ? Math.round((e.assigned_today / e.daily_target) * 100) : null,
+          operational_errors: null,
+          overdue_followups: e.followups_overdue,
+          avg_response_min: e.avg_first_response_minutes
+        };
+      }) : null;
+      var salesBadge = live
+        ? '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">' + (en ? 'Live data' : 'بيانات مباشرة') + '</span>'
+        : '<span class="adm-demo-badge" title="هذا الجزء ما زال يعرض بيانات تجريبية وليس قاعدة البيانات.">' + (en ? 'Prototype data' : 'بيانات تجريبية') + '</span>';
+      var accLive = state.liveWorkforce && state.liveWorkforce.accounts ? state.liveWorkforce.accounts : null;
+      var accountsBadge = accLive
+        ? '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">' + (en ? 'Live data' : 'بيانات مباشرة') + '</span>'
+        : '<span class="adm-demo-badge" title="هذا الجزء ما زال يعرض بيانات تجريبية وليس قاعدة البيانات.">' + (en ? 'Prototype data' : 'بيانات تجريبية') + '</span>';
+      var accRows = accLive
+        ? [
+            { k: en ? 'Shift Window' : 'نطاق الوردية', v: accLive.shift_window, ltr: true },
+            { k: en ? 'Tasks Open' : 'مهام مفتوحة', v: accLive.tasks_open },
+            { k: en ? 'Tasks Overdue' : 'مهام متأخرة', v: accLive.tasks_overdue },
+            { k: en ? 'Payments Awaiting Confirmation' : 'دفعات تنتظر التأكيد', v: accLive.payments_pending },
+            { k: en ? 'Reconciliation Open' : 'حالات مطابقة مفتوحة', v: accLive.reconciliation_open },
+            { k: en ? 'Approvals Pending' : 'موافقات معلقة', v: accLive.approvals_pending },
+            { k: en ? 'Decided Today (ok / no)' : 'قرارات اليوم (معتمد / مرفوض)', v: AW.formatNumber(accLive.approved_today) + ' / ' + AW.formatNumber(accLive.rejected_today), ltr: true },
+            { k: en ? 'Paid Today' : 'مدفوعات مؤكدة اليوم', v: AW.formatNumber(Math.round((accLive.payments_paid_today_piastres || 0) / 100)) + (en ? ' EGP' : ' ج.م'), ltr: true },
+            { k: en ? 'Avg Confirmation' : 'متوسط زمن التأكيد', v: accLive.avg_confirmation_minutes == null ? '—' : AW.formatNumber(accLive.avg_confirmation_minutes) + (en ? 'm' : ' د'), ltr: true },
+            { k: en ? 'Desk Actions Today' : 'حركات الفريق اليوم', v: accLive.operations_today }
+          ]
+        : null;
+      var accRowsHtml = accLive
+        ? accRows.map(function (row) {
+            return '<div><dt>' + AW.esc(row.k) + '</dt><dd>' + (row.ltr ? '<bdi dir="ltr">' : '') + AW.esc(String(row.v)) + (row.ltr ? '</bdi>' : '') + '</dd></div>';
+          }).join('')
+        : '<div><dt>' + AW.esc(en ? 'Shift Window' : 'نطاق الوردية') + '</dt><dd><bdi dir="ltr">' + AW.esc(acc.shift_window) + '</bdi></dd></div>' +
+          '<div><dt>' + AW.esc(en ? 'Operations Executed' : 'العمليات المنفذة') + '</dt><dd><bdi dir="ltr">' + AW.esc(AW.formatNumber(acc.operations_executed)) + '</bdi></dd></div>' +
+          '<div><dt>' + AW.esc(en ? 'Submitted for Review' : 'مرفوع للمراجعة') + '</dt><dd><bdi dir="ltr">' + AW.esc(AW.formatNumber(acc.submitted_for_review)) + '</bdi></dd></div>' +
+          '<div><dt>' + AW.esc(en ? 'Approved / Returned' : 'معتمد / معاد') + '</dt><dd><bdi dir="ltr">' + AW.esc(AW.formatNumber(acc.approved_ops) + ' / ' + AW.formatNumber(acc.returned_ops)) + '</bdi></dd></div>' +
+          '<div><dt>' + AW.esc(en ? 'Avg Processing / First Resp' : 'متوسط التنفيذ / الرد') + '</dt><dd><bdi dir="ltr">' + AW.esc(AW.formatNumber(acc.avg_processing_min) + 'm / ' + AW.formatNumber(acc.first_response_min) + 'm') + '</bdi></dd></div>' +
+          '<div><dt>' + AW.esc(en ? 'Overdue / Corrections' : 'متأخر / تصحيحات') + '</dt><dd><bdi dir="ltr">' + AW.esc(AW.formatNumber(acc.overdue_requests) + ' / ' + AW.formatNumber(acc.errors_and_corrections)) + '</bdi></dd></div>';
       var rankers = {
-        contracts: function (a, b) { return b.completed_contracts - a.completed_contracts; },
-        bookings: function (a, b) { return b.bookings - a.bookings; },
-        speed: function (a, b) { return a.avg_response_min - b.avg_response_min; },
-        hours: function (a, b) { return b.worked_min - a.worked_min; },
-        conversion: function (a, b) { return b.conversion_pct - a.conversion_pct; }
+        contracts: function (a, b) { return nv(b.completed_contracts) - nv(a.completed_contracts); },
+        bookings: function (a, b) { return nv(b.bookings) - nv(a.bookings); },
+        speed: function (a, b) { return nv(a.avg_response_min) - nv(b.avg_response_min); },
+        hours: function (a, b) { return nv(b.worked_min) - nv(a.worked_min); },
+        conversion: function (a, b) { return nv(b.conversion_pct) - nv(a.conversion_pct); }
       };
-      var emps = fd.employees.slice().sort(rankers[rankMetric] || rankers.contracts);
+      var source = liveRows || fd.employees;
+      var emps = source.slice().sort(rankers[rankMetric] || rankers.contracts);
       var topLeader = emps[0];
-      var topSpeed = fd.employees.slice().sort(rankers.speed)[0];
-      var attention = fd.employees.filter(function (e) { return e.overdue_followups >= 3 || e.operational_errors >= 2 || e.shift_completion_pct < 50; });
+      var topSpeed = source.slice().sort(rankers.speed)[0];
+      var attention = source.filter(function (e) { return nv(e.overdue_followups) >= 3 || nv(e.operational_errors) >= 2 || nv(e.shift_completion_pct) < 50; });
       var rankTabs = [
         { k: 'contracts', ar: 'الأعلى عقوداً', en: 'Top Contracts' },
         { k: 'bookings', ar: 'الأعلى حجوزات', en: 'Top Bookings' },
@@ -499,19 +595,17 @@
         '<article class="sls-card">' +
         '<header class="sls-card-head">' +
         '<div>' +
-        '<h2 class="sls-card-title">' + AW.esc(en ? 'Accounts Monitoring (Shared Desk)' : 'مراقبة الحسابات (الحساب المشترك)') + '</h2>' +
-        '<p class="sls-card-desc">' + AW.esc(en ? acc.attribution_note_en : acc.attribution_note_ar) + '</p>' +
+        '<h2 class="sls-card-title">' + AW.esc(en ? 'Accounts Monitoring (Shared Desk)' : 'مراقبة الحسابات (الحساب المشترك)') + accountsBadge + '</h2>' +
+        '<p class="sls-card-desc">' + AW.esc(accLive
+          ? (en ? 'The shared desk works from one login, so nothing is attributed to a person here. Every figure below is read from the tasks, payments, reconciliation and approval tables.'
+                : 'الفريق يعمل بحساب مشترك واحد، فلا تُنسب العمليات لموظف فردي. كل رقم أدناه مقروء من جداول المهام والمدفوعات والمطابقة والموافقات.')
+          : (en ? acc.attribution_note_en : acc.attribution_note_ar)) + '</p>' +
         '</div>' +
-        '<span class="status-pill status-pill-navy">' + AW.esc(en ? 'Online (~3 Staff)' : 'متصل (~٣ موظفين)') + '</span>' +
+        '<span class="status-pill status-pill-navy">' + AW.esc(accLive
+          ? (en ? accLive.online_staff + ' of ' + accLive.staff_total + ' online now' : accLive.online_staff + ' من ' + accLive.staff_total + ' متصل الآن')
+          : (en ? 'Online (~3 Staff)' : 'متصل (~٣ موظفين)')) + '</span>' +
         '</header>' +
-        '<dl class="sls-detail-grid">' +
-        '<div><dt>' + AW.esc(en ? 'Shift Window' : 'نطاق الوردية') + '</dt><dd><bdi dir="ltr">' + AW.esc(acc.shift_window) + '</bdi></dd></div>' +
-        '<div><dt>' + AW.esc(en ? 'Operations Executed' : 'العمليات المنفذة') + '</dt><dd><bdi dir="ltr">' + AW.esc(AW.formatNumber(acc.operations_executed)) + '</bdi></dd></div>' +
-        '<div><dt>' + AW.esc(en ? 'Submitted for Review' : 'مرفوع للمراجعة') + '</dt><dd><bdi dir="ltr">' + AW.esc(AW.formatNumber(acc.submitted_for_review)) + '</bdi></dd></div>' +
-        '<div><dt>' + AW.esc(en ? 'Approved / Returned' : 'معتمد / معاد') + '</dt><dd><bdi dir="ltr">' + AW.esc(AW.formatNumber(acc.approved_ops) + ' / ' + AW.formatNumber(acc.returned_ops)) + '</bdi></dd></div>' +
-        '<div><dt>' + AW.esc(en ? 'Avg Processing / First Resp' : 'متوسط التنفيذ / الرد') + '</dt><dd><bdi dir="ltr">' + AW.esc(AW.formatNumber(acc.avg_processing_min) + 'm / ' + AW.formatNumber(acc.first_response_min) + 'm') + '</bdi></dd></div>' +
-        '<div><dt>' + AW.esc(en ? 'Overdue / Corrections' : 'متأخر / تصحيحات') + '</dt><dd><bdi dir="ltr">' + AW.esc(AW.formatNumber(acc.overdue_requests) + ' / ' + AW.formatNumber(acc.errors_and_corrections)) + '</bdi></dd></div>' +
-        '</dl>' +
+        '<dl class="sls-detail-grid">' + accRowsHtml + '</dl>' +
         '<div class="sls-prog-actions">' +
         '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-emp-notify="ACC-SHARED-01">' + AW.esc(en ? 'Notify Shared Desk' : 'إشعار فريق الحسابات') + '</button>' +
         '<a href="' + AW.esc(drillUrl('employee', 'ACC-SHARED-01')) + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Inspect Logs' : 'فحص السجلات') + '</a>' +
@@ -520,7 +614,7 @@
         '<article class="sls-card">' +
         '<header class="sls-card-head">' +
         '<div>' +
-        '<h2 class="sls-card-title">' + AW.esc(en ? 'Sales & Call Center Monitoring' : 'مراقبة المبيعات ومركز الاتصال') + '</h2>' +
+        '<h2 class="sls-card-title">' + AW.esc(en ? 'Sales & Call Center Monitoring' : 'مراقبة المبيعات ومركز الاتصال') + salesBadge + '</h2>' +
         '<p class="sls-card-desc">' + AW.esc(en ? 'Real-time employee status, separate rankings by metric, and early warnings.' : 'الحالة الفعلية للموظفين، تصنيفات مستقلة حسب كل مؤشر، وتنبيهات المتابعة.') + '</p>' +
         '</div>' +
         (topLeader ? '<span class="status-pill status-pill-blue">' + AW.esc((en ? '#1 Leader: ' : 'الأول: ') + (en ? topLeader.name_en : topLeader.name_ar)) + '</span>' : '') +
@@ -537,25 +631,25 @@
             '<div class="sls-prog-card-top">' +
             '<strong><bdi dir="ltr">#' + AW.formatNumber(idx + 1) + '</bdi> ' + AW.esc(en ? e.name_en : e.name_ar) + '</strong>' +
             '<div class="sls-prog-badges">' +
-            '<span class="status-pill ' + stCls + '">' + AW.esc(loc('status', e.status)) + '</span>' +
-            '<span class="sls-item-meta"><bdi dir="ltr">' + AW.esc(AW.formatNumber(e.shift_completion_pct)) + '% ' + (en ? 'shift' : 'وردية') + '</bdi></span>' +
+            '<span class="status-pill ' + stCls + '">' + AW.esc(live ? (e.status === 'online' ? (en ? 'Online' : 'متصل') : (en ? 'Offline' : 'غير متصل')) : loc('status', e.status)) + '</span>' +
+            '<span class="sls-item-meta"><bdi dir="ltr">' + AW.esc(fnum(e.shift_completion_pct)) + (e.shift_completion_pct == null ? '' : '% ' + (en ? 'of target' : 'من المستهدف')) + '</bdi></span>' +
             '</div>' +
             '</div>' +
             '<div class="sls-item-meta">' +
-            AW.esc(en ? 'Contracts:' : 'العقود:') + ' <strong>' + AW.esc(AW.formatNumber(e.completed_contracts)) + '</strong> • ' +
-            AW.esc(en ? 'Bookings:' : 'الحجوزات:') + ' <strong>' + AW.esc(AW.formatNumber(e.bookings)) + '</strong> • ' +
-            AW.esc(en ? 'Conversion:' : 'التحويل:') + ' <bdi dir="ltr">' + AW.esc(AW.formatNumber(e.conversion_pct)) + '%</bdi> • ' +
-            AW.esc(en ? 'Calls:' : 'المكالمات:') + ' ' + AW.esc(AW.formatNumber(e.calls_count)) +
+            AW.esc(en ? 'Contracts:' : 'العقود:') + ' <strong>' + AW.esc(fnum(e.completed_contracts)) + '</strong> • ' +
+            AW.esc(en ? 'Bookings:' : 'الحجوزات:') + ' <strong>' + AW.esc(fnum(e.bookings)) + '</strong> • ' +
+            AW.esc(en ? 'Conversion:' : 'التحويل:') + ' <bdi dir="ltr">' + AW.esc(e.conversion_pct == null ? '—' : AW.formatNumber(e.conversion_pct) + '%') + '</bdi> • ' +
+            AW.esc(en ? 'Calls:' : 'المكالمات:') + ' ' + AW.esc(fnum(e.calls_count)) +
             '</div>' +
             '<details class="adm-emp-details">' +
             '<summary class="adm-emp-summary">' + AW.esc(en ? 'Detailed Shift & Quality Metrics' : 'تفاصيل الوردية وجودة الأداء') + '</summary>' +
             '<div class="sls-item-meta adm-emp-extra">' +
-            AW.esc(en ? 'Worked:' : 'مدة العمل:') + ' <bdi dir="ltr">' + AW.formatNumber(e.worked_min) + 'm</bdi> • ' +
-            AW.esc(en ? 'Idle:' : 'الخمول:') + ' <bdi dir="ltr">' + AW.formatNumber(e.idle_min) + 'm</bdi> • ' +
-            AW.esc(en ? 'Call Duration:' : 'مدة المكالمات:') + ' <bdi dir="ltr">' + AW.formatNumber(e.call_duration_min) + 'm</bdi> • ' +
-            AW.esc(en ? 'Punctuality:' : 'الالتزام:') + ' <bdi dir="ltr">' + AW.formatNumber(e.followup_punctuality_pct) + '%</bdi> • ' +
-            AW.esc(en ? 'Target:' : 'الهدف:') + ' <bdi dir="ltr">' + AW.formatNumber(e.target_achievement_pct) + '%</bdi> • ' +
-            AW.esc(en ? 'Errors:' : 'أخطاء:') + ' ' + AW.formatNumber(e.operational_errors) +
+            AW.esc(en ? 'Worked:' : 'مدة العمل:') + ' <bdi dir="ltr">' + fnum(e.worked_min) + 'm</bdi> • ' +
+            AW.esc(en ? 'Idle:' : 'الخمول:') + ' <bdi dir="ltr">' + fnum(e.idle_min) + 'm</bdi> • ' +
+            AW.esc(en ? 'Call Duration:' : 'مدة المكالمات:') + ' <bdi dir="ltr">' + fnum(e.call_duration_min) + 'm</bdi> • ' +
+            AW.esc(en ? 'Punctuality:' : 'الالتزام:') + ' <bdi dir="ltr">' + fnum(e.followup_punctuality_pct) + '%</bdi> • ' +
+            AW.esc(en ? 'Target:' : 'الهدف:') + ' <bdi dir="ltr">' + fnum(e.target_achievement_pct) + '%</bdi> • ' +
+            AW.esc(en ? 'Errors:' : 'أخطاء:') + ' ' + fnum(e.operational_errors) +
             '</div>' +
             '</details>' +
             '<div class="sls-item-meta">' + AW.esc(en ? e.latest_interaction_en : e.latest_interaction_ar) + '</div>' +
@@ -867,7 +961,7 @@
                 '<div class="adm-bar-list">' +
                 fd.employees.map(function (e) {
                   return '<div class="adm-bar-row">' +
-                    '<div class="adm-bar-meta"><strong>' + AW.esc(en ? e.name_en : e.name_ar) + '</strong><span><bdi dir="ltr">' + AW.formatNumber(e.target_achievement_pct) + '% ' + (en ? 'Target' : 'هدف') + ' • ' + AW.formatNumber(e.conversion_pct) + '% ' + (en ? 'Conv.' : 'تحويل') + '</bdi></span></div>' +
+                    '<div class="adm-bar-meta"><strong>' + AW.esc(en ? e.name_en : e.name_ar) + '</strong><span><bdi dir="ltr">' + fnum(e.target_achievement_pct) + '% ' + (en ? 'Target' : 'هدف') + ' • ' + AW.formatNumber(e.conversion_pct) + '% ' + (en ? 'Conv.' : 'تحويل') + '</bdi></span></div>' +
                     '<div class="adm-bar-track"><div class="adm-bar-fill" style="width:' + Math.min(100, e.target_achievement_pct) + '%"></div></div>' +
                     '</div>';
                 }).join('') +
@@ -1206,7 +1300,8 @@
                 '<div class="sls-card">' +
                 '<header class="sls-card-head">' +
                 '<div>' +
-                '<h2 class="sls-card-title">' + AW.esc(en ? 'Executive View — Compact Owner Summary' : 'العرض التنفيذي — ملخص المالك السريع') + '</h2>' +
+                '<h2 class="sls-card-title">' + AW.esc(en ? 'Executive View — Compact Owner Summary' : 'العرض التنفيذي — ملخص المالك السريع') +
+                  '<span class="adm-live-badge" title="' + AW.esc(en ? 'These numbers are the live feed figures.' : 'هذه الأرقام من بيانات اللوحة المقروءة من قاعدة البيانات.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
                 '<p class="sls-card-desc">' + AW.esc(en ? 'Dedicated executive arrangement preserving your active filters and date range.' : 'ترتيب تنفيذي مخصص يحافظ على الفلاتر والمدى الزمني النشط.') + '</p>' +
                 '</div>' +
                 '</header>' +
@@ -1220,12 +1315,14 @@
                 '</div>' +
                 '</div>' +
                 '<div class="sls-grid-2">' +
-                '<article class="sls-card"><h3 class="sls-card-title">' + AW.esc(en ? 'Top Action Items' : 'أهم المهام العاجلة') + '</h3>' +
+                '<article class="sls-card"><h3 class="sls-card-title">' + AW.esc(en ? 'Top Action Items' : 'أهم المهام العاجلة') +
+                  '<span class="adm-live-badge" title="' + AW.esc(en ? 'Built from the live feed items waiting on someone.' : 'مبنية من عناصر اللوحة الحقيقية التي تنتظر إجراء.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h3>' +
                 '<div class="sls-list">' + fd.actionItems.slice(0, 3).map(function (a) {
                   return '<div class="sls-list-item"><div class="sls-item-main"><strong>' + AW.esc(en ? a.title_en : a.title_ar) + '</strong><span class="sls-item-meta">' + AW.esc(en ? a.wait_label_en : a.wait_label_ar) + '</span></div><a href="' + AW.esc(drillUrl(a.entity_type, a.entity_id)) + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Review' : 'مراجعة') + '</a></div>';
                 }).join('') + '</div>' +
                 '</article>' +
-                '<article class="sls-card"><h3 class="sls-card-title">' + AW.esc(en ? 'Top Insights & Health' : 'أهم الرؤى وصحة النظام') + '</h3>' +
+                '<article class="sls-card"><h3 class="sls-card-title">' + AW.esc(en ? 'Top Insights & Health' : 'أهم الرؤى وصحة النظام') +
+                  '<span class="adm-demo-badge" title="' + AW.esc(en ? 'These insights are a prototype list in the page data file.' : 'هذه الرؤى قائمة تجريبية في ملف بيانات الصفحة.') + '">' + AW.esc(en ? 'Prototype data' : 'بيانات تجريبية') + '</span></h3>' +
                 '<div class="sls-list">' + D.SMART_INSIGHTS.slice(0, 2).map(function (ins) {
                   return '<div class="sls-list-item"><div class="sls-item-main"><strong>' + AW.esc(en ? ins.title_en : ins.title_ar) + '</strong><span class="sls-item-meta">' + AW.esc(en ? ins.next_step_en : ins.next_step_ar) + '</span></div></div>';
                 }).join('') + '</div>' +
@@ -1753,7 +1850,16 @@
 
               loadPersistedState();
               await syncLiveDatabase();
+              try {
+                const wr = await fetch((window.location.protocol === 'file:' ? 'http://127.0.0.1:4173' : '') + '/api/admin/workforce', {
+                  headers: { authorization: 'Bearer ' + (localStorage.getItem('miqat_token') || '') },
+                  credentials: 'include'
+                });
+                const wj = await wr.json();
+                if (wj && wj.data && wj.data.employees) state.liveWorkforce = wj.data;
+              } catch (_) { state.liveWorkforce = null; }
               renderAll();
+              stampPrototypeSections();
               setupScrollspy();
               setupDragAndDrop();
               setupDataModeTimer();
@@ -1929,7 +2035,7 @@
                   }
 
                   var rankBtn = closestEl(e.target, '[data-rank-metric]');
-                  if (rankBtn) { state.salesRankingMetric = rankBtn.getAttribute('data-rank-metric'); renderWorkforce(getFilteredData()); return; }
+                  if (rankBtn) { state.salesRankingMetric = rankBtn.getAttribute('data-rank-metric'); renderWorkforce(getFilteredData()); stampPrototypeSections(); return; }
 
                   var evFilter = closestEl(e.target, '[data-ev-filter]');
                   if (evFilter) { state.activityFilter = evFilter.getAttribute('data-ev-filter'); renderActivityFeed(); return; }

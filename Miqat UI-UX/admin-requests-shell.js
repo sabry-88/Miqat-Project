@@ -14,7 +14,8 @@
     { id: 'reports', href: 'admin-requests-reports.html', ar: 'التقارير والتصدير', en: 'Reports & Export' },
     { id: 'compare', href: 'admin-requests-compare.html', ar: 'مقارنة الفترات', en: 'Period Comparison' },
     { id: 'automation', href: 'admin-daily-requests.html?view=automation', ar: 'الإشعارات والأتمتة', en: 'Notifications & Tasks' },
-    { id: 'integrations', href: 'admin-daily-requests.html?view=integrations', ar: 'التكاملات والاستيراد', en: 'Integrations & Import' }
+    { id: 'integrations', href: 'admin-daily-requests.html?view=integrations', ar: 'التكاملات والاستيراد', en: 'Integrations & Import' },
+    { id: 'permissions', href: 'admin-daily-requests.html?view=permissions', ar: 'طلبات الصلاحيات', en: 'Permission Requests' }
   ];
 
   var currentView = document.body.getAttribute('data-req-route') || 'dashboard';
@@ -355,9 +356,14 @@
     if (qView && document.body.getAttribute('data-req-route') === 'dashboard') {
       currentView = qView;
     }
-    window.AdminWorkspace.init({
-      onRefresh: function () { renderSubNav(); dispatch(); }
-    });
+    // AdminWorkspace.init() ignores its argument, so the redraw has to be
+    // registered on its own. Without this the data layer's sync resolves after
+    // the first render and the page keeps showing the prototype list while the
+    // note at the top says the page is read from the database.
+    var redraw = function () { renderSubNav(); dispatch(); };
+    if (window.AdminWorkspace.onRefresh) window.AdminWorkspace.onRefresh(redraw);
+    var ready = window.AdminWorkspace.init();
+    if (ready && ready.then) ready.then(redraw, redraw);
     renderSubNav();
     dispatch();
   }

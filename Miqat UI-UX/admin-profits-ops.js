@@ -53,7 +53,7 @@
           list.map(function (r) {
             return '<tr><td data-label="' + AW.esc(en ? 'Customer' : 'العميل') + '"><strong>' + AW.esc(en ? r.customer_en : r.customer_ar) + '</strong><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? r.company_en : r.company_ar) + '</div></td>' +
               '<td data-label="' + AW.esc(en ? 'Program' : 'البرنامج') + '">' + AW.esc(en ? r.program_en : r.program_ar) + '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? r.employee_en : r.employee_ar) + '</div></td>' +
-              '<td data-label="' + AW.esc(en ? 'Method' : 'الوسيلة') + '">' + AW.esc(methodLabel(r.method, en) + ' • ' + r.proof) + '</td>' +
+              '<td data-label="' + AW.esc(en ? 'Method' : 'الوسيلة') + '">' + AW.esc(joinParts([methodLabel(r.method, en), r.proof])) + '</td>' +
               '<td data-label="' + AW.esc(en ? 'Amount' : 'المبلغ') + '"><strong>' + AW.esc(SH.formatMoney(r.amount, en)) + '</strong></td>' +
               '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(r.status, en) + '</td>' +
               '<td data-label="' + AW.esc(en ? 'Record' : 'التفاصيل') + '"><a href="admin-profits-record.html?type=revenue&id=' + r.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Inspect' : 'عرض') + '</a></td></tr>';
@@ -117,7 +117,7 @@
       '<section class="sls-card"><div class="adm-usr-table-wrap" tabindex="0" role="region" aria-label="Settlements Table"><table class="adm-usr-table">' +
         '<thead><tr><th>' + AW.esc(en ? 'Company / Customer' : 'الشركة / العميل') + '</th><th>' + AW.esc(en ? 'Expected / Transferred / Confirmed' : 'المستحق / المحول / المؤكد') + '</th><th>' + AW.esc(en ? 'Prepared / Reviewed' : 'الإعداد / المراجعة') + '</th><th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th><th>' + AW.esc(en ? 'Approval' : 'الاعتماد') + '</th></tr></thead><tbody>' +
         st.settlements.map(function (s) {
-          return '<tr><td data-label="' + AW.esc(en ? 'Company' : 'الشركة') + '"><strong>' + AW.esc(en ? s.company_en : s.company_ar) + '</strong><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc((en ? s.customer_en : s.customer_ar) + ' • ' + s.booking_id) + '</div></td>' +
+          return '<tr><td data-label="' + AW.esc(en ? 'Company' : 'الشركة') + '"><strong>' + AW.esc(en ? s.company_en : s.company_ar) + '</strong><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(joinParts([en ? s.customer_en : s.customer_ar, s.booking_id])) + '</div></td>' +
             '<td data-label="' + AW.esc(en ? 'Amounts' : 'المبالغ') + '">' + AW.esc(SH.formatMoney(s.expected_amount, en)) + ' / <strong>' + AW.esc(SH.formatMoney(s.transferred_amount, en)) + '</strong> / ' + AW.esc(SH.formatMoney(s.company_confirmed_amount, en)) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Staff' : 'الموظفون') + '">' + AW.esc((en ? s.miqat_emp_en : s.miqat_emp_ar) + ' ↔ ' + (en ? s.company_rep_en : s.company_rep_ar)) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(s.status, en) + '</td>' +
@@ -169,25 +169,153 @@
     });
   }
 
+  // The contract workspace reads the contracts endpoint next to the money
+  // columns the profits overview already gives: status, how it was signed, and
+  // how many versions exist. Actions post to the contract API and re-read.
+  var ctrIndex = null;
+
+  function ctrLoadIndex(done) {
+    if (ctrIndex) { done(ctrIndex); return; }
+    var AW = window.AdminWorkspace;
+    AW.apiFetch('/api/admin/contracts', { method: 'GET' }).then(function (res) {
+      var map = {};
+      ((res && res.contracts) || []).forEach(function (c) { map[c.id] = c; });
+      ctrIndex = map;
+      done(map);
+    }).catch(function () { ctrIndex = {}; done(ctrIndex); });
+  }
+
+  function ctrAct(path, body, okAr, okEn, after) {
+    var AW = window.AdminWorkspace, D = window.AdminProfitsData, en = AW.isEn();
+    return AW.apiFetch(path, { method: 'POST', body: JSON.stringify(body || {}) }).then(function () {
+      AW.showToast(en ? okEn : okAr);
+      ctrIndex = null;
+      return D.syncFromBackend();
+    }).then(function () { if (after) after(); }).catch(function (err) {
+      AW.showToast((en ? 'Error: ' : 'خطأ: ') + (err && err.message ? err.message : 'REQUEST_FAILED'));
+    });
+  }
+
+  function ctrUploadScan(contractId, rerender, mode) {
+    var AW = window.AdminWorkspace, en = AW.isEn();
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/pdf,image/png,image/jpeg,image/webp';
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    input.addEventListener('change', function () {
+      var file = input.files && input.files[0];
+      if (!file) { input.remove(); return; }
+      var reader = new FileReader();
+      reader.onload = function () {
+        AW.apiFetch('/api/admin/contracts/upload', { method: 'POST', body: JSON.stringify({ data: reader.result, filename: file.name }) })
+          .then(function (res) {
+            if (mode === 'version') {
+              return ctrAct('/api/admin/contracts/' + encodeURIComponent(contractId) + '/versions',
+                { document_path: res.url, note: en ? 'Re-issued document' : 'مستند معاد إصداره' },
+                'تم حفظ المستند كإصدار جديد', 'Saved as a new version', rerender);
+            }
+            return ctrAct('/api/admin/contracts/' + encodeURIComponent(contractId) + '/sign',
+              { method: 'scanned_upload', document_path: res.url },
+              'تم رفع النسخة الموقعة وربطها بالعقد', 'Signed scan uploaded and attached to the contract', rerender);
+          })
+          .catch(function (err) {
+            AW.showToast((en ? 'Upload failed: ' : 'تعذر الرفع: ') + (err && err.message ? err.message : 'ERROR'));
+          })
+          .then(function () { input.remove(); });
+      };
+      reader.readAsDataURL(file);
+    });
+    input.click();
+  }
+
+  function ctrShowVersions(contractId, rerender) {
+    var AW = window.AdminWorkspace, en = AW.isEn();
+    AW.apiFetch('/api/admin/contracts/' + encodeURIComponent(contractId), { method: 'GET' }).then(function (res) {
+      var c = res.contract || {};
+      var rows = (c.versions || []).map(function (v) {
+        return '<tr><td>v' + AW.esc(AW.formatNumber(v.version)) + '</td><td>' + AW.esc(v.document_path || '—') + '</td><td>' + AW.esc(v.note || '—') + '</td><td>' + AW.esc(AW.formatDateTime ? AW.formatDateTime(v.created_at) : v.created_at) + '</td></tr>';
+      }).join('');
+      var body = '<div class="adm-usr-table-wrap"><table class="adm-usr-table"><thead><tr><th>' + AW.esc(en ? 'Version' : 'الإصدار') + '</th><th>' + AW.esc(en ? 'Document' : 'المستند') + '</th><th>' + AW.esc(en ? 'Note' : 'ملاحظة') + '</th><th>' + AW.esc(en ? 'When' : 'التاريخ') + '</th></tr></thead><tbody>' + (rows || '<tr><td colspan="4">' + AW.esc(en ? 'No versions yet.' : 'لا توجد إصدارات بعد.') + '</td></tr>') + '</tbody></table></div>';
+      var wrap = document.createElement('div');
+      wrap.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:2rem;';
+      wrap.innerHTML = '<div class="sls-card" style="max-width:900px;width:100%;max-height:80vh;overflow:auto;">' +
+        '<div class="adm-usr-kpi-top"><h2 class="sls-card-title">' + AW.esc(en ? 'Contract versions' : 'إصدارات العقد') + ' — ' + AW.esc(c.contract_number || '') + '</h2>' +
+        '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ctr-close="1">' + AW.esc(en ? 'Close' : 'إغلاق') + '</button></div>' + body + '</div>';
+      document.body.appendChild(wrap);
+      wrap.addEventListener('click', function (ev) {
+        if (ev.target === wrap || ev.target.getAttribute('data-ctr-close')) { wrap.remove(); if (rerender) rerender(); }
+      });
+    }).catch(function () { AW.showToast(en ? 'Could not read the contract.' : 'تعذر قراءة العقد.'); });
+  }
+
   function renderContracts() {
     var root = document.getElementById('prf-page-root');
     var AW = window.AdminWorkspace, D = window.AdminProfitsData, SH = window.AdminProfitsShell;
     var en = AW.isEn(), st = D.getState();
+    var rerender = function () { renderContracts(); };
 
-    root.innerHTML =
-      hdr('العقود والالتزامات المالية', 'Contracts & Financial Obligations',
-        'توقيع العقد لا يعني التحصيل أو الاكتساب تلقائياً؛ عرض القيمة الموقعة والمحصلة وعمولة ميقات والمبيعات وصافي الربح.',
-        'Signed value is distinct from collected and earned amounts; tracks Miqat/Sales commissions and net profit.') +
-      '<section class="sls-card"><div class="adm-usr-table-wrap" tabindex="0" role="region" aria-label="Contracts Table"><table class="adm-usr-table">' +
-        '<thead><tr><th>' + AW.esc(en ? 'Contract / Customer' : 'العقد / العميل') + '</th><th>' + AW.esc(en ? 'Signed / Collected / Remaining' : 'الموقع / المحصل / المتبقي') + '</th><th>' + AW.esc(en ? 'Miqat / Sales Comm' : 'عمولة ميقات / المبيعات') + '</th><th>' + AW.esc(en ? 'Execution' : 'التنفيذ') + '</th><th>' + AW.esc(en ? 'Details' : 'التفاصيل') + '</th></tr></thead><tbody>' +
-        st.contracts.map(function (c) {
-          return '<tr><td data-label="' + AW.esc(en ? 'Contract' : 'العقد') + '"><strong>' + AW.esc(en ? c.customer_en : c.customer_ar) + '</strong><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc((en ? c.company_en : c.company_ar) + ' • ' + (en ? c.program_en : c.program_ar)) + '</div></td>' +
-            '<td data-label="' + AW.esc(en ? 'Values' : 'القيم') + '">' + AW.esc(SH.formatMoney(c.signed_value, en)) + ' / <strong>' + AW.esc(SH.formatMoney(c.collected_amount, en)) + '</strong> / ' + AW.esc(SH.formatMoney(c.signed_value - c.collected_amount, en)) + '</td>' +
-            '<td data-label="' + AW.esc(en ? 'Commissions' : 'العمولات') + '">' + AW.esc(SH.formatMoney(c.miqat_commission, en)) + ' / ' + AW.esc(SH.formatMoney(c.sales_commission, en)) + '</td>' +
-            '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(c.execution_status, en) + '</td>' +
-            '<td data-label="' + AW.esc(en ? 'Details' : 'التفاصيل') + '"><a href="admin-profits-record.html?type=contract&id=' + c.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Inspect' : 'عرض') + '</a></td></tr>';
-        }).join('') +
-      '</tbody></table></div></section>';
+    ctrLoadIndex(function (index) {
+      var rows = st.contracts.map(function (c) {
+        var live = index[c.id] || null;
+        var status = live ? live.status : null;
+        var versions = live ? Number(live.versions_count || 0) : null;
+        var methodLabel = live && live.signature_method === 'electronic'
+          ? (en ? 'Signed in the app' : 'توقيع إلكتروني')
+          : (live && live.signature_method === 'scanned_upload' ? (en ? 'Signed scan' : 'نسخة موقعة مرفوعة') : (en ? 'Not signed' : 'غير موقّع'));
+        var actions =
+          (status === 'signed'
+            ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ctr-versions="' + AW.esc(c.id) + '">' + AW.esc((en ? 'Versions' : 'الإصدارات') + ' (' + AW.formatNumber(versions || 0) + ')') + '</button>'
+            : '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ctr-send="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Send' : 'إرسال') + '</button>' +
+              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-ctr-scan="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Upload signed scan' : 'رفع النسخة الموقعة') + '</button>') +
+          '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ctr-version-add="' + AW.esc(c.id) + '">' + AW.esc(en ? 'New version' : 'إصدار جديد') + '</button>';
+        return '<tr><td data-label="' + AW.esc(en ? 'Contract' : 'العقد') + '"><strong>' + AW.esc(en ? c.customer_en : c.customer_ar) + '</strong>' +
+            '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(joinParts([live ? live.contract_number : null, en ? c.company_en : c.company_ar, en ? c.program_en : c.program_ar])) + '</div></td>' +
+          '<td data-label="' + AW.esc(en ? 'Values' : 'القيم') + '">' + AW.esc(SH.formatMoney(c.signed_value, en)) + ' / <strong>' + AW.esc(SH.formatMoney(c.collected_amount, en)) + '</strong> / ' + AW.esc(SH.formatMoney(c.signed_value - c.collected_amount, en)) + '</td>' +
+          '<td data-label="' + AW.esc(en ? 'Commissions' : 'العمولات') + '">' + AW.esc(SH.formatMoney(c.miqat_commission, en)) + ' / ' + AW.esc(SH.formatMoney(c.sales_commission, en)) + '</td>' +
+          '<td data-label="' + AW.esc(en ? 'Contract' : 'العقد') + '">' + (status ? SH.statusPill(status, en) : '—') + '<div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(methodLabel) + '</div></td>' +
+          '<td data-label="' + AW.esc(en ? 'Actions' : 'الإجراءات') + '"><div style="display:flex;gap:0.35rem;flex-wrap:wrap;">' + actions + '</div></td></tr>';
+      }).join('');
+
+      root.innerHTML =
+        hdr('العقود والالتزامات المالية', 'Contracts & Financial Obligations',
+          'عقد واحد لكل حجز: نسخة موقعة مرفوعة أو توقيع إلكتروني داخل التطبيق، وكل إعادة إصدار تُحفظ كإصدار جديد.',
+          'One contract per booking: an uploaded signed scan or an electronic signature in the app, and every re-issue is kept as a new version.') +
+        '<section class="sls-card"><div class="adm-usr-table-wrap" tabindex="0" role="region" aria-label="Contracts Table"><table class="adm-usr-table">' +
+          '<thead><tr><th>' + AW.esc(en ? 'Contract / Customer' : 'العقد / العميل') + '</th><th>' + AW.esc(en ? 'Signed / Collected / Remaining' : 'الموقع / المحصل / المتبقي') + '</th><th>' + AW.esc(en ? 'Miqat / Sales Comm' : 'عمولة ميقات / المبيعات') + '</th><th>' + AW.esc(en ? 'Contract status' : 'حالة العقد') + '</th><th>' + AW.esc(en ? 'Actions' : 'الإجراءات') + '</th></tr></thead><tbody>' +
+          (rows || '<tr><td colspan="5">' + AW.esc(en ? 'No contracts yet.' : 'لا توجد عقود بعد.') + '</td></tr>') +
+        '</tbody></table></div></section>';
+
+      root.querySelectorAll('[data-ctr-send]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          ctrAct('/api/admin/contracts/' + encodeURIComponent(b.getAttribute('data-ctr-send')) + '/send', {},
+            'تم إرسال العقد', 'Contract sent', rerender);
+        });
+      });
+      root.querySelectorAll('[data-ctr-scan]').forEach(function (b) {
+        b.addEventListener('click', function () { ctrUploadScan(b.getAttribute('data-ctr-scan'), rerender); });
+      });
+      root.querySelectorAll('[data-ctr-versions]').forEach(function (b) {
+        b.addEventListener('click', function () { ctrShowVersions(b.getAttribute('data-ctr-versions'), rerender); });
+      });
+      root.querySelectorAll('[data-ctr-version-add]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          ctrUploadScan(b.getAttribute('data-ctr-version-add'), rerender, 'version');
+        });
+      });
+    });
+  }
+
+  function joinParts(parts) {
+    var kept = [];
+    for (var i = 0; i < parts.length; i++) {
+      var v = parts[i];
+      if (v === null || v === undefined) continue;
+      var t = String(v).trim();
+      if (!t || t === 'null' || t === 'undefined') continue;
+      kept.push(t);
+    }
+    return kept.length ? kept.join(' • ') : '—';
   }
 
   function renderExpenses() {
@@ -205,7 +333,7 @@
             '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? ex.category_en : ex.category_ar) + '</strong>' + SH.statusPill(ex.status, en) + '</div>' +
             '<div style="font-size:1.05rem;font-weight:800;">' + AW.esc(SH.formatMoney(ex.amount, en)) + '</div>' +
             '<div style="font-size:0.8rem;">' + AW.esc(en ? ex.reason_en : ex.reason_ar) + '</div>' +
-            '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc((en ? ex.dept_en : ex.dept_ar) + ' • ' + ex.date + ' • ' + ex.proof) + '</div>' +
+            '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(joinParts([en ? ex.dept_en : ex.dept_ar, AW.formatDate(ex.date), ex.proof])) + '</div>' +
             (ex.status === 'pending' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-exp-app="' + ex.id + '">' + AW.esc(en ? 'Super Admin Approve' : 'اعتماد المشرف العام') + '</button>' : '') +
           '</div>';
         }).join('') +

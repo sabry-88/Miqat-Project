@@ -5,6 +5,13 @@
 (function () {
   'use strict';
 
+  // A figure the database does not hold reads as a dash, never as zero: an
+  // expected amount of 0 next to a real difference of 150 is a lie.
+  function money(v, en) {
+    if (v === null || v === undefined || v === '') return '—';
+    return window.AdminProfitsShell.formatMoney(v, en);
+  }
+
   var route = document.body.getAttribute('data-prf-route') || '';
   var comparePeriods = ['2026-11', '2026-10', '2026-09', '2026-08'];
 
@@ -16,31 +23,122 @@
       '<div class="adm-usr-header-actions">' + (act || '') + '</div></div>';
   }
 
+  // The reconciliation cases the database actually holds. The prototype card
+  // below keeps its own badge; this card is the one the write-off acts on.
+  function renderLiveReconciliation(el, AW, SH, en, canWriteOff) {
+    if (!el) return;
+    var pill = { open: 'attention_needed', investigating: 'in_progress', resolved: 'active', written_off: 'archived' };
+    var KIND_AR = { booking: 'حجز', payment: 'دفعة', transfer: 'تحويل', refund: 'استرداد', expense: 'مصروف', payroll: 'رواتب' };
+    var STATUS_AR = { open: 'مفتوحة', investigating: 'قيد المراجعة', resolved: 'محلولة', written_off: 'مشطوبة' };
+    function draw(rows) {
+      el.innerHTML =
+        '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Cases in the database' : 'حالات المطابقة في قاعدة البيانات') +
+            ' <span class="adm-live-badge" title="' + AW.esc(en ? 'Read from reconciliation_cases.' : 'مقروءة من جدول حالات المطابقة.') + '">' +
+            AW.esc(en ? 'Live data' : 'بيانات مباشرة') + '</span></h2>' +
+          (rows.length
+            ? '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
+                '<th>' + AW.esc(en ? 'Case' : 'الحالة') + '</th>' +
+                '<th>' + AW.esc(en ? 'Kind' : 'النوع') + '</th>' +
+                '<th>' + AW.esc(en ? 'Difference' : 'الفرق') + '</th>' +
+                '<th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th>' +
+                '<th>' + AW.esc(en ? 'Written off by' : 'شطبها') + '</th>' +
+                '<th>' + AW.esc(en ? 'When' : 'التاريخ') + '</th>' +
+                '<th>' + AW.esc(en ? 'Action' : 'إجراء') + '</th>' +
+              '</tr></thead><tbody>' +
+              rows.map(function (r) {
+                var open = r.status === 'open' || r.status === 'investigating';
+                var who = en ? (r.owner_name_en || r.owner_name || '—') : (r.owner_name || '—');
+                return '<tr>' +
+                  '<td><strong>' + AW.esc(r.id) + '</strong>' + (r.explanation ? '<div class="adm-acc-kpi-sub">' + AW.esc(r.explanation) + '</div>' : '') + '</td>' +
+                  '<td>' + AW.esc(en ? r.kind : (KIND_AR[r.kind] || r.kind)) + '</td>' +
+                  '<td style="font-variant-numeric:tabular-nums;">' + AW.esc(money((r.difference_piastres || 0) / 100, en)) + '</td>' +
+                  '<td>' + SH.statusPill(pill[r.status] || 'active', en) + '<div class="adm-acc-kpi-sub">' + AW.esc(en ? r.status : (STATUS_AR[r.status] || r.status)) + '</div></td>' +
+                  '<td>' + AW.esc(open ? '—' : who) + '</td>' +
+                  '<td>' + AW.esc(open ? '—' : AW.formatDateTime(r.resolved_at)) + '</td>' +
+                  '<td>' + (open
+                    ? (canWriteOff
+                      ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-live-writeoff="' + AW.esc(r.id) + '">' + AW.esc(en ? 'Write Off' : 'شطب الفرق') + '</button>'
+                      : '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" disabled aria-disabled="true">' + AW.esc(en ? 'Write Off' : 'شطب الفرق') + '</button>')
+                    : '—') + '</td>' +
+                '</tr>';
+              }).join('') +
+            '</tbody></table></div>'
+            : '<div class="adm-crt-inner-card" style="color:var(--color-text-muted);">' + AW.esc(en ? 'No reconciliation case in the database yet.' : 'لا توجد حالات مطابقة في قاعدة البيانات بعد.') + '</div>') +
+        '</section>';
+
+      el.querySelectorAll('[data-live-writeoff]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var id = b.getAttribute('data-live-writeoff');
+          b.disabled = true;
+          AW.apiFetch('/api/admin/profits/reconciliation/' + encodeURIComponent(id) + '/write-off', { method: 'POST', body: JSON.stringify({}) })
+            .then(function () {
+              AW.showToast(en ? 'Difference written off and recorded' : 'تم شطب الفرق وتسجيله');
+              return AW.apiFetch('/api/admin/profits/reconciliation', { method: 'GET' });
+            })
+            .then(function (res) { draw((res && res.data) || []); })
+            .catch(function (err) {
+              b.disabled = false;
+              AW.showToast((en ? 'Not written off: ' : 'لم يُشطب: ') + (err && err.message ? err.message : ''));
+            });
+        });
+      });
+    }
+    el.innerHTML = '<section class="sls-card"><p class="sls-card-desc">' + AW.esc(en ? 'Reading the cases…' : 'جارٍ قراءة الحالات…') + '</p></section>';
+    AW.apiFetch('/api/admin/profits/reconciliation', { method: 'GET' })
+      .then(function (res) { draw((res && res.data) || []); })
+      .catch(function () {
+        el.innerHTML = '<section class="sls-card"><p class="sls-card-desc">' + AW.esc(en ? 'Could not read the reconciliation cases.' : 'تعذر قراءة حالات المطابقة.') + '</p></section>';
+      });
+  }
+
   function renderReconciliation() {
     var root = document.getElementById('prf-page-root');
     var AW = window.AdminWorkspace, D = window.AdminProfitsData, SH = window.AdminProfitsShell;
     var en = AW.isEn(), st = D.getState();
+    // The Super Admin is the active administrator: role 'admin' is the only role
+    // the admin API admits, and the route enforces the same rule.
+    var me = (AW.getUser && AW.getUser()) || null;
+    var canWriteOff = !!me && me.role === 'admin' && (me.status || 'active') === 'active';
 
     root.innerHTML =
       hdr('مركز المطابقة المالية وكشف الفروقات', 'Financial Reconciliation Center',
         'كشف فروقات المبالغ والتوقيت والسجلات المفقودة والمكررة بين الحجوزات والمدفوعات وتأكيدات الشركات والتحويلات.',
         'Detects amount differences, timing gaps, and unmatched records across bookings, payments, confirmations, and transfers.') +
-      '<section class="sls-card"><div class="adm-usr-2col">' +
+      '<div id="adm-recon-live"></div>' +
+      '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Detected differences (prototype list)' : 'كشف الفروقات (قائمة تجريبية)') + '</h2><div class="adm-usr-2col">' +
         st.reconciliations.map(function (r) {
           return '<div class="adm-usr-dir-card">' +
             '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? r.type_en : r.type_ar) + '</strong>' + SH.statusPill(r.status, en) + '</div>' +
             '<div style="font-size:0.8rem;">' + AW.esc(r.records + ' • ' + (en ? r.reason_en : r.reason_ar)) + '</div>' +
-            '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? ('Expected: ' + SH.formatMoney(r.expected, en) + ' • Actual: ' + SH.formatMoney(r.actual, en) + ' • Diff: ' + SH.formatMoney(r.diff, en)) : ('المتوقع: ' + SH.formatMoney(r.expected, en) + ' • الفعلي: ' + SH.formatMoney(r.actual, en) + ' • الفرق: ' + SH.formatMoney(r.diff, en))) + '</div>' +
-            (r.status !== 'resolved' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-rec-res="' + r.id + '">' + AW.esc(en ? 'Mark Reviewed & Resolved' : 'اعتماد تسوية الفرق') + '</button>' : '') +
+            '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? ('Expected: ' + money(r.expected, en) + ' • Actual: ' + money(r.actual, en) + ' • Diff: ' + money(r.diff, en)) : ('المتوقع: ' + money(r.expected, en) + ' • الفعلي: ' + money(r.actual, en) + ' • الفرق: ' + money(r.diff, en))) + '</div>' +
+            (r.status !== 'resolved'
+              ? ('<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" disabled aria-disabled="true">' + AW.esc(en ? 'Write Off the Difference' : 'شطب الفرق') + '</button>' +
+                  '<div class="sls-item-meta" style="margin-top:0.35rem;">' + AW.esc(en
+                    ? 'This card is a prototype row, not a case in the database. Write off through the live cases card above; only the Super Admin may, and every write-off is recorded with who, how much and when.'
+                    : 'هذه البطاقة صف نموذجي وليست حالة في قاعدة البيانات. الشطب يتم من بطاقة الحالات المباشرة أعلاه؛ وهو متاح لمدير النظام الأعلى فقط، وكل شطب يُسجَّل بمن شطبه وبالمبلغ وبالتاريخ.') + '</div>')
+              : '') +
           '</div>';
         }).join('') +
       '</div></section>';
 
-    root.querySelectorAll('[data-rec-res]').forEach(function (b) {
+    renderLiveReconciliation(document.getElementById('adm-recon-live'), AW, SH, en, canWriteOff);
+
+    root.querySelectorAll('[data-writeoff]').forEach(function (b) {
       b.addEventListener('click', function () {
-        D.resolveReconciliation(b.getAttribute('data-rec-res'), 'Reviewed by Super Admin');
-        AW.showToast(en ? 'Reconciliation item resolved.' : 'تمت تسوية فرق المطابقة.');
-        renderReconciliation();
+        var id = b.getAttribute('data-writeoff');
+        if (!id) return;
+        b.disabled = true;
+        AW.apiFetch('/api/admin/profits/reconciliation/' + encodeURIComponent(id) + '/write-off', { method: 'POST', body: JSON.stringify({}) })
+          .then(function () {
+            AW.showToast(en ? 'Difference written off and recorded' : 'تم شطب الفرق وتسجيله');
+            return D.syncFromBackend();
+          })
+          .then(function () { renderReconciliation(); })
+          .catch(function (err) {
+            b.disabled = false;
+            AW.showToast((en ? 'Not written off: ' : 'لم يُشطب: ') + (err && err.message ? err.message : ''));
+          });
       });
     });
   }

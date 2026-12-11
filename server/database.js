@@ -1,0 +1,528 @@
+/**
+ * MIQAT PLATFORM - DATABASE CONNECTION
+ *
+ * One connection for the whole app, one place that sets the pragmas.
+ *
+ * On start:
+ *   - if data/miqat.db is a pre-v2 database (it has users but no persons), it is
+ *     moved aside to data/miqat-legacy-YYYYMMDD.db, never deleted
+ *   - if the database is empty, server/schema.sql is applied
+ */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+const DATA_DIR = path.resolve(__dirname, '..', 'data');
+if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const DB_PATH = process.env.MIQAT_DB_PATH || path.join(DATA_DIR, 'miqat.db');
+const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
+
+function inspect(file) {
+  if (!fs.existsSync(file)) return { exists: false };
+  let probe = null;
+  try {
+    probe = new DatabaseSync(file);
+    const tables = probe.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name);
+    return { exists: true, tables, legacy: tables.includes('users') && !tables.includes('persons') };
+  } catch (err) {
+    return { exists: true, tables: [], legacy: false, error: err.message };
+  } finally {
+    if (probe) { try { probe.close(); } catch (_) {} }
+  }
+}
+
+function archive(file) {
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const target = file.replace(/\.db$/, '-legacy-' + stamp + '.db');
+  for (const suffix of ['', '-wal', '-shm']) {
+    const from = file + suffix;
+    if (!fs.existsSync(from)) continue;
+    const to = target + suffix;
+    if (fs.existsSync(to)) fs.unlinkSync(to);
+    fs.renameSync(from, to);
+  }
+  console.warn('[database] pre-v2 database archived as ' + path.basename(target));
+  return target;
+}
+
+const before = inspect(DB_PATH);
+if (before.legacy) archive(DB_PATH);
+
+const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA foreign_keys = ON;');
+db.exec('PRAGMA busy_timeout = 5000;');
+db.exec('PRAGMA synchronous = NORMAL;');
+
+function tableExists(name) {
+  return Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+}
+
+function isInitialised() {
+  return tableExists('persons') && tableExists('bookings') && tableExists('ledger_entries');
+}
+
+function applySchema() {
+  db.exec(fs.readFileSync(SCHEMA_PATH, 'utf8'));
+}
+
+if (!isInitialised()) {
+  applySchema();
+  console.log('[database] schema applied, tables: ' + tableCount());
+}
+
+/**
+ * Columns added after the first release. A database created by an earlier
+ * version is upgraded in place, so nobody has to throw their data away to get
+ * a new field.
+ */
+function columnExists(table, column) {
+  if (!tableExists(table)) return false;
+  return db.prepare('PRAGMA table_info("' + table + '")').all().some((c) => c.name === column);
+}
+
+function ensureColumns() {
+  if (tableExists('companies') && !columnExists('companies', 'max_installments')) {
+    db.exec('ALTER TABLE companies ADD COLUMN max_installments INTEGER NOT NULL DEFAULT 3;');
+    console.log('[database] companies.max_installments added');
+  }
+  // The task form on the accounts portal shows a notes box; the column behind it.
+  if (tableExists('tasks') && !columnExists('tasks', 'notes')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN notes TEXT;');
+    console.log('[database] tasks.notes added');
+  }
+}
+
+/**
+ * The refund workflow tables and columns. A database created before this zip
+ * gets them on load, so nobody has to delete their database to upgrade.
+ */
+function ensureRefundWorkflow() {
+  if (!tableExists('refunds')) return;
+  const add = (name, sql) => {
+    if (columnExists('refunds', name)) return;
+    db.exec('ALTER TABLE refunds ADD COLUMN ' + sql + ';');
+    console.log('[database] refunds.' + name + ' added');
+  };
+  add('transferred_at', 'transferred_at TEXT');
+  add('transfer_reference', 'transfer_reference TEXT');
+  add('customer_confirmed_at', 'customer_confirmed_at TEXT');
+  add('reminder_due_at', 'reminder_due_at TEXT');
+  add('reminder_waiting_on', 'reminder_waiting_on TEXT');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS refund_notes (
+      id             TEXT PRIMARY KEY,
+      refund_id      TEXT NOT NULL REFERENCES refunds(id) ON DELETE CASCADE,
+      author_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      body           TEXT NOT NULL,
+      created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS refund_adjustments (
+      id                       TEXT PRIMARY KEY,
+      refund_id                TEXT NOT NULL REFERENCES refunds(id) ON DELETE CASCADE,
+      previous_amount_piastres INTEGER NOT NULL CHECK (previous_amount_piastres > 0),
+      new_amount_piastres      INTEGER NOT NULL CHECK (new_amount_piastres > 0),
+      reason                   TEXT NOT NULL,
+      status                   TEXT NOT NULL DEFAULT 'pending'
+                               CHECK (status IN ('pending','approved','rejected','superseded')),
+      requested_by_user_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
+      approved_by_user_id      TEXT REFERENCES users(id) ON DELETE SET NULL,
+      approval_id              TEXT REFERENCES approvals(id) ON DELETE SET NULL,
+      created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      decided_at               TEXT
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS refund_disputes (
+      id                  TEXT PRIMARY KEY,
+      refund_id           TEXT NOT NULL REFERENCES refunds(id) ON DELETE CASCADE,
+      reason              TEXT NOT NULL,
+      status              TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
+      resolution          TEXT,
+      opened_by_user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+      resolved_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      opened_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      resolved_at         TEXT
+    ) STRICT;
+  `);
+}
+
+/**
+ * Document approval and the two shift rule tables. A database created by an
+ * earlier delivery gets them on load; a fresh one gets them from schema.sql.
+ * Rows that existed before the approval rule are treated as approved: they were
+ * uploaded by the administrator, who is the one who approves.
+ */
+function ensureDocumentReview() {
+  if (!tableExists('documents')) return;
+  const add = (name, sql) => {
+    if (columnExists('documents', name)) return;
+    db.exec('ALTER TABLE documents ADD COLUMN ' + sql + ';');
+    console.log('[database] documents.' + name + ' added');
+  };
+  add('review_status', "review_status TEXT NOT NULL DEFAULT 'approved'");
+  add('reviewed_by_user_id', 'reviewed_by_user_id TEXT');
+  add('reviewed_at', 'reviewed_at TEXT');
+}
+
+function ensureShiftRules() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS shift_bonuses (
+      id                 TEXT PRIMARY KEY,
+      work_session_id    TEXT NOT NULL REFERENCES sales_work_sessions(id) ON DELETE CASCADE,
+      employee_id        TEXT NOT NULL REFERENCES sales_employees(id) ON DELETE CASCADE,
+      overtime_seconds   INTEGER NOT NULL CHECK (overtime_seconds > 0),
+      amount_piastres    INTEGER NOT NULL CHECK (amount_piastres > 0),
+      note               TEXT,
+      decided_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS idx_shift_bonuses_session ON shift_bonuses(work_session_id);
+    CREATE TABLE IF NOT EXISTS shift_exceptions (
+      id                 TEXT PRIMARY KEY,
+      employee_id        TEXT NOT NULL REFERENCES sales_employees(id) ON DELETE CASCADE,
+      work_date          TEXT NOT NULL,
+      reason             TEXT,
+      granted_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      granted_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      revoked_at         TEXT,
+      revoked_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS idx_shift_exceptions_day ON shift_exceptions(employee_id, work_date);
+  `);
+  if (tableExists('app_settings')) {
+    db.exec(`INSERT OR IGNORE INTO app_settings (key, value, description)
+             VALUES ('shift_morning_window', '06:00-18:00', 'The morning shift window as HH:MM-HH:MM. Everything outside it is evening. Empty = the rule is not active.')`);
+  }
+}
+
+/**
+ * The employee requests queue the sales workspace shows. A database created by
+ * an earlier delivery gets the table on load; a fresh one gets it from
+ * schema.sql.
+ */
+function ensureEmployeeRequests() {
+  if (!tableExists('sales_employees')) return;
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS employee_requests (
+      id                 TEXT PRIMARY KEY,
+      employee_id        TEXT NOT NULL REFERENCES sales_employees(id) ON DELETE RESTRICT,
+      kind               TEXT NOT NULL CHECK (kind IN ('leave','shift_swap','commission_objection','data_update')),
+      title_ar           TEXT NOT NULL,
+      title_en           TEXT,
+      status             TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+      decided_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      decided_at         TEXT,
+      decision_note      TEXT,
+      created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS idx_employee_requests_queue ON employee_requests(status, created_at);
+  `);
+}
+
+/**
+ * The settlements ladder gained two states the screen already offered:
+ * eligible (مؤهلة للمراجعة) and returned (معادة للتعديل). SQLite cannot widen a
+ * CHECK in place, so an older database gets the table rebuilt with its rows
+ * carried over. The four cards still count prepared / approved / executed /
+ * confirmed, so their numbers do not move.
+ */
+/**
+ * staff_profiles.presence: the availability flag the program-changes page sets.
+ * Added to databases created before it existed.
+ */
+/**
+ * A bounced refund transfer. Older databases get the two columns on load so a
+ * refund can record that the bank refused the wire without losing the approval.
+ */
+function ensureRefundFailure() {
+  if (!tableExists('refunds')) return;
+  const add = (name, sql) => {
+    if (columnExists('refunds', name)) return;
+    db.exec('ALTER TABLE refunds ADD COLUMN ' + sql + ';');
+    console.log('[database] refunds.' + name + ' added');
+  };
+  add('failed_at', 'failed_at TEXT');
+  add('failure_reason', 'failure_reason TEXT');
+}
+
+/**
+ * Reports and backups. A database created by an earlier delivery has neither
+ * table, and schema.sql is only applied to an empty database, so they are
+ * created here on load. Same DDL as schema.sql.
+ */
+function ensurePermissionRequests() {
+  db.exec(`CREATE TABLE IF NOT EXISTS permission_requests (
+    id             TEXT PRIMARY KEY,
+    reference      TEXT NOT NULL UNIQUE,
+    user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    permission_key TEXT NOT NULL,
+    reason         TEXT NOT NULL,
+    status         TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','approved','rejected')),
+    decided_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    decided_at     TEXT,
+    decision_note  TEXT,
+    created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  ) STRICT`);
+}
+
+function ensurePermissionGrants() {
+  const cols = db.prepare("PRAGMA table_info('permission_requests')").all().map((c) => c.name);
+  if (cols.length) {
+    if (!cols.includes('source')) {
+      db.exec("ALTER TABLE permission_requests ADD COLUMN source TEXT NOT NULL DEFAULT 'accounts'");
+      console.log('[database] permission_requests.source added');
+    }
+    if (!cols.includes('sales_employee_id')) {
+      db.exec('ALTER TABLE permission_requests ADD COLUMN sales_employee_id TEXT');
+      console.log('[database] permission_requests.sales_employee_id added');
+    }
+    if (!cols.includes('permission_label_ar')) {
+      db.exec('ALTER TABLE permission_requests ADD COLUMN permission_label_ar TEXT');
+      db.exec('ALTER TABLE permission_requests ADD COLUMN permission_label_en TEXT');
+      console.log('[database] permission_requests.permission_label_* added');
+    }
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS employee_permission_grants (
+    id                 TEXT PRIMARY KEY,
+    user_id            TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    permission_key     TEXT NOT NULL,
+    request_id         TEXT,
+    granted_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    granted_at         TEXT NOT NULL,
+    revoked_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    revoked_at         TEXT,
+    revoke_note        TEXT,
+    created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  ) STRICT`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_permission_grants_user ON employee_permission_grants(user_id, permission_key)');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_permission_grants_active ON employee_permission_grants(user_id, permission_key) WHERE revoked_at IS NULL');
+}
+
+function ensurePermissionRequestDecisionNote() {
+  const cols = db.prepare("PRAGMA table_info('permission_requests')").all().map((c) => c.name);
+  if (cols.length && !cols.includes('decision_note')) {
+    db.exec('ALTER TABLE permission_requests ADD COLUMN decision_note TEXT');
+    console.log('[database] permission_requests.decision_note added');
+  }
+}
+
+function ensureStaffPreferences() {
+  const cols = db.prepare("PRAGMA table_info('staff_profiles')").all().map((c) => c.name);
+  if (!cols.length) return;
+  if (!cols.includes('notification_prefs')) {
+    db.exec('ALTER TABLE staff_profiles ADD COLUMN notification_prefs TEXT');
+    console.log('[database] staff_profiles.notification_prefs added');
+  }
+  if (!cols.includes('display_prefs')) {
+    db.exec('ALTER TABLE staff_profiles ADD COLUMN display_prefs TEXT');
+    console.log('[database] staff_profiles.display_prefs added');
+  }
+}
+
+function ensureReportsAndBackups() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS report_templates (
+      id                 TEXT PRIMARY KEY,
+      reference          TEXT NOT NULL UNIQUE,
+      kind               TEXT NOT NULL,
+      title_ar           TEXT NOT NULL,
+      title_en           TEXT,
+      frequency          TEXT NOT NULL CHECK (frequency IN ('daily','weekly','monthly')),
+      recipients         TEXT NOT NULL,
+      format             TEXT NOT NULL DEFAULT 'xlsx',
+      status             TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused')),
+      next_run_at        TEXT,
+      created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS report_runs (
+      id                 TEXT PRIMARY KEY,
+      reference          TEXT NOT NULL UNIQUE,
+      kind               TEXT NOT NULL,
+      title_ar           TEXT NOT NULL,
+      title_en           TEXT,
+      period_from        TEXT,
+      period_to          TEXT,
+      scope              TEXT NOT NULL DEFAULT 'internal',
+      row_count          INTEGER NOT NULL DEFAULT 0 CHECK (row_count >= 0),
+      size_bytes         INTEGER NOT NULL DEFAULT 0 CHECK (size_bytes >= 0),
+      format             TEXT NOT NULL DEFAULT 'xlsx',
+      file_path          TEXT,
+      status             TEXT NOT NULL DEFAULT 'ready' CHECK (status IN ('ready','failed')),
+      failure_reason     TEXT,
+      template_id        TEXT REFERENCES report_templates(id) ON DELETE SET NULL,
+      generated_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS idx_report_runs_kind ON report_runs(kind, created_at);
+    CREATE TABLE IF NOT EXISTS backup_runs (
+      id                 TEXT PRIMARY KEY,
+      reference          TEXT NOT NULL UNIQUE,
+      kind               TEXT NOT NULL CHECK (kind IN ('backup','restore')),
+      trigger_source     TEXT NOT NULL DEFAULT 'manual' CHECK (trigger_source IN ('manual','scheduled')),
+      scope              TEXT NOT NULL DEFAULT 'full',
+      file_path          TEXT,
+      size_bytes         INTEGER NOT NULL DEFAULT 0 CHECK (size_bytes >= 0),
+      sha256             TEXT,
+      integrity          TEXT NOT NULL DEFAULT 'pending' CHECK (integrity IN ('verified','mismatch','pending')),
+      status             TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running','success','failed')),
+      failure_reason     TEXT,
+      restored_from_id   TEXT REFERENCES backup_runs(id) ON DELETE SET NULL,
+      live_swap          INTEGER NOT NULL DEFAULT 0 CHECK (live_swap IN (0,1)),
+      note               TEXT,
+      started_at         TEXT NOT NULL,
+      finished_at        TEXT,
+      duration_ms        INTEGER,
+      actor_user_id      TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS idx_backup_runs_kind ON backup_runs(kind, created_at);
+  `);
+}
+
+function ensureStaffPresence() {
+  const cols = db.prepare("PRAGMA table_info('staff_profiles')").all().map((c) => c.name);
+  if (!cols.length || cols.includes('presence')) return;
+  db.exec("ALTER TABLE staff_profiles ADD COLUMN presence TEXT NOT NULL DEFAULT 'offline'");
+  console.log('[database] staff_profiles.presence added');
+}
+
+function ensureSettlementStates() {
+  if (!tableExists('company_settlements')) return;
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'company_settlements'").get();
+  if (row && String(row.sql || '').includes("'eligible'")) return;
+  // Views and triggers that name the table have to step aside for the rebuild
+  // and are put back exactly as they were.
+  const dependents = db.prepare(
+    "SELECT type, name, sql FROM sqlite_master WHERE type IN ('view','trigger') AND sql LIKE '%company_settlements%'"
+  ).all();
+  db.exec('PRAGMA foreign_keys = OFF;');
+  dependents.forEach((d) => db.exec('DROP ' + (d.type === 'view' ? 'VIEW' : 'TRIGGER') + ' IF EXISTS ' + d.name + ';'));
+  db.exec(`
+    BEGIN;
+    CREATE TABLE company_settlements_upgrade (
+      id                      TEXT PRIMARY KEY,
+      reference               TEXT NOT NULL UNIQUE,
+      company_id              TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+      booking_id              TEXT NOT NULL REFERENCES bookings(id) ON DELETE RESTRICT,
+      sequence                INTEGER NOT NULL DEFAULT 1 CHECK (sequence >= 1),
+      customer_paid_piastres  INTEGER NOT NULL CHECK (customer_paid_piastres >= 0),
+      miqat_commission_piastres INTEGER NOT NULL CHECK (miqat_commission_piastres >= 0),
+      amount_piastres         INTEGER NOT NULL CHECK (amount_piastres >= 0),
+      currency                TEXT NOT NULL DEFAULT 'EGP',
+      status                  TEXT NOT NULL DEFAULT 'prepared'
+                              CHECK (status IN ('eligible','prepared','returned','approved','executed','confirmed','cancelled')),
+      prepared_by_user_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
+      approved_by_user_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
+      executed_at             TEXT,
+      bank_reference          TEXT,
+      notes                   TEXT,
+      created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      UNIQUE (booking_id, sequence),
+      CHECK (amount_piastres = customer_paid_piastres - miqat_commission_piastres)
+    ) STRICT;
+    INSERT INTO company_settlements_upgrade
+      SELECT id, reference, company_id, booking_id, sequence, customer_paid_piastres, miqat_commission_piastres,
+             amount_piastres, currency, status, prepared_by_user_id, approved_by_user_id, executed_at,
+             bank_reference, notes, created_at, updated_at
+      FROM company_settlements;
+    DROP TABLE company_settlements;
+    ALTER TABLE company_settlements_upgrade RENAME TO company_settlements;
+    CREATE INDEX IF NOT EXISTS idx_settlements_company ON company_settlements(company_id, status);
+    CREATE INDEX IF NOT EXISTS idx_settlements_booking ON company_settlements(booking_id);
+    COMMIT;
+  `);
+  db.exec('PRAGMA foreign_keys = ON;');
+  dependents.forEach((d) => db.exec(d.sql + ';'));
+  console.log('[database] company_settlements status widened to eligible/returned');
+}
+
+ensureColumns();
+ensureRefundWorkflow();
+ensureDocumentReview();
+ensureShiftRules();
+ensureEmployeeRequests();
+ensureRefundFailure();
+ensureReportsAndBackups();
+ensurePermissionRequests();
+/**
+ * The new-login alert switch, added to staff_profiles after the table shipped.
+ * NULL means the employee never touched it, which is what the profile page
+ * reports instead of showing a default as a choice.
+ */
+function ensureSecurityAlertColumn() {
+  const cols = db.prepare("PRAGMA table_info('staff_profiles')").all().map((c) => c.name);
+  if (cols.length && !cols.includes('security_alerts')) {
+    db.exec('ALTER TABLE staff_profiles ADD COLUMN security_alerts INTEGER');
+    console.log('[database] staff_profiles.security_alerts added');
+  }
+}
+
+ensurePermissionGrants();
+ensureSecurityAlertColumn();
+
+/** The per-person hidden page/element store, created on databases that predate it. */
+function ensureHiddenUiItems() {
+  db.exec(`CREATE TABLE IF NOT EXISTS hidden_ui_items (
+    id                TEXT PRIMARY KEY,
+    user_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind              TEXT NOT NULL CHECK (kind IN ('page','element')),
+    target            TEXT NOT NULL,
+    page_route        TEXT,
+    reason            TEXT,
+    hidden_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    hidden_at         TEXT NOT NULL,
+    shown_by_user_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+    shown_at          TEXT
+  )`);
+  const cols = db.prepare("PRAGMA table_info('hidden_ui_items')").all().map((c) => c.name);
+  if (cols.length && !cols.includes('capability')) {
+    db.exec('ALTER TABLE hidden_ui_items ADD COLUMN capability TEXT');
+    console.log('[database] hidden_ui_items.capability added');
+  }
+  if (cols.length && !cols.includes('capability_scope')) {
+    db.exec('ALTER TABLE hidden_ui_items ADD COLUMN capability_scope TEXT');
+    console.log('[database] hidden_ui_items.capability_scope added');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_hidden_ui_user ON hidden_ui_items(user_id, kind)');
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_hidden_ui_active ON hidden_ui_items(user_id, kind, target, COALESCE(page_route,'')) WHERE shown_at IS NULL");
+}
+ensureHiddenUiItems();
+ensurePermissionRequestDecisionNote();
+ensureStaffPreferences();
+ensureStaffPresence();
+ensureSettlementStates();
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function newId(prefix) {
+  return prefix + '_' + Date.now().toString(36) + '_' + crypto.randomBytes(4).toString('hex');
+}
+
+function tx(fn) {
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    const result = fn();
+    db.exec('COMMIT;');
+    return result;
+  } catch (err) {
+    try { db.exec('ROLLBACK;'); } catch (_) {}
+    throw err;
+  }
+}
+
+function tableCount() {
+  return db.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").get().c;
+}
+
+module.exports = {
+  db, DB_PATH, DATA_DIR, SCHEMA_PATH, columnExists, ensureColumns, ensureRefundWorkflow,
+  ensureDocumentReview, ensureShiftRules,
+  applySchema, isInitialised, tableExists, nowIso, newId, tx, tableCount, archive, inspect
+};

@@ -132,9 +132,9 @@
 
     var colRate = sum.totalSigned ? Math.round((sum.collected / sum.totalSigned) * 100) : 0;
     var kpiCards = [
-      { key: 'net_profit', icon: 'profit', label: en ? 'Accounting Net Profit' : 'صافي الربح المحاسبي', num: sum.netProfit, suffix: curSuffix, pct: Math.min(100, Math.max(15, colRate)), sub: en ? 'After salaries, comms & expenses' : 'بعد الرواتب والعمولات والمصروفات', trend: '+١٤٪', warn: sum.netProfit < 0, tip: en ? 'Earned Miqat commission minus Sales commissions, 20,000 EGP Accounts fixed salaries, bonuses & approved expenses.' : 'عمولة ميقات المكتسبة مطروحاً منها عمولات المبيعات ورواتب الحسابات الثابتة والمكافآت والمصروفات المعتمدة.', href: 'admin-profits-profitability.html' },
+      { key: 'net_profit', icon: 'profit', label: en ? 'Accounting Net Profit' : 'صافي الربح المحاسبي', num: sum.netProfit, suffix: curSuffix, pct: Math.min(100, Math.max(15, colRate)), sub: en ? 'After salaries, comms & expenses' : 'بعد الرواتب والعمولات والمصروفات', trend: en ? 'Computed' : 'محسوب من السجلات', warn: sum.netProfit < 0, tip: en ? 'Earned Miqat commission minus Sales commissions, 20,000 EGP Accounts fixed salaries, bonuses & approved expenses.' : 'عمولة ميقات المكتسبة مطروحاً منها عمولات المبيعات ورواتب الحسابات الثابتة والمكافآت والمصروفات المعتمدة.', href: 'admin-profits-profitability.html' },
       { key: 'liquidity', icon: 'cash', label: en ? 'Actual Cash Liquidity' : 'السيولة النقدية الفعلية', num: sum.cashLiquidity, suffix: curSuffix, pct: 88, sub: en ? 'Banks, vault, InstaPay & wallets' : 'أرصدة البنوك والخزينة والمحافظ', trend: en ? 'Liquid' : 'سيولة متاحة', warn: false, tip: en ? 'Actual available cash balances across all receiving accounts, distinct from accounting profit.' : 'الأرصدة النقدية المتاحة فعلياً في جميع الحسابات، منفصلة عن الربح المحاسبي.', href: 'admin-profits-settings.html' },
-      { key: 'signed', icon: 'doc', label: en ? 'Total Signed Contracts' : 'إجمالي العقود الموقعة', num: sum.totalSigned, suffix: curSuffix, pct: 100, sub: en ? (sum.contracts.length + ' contracts in scope') : (AW.formatNumber(sum.contracts.length) + ' عقود ضمن النطاق'), trend: en ? 'Signed' : 'موّقع', warn: false, tip: en ? 'Signed contracts are NOT automatically treated as collected or earned revenue.' : 'توقيع العقد لا يعني التحصيل أو الاكتساب تلقائياً.', href: 'admin-profits-contracts.html' },
+      { key: 'signed', icon: 'doc', label: en ? 'Value of Signed Contracts' : 'قيمة العقود الموقعة', num: sum.totalSigned, suffix: curSuffix, pct: 100, sub: en ? (sum.contracts.length + ' contracts in scope') : (AW.formatNumber(sum.contracts.length) + ' عقود ضمن النطاق'), trend: en ? 'Signed' : 'موّقع', warn: false, tip: en ? 'Signed contracts are NOT automatically treated as collected or earned revenue.' : 'توقيع العقد لا يعني التحصيل أو الاكتساب تلقائياً.', href: 'admin-profits-contracts.html' },
       { key: 'collected', icon: 'check', label: en ? 'Collected Revenue' : 'الإيرادات المحصلة فعلياً', num: sum.collected, suffix: curSuffix, pct: colRate, sub: en ? (colRate + '% collection rate') : ('نسبة التحصيل ' + AW.formatNumber(colRate) + '٪'), trend: AW.formatNumber(colRate) + '%', warn: colRate < 75, tip: en ? 'Verified incoming receipts from bank transfers, InstaPay, cash, and e-wallets.' : 'إجمالي المتحصلات الفعلية الموثقة عبر التحويلات البنكية وإنستا باي والنقدي والمحافظ.', href: 'admin-profits-revenue.html' },
       { key: 'earned', icon: 'profit', label: en ? 'Earned Miqat Commission' : 'عمولة ميقات المكتسبة', num: sum.earnedMiqat, suffix: curSuffix, pct: 78, sub: en ? 'Completed & received only' : 'للحجوزات المكتملة والمحصلة فقط', trend: en ? 'Earned' : 'مكتسب', warn: false, tip: en ? 'Recognized only when booking is completed and Miqat commission is received.' : 'تُحتسب مكتسبة فقط عند اكتمال الحجز واستلام عمولة ميقات فعلياً.', href: 'admin-profits-commissions.html' },
       { key: 'outstanding', icon: 'alert', label: en ? 'Outstanding Receivables' : 'المبالغ المتبقية للتحصيل', num: sum.outstanding, suffix: curSuffix, pct: Math.min(100, 100 - colRate), sub: en ? 'Uncollected on signed contracts' : 'متبقي على عقود موقعة', trend: sum.outstanding > 0 ? (en ? 'Follow-up' : 'متابعة') : '0', warn: sum.outstanding > 0, tip: en ? 'Remaining customer installments not yet collected.' : 'أقساط ومبالغ متبقية على العملاء لم تُحصّل بعد.', href: 'admin-profits-contracts.html' },
@@ -375,18 +375,18 @@
         '<section class="sls-card">' +
           '<h2 class="sls-card-title" style="margin-bottom:0.75rem;">' + AW.esc(en ? 'Section D — Company & Program Performance' : 'ثالثاً: أداء الشركات والبرامج') + '</h2>' +
           '<div style="display:grid;gap:0.65rem;">' +
-            sum.companyPerformance.map(function (cp) {
+            (sum.companyPerformance.length ? sum.companyPerformance.map(function (cp) {
               return '<div class="adm-usr-feed-item">' +
                 '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? cp.name_en : cp.name_ar) + '</strong><span class="status-pill status-pill-navy">' + AW.esc(SH.formatMoney(cp.net_profit, en)) + '</span></div>' +
                 '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? ('Collected: ' + SH.formatMoney(cp.collected, en) + ' • Miqat Comm: ' + SH.formatMoney(cp.miqat_comm, en) + ' • Completed: ' + cp.completed + '/' + cp.total) : ('المحصل: ' + SH.formatMoney(cp.collected, en) + ' • عمولة ميقات: ' + SH.formatMoney(cp.miqat_comm, en) + ' • مكتمل: ' + AW.formatNumber(cp.completed) + '/' + AW.formatNumber(cp.total))) + '</div>' +
               '</div>';
-            }).join('') +
+            }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No company has a completed, collected booking in this period yet.' : 'لا توجد شركة لها حجز مكتمل ومحصل في هذه الفترة بعد.') + '</p>') +
           '</div>' +
         '</section>' +
         '<section class="sls-card">' +
           '<h2 class="sls-card-title" style="margin-bottom:0.75rem;">' + AW.esc(en ? 'Section E — Sales Employees (Ranked by Realized Net Profit)' : 'رابعاً: أداء موظفي المبيعات (حسب صافي الربح المحقق لميقات)') + '</h2>' +
           '<div style="display:grid;gap:0.65rem;">' +
-            sum.employeeRanking.map(function (em, idx) {
+            (sum.employeeRanking.length ? sum.employeeRanking.map(function (em, idx) {
               return '<div class="adm-usr-feed-item">' +
                 '<div class="adm-usr-kpi-top">' +
                   '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-emp-drill="' + em.id + '">' + AW.esc('#' + AW.formatNumber(idx + 1) + ' ' + (en ? em.name_en : em.name_ar)) + '</button>' +
@@ -395,7 +395,7 @@
                 '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((en ? em.role_en : em.role_ar) + ' • ' + (en ? em.team_en : em.team_ar)) + '</div>' +
                 '<div style="font-size:0.78rem;">' + AW.esc(en ? ('Customers: ' + em.assigned_customers + ' • Completed: ' + em.completed_bookings + '/' + em.total_bookings + ' • Sales Comm: ' + SH.formatMoney(em.sales_comm, en)) : ('العملاء: ' + AW.formatNumber(em.assigned_customers) + ' • مكتمل: ' + AW.formatNumber(em.completed_bookings) + '/' + AW.formatNumber(em.total_bookings) + ' • عمولة المبيعات: ' + SH.formatMoney(em.sales_comm, en))) + '</div>' +
               '</div>';
-            }).join('') +
+            }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No sales employee has a collected booking in this period yet.' : 'لا يوجد موظف مبيعات له حجز محصل في هذه الفترة بعد.') + '</p>') +
           '</div>' +
         '</section>' +
       '</div>' +

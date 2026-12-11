@@ -276,13 +276,13 @@
       <div class="acc-card acc-company-banner" id="company-banner-card">
         <div class="acc-company-banner-main">
           <div style="display: flex; align-items: center; gap: 10px;">
-            <h1 class="acc-company-banner-title" id="banner-company-name">شركة الهدى للسياحة والخدمات الدينية</h1>
-            <span class="acc-company-card-badge" id="banner-company-id">COMP-101</span>
+            <h1 class="acc-company-banner-title" id="banner-company-name">—</h1>
+            <span class="acc-company-card-badge" id="banner-company-id">—</span>
           </div>
           <div class="acc-company-banner-tags">
-            <span id="banner-company-license">ترخيص سياحي رقم ٤١٨ فئة (أ)</span>
+            <span id="banner-company-license">—</span>
             <span>•</span>
-            <span id="banner-company-contact">مسؤول الاتصال: أشرف القاضي (01198765432)</span>
+            <span id="banner-company-contact">—</span>
           </div>
         </div>
         <div class="acc-company-banner-actions">
@@ -532,8 +532,8 @@
             <circle cx="11" cy="11" r="8"></circle>
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
-          <h3 style="font-size: 1rem; font-weight: 700; color: var(--color-text);" data-i18n="modifications.empty_companies_title">لا توجد طلبات تعديل مطابقة</h3>
-          <p style="font-size: 0.82rem; color: var(--color-text-muted);" data-i18n="modifications.empty_companies_desc">يرجى تعديل خيارات البحث والتصفية للوصول للسجلات المطلوبة.</p>
+          <h3 style="font-size: 1rem; font-weight: 700; color: var(--color-text);" data-i18n="modifications.empty_requests_title">لا توجد طلبات تعديل لهذه الشركة</h3>
+          <p style="font-size: 0.82rem; color: var(--color-text-muted);" data-i18n="modifications.empty_requests_desc">لسه مفيش طلب تعديل برنامج أو رحلة متسجل على الشركة دي. أول ما يتسجل طلب هيظهر هنا.</p>
         </div>
       </div>
 
@@ -571,6 +571,8 @@
   <!-- Scripts -->
   <script src="./assets/xlsx.full.min.js"></script>
   <script src="./accounts-mock-data.js"></script>
+  <script src="./accounts-live-trip-changes-company.js"></script>
+  <script src="./ui-visibility.js"></script>
   <script src="./accounts-workspace.js"></script>
   <script src="./accounts-trip-changes-company.js"></script>
 </body>

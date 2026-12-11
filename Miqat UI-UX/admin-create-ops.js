@@ -27,7 +27,7 @@
           st.approvals.map(function (a) {
             return '<div class="adm-crt-inner-card" style="display:grid;gap:0.45rem;">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;"><strong>' + AW.esc(en ? a.name_en : a.name_ar) + '</strong>' + SH.statusPill(a.status, en) + '</div>' +
-              '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(SH.typeLabel(a.type, en) + ' • ' + a.created_at + ' • ' + (en ? a.requested_by_en : a.requested_by_ar)) + '</div>' +
+              '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(SH.typeLabel(a.type, en) + ' • ' + AW.formatDate(a.created_at) + ' • ' + (en ? a.requested_by_en : a.requested_by_ar)) + '</div>' +
               '<div style="font-size:0.8rem;">' + AW.esc(en ? a.reason_en : a.reason_ar) + '</div>' +
               (a.status !== 'approved' && a.status !== 'rejected'
                 ? '<div style="display:flex;gap:0.4rem;flex-wrap:wrap;padding-top:0.25rem;">' +
@@ -55,7 +55,7 @@
             return '<tr>' +
               '<td><strong>' + AW.esc(en ? inv.name_en : inv.name_ar) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(inv.id) + '</div></td>' +
               '<td>' + AW.esc(D.translateEnum(inv.channel, en)) + '</td>' +
-              '<td>' + AW.esc(inv.expires_at) + '</td>' +
+              '<td>' + AW.esc(AW.formatDate(inv.expires_at)) + '</td>' +
               '<td>' + AW.esc((inv.contact_verified ? (en ? 'Verified' : 'موثق') : (en ? 'Unverified' : 'غير موثق')) + ' • ' + (inv.mfa_required ? (en ? 'Mandatory MFA' : 'MFA إلزامية') : (en ? 'Optional MFA' : 'MFA اختيارية'))) + '</td>' +
               '<td>' + SH.statusPill(inv.status, en) + '</td>' +
               '<td><div style="display:flex;gap:0.4rem;flex-wrap:wrap;">' +
@@ -158,7 +158,7 @@
               st.drafts.map(function (d) {
                 return '<div class="adm-crt-inner-card" style="display:grid;gap:0.45rem;">' +
                   '<div style="display:flex;justify-content:space-between;align-items:center;"><strong>' + AW.esc(en ? d.title_en : d.title_ar) + '</strong>' + SH.statusPill('draft', en) + '</div>' +
-                  '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(SH.typeLabel(d.type, en) + ' • ' + d.updated_at) + '</div>' +
+                  '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(SH.typeLabel(d.type, en) + ' • ' + AW.formatDate(d.updated_at)) + '</div>' +
                   '<div style="display:flex;gap:0.4rem;">' +
                     '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-drf-res="' + AW.esc(d.id) + '" data-drf-t="' + AW.esc(d.type) + '">' + AW.esc(en ? 'Resume Draft' : 'استكمال المسودة') + '</button>' +
                     '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-drf-del="' + AW.esc(d.id) + '">' + AW.esc(en ? 'Delete' : 'حذف') + '</button>' +
@@ -187,7 +187,7 @@
         '</tr></thead><tbody>' +
           logs.map(function (l) {
             return '<tr>' +
-              '<td>' + AW.esc(l.ts) + '</td>' +
+              '<td>' + AW.esc(AW.formatDateTime(l.ts)) + '</td>' +
               '<td>' + AW.esc(en ? l.actor_en : l.actor_ar) + '</td>' +
               '<td><strong>' + AW.esc(en ? l.account_en : l.account_ar) + '</strong></td>' +
               '<td>' + AW.esc(en ? l.action_en : l.action_ar) + '</td>' +

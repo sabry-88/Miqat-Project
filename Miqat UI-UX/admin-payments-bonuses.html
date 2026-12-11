@@ -78,6 +78,12 @@
     <main class="acc-main-content" id="main-content" role="main">
       <nav class="adm-cmp-hybrid-nav" id="adm-pay-hybrid-nav" aria-label="Payment Records & Backup Navigation"></nav>
       <div id="pay-page-root"></div>
+      <div id="adm-live-feed"
+           data-live-feed="/api/admin/payments/bonuses"
+           data-live-feed-title="مكافآت الوقت الإضافي المثبتة في قاعدة البيانات"
+           data-live-feed-title-en="Overtime bonuses recorded in the database"
+           data-live-feed-desc="قرارات المكافأة التي اعتمدها الأدمن على ساعات إضافية في وردية حقيقية، من جدول مكافآت الورديات: الموظف، دقائق الوقت الإضافي، المبلغ بالجنيه، ومن اعتمدها. القائمة التجريبية في البطاقة اللي فوق ما زالت تجريبية."
+           data-live-feed-desc-en="The bonus decisions the administrator recorded on overtime hours of a real shift, read from the shift bonuses table: the employee, the overtime minutes, the amount in pounds and who approved it. The list on the card above is still prototype."></div>
     </main>
   </div>
 
@@ -97,9 +103,12 @@
     <form method="dialog" class="adm-dialog-actions"><button type="submit" value="cancel" class="acc-btn acc-btn-secondary" autofocus data-i18n="admin_cc.btn_cancel">إلغاء</button><button type="submit" value="confirm" class="acc-btn acc-btn-primary" data-i18n="admin_cc.btn_logout">تسجيل الخروج</button></form>
   </dialog>
 
+  <script src="./ui-visibility.js"></script>
   <script src="./admin-workspace.js"></script>
   <script src="./admin-payments-data.js"></script>
+  <script src="./admin-demo-badges.js"></script>
   <script src="./admin-payments-shell.js"></script>
   <script src="./admin-payments-entities.js"></script>
+  <script src="./admin-live-feed.js"></script>
 </body>
 </html>

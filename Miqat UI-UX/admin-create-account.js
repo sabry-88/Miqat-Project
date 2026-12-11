@@ -13,7 +13,7 @@
   }
 
   function render() {
-    var root = document.getElementById('usr-page-root');
+    var root = document.getElementById('crt-page-root');
     if (!root || !window.AdminWorkspace || !window.AdminUsersData || !window.AdminUsersShell) return;
     var AW = window.AdminWorkspace;
     var D = window.AdminUsersData;

@@ -4,6 +4,18 @@
 (function () {
   'use strict';
 
+  // A field the database does not carry is shown as a dash with a demo marker,
+  // so a live row cannot be read as if that number were real.
+  var DEMO_AR = 'بيانات تجريبية';
+  var DEMO_EN = 'Demo data';
+  function demoTag(en) {
+    return '<span class="adm-demo-badge" title="' + (en ? 'This field is not in the database yet.' : 'هذا الحقل غير موجود في قاعدة البيانات بعد.') + '">' + (en ? DEMO_EN : DEMO_AR) + '</span>';
+  }
+  function liveTag(en) {
+    return '<span class="adm-live-badge" title="' + (en ? 'This part is read from the database.' : 'هذا الجزء مقروء من قاعدة البيانات.') + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
+  }
+  function dashOr(v, fn) { return (v === null || v === undefined || v === '') ? '—' : fn(v); }
+
   var viewMode = 'table'; // 'table' | 'cards' | 'kanban'
   var leadFilters = { q: '', source: 'all', campaign: 'all', owner: 'all', status: 'all', quality: 'all', sla: 'all' };
   var selectedIds = [];
@@ -23,7 +35,7 @@
 
     root.innerHTML =
       '<div class="sls-card adm-usr-header">' +
-        '<div><h1 class="acc-page-title">' + AW.esc(en ? 'Leads Workspace (' + rows.length + ')' : 'مساحة العملاء المحتملين (' + AW.formatNumber(rows.length) + ')') + '</h1>' +
+        '<div><h1 class="acc-page-title">' + AW.esc(en ? 'Leads Workspace (' + rows.length + ')' : 'مساحة العملاء المحتملين (' + AW.formatNumber(rows.length) + ')') + ' ' + liveTag(en) + '</h1>' +
         '<p class="acc-page-subtitle">' + AW.esc(en ? 'Switch between Table, Cards, and Kanban views without losing active filters or search.' : 'التبديل بين العرض الجدولي والبطاقات ولوحة كانبان مع الحفاظ على التصفية والبحث.') + '</p></div>' +
         '<div class="adm-usr-header-actions">' +
           '<button type="button" class="acc-btn ' + (viewMode === 'table' ? 'acc-btn-primary' : 'acc-btn-secondary') + ' acc-btn-sm" data-lv="table">' + AW.esc(en ? 'Table' : 'جدول') + '</button>' +
@@ -59,9 +71,9 @@
                 '<td><strong>' + AW.esc(en ? l.name_en : l.name_ar) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(l.phone + ' • ' + l.id) + '</div></td>' +
                 '<td>' + AW.esc(D.getSourceLabel(l.source, en)) + '<div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(l.campaign_id) + '</div></td>' +
                 '<td>' + AW.esc(en ? l.program_en : l.program_ar) + '</td>' +
-                '<td>' + SH.statusPill(l.status, en) + ' ' + SH.statusPill(l.quality, en) + '</td>' +
-                '<td><div>' + AW.esc(empName(l.owner_id, en)) + '</div>' + (l.sla_overdue ? '<span class="status-pill status-pill-gold">' + AW.esc(en ? 'SLA Overdue' : 'متأخر SLA') + '</span>' : '<span style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(l.sla_working_mins + (en ? 'm' : ' د')) + '</span>') + '</td>' +
-                '<td style="font-variant-numeric:tabular-nums;">' + AW.esc(SH.formatMoney(l.potential_value, en)) + '</td>' +
+                '<td>' + SH.statusPill(l.status, en) + (l.quality ? ' ' + SH.statusPill(l.quality, en) : '') + '</td>' +
+                '<td><div>' + AW.esc(empName(l.owner_id, en)) + '</div>' + (l.sla_overdue ? '<span class="status-pill status-pill-gold">' + AW.esc(en ? 'SLA Overdue' : 'متأخر SLA') + '</span>' : (l.sla_working_mins == null ? '— ' + demoTag(en) : '<span style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(AW.formatNumber(l.sla_working_mins) + (en ? 'm' : ' د')) + '</span>')) + '</td>' +
+                '<td style="font-variant-numeric:tabular-nums;">' + (l.potential_value == null ? '— ' + demoTag(en) : AW.esc(SH.formatMoney(l.potential_value, en))) + '</td>' +
                 '<td><a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-requests-profile.html?id=' + encodeURIComponent(l.id) + '">' + AW.esc(en ? 'Profile' : 'بروفايل') + '</a></td>' +
               '</tr>';
             }).join('')) +
@@ -77,9 +89,9 @@
             rows.map(function (l) {
               var isSel = selectedIds.indexOf(l.id) >= 0;
               return '<div class="adm-req-lead-card' + (isSel ? ' is-selected' : '') + '" data-card-sel="' + AW.esc(l.id) + '">' +
-                '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;"><strong>' + AW.esc(en ? l.name_en : l.name_ar) + '</strong>' + SH.statusPill(l.quality, en) + '</div>' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;"><strong>' + AW.esc(en ? l.name_en : l.name_ar) + '</strong>' + (l.quality ? SH.statusPill(l.quality, en) : '') + '</div>' +
                 '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(D.getSourceLabel(l.source, en) + ' • ' + l.phone) + '</div>' +
-                '<div style="font-size:0.8rem;">' + AW.esc((en ? l.program_en : l.program_ar) + ' — ' + SH.formatMoney(l.potential_value, en)) + '</div>' +
+                '<div style="font-size:0.8rem;">' + AW.esc((en ? l.program_en : l.program_ar) + ' — ' + (l.potential_value == null ? '—' : SH.formatMoney(l.potential_value, en))) + (l.potential_value == null ? demoTag(en) : '') + '</div>' +
                 '<div style="display:flex;justify-content:space-between;align-items:center;padding-top:0.4rem;border-top:1px solid var(--color-border-subtle);">' +
                   SH.statusPill(l.status, en) +
                   '<a class="acc-btn acc-btn-primary acc-btn-sm" href="admin-requests-profile.html?id=' + encodeURIComponent(l.id) + '">' + AW.esc(en ? 'Profile' : 'بروفايل') + '</a>' +
@@ -146,8 +158,13 @@
     var AW = window.AdminWorkspace, D = window.AdminRequestsData, SH = window.AdminRequestsShell;
     if (!root || !AW || !D || !SH) return;
     var en = AW.isEn(), st = D.getState();
-    var id = new URLSearchParams(window.location.search).get('id') || st.leads[0].id;
+    var id = new URLSearchParams(window.location.search).get('id') || (st.leads[0] && st.leads[0].id);
     var lead = st.leads.find(function (l) { return l.id === id; }) || st.leads[0];
+    if (!lead) {
+      root.innerHTML = '<section class="sls-card"><h2 class="sls-card-title">' + AW.esc(en ? 'No request in the database yet' : 'لا يوجد طلب في قاعدة البيانات بعد') + '</h2></section>';
+      return;
+    }
+    var dash = function (v, fn) { return (v === null || v === undefined || v === '') ? '—' : fn(v); };
 
     root.innerHTML =
       '<div class="sls-card adm-usr-header">' +
@@ -171,10 +188,10 @@
         '<section class="sls-card" style="display:grid;gap:0.8rem;align-content:start;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Customer Identity, Travel Preferences & Attribution' : 'بيانات العميل وتفضيلات السفر والمصدر') + '</h2>' +
           '<div class="adm-crt-form-grid" style="font-size:0.84rem;">' +
-            '<div class="adm-crt-inner-card"><strong>' + AW.esc(en ? 'Contact & Consent' : 'التواصل والموافقة') + '</strong><div>' + AW.esc(lead.phone + ' • ' + (lead.email || '-')) + '</div><div>' + AW.esc(lead.consent_whatsapp ? (en ? 'WhatsApp Consent: Granted' : 'موافقة واتساب: ممنوحة') : (en ? 'No Consent' : 'بدون موافقة')) + '</div></div>' +
-            '<div class="adm-crt-inner-card"><strong>' + AW.esc(en ? 'Program & Budget' : 'البرنامج والميزانية') + '</strong><div>' + AW.esc((en ? lead.program_en : lead.program_ar) + ' (' + lead.group_size + (en ? ' travelers)' : ' أفراد)')) + '</div><div>' + AW.esc(SH.formatMoney(lead.budget, en) + ' • ' + lead.travel_date) + '</div></div>' +
-            '<div class="adm-crt-inner-card"><strong>' + AW.esc(en ? 'Multi-Touch Attribution' : 'تتبع المصادر المتعدد') + '</strong><div>' + AW.esc(lead.touchpoints.join(' → ')) + '</div><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(lead.campaign_id + ' • ' + (en ? lead.adset_en : lead.adset_ar)) + '</div></div>' +
-            '<div class="adm-crt-inner-card"><strong>' + AW.esc(en ? 'Owner & Returning AI Rec' : 'المسؤول وتوصية الذكاء') + '</strong><div>' + AW.esc(empName(lead.owner_id, en)) + ' ' + SH.statusPill(lead.status, en) + '</div><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? lead.ai_owner_rec_en : lead.ai_owner_rec_ar) + '</div></div>' +
+            '<div class="adm-crt-inner-card"><strong>' + AW.esc(en ? 'Contact & Consent' : 'التواصل والموافقة') + '</strong><div>' + AW.esc(lead.phone + ' • ' + (lead.email || '-')) + '</div><div>' + AW.esc(lead.consent_whatsapp == null ? '—' : (lead.consent_whatsapp ? (en ? 'WhatsApp Consent: Granted' : 'موافقة واتساب: ممنوحة') : (en ? 'No Consent' : 'بدون موافقة'))) + '</div></div>' +
+            '<div class="adm-crt-inner-card"><strong>' + AW.esc(en ? 'Program & Budget' : 'البرنامج والميزانية') + '</strong><div>' + AW.esc((en ? lead.program_en : lead.program_ar) + (lead.group_size == null ? '' : ' (' + lead.group_size + (en ? ' travelers)' : ' أفراد)'))) + '</div><div>' + AW.esc(dash(lead.budget, function (v) { return SH.formatMoney(v, en); }) + ' • ' + dash(lead.travel_date, function (v) { return v; })) + '</div></div>' +
+            '<div class="adm-crt-inner-card"><strong>' + AW.esc(en ? 'Multi-Touch Attribution' : 'تتبع المصادر المتعدد') + '</strong><div>' + AW.esc(lead.touchpoints && lead.touchpoints.length ? lead.touchpoints.join(' → ') : '—') + '</div><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(lead.campaign_id + ' • ' + dash(lead.adset_en == null ? lead.adset_ar : (en ? lead.adset_en : lead.adset_ar), function (v) { return v; })) + '</div></div>' +
+            '<div class="adm-crt-inner-card"><strong>' + AW.esc(en ? 'Owner & Returning AI Rec' : 'المسؤول وتوصية الذكاء') + '</strong><div>' + AW.esc(empName(lead.owner_id, en)) + ' ' + SH.statusPill(lead.status, en) + '</div><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(dash(en ? lead.ai_owner_rec_en : lead.ai_owner_rec_ar, function (v) { return v; })) + '</div></div>' +
           '</div>' +
           '<div class="adm-crt-inner-card" style="display:grid;gap:0.5rem;">' +
             '<strong>' + AW.esc(en ? 'Log Qualifying Follow-up Action (Resets 2h SLA)' : 'تسجيل إجراء متابعة مؤهل (يعيد ضبط عداد SLA)') + '</strong>' +
@@ -190,7 +207,7 @@
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Full Chronological Timeline' : 'الخط الزمني الكامل للرحلة') + '</h2>' +
           lead.timeline.map(function (t) {
             return '<div class="adm-crt-inner-card" style="display:grid;gap:0.2rem;padding:0.65rem 0.85rem;">' +
-              '<div style="font-size:0.72rem;color:var(--color-text-muted);font-variant-numeric:tabular-nums;">' + AW.esc(t.ts) + '</div>' +
+              '<div style="font-size:0.72rem;color:var(--color-text-muted);font-variant-numeric:tabular-nums;">' + AW.esc(AW.formatDateTime(t.ts)) + '</div>' +
               '<div style="font-size:0.82rem;font-weight:600;">' + AW.esc(en ? t.en : t.ar) + '</div>' +
             '</div>';
           }).join('') +
@@ -205,17 +222,28 @@
         renderProfile();
       });
     }
+    // The two log buttons write an activity row and, on a first contact, move the
+    // request to contacted and meet its first-response clock. All three land in
+    // the database; a failure says so instead of showing a success message.
+    function logContact(kind, fallback) {
+      var noteEl = document.getElementById('prof-note');
+      var note = noteEl && noteEl.value ? noteEl.value : fallback;
+      AW.apiFetch('/api/admin/requests/' + encodeURIComponent(lead.request_id || lead.id) + '/activity', {
+        method: 'POST',
+        body: JSON.stringify({ kind: kind, note: note })
+      }).then(function () {
+        SH.showToast(en ? 'Contact logged in the database' : 'تم تسجيل التواصل في قاعدة البيانات');
+        return D.syncFromBackend();
+      }).then(function () { renderProfile(); })
+        .catch(function (err) {
+          SH.showToast((en ? 'Not logged: ' : 'لم يُسجّل: ') + (err && err.message ? err.message : ''));
+        });
+    }
     document.getElementById('prof-log-call').addEventListener('click', function () {
-      var n = document.getElementById('prof-note').value;
-      D.logQualifyingAction(lead.id, 'qualifying_call', n || (en ? 'Qualifying phone call logged' : 'تم تسجيل مكالمة هاتفية مؤهلة'));
-      SH.showToast(en ? 'Qualifying action recorded' : 'تم تسجيل الإجراء المؤهل');
-      renderProfile();
+      logContact('call', en ? 'Qualifying phone call logged' : 'تم تسجيل مكالمة هاتفية مؤهلة');
     });
     document.getElementById('prof-log-wa').addEventListener('click', function () {
-      var n = document.getElementById('prof-note').value;
-      D.logQualifyingAction(lead.id, 'qualifying_msg', n || (en ? 'WhatsApp outreach logged' : 'تم تسجيل تواصل واتساب مؤهل'));
-      SH.showToast(en ? 'Qualifying action recorded' : 'تم تسجيل الإجراء المؤهل');
-      renderProfile();
+      logContact('message', en ? 'WhatsApp outreach logged' : 'تم تسجيل تواصل واتساب مؤهل');
     });
   }
 
@@ -273,7 +301,7 @@
       /* 2 & 3: Customer Journey Funnel + Employee Follow-up Performance */
       '<div class="adm-crt-2col-split">' +
         '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Customer Journey Conversion Funnel' : 'قمع تحويل رحلة العميل') + '</h2>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Customer Journey Conversion Funnel' : 'قمع تحويل رحلة العميل') + demoTag(en) + '</h2>' +
           '<div class="adm-req-funnel">' +
             funnel.map(function (f) {
               return '<div class="adm-req-funnel-row" data-tip-title="' + AW.esc(en ? f.en : f.ar) + '" data-tip-body="' + AW.esc((en ? 'Drop-off: ' : 'التسرب: ') + f.drop + '%') + '">' +
@@ -286,7 +314,7 @@
         '</section>' +
 
         '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Employee Follow-Up & Conversion Analytics' : 'أداء متابعة الموظفين وتحليلات التحويل') + '</h2>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Employee Follow-Up & Conversion Analytics' : 'أداء متابعة الموظفين وتحليلات التحويل') + demoTag(en) + '</h2>' +
           '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
             '<th>' + AW.esc(en ? 'Owner' : 'المسؤول') + '</th>' +
             '<th>' + AW.esc(en ? 'Active / Overdue' : 'النشط / المتأخر') + '</th>' +
@@ -312,8 +340,9 @@
           D.PIPELINE_STAGES.filter(function (s) { return leads.some(function (l) { return l.status === s.id; }); }).map(function (stg) {
             var stgLeads = leads.filter(function (l) { return l.status === stg.id; });
             var val = stgLeads.reduce(function (sum, l) { return sum + (l.potential_value || 0); }, 0);
+            var hasVal = stgLeads.some(function (l) { return l.potential_value != null; });
             var ov = stgLeads.filter(function (l) { return l.sla_overdue; }).length;
-            return '<tr><td><strong>' + AW.esc(en ? stg.en : stg.ar) + '</strong></td><td>' + AW.formatNumber(stgLeads.length) + '</td><td style="font-variant-numeric:tabular-nums;">' + AW.esc(SH.formatMoney(val, en)) + '</td><td>' + (ov ? '<span class="status-pill status-pill-gold">' + AW.formatNumber(ov) + '</span>' : '0') + '</td></tr>';
+            return '<tr><td><strong>' + AW.esc(en ? stg.en : stg.ar) + '</strong></td><td>' + AW.formatNumber(stgLeads.length) + '</td><td style="font-variant-numeric:tabular-nums;">' + AW.esc(hasVal ? SH.formatMoney(val, en) : '—') + '</td><td>' + (ov ? '<span class="status-pill status-pill-gold">' + AW.formatNumber(ov) + '</span>' : '0') + '</td></tr>';
           }).join('') +
         '</tbody></table></div>' +
       '</section>';

@@ -357,7 +357,7 @@
           '<div class="adm-crt-inner-card" style="display:grid;gap:0.4rem;">' +
             '<strong style="font-size:0.82rem;">' + AW.esc(en ? 'Historical Commission Rules (Preserved by Effective Date)' : 'سجل قواعد العمولات التاريخية (محفوظة ولا تُمس بأثر رجعي)') + '</strong>' +
             '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr><th>' + AW.esc(en ? 'Rule' : 'القاعدة') + '</th><th>' + AW.esc(en ? 'From' : 'من') + '</th><th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th></tr></thead><tbody>' +
-              hist.map(function (h) { return '<tr><td>' + AW.esc(en ? h.rule_en : h.rule_ar) + '</td><td>' + AW.esc(h.effective_from) + '</td><td>' + AW.esc(D.translateEnum(h.status, en)) + '</td></tr>'; }).join('') +
+              hist.map(function (h) { return '<tr><td>' + AW.esc(en ? h.rule_en : h.rule_ar) + '</td><td>' + AW.esc(AW.formatDate(h.effective_from)) + '</td><td>' + AW.esc(D.translateEnum(h.status, en)) + '</td></tr>'; }).join('') +
             '</tbody></table></div>' +
           '</div>' +
         '</div>';
@@ -434,6 +434,97 @@
     return '';
   }
 
+  // Every account is written to the database through the API, never to
+  // localStorage. The company POST creates the company, its company-scope
+  // agreement and its first commission rule in one transaction; the staff POST
+  // creates the person, the login, the role and the role profile row in one
+  // transaction.
+  var WIZ_ROLE = { admin: 'admin', accounts_employee: 'accounts_employee', sales_employee: 'sales_employee' };
+
+  function submitAccountToServer(en) {
+    if (wizState.type === 'company') { submitCompanyToServer(en); return; }
+    submitStaffToServer(en);
+  }
+
+  function submitCompanyToServer(en) {
+    var AW = window.AdminWorkspace, SH = window.AdminCreateShell;
+    var d = wizState.data;
+    var rep = (d.reps && d.reps[0]) || {};
+    var btn = document.getElementById('wiz-submit');
+    if (btn) { btn.disabled = true; btn.textContent = en ? 'Saving to database...' : 'جارٍ الحفظ في قاعدة البيانات...'; }
+    wizState.err = '';
+    AW.apiFetch('/api/admin/companies', {
+      method: 'POST',
+      body: JSON.stringify({
+        name_ar: d.name_ar,
+        name_en: d.name_en || d.name_ar,
+        license_number: d.license_no || null,
+        commercial_registry: d.cr_number || null,
+        responsible_person: rep.name || d.name_ar,
+        phone: d.phone || rep.phone,
+        email: d.email || rep.email || null,
+        whatsapp: rep.whatsapp || d.phone,
+        governorate: d.city || null,
+        address: d.hq_address || null,
+        commission_percent: d.miqat_share != null && d.miqat_share !== '' ? Number(d.miqat_share) : 5,
+        deposit_percent: 30,
+        password: d.init_pass,
+        account_name: d.name_ar
+      })
+    }).then(function (res) {
+      wizState.confirmed = {
+        accountId: (res.agreement && res.agreement.contract_number) || (res.company && res.company.id),
+        name_ar: res.company.name_ar,
+        name_en: res.company.name_en || res.company.name_ar,
+        status: res.company.status,
+        inviteStatus: null,
+        company_id: res.company.id,
+        rate_percent: res.commission_rate_percent
+      };
+      SH.showToast(en ? 'Company saved to the database' : 'تم حفظ الشركة في قاعدة البيانات');
+      renderWizard();
+    }).catch(function (err) {
+      wizState.err = (en ? 'Server: ' : 'الخادم: ') + (err && err.message ? err.message : 'REQUEST_FAILED');
+      renderWizard();
+    });
+  }
+
+  function submitStaffToServer(en) {
+    var AW = window.AdminWorkspace, SH = window.AdminCreateShell;
+    var d = wizState.data;
+    var btn = document.getElementById('wiz-submit');
+    if (btn) { btn.disabled = true; btn.textContent = en ? 'Saving to database...' : 'جارٍ الحفظ في قاعدة البيانات...'; }
+    wizState.err = '';
+    AW.apiFetch('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: d.name_ar,
+        nameEn: d.name_en || d.name_ar,
+        phone: d.phone,
+        email: d.email || null,
+        governorate: d.city || d.governorate || 'cairo',
+        role: WIZ_ROLE[wizState.type] || 'customer',
+        password: d.init_pass,
+        status: 'active'
+      })
+    }).then(function (res) {
+      wizState.confirmed = {
+        accountId: res.user.id,
+        name_ar: res.user.name,
+        name_en: res.user.name_en || res.user.name,
+        status: res.user.status || 'active',
+        inviteStatus: 'sent_expiring',
+        company_id: null,
+        rate_percent: null
+      };
+      SH.showToast(en ? 'Account saved to the database' : 'تم حفظ الحساب في قاعدة البيانات');
+      renderWizard();
+    }).catch(function (err) {
+      wizState.err = (en ? 'Server: ' : 'الخادم: ') + (err && err.message ? err.message : 'REQUEST_FAILED');
+      renderWizard();
+    });
+  }
+
   function renderWizard() {
     var root = document.getElementById('crt-page-root');
     var AW = window.AdminWorkspace, D = window.AdminCreateData, SH = window.AdminCreateShell;
@@ -451,7 +542,9 @@
             '<div><strong>' + AW.esc(en ? 'Account Reference: ' : 'المرجع: ') + '</strong>' + AW.esc(c.accountId) + '</div>' +
             '<div><strong>' + AW.esc(en ? 'Identity: ' : 'الاسم: ') + '</strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</div>' +
             '<div><strong>' + AW.esc(en ? 'Status: ' : 'الحالة: ') + '</strong>' + SH.statusPill(c.status, en) + '</div>' +
-            '<div><strong>' + AW.esc(en ? 'Invitation: ' : 'الدعوة: ') + '</strong>' + SH.statusPill(c.inviteStatus, en) + '</div>' +
+            (c.rate_percent != null
+              ? '<div><strong>' + AW.esc(en ? 'Miqat commission: ' : 'عمولة ميقات: ') + '</strong>' + AW.esc(String(c.rate_percent) + '%') + '</div>'
+              : '<div><strong>' + AW.esc(en ? 'Invitation: ' : 'الدعوة: ') + '</strong>' + SH.statusPill(c.inviteStatus, en) + '</div>') +
           '</div>' +
           '<div style="display:flex;gap:0.5rem;flex-wrap:wrap;">' +
             '<button type="button" class="acc-btn acc-btn-primary" id="wiz-done-dash">' + AW.esc(en ? 'Back to Dashboard' : 'العودة للوحة الإنشاء') + '</button>' +
@@ -570,32 +663,23 @@
           renderWizard();
           return;
         }
-        wizState.err = '';
-        var compObj = wizState.type === 'company' ? {
-          id: 'CMP-' + String(Math.floor(100 + Math.random() * 900)),
-          name_ar: wizState.data.name_ar,
-          name_en: wizState.data.name_en || wizState.data.name_ar,
-          status: 'active',
-          branches: (wizState.data.branches || []).map(function (b, idx) { return { id: 'BR-' + idx, name_ar: b.name, name_en: b.name }; })
-        } : null;
-
-        wizState.confirmed = D.submitAccountCreation({
-          type: wizState.type,
-          name_ar: wizState.data.name_ar,
-          name_en: wizState.data.name_en || wizState.data.name_ar,
-          email: wizState.data.email,
-          phone: wizState.data.phone,
-          sensitivity: wizState.data.sensitivity,
-          requiresApproval: wizState.data.sensitivity === 'high' || wizState.type === 'company',
-          sendInvite: true,
-          inviteChannel: wizState.data.invite_channel,
-          mfa: wizState.data.mfa,
-          draftId: wizState.draftId,
-          companyObj: compObj,
-          company_id: compObj ? compObj.id : null
-        });
-        SH.showToast(en ? 'Account created & synced' : 'تم إنشاء الحساب ومزامنته بنجاح');
-        renderWizard();
+        if (wizState.type === 'company' || wizState.type === 'admin' || wizState.type === 'accounts_employee' || wizState.type === 'sales_employee') {
+          var pw = String(wizState.data.init_pass || '');
+          if (pw.length < 9 || !/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw) || !/[^A-Za-z0-9\s]/.test(pw)) {
+            wizState.err = en ? 'The login password needs 9+ characters with a letter, a number and a symbol.' : 'كلمة مرور الدخول تحتاج ٩ أحرف على الأقل مع حرف ورقم ورمز.';
+            renderWizard();
+            return;
+          }
+          if (!String(wizState.data.phone || '').trim()) {
+            wizState.err = en ? 'The phone is required: it is the login.' : 'رقم الهاتف مطلوب: هو اسم الدخول.';
+            renderWizard();
+            return;
+          }
+          submitAccountToServer(en);
+          return;
+        }
+        // Every wizard type returns above and saves through the API, so there is
+        // no localStorage path left here on purpose.
       });
     }
   }

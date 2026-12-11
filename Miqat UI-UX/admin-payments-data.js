@@ -102,17 +102,29 @@
     return !!(c.booking_completed && c.miqat_commission_received && c.company_balance_transferred);
   }
 
+  function dayStr(d) {
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function shiftDays(n) {
+    var d = new Date();
+    d.setDate(d.getDate() + n);
+    return dayStr(d);
+  }
+
+  // The period filter runs on the day the page is opened, not on a date frozen
+  // into the file: a payment recorded this morning has to fall inside "today".
   function matchPeriod(dateStr, f) {
     if (!dateStr || !f.period || f.period === 'all') return true;
     var p = f.period;
+    var today = shiftDays(0);
     if (p === 'specific_day' && f.specific_day) return dateStr === f.specific_day;
-    if (p === 'today') return dateStr === '2026-12-02';
-    if (p === 'yesterday') return dateStr === '2026-12-01';
-    if (p === 'week') return dateStr >= '2026-11-25' && dateStr <= '2026-12-02';
-    if (p === 'month') return dateStr >= '2026-11-01' && dateStr <= '2026-11-30';
-    if (p === 'quarter') return dateStr >= '2026-10-01' && dateStr <= '2026-12-31';
-    if (p === 'half_year') return dateStr >= '2026-07-01' && dateStr <= '2026-12-31';
-    if (p === 'year') return dateStr >= '2026-01-01' && dateStr <= '2026-12-31';
+    if (p === 'today') return dateStr === today;
+    if (p === 'yesterday') return dateStr === shiftDays(-1);
+    if (p === 'week') return dateStr >= shiftDays(-7) && dateStr <= today;
+    if (p === 'month') return dateStr >= shiftDays(-30) && dateStr <= today;
+    if (p === 'quarter') return dateStr >= shiftDays(-90) && dateStr <= today;
+    if (p === 'half_year') return dateStr >= shiftDays(-180) && dateStr <= today;
+    if (p === 'year') return dateStr >= shiftDays(-365) && dateStr <= today;
     if (p === 'custom') {
       if (f.date_from && dateStr < f.date_from) return false;
       if (f.date_to && dateStr > f.date_to) return false;
@@ -151,13 +163,33 @@
 
     var incoming = txns.filter(function (t) { return t.direction === 'incoming'; }).reduce(function (s, t) { return s + t.amount_egp; }, 0);
     var outgoing = txns.filter(function (t) { return t.direction === 'outgoing'; }).reduce(function (s, t) { return s + t.amount_egp; }, 0);
-    var ratio = st.transactions.length ? (txns.length / st.transactions.length) : 1;
-    var accountsBreakdown = st.accounts.map(function (a) {
-      var scaled = Math.round(a.costs_period * (txns.length ? Math.max(0.25, ratio) : 0));
-      return Object.assign({}, a, { filtered_costs: scaled });
+    // Costs are the expenses the database holds for this period plus the
+    // gateway fees actually charged on the filtered payments. An expense still
+    // waiting for approval is not a cost yet, so it is counted separately and
+    // said out loud on the card rather than folded into the total.
+    var expenseRows = (st.expenses || []).filter(function (x) {
+      if (f.company_id && f.company_id !== 'all') return false;
+      if (x.status !== 'approved' && x.status !== 'paid') return false;
+      return matchPeriod(x.date, f);
     });
+    var pendingRows = (st.expenses || []).filter(function (x) {
+      if (f.company_id && f.company_id !== 'all') return false;
+      return x.status === 'pending_approval' && matchPeriod(x.date, f);
+    });
+    var byCategory = {};
+    expenseRows.forEach(function (x) {
+      var k = x.category || '—';
+      byCategory[k] = (byCategory[k] || 0) + x.amount_egp;
+    });
+    var accountsBreakdown = Object.keys(byCategory).map(function (k, i) {
+      return { id: 'exp_cat_' + i, name_ar: k, name_en: k, filtered_costs: byCategory[k], prev_costs: 0 };
+    });
+    var gatewayCosts = txns.reduce(function (s, t) { return s + (t.gateway_fee_egp || 0); }, 0);
+    if (gatewayCosts) {
+      accountsBreakdown.push({ id: 'gateway_fees', name_ar: 'رسوم بوابة الدفع', name_en: 'Gateway fees', filtered_costs: gatewayCosts, prev_costs: 0 });
+    }
     var totalCosts = accountsBreakdown.reduce(function (s, a) { return s + a.filtered_costs; }, 0);
-    var prevCosts = st.accounts.reduce(function (s, a) { return s + a.prev_costs; }, 0);
+    var prevCosts = 0;
     var opProfit = incoming - outgoing - totalCosts;
     var grossMargin = incoming > 0 ? Math.round(((incoming - outgoing) / incoming) * 100) : 0;
     var opMargin = incoming > 0 ? Math.round((opProfit / incoming) * 100) : 0;
@@ -168,6 +200,8 @@
       outgoing: outgoing,
       totalCosts: totalCosts,
       prevCosts: prevCosts,
+      expensesPending: pendingRows.length,
+      expensesPendingAmount: pendingRows.reduce(function (s, x) { return s + x.amount_egp; }, 0),
       accountsBreakdown: accountsBreakdown,
       opProfit: opProfit,
       grossMargin: grossMargin,
@@ -307,7 +341,250 @@
     return { ok: true };
   }
 
+  // ------------------------------------------------------------------------
+  // Reading the real money
+  //
+  // GET /api/admin/payments/overview returns the transactions (customer
+  // payments, refunds, company settlements), the per-company money position,
+  // the ledger accounts with their balances, the unpaid schedule rows, the
+  // sales commission frozen on each booking and the refund disputes.
+  // `state.live` records which lists are real. Bonuses, backups, the correction
+  // archive and the alert list have no table behind them and stay prototype.
+  // ------------------------------------------------------------------------
+  function egpFromPiastres(v) {
+    return Math.round(Number(v) || 0) / 100;
+  }
+
+  var TX_STATUS = {
+    paid: 'verified', partially_refunded: 'verified', refunded: 'verified',
+    pending: 'unverified', initiated: 'unverified', failed: 'rejected', cancelled: 'rejected'
+  };
+  var TX_METHOD = {
+    instapay: 'instapay', vodafone_cash: 'wallet', card: 'card', bank_transfer: 'bank_transfer',
+    cash: 'cash', wallet: 'wallet'
+  };
+
+  async function syncFromBackend() {
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return false;
+    try {
+      var data = await window.AdminWorkspace.apiFetch('/api/admin/payments/overview', { method: 'GET' });
+      if (!data || !data.success || !data.transactions) return false;
+
+      var st = load();
+      var pay = (data.transactions.payments || []);
+      var refs = (data.transactions.refunds || []);
+      var sets = (data.transactions.settlements || []);
+
+      var rows = [];
+      pay.forEach(function (p) {
+        rows.push({
+          id: p.id,
+          ref: p.reference,
+          type: 'collection',
+          direction: 'incoming',
+          orig_currency: p.currency || 'EGP',
+          orig_amount: egpFromPiastres(p.amount_piastres),
+          fx_rate: 1,
+          fx_date: (p.paid_at || p.created_at || '').slice(0, 10),
+          amount_egp: egpFromPiastres(p.amount_piastres),
+          gateway_fee_egp: egpFromPiastres(p.gateway_fee_piastres),
+          fee_charged_to: p.fee_charged_to || 'customer',
+          method: TX_METHOD[p.method] || p.method,
+          account_id: null,
+          company_id: p.company_id || null,
+          company_ar: p.company_name_ar || '—',
+          company_en: p.company_name_en || '—',
+          customer_ar: p.payer_name || '—',
+          customer_en: p.payer_name || '—',
+          employee_id: null,
+          employee_ar: null,
+          employee_en: null,
+          booking_id: p.booking_id,
+          booking_reference: p.booking_reference || null,
+          contract_id: null,
+          program_ar: null,
+          program_en: null,
+          status: TX_STATUS[p.status] || p.status,
+          db_status: p.status,
+          approval: p.status === 'paid' ? 'approved' : 'pending',
+          date: (p.paid_at || p.created_at || '').slice(0, 10),
+          proof: p.external_reference || null,
+          notes_ar: null,
+          notes_en: null,
+          corrected_from: null
+        });
+      });
+      refs.forEach(function (r) {
+        rows.push({
+          id: r.id,
+          ref: r.reference,
+          type: 'refund',
+          direction: 'outgoing',
+          orig_currency: r.currency || 'EGP',
+          orig_amount: egpFromPiastres(r.amount_piastres),
+          fx_rate: 1,
+          fx_date: (r.executed_at || r.created_at || '').slice(0, 10),
+          amount_egp: egpFromPiastres(r.amount_piastres),
+          method: 'bank_transfer',
+          account_id: null,
+          company_id: r.company_id || null,
+          company_ar: r.company_name_ar || '—',
+          company_en: r.company_name_en || '—',
+          customer_ar: null,
+          customer_en: null,
+          employee_id: null,
+          employee_ar: null,
+          employee_en: null,
+          booking_id: r.booking_id,
+          booking_reference: r.booking_reference || null,
+          contract_id: null,
+          program_ar: null,
+          program_en: null,
+          status: r.status === 'paid' ? 'paid' : (r.status === 'rejected' ? 'rejected' : 'pending'),
+          db_status: r.status,
+          approval: r.status === 'requested' ? 'pending' : (r.status === 'rejected' ? 'rejected' : 'approved'),
+          date: (r.executed_at || r.created_at || '').slice(0, 10),
+          proof: r.transfer_reference || null,
+          notes_ar: r.reason || null,
+          notes_en: r.reason || null,
+          corrected_from: null
+        });
+      });
+      sets.forEach(function (s) {
+        rows.push({
+          id: s.id,
+          ref: s.reference,
+          type: 'company_transfer',
+          direction: 'outgoing',
+          orig_currency: s.currency || 'EGP',
+          orig_amount: egpFromPiastres(s.amount_piastres),
+          fx_rate: 1,
+          fx_date: (s.executed_at || s.created_at || '').slice(0, 10),
+          amount_egp: egpFromPiastres(s.amount_piastres),
+          method: 'bank_transfer',
+          account_id: null,
+          company_id: s.company_id || null,
+          company_ar: s.company_name_ar || '—',
+          company_en: s.company_name_en || '—',
+          customer_ar: null,
+          customer_en: null,
+          employee_id: null,
+          employee_ar: null,
+          employee_en: null,
+          booking_id: s.booking_id,
+          booking_reference: s.booking_reference || null,
+          contract_id: null,
+          program_ar: null,
+          program_en: null,
+          status: s.status === 'executed' || s.status === 'confirmed' ? 'completed' : (s.status === 'cancelled' ? 'rejected' : 'pending'),
+          db_status: s.status,
+          approval: s.status === 'prepared' ? 'pending' : 'approved',
+          date: (s.executed_at || s.created_at || '').slice(0, 10),
+          proof: s.bank_reference || null,
+          notes_ar: s.notes || null,
+          notes_en: s.notes || null,
+          corrected_from: null
+        });
+      });
+
+      // One fallback for every name printed in a row: a page stamped as real
+      // data must never print "null".
+      var NAME_FIELDS = ['company_ar', 'company_en', 'customer_ar', 'customer_en',
+                         'employee_ar', 'employee_en', 'program_ar', 'program_en'];
+      rows.forEach(function (row) {
+        NAME_FIELDS.forEach(function (f) {
+          if (row[f] === null || row[f] === undefined || row[f] === '') row[f] = '—';
+        });
+      });
+      st.transactions = rows;
+      st.companies = (data.companies || []).map(function (c) {
+        return {
+          id: c.id, name_ar: c.name_ar, name_en: c.name_en, city_ar: c.city_ar, city_en: c.city_en,
+          status: c.status,
+          customer_paid: egpFromPiastres(c.customer_paid_piastres),
+          payments_count: c.payments_count,
+          expected_dues: egpFromPiastres(c.expected_dues_piastres),
+          transferred: egpFromPiastres(c.transferred_piastres),
+          miqat_comm_due: egpFromPiastres(c.miqat_comm_due_piastres),
+          refunds: egpFromPiastres(c.refunds_piastres),
+          disputes_count: c.disputes_count,
+          miqat_comm_received: 0
+        };
+      });
+      st.expenses = (data.expenses || []).map(function (x) {
+        return {
+          id: x.id, category: x.category, description: x.description || null,
+          amount_egp: egpFromPiastres(x.amount_piastres),
+          amount_piastres: x.amount_piastres,
+          date: x.spent_on, status: x.status, db_status: x.status
+        };
+      });
+      st.accounts = (data.accounts || []).map(function (a) {
+        return {
+          id: a.code, code: a.code, name_ar: a.name_ar, name_en: a.name_en || a.name_ar,
+          type: a.kind, balance: egpFromPiastres(a.balance_piastres), costs_period: 0, prev_costs: 0
+        };
+      });
+      st.installments = (data.installments || []).map(function (i) {
+        return {
+          id: i.id, booking_id: i.booking_id, booking_reference: i.booking_reference,
+          customer_ar: i.customer_ar, customer_en: i.customer_en || i.customer_ar,
+          total: egpFromPiastres(i.amount_piastres), paid: egpFromPiastres(i.paid_piastres),
+          remaining: egpFromPiastres(i.amount_piastres - i.paid_piastres),
+          due_date: i.due_date, status: i.status
+        };
+      });
+      st.commissions = (data.commissions || []).map(function (c) {
+        return {
+          id: 'PCOM-' + c.booking_id,
+          employee_id: c.sales_user_id || null,
+          employee_ar: c.employee_name || null,
+          employee_en: c.employee_name || null,
+          booking_id: c.booking_id,
+          booking_reference: c.booking_reference,
+          booking_status: c.booking_status,
+          company_ar: c.company_ar, company_en: c.company_en,
+          amount: egpFromPiastres(c.sales_commission_piastres),
+          miqat_commission: egpFromPiastres(c.company_commission_piastres),
+          booking_completed: c.booking_status === 'completed',
+          miqat_commission_received: false,
+          company_balance_transferred: false,
+          status: 'not_eligible',
+          date: null
+        };
+      });
+      st.disputes = (data.disputes || []).map(function (d) {
+        return {
+          id: d.id, refund_id: d.refund_id, refund_reference: d.refund_reference,
+          booking_id: d.booking_reference,
+          amount: egpFromPiastres(d.amount_piastres),
+          reason_ar: d.reason, reason_en: d.reason,
+          resolution_ar: d.resolution || null, resolution_en: d.resolution || null,
+          status: d.status, date: (d.opened_at || '').slice(0, 10),
+          owner_ar: null, owner_en: null
+        };
+      });
+
+      if (window.AdminWorkspace && window.AdminWorkspace.dashRows) {
+        Object.keys(st).forEach(function (k) {
+          if (Array.isArray(st[k])) window.AdminWorkspace.dashRows(st[k]);
+        });
+      }
+      st.live = {
+        companies: true, accounts: true, transactions: true, installments: true,
+        commissions: true, disputes: true, expenses: true
+      };
+      save(st);
+      if (window.AdminWorkspace.refresh) window.AdminWorkspace.refresh();
+      return true;
+    } catch (err) {
+      console.warn('[AdminPaymentsData] syncFromBackend fallback:', err && err.message);
+      return false;
+    }
+  }
+
   window.AdminPaymentsData = {
+    syncFromBackend: syncFromBackend,
     getState: load,
     resetState: function () { var d = clone(DEFAULT_DATA); save(d); return d; },
     isCommissionEligible: isCommissionEligible,
@@ -323,4 +600,9 @@
     toggleAlertRead: toggleAlertRead,
     resolveDispute: resolveDispute
   };
+
+  // Read the database as soon as the page is ready; the shell redraws on refresh.
+  function bootSync() { try { syncFromBackend(); } catch (_) {} }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootSync);
+  else bootSync();
 })();

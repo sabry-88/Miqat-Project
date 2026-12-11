@@ -58,8 +58,8 @@
           st.ruleVersions.map(function (rv) {
             return '<div class="adm-usr-feed-item">' +
               '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? rv.name_en : rv.name_ar) + '</strong>' + SH.statusPill(rv.status === 'active' ? 'approved' : 'rejected', en) + '</div>' +
-              '<div style="font-size:0.8rem;color:var(--color-text-muted);">' + AW.esc((en ? rv.scope_en : rv.scope_ar) + ' • ' + rv.miqat_pct + '% / ' + rv.sales_pct + '%') + '</div>' +
-              '<div style="font-size:0.75rem;">' + AW.esc((en ? 'Effective: ' : 'تاريخ السريان: ') + rv.effective_from) + '</div>' +
+              '<div style="font-size:0.8rem;color:var(--color-text-muted);">' + AW.esc((en ? rv.scope_en : rv.scope_ar) + ' • ' + (rv.miqat_pct == null ? '—' : rv.miqat_pct + '%') + ' / ' + (rv.sales_pct == null ? '—' : rv.sales_pct + '%')) + '</div>' +
+              '<div style="font-size:0.75rem;">' + AW.esc((en ? 'Effective: ' : 'تاريخ السريان: ') + AW.formatDate(rv.effective_from)) + '</div>' +
             '</div>';
           }).join('') +
         '</div>' +
@@ -109,7 +109,7 @@
         '<thead><tr><th>' + AW.esc(en ? 'Employee' : 'الموظف') + '</th><th>' + AW.esc(en ? 'Month' : 'الشهر') + '</th><th>' + AW.esc(en ? 'Fixed Salary' : 'الراتب الثابت') + '</th><th>' + AW.esc(en ? 'Commission' : 'العمولة') + '</th><th>' + AW.esc(en ? 'Bonus' : 'المكافأة') + '</th><th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th></tr></thead><tbody>' +
         st.accountsStaff.map(function (a) {
           return '<tr><td data-label="' + AW.esc(en ? 'Employee' : 'الموظف') + '"><strong>' + AW.esc(en ? a.name_en : a.name_ar) + '</strong></td>' +
-            '<td data-label="' + AW.esc(en ? 'Month' : 'الشهر') + '">' + AW.esc(a.month) + '</td>' +
+            '<td data-label="' + AW.esc(en ? 'Month' : 'الشهر') + '">' + AW.esc(AW.formatMonth(a.month)) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Fixed' : 'الثابت') + '">' + AW.esc(SH.formatMoney(a.fixed_salary, en)) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Commission' : 'العمولة') + '">' + AW.esc(SH.formatMoney(0, en)) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Bonus' : 'المكافأة') + '">' + AW.esc(SH.formatMoney(a.bonus, en)) + '</td>' +
@@ -134,7 +134,7 @@
           return '<tr><td data-label="' + AW.esc(en ? 'Employee' : 'الموظف') + '"><strong>' + AW.esc(en ? p.employee_en : p.employee_ar) + '</strong><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? p.dept_en : p.dept_ar) + '</div></td>' +
             '<td data-label="' + AW.esc(en ? 'Type' : 'النوع') + '">' + AW.esc(en ? p.type : (pTypeAr[p.type] || p.type)) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Amount' : 'المبلغ') + '"><strong>' + AW.esc(SH.formatMoney(p.amount, en)) + '</strong> / ' + AW.esc(SH.formatMoney(p.remaining, en)) + '</td>' +
-            '<td data-label="' + AW.esc(en ? 'Proof' : 'الإثبات') + '">' + AW.esc(p.proof + ' • ' + p.date) + '</td>' +
+            '<td data-label="' + AW.esc(en ? 'Proof' : 'الإثبات') + '">' + AW.esc(p.proof + ' • ' + AW.formatDate(p.date)) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(p.status, en) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Action' : 'إجراء') + '">' + (p.status === 'awaiting_approval' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-pay-app="' + p.id + '">' + AW.esc(en ? 'Approve & Pay' : 'اعتماد وصرف') + '</button>' : '<a href="admin-profits-record.html?type=payout&id=' + p.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Details' : 'التفاصيل') + '</a>') + '</td></tr>';
         }).join('') +

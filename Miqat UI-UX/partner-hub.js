@@ -17,12 +17,11 @@
   const STORAGE_THEME = 'miqat_theme';
 
   const API_BASE_URL = (function () {
-    if (typeof window !== 'undefined' && window.location) {
-      if (window.location.port === '4173') return '';
-      const host = window.location.hostname || '127.0.0.1';
-      return 'http://' + host + ':4173';
-    }
-    return 'http://127.0.0.1:4173';
+    // Same origin whenever the app serves the page, whatever port it
+    // listens on. Only a page opened from disk needs the local address.
+    if (typeof window === 'undefined' || !window.location) return 'http://127.0.0.1:4173';
+    if (window.location.protocol === 'file:') return 'http://127.0.0.1:4173';
+    return '';
   })();
 
   let currentLang = localStorage.getItem(STORAGE_LANG) || 'ar';

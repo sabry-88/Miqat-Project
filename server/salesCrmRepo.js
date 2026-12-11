@@ -25,6 +25,10 @@ const PROGRAM_PERF_CONFIG = {
 
 // Configurable Work-Session Boundary Rules
 const WORK_SESSION_RULES = {
+  // The owner's shift model: two kinds, morning and evening, each counting six
+  // continuous hours from the moment the employee starts it, with no break
+  // subtracted. There is no fixed start or end time to schedule.
+  SHIFT_SECONDS: 6 * 3600,
   FULL_SHIFT_SECONDS: 8 * 3600,
   HALF_SHIFT_SECONDS: 4 * 3600,
   FULL_SHIFT_MAX_BREAKS: 4,
@@ -725,7 +729,7 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
   }
 
   function startWorkSession(employeeId, shiftType) {
-    const cleanShift = shiftType === 'half' ? 'half' : 'full';
+    const cleanShift = shiftType === 'evening' ? 'evening' : 'morning';
     const current = getActiveWorkSession(employeeId);
     const now = new Date().toISOString();
 
@@ -752,7 +756,14 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
       `).run(now, now, current.id);
     }
 
-    const targetSeconds = cleanShift === 'half' ? WORK_SESSION_RULES.HALF_SHIFT_SECONDS : WORK_SESSION_RULES.FULL_SHIFT_SECONDS;
+    // Two rules the owner decided, enforced here so they hold at the API and
+    // not only on a page: a second shift in the same day needs an approved
+    // exception, and the kind must match the time of day once the boundary
+    // between morning and evening is set.
+    const shiftsRepo = require('./repos/shiftsRepo');
+    const gate = shiftsRepo.checkStartAllowed(employeeId, cleanShift);
+
+    const targetSeconds = WORK_SESSION_RULES.SHIFT_SECONDS;
     const id = `SWS-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
     db.prepare(`
       INSERT INTO sales_work_sessions (
@@ -760,6 +771,11 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
         status, started_at, last_heartbeat_at, created_at, updated_at
       ) VALUES (?, ?, ?, ?, 0, 'online', ?, ?, ?, ?)
     `).run(id, employeeId, cleanShift, targetSeconds, now, now, now, now);
+
+    if (gate.exception) {
+      const employee = db.prepare('SELECT user_id FROM sales_employees WHERE id = ?').get(employeeId);
+      shiftsRepo.noteExceptionUsed(id, employeeId, gate.exception, { id: employee && employee.user_id, role: 'sales_employee' });
+    }
 
     return getActiveWorkSession(employeeId);
   }
@@ -3242,7 +3258,24 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
           ]
         }
       ],
-      requests: db.prepare('SELECT * FROM sales_permission_requests WHERE employee_id = ? ORDER BY created_at DESC').all(employee.id)
+      requests: db.prepare(
+        `SELECT reference AS id, permission_key, permission_label_ar, permission_label_en, reason, status,
+                decision_note, decided_at, created_at
+           FROM permission_requests
+          WHERE user_id = ? AND COALESCE(source, 'accounts') = 'sales'
+          ORDER BY created_at DESC LIMIT 50`
+      ).all(employee.user_id),
+      // The permissions granted to this person by an admin decision, on top of
+      // the role. Read from the grant rows, so a revoked grant disappears here.
+      grants: db.prepare(
+        `SELECT g.id, g.permission_key, g.granted_at, r.reference, r.permission_label_ar, r.permission_label_en,
+                u.name AS granted_by_name
+           FROM employee_permission_grants g
+           LEFT JOIN permission_requests r ON r.id = g.request_id
+           LEFT JOIN users u ON u.id = g.granted_by_user_id
+          WHERE g.user_id = ? AND g.revoked_at IS NULL
+          ORDER BY g.granted_at DESC`
+      ).all(employee.user_id)
     };
 
     // Account Activity Timeline (filtered to account/profile/security/permissions/admin)
@@ -3309,27 +3342,51 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
     return db.prepare('SELECT * FROM sales_employees WHERE id = ?').get(employeeId);
   }
 
+  /**
+   * A sales employee's permission request. It lands in the same
+   * permission_requests table the accounts side writes, with source = 'sales',
+   * so the administration reads one queue and the approval path is the same
+   * one. The sales wording for the permission is kept on the row because the
+   * sales vocabulary (export_customer_summary and the like) is not the accounts
+   * vocabulary.
+   */
   function submitPermissionRequest(employeeId, { permissionKey, permissionLabelAr, permissionLabelEn, reason } = {}) {
     const cleanReason = String(reason || '').trim();
     if (!permissionKey || !cleanReason) throw new Error('PERMISSION_REQUEST_FIELDS_REQUIRED');
-    const id = `SPRM-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+    const employee = db.prepare('SELECT * FROM sales_employees WHERE id = ?').get(employeeId);
+    if (!employee || !employee.user_id) throw new Error('EMPLOYEE_PROFILE_NOT_FOUND');
+    const id = `prq_${crypto.randomBytes(6).toString('hex')}`;
     const now = new Date().toISOString();
+    const seq = db.prepare('SELECT count(*) AS c FROM permission_requests').get().c + 1;
+    const reference = 'MQT-PRM-' + String(seq).padStart(4, '0');
     db.prepare(`
-      INSERT INTO sales_permission_requests (id, employee_id, permission_key, permission_label_ar, permission_label_en, reason, status, is_prototype, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'pending_admin_review', 1, ?)
-    `).run(id, employeeId, permissionKey, permissionLabelAr || permissionKey, permissionLabelEn || permissionKey, cleanReason, now);
+      INSERT INTO permission_requests (id, reference, user_id, source, sales_employee_id,
+                                       permission_label_ar, permission_label_en, permission_key, reason, status, created_at, updated_at)
+      VALUES (?, ?, ?, 'sales', ?, ?, ?, ?, ?, 'open', ?, ?)
+    `).run(id, reference, employee.user_id, employee.id, permissionLabelAr || permissionKey, permissionLabelEn || permissionKey, permissionKey, cleanReason, now, now);
 
     const actId = `SACT-PRM-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
     db.prepare(`
       INSERT INTO sales_activity_log (id, employee_id, action_type, source, desc_ar, desc_en, ref_id, is_demo, created_at)
-      VALUES (?, ?, 'permission_requested', 'employee', ?, ?, ?, 1, ?)
+      VALUES (?, ?, 'permission_requested', 'employee', ?, ?, ?, 0, ?)
     `).run(
       actId, employeeId,
       `إرسال طلب صلاحية للإدارة: ${permissionLabelAr || permissionKey}`,
       `Submitted permission request to Admin: ${permissionLabelEn || permissionKey}`,
       id, now
     );
-    return db.prepare('SELECT * FROM sales_permission_requests WHERE id = ?').get(id);
+    const row = db.prepare('SELECT * FROM permission_requests WHERE id = ?').get(id);
+    return {
+      id: row.reference,
+      raw_id: row.id,
+      permission_key: row.permission_key,
+      permission_label_ar: row.permission_label_ar,
+      permission_label_en: row.permission_label_en,
+      reason: row.reason,
+      status: row.status,
+      source: row.source,
+      created_at: row.created_at
+    };
   }
 
   function markCelebratedAchievements(employeeId, keys = []) {

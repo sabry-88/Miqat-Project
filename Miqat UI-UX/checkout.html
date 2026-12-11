@@ -413,6 +413,41 @@
                   <div class="plan-policy-note" data-i18n="payments.plan_full_note">سداد فوري لكامل قيمة البرنامج دون أي مطالبات مالية لاحقة.</div>
                 </div>
 
+                <!-- Option 3: Deposit + installments (the count comes from the company) -->
+                <div class="plan-option-card" id="planOptionInstallmentsCard" data-plan="deposit_installments" role="radio" aria-checked="false" tabindex="0">
+                  <div class="plan-card-header">
+                    <div class="plan-radio-indicator"></div>
+                    <div class="plan-title-wrap">
+                      <strong class="plan-title">دفعة مقدمة + أقساط</strong>
+                      <span class="plan-badge" id="planInstallmentsBadge">أقساط شهرية</span>
+                    </div>
+                  </div>
+                  <p class="plan-desc">سداد الدفعة المقدمة الآن، وتقسيم المبلغ المتبقي على أقساط شهرية حسب الحد الذي تحدده الشركة.</p>
+                  <div class="plan-figures-box">
+                    <div class="plan-fig-row">
+                      <span>عدد الأقساط:</span>
+                      <select id="planInstallmentsSelect" class="form-select" aria-label="عدد الأقساط">
+                        <option value="1">1</option>
+                        <option value="2">2</option>
+                        <option value="3" selected>3</option>
+                      </select>
+                    </div>
+                    <div class="plan-fig-row">
+                      <span>مستحق السداد الآن:</span>
+                      <strong class="fig-val is-due" id="planInstallmentsDueVal">—</strong>
+                    </div>
+                    <div class="plan-fig-row">
+                      <span>قيمة القسط الشهري:</span>
+                      <span class="fig-val" id="planInstallmentsEachVal">—</span>
+                    </div>
+                    <div class="plan-fig-row">
+                      <span>المتبقي لاحقاً:</span>
+                      <span class="fig-val" id="planInstallmentsRemainVal">—</span>
+                    </div>
+                  </div>
+                  <div class="plan-policy-note" id="planInstallmentsHint">الحد الأقصى للأقساط تحدده الشركة لكل برنامج.</div>
+                </div>
+
               </div>
             </div>
 
@@ -426,9 +461,28 @@
                 <span data-i18n="payments.summary_selected_plan">خطة السداد المختارة:</span>
                 <strong id="prepSummaryPlanName">دفعة مقدمة (٣٠٪)</strong>
               </div>
+              <div class="summary-line" id="prepSummaryMethodRow">
+                <span>طريقة السداد:</span>
+                <select id="prepGatewayMethod" class="form-select" aria-label="طريقة السداد">
+                  <option value="card">بطاقة بنكية</option>
+                  <option value="instapay">إنستاباي</option>
+                  <option value="vodafone_cash">فودافون كاش</option>
+                  <option value="wallet">محفظة إلكترونية</option>
+                  <option value="bank_transfer">تحويل بنكي</option>
+                  <option value="cash">نقداً بمقر ميقات</option>
+                </select>
+              </div>
               <div class="summary-line is-highlight">
                 <span data-i18n="payments.summary_payable_now">المبلغ المستحق سداده الآن:</span>
                 <strong class="highlight-val" id="prepSummaryPayableNow">—</strong>
+              </div>
+              <div class="summary-line" id="prepSummaryFeeRow">
+                <span>رسوم بوابة الدفع (تُحمّل على العميل):</span>
+                <strong id="prepSummaryGatewayFee">—</strong>
+              </div>
+              <div class="summary-line">
+                <span>إجمالي المخصوم من وسيلة السداد:</span>
+                <strong id="prepSummaryTotalCharged">—</strong>
               </div>
               <div class="summary-line is-remaining" id="prepSummaryRemainingRow">
                 <span data-i18n="payments.summary_remaining_balance">المبلغ المتبقي لاحقاً:</span>
@@ -535,6 +589,14 @@
               <div class="price-row is-total">
                 <span class="price-label" data-i18n="payments.summary_payable_now">المبلغ المستحق سداده الآن:</span>
                 <strong class="total-val" id="checkoutPayableNow">—</strong>
+              </div>
+              <div class="price-row" id="checkoutFeeRow">
+                <span class="price-label">رسوم بوابة الدفع (<span id="checkoutMethodLabel">بطاقة بنكية</span>):</span>
+                <strong class="price-val" id="checkoutGatewayFee">—</strong>
+              </div>
+              <div class="price-row">
+                <span class="price-label">إجمالي المخصوم من وسيلة السداد:</span>
+                <strong class="price-val" id="checkoutTotalCharged">—</strong>
               </div>
               <div class="price-row" id="checkoutRemainingRow">
                 <span class="price-label" data-i18n="payments.summary_remaining_balance">المبلغ المتبقي لاحقاً:</span>
@@ -647,6 +709,7 @@
     </div>
   </div>
 
+  <script src="./ui-visibility.js"></script>
   <script src="./payments.js"></script>
 </body>
 </html>

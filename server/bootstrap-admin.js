@@ -10,6 +10,10 @@
  *   MIQAT_ADMIN_PHONE=01000000001 MIQAT_ADMIN_PASSWORD=SecretPass123# node server/bootstrap-admin.js
  */
 
+// .env must be loaded BEFORE ./db: the seed functions in db.js read their
+// passwords from it, and this script reads MIQAT_ADMIN_PHONE/PASSWORD.
+require('./env').loadEnv();
+
 const db = require('./db');
 
 function parseArgs() {

@@ -184,8 +184,10 @@
       let sourceBadge = '';
       if (r.source === 'customer') {
         sourceBadge = `<span class="can-status-badge can-badge-source">${t('can_source_customer_badge', 'طلب عميل', 'Customer Request')}</span>`;
-      } else {
+      } else if (r.source === 'company') {
         sourceBadge = `<span class="can-status-badge can-badge-source">${t('can_source_company_badge', 'طلب شركة', 'Agency Request')}</span>`;
+      } else {
+        sourceBadge = `<span class="can-status-badge can-badge-source" title="${escapeHtml(lang === 'ar' ? 'مفيش مستخدم مسجّل كصاحب الطلب' : 'No requesting user recorded')}">${t('can_source_unrecorded_badge', 'غير مسجّل', 'Not recorded')}</span>`;
       }
 
       // Cancellation Status Badge (Zero-Red/Zero-Green compliant)
@@ -207,7 +209,8 @@
       } else if (r.refund_status === 'completed') {
         refStatusBadge = `<span class="can-status-badge can-badge-completed">${t('can_ref_status_completed', 'مكتمل ومؤكد بنكياً', 'Completed & Confirmed')}</span>`;
       } else if (r.refund_status === 'failed') {
-        refStatusBadge = `<span class="can-status-badge can-badge-failed" title="${escapeHtml(r.refund_operations && r.refund_operations[0] ? (lang === 'ar' ? r.refund_operations[0].notes_ar : r.refund_operations[0].notes_en) : '')}">${t('can_ref_status_failed', 'عملية تحويل متعثرة', 'Failed Wire (Bounced)')}</span>`;
+        const failNote = (r.refund && r.refund.failure_reason) || '';
+        refStatusBadge = `<span class="can-status-badge can-badge-failed" title="${escapeHtml(failNote)}">${t('can_ref_status_failed', 'عملية تحويل متعثرة', 'Failed Wire (Bounced)')}</span>`;
       } else {
         refStatusBadge = `<span class="can-status-badge can-badge-rejected">${t('can_ref_status_none', 'لا يوجد استرداد (مرفوض)', 'No Refund (Rejected)')}</span>`;
       }

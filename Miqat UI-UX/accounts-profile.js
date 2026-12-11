@@ -108,10 +108,13 @@
             id: s.id,
             device_ar: s.isCurrent ? 'الجلسة الحالية' : 'جلسة مسجلة',
             device_en: s.isCurrent ? 'Current Session' : 'Active Session',
-            browser: s.userAgent || 'Browser',
-            os: 'SQLite Session',
-            location_ar: s.ipAddress || '127.0.0.1',
-            location_en: s.ipAddress || '127.0.0.1',
+            // The user agent column is the only source. An empty one says so in
+            // words instead of printing a made-up browser name.
+            browser: s.userAgent || (lang() === 'ar' ? 'غير معروف' : 'Unknown'),
+            // No invented OS: the row stores a user agent and nothing else.
+            os: '',
+            location_ar: s.ipAddress || (lang() === 'ar' ? 'عنوان غير مسجّل' : 'Address not recorded'),
+            location_en: s.ipAddress || (lang() === 'ar' ? 'عنوان غير مسجّل' : 'Address not recorded'),
             lastActive: (s.lastSeenAt || s.createdAt || '').replace('T', ' ').slice(0, 16),
             isCurrent: Boolean(s.isCurrent)
           };
@@ -132,7 +135,7 @@
               : '<span class="status-pill status-pill-navy">' + esc(t('prf_session_active')) + '</span>') +
           '</div>' +
           '<div class="prf-item-meta">' +
-            esc(s.browser) + ' • ' + esc(s.os) + ' • ' + esc(localizedText(s, 'location_ar', 'location_en')) +
+            esc(s.browser) + (s.os ? ' • ' + esc(s.os) : '') + ' • ' + esc(localizedText(s, 'location_ar', 'location_en')) +
           '</div>' +
           '<div class="prf-item-meta">' + esc(t('prf_lbl_last_activity')) + ': <bdi dir="ltr">' + esc(s.lastActive) + '</bdi></div>' +
         '</div>' +

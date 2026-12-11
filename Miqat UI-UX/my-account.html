@@ -358,6 +358,31 @@
           </div>
         </section>
 
+        <!-- The customer's own bookings, schedule, payments and cancellation requests.
+             Everything here is read from /api/client/* and scoped to this customer. -->
+        <section class="account-card" aria-labelledby="cardBookingsTitle" id="clientBookingsCard">
+          <div class="account-card-header">
+            <h2 class="account-card-title" id="cardBookingsTitle">حجوزاتي وجدول السداد</h2>
+          </div>
+          <p class="client-summary-line" id="clientSummaryLine">—</p>
+          <p class="client-empty" id="clientBookingsEmpty" style="display:none;">لا توجد حجوزات بعد.</p>
+          <p class="client-error" id="clientBookingsError" style="display:none;"></p>
+          <div id="clientBookingsList" class="client-bookings-list"></div>
+        </section>
+
+        <!-- Notices written by real events: a booking was received, a payment
+             landed, a contract is waiting for a signature. Read from
+             /api/client/notifications. -->
+        <section class="account-card" aria-labelledby="cardNotifTitle" id="clientNotificationsCard">
+          <div class="account-card-header">
+            <h2 class="account-card-title" id="cardNotifTitle">التنبيهات</h2>
+            <button type="button" class="btn btn-outline btn-sm" id="clientNotifReadAll">تعليم الكل كمقروء</button>
+          </div>
+          <p class="client-summary-line" id="clientNotifSummary">—</p>
+          <p class="client-empty" id="clientNotificationsEmpty" style="display:none;">لا توجد تنبيهات بعد.</p>
+          <ul id="clientNotificationsList" class="client-notif-list"></ul>
+        </section>
+
       </div>
 
     </div>
@@ -375,6 +400,8 @@
   </footer>
 
   <!-- Scripts -->
+  <script src="./ui-visibility.js"></script>
   <script src="./payments.js"></script>
+  <script src="./client-portal.js"></script>
 </body>
 </html>

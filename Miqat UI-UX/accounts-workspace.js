@@ -22,9 +22,13 @@
   const STORAGE_USER = 'miqat_user';
   const STORAGE_TOKEN = 'miqat_token';
 
-  const API_BASE_URL = (typeof window !== 'undefined' && window.location && window.location.port === '4173')
-    ? ''
-    : 'http://127.0.0.1:4173';
+  const API_BASE_URL = (function () {
+    // Same origin whenever the app serves the page, whatever port it
+    // listens on. Only a page opened from disk needs the local address.
+    if (typeof window === 'undefined' || !window.location) return 'http://127.0.0.1:4173';
+    if (window.location.protocol === 'file:') return 'http://127.0.0.1:4173';
+    return '';
+  })();
 
   async function apiFetch(endpoint, options) {
     const opts = Object.assign({ credentials: 'include' }, options || {});
@@ -919,7 +923,9 @@
     if (amountEl) amountEl.textContent = formatCurrency(tx.amount, lang);
 
     const methodEl = document.getElementById('rcpt-modal-method');
-    if (methodEl) methodEl.textContent = lang === 'ar' ? (tx.method_name_ar || tx.method_name_en) : (tx.method_name_en || tx.method_name_ar);
+    if (methodEl) methodEl.textContent = (lang === 'ar'
+      ? (tx.method_name_ar || tx.payment_method_ar || tx.method_name_en || tx.payment_method_en)
+      : (tx.method_name_en || tx.payment_method_en || tx.method_name_ar || tx.payment_method_ar)) || (lang === 'ar' ? 'غير مسجل' : 'Not recorded');
 
     const dateEl = document.getElementById('rcpt-modal-date');
     if (dateEl) dateEl.textContent = formatNumber(tx.date, lang);
@@ -1644,13 +1650,16 @@
       if (c.booking_status === 'deposit_paid') {
         statusClass = 'status-pending';
         statusLabel = lang === 'ar' ? 'عربون مدفوع' : 'Deposit Paid';
+      } else if (c.booking_status === 'no_booking') {
+        statusClass = 'status-pending';
+        statusLabel = lang === 'ar' ? 'لا يوجد حجز' : 'No booking';
       } else if (c.booking_status === 'cancelled') {
         statusClass = 'status-cancelled status-rejected';
         statusLabel = lang === 'ar' ? 'ملغي' : 'Cancelled';
       }
 
       return '<tr>' +
-               '<td><span class="acc-code-pill">' + formatNumber(c.id, lang) + '</span></td>' +
+               '<td><span class="acc-code-pill" dir="ltr">' + String(c.id) + '</span></td>' +
                '<td>' +
                  '<div class="acc-cust-cell">' +
                    '<span class="acc-cust-name">' + name + '</span>' +
@@ -1681,7 +1690,11 @@
 
     tbody.innerHTML = transactions.map(tx => {
       const custName = lang === 'ar' ? tx.customer_name_ar : tx.customer_name_en;
-      const methodName = lang === 'ar' ? tx.method_name_ar : tx.method_name_en;
+      // The mock rows carry payment_method_ar/en, not method_name_ar/en, so the
+      // column printed «undefined» on every row. Fall back through both names.
+      const methodName = (lang === 'ar'
+        ? (tx.method_name_ar || tx.payment_method_ar)
+        : (tx.method_name_en || tx.payment_method_en)) || (lang === 'ar' ? 'غير مسجل' : 'Not recorded');
       const isVerified = tx.status === 'verified';
       const statusClass = isVerified ? 'status-confirmed' : (tx.status === 'refunded' ? 'status-refunded' : 'status-pending');
       const statusLabel = isVerified ? (lang === 'ar' ? 'موثق ومعتمد' : 'Verified') : (tx.status === 'refunded' ? (lang === 'ar' ? 'مسترد بالكامل' : 'Refunded') : (lang === 'ar' ? 'قيد المراجعة' : 'Pending'));

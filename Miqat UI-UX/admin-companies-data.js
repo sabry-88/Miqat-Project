@@ -394,7 +394,207 @@
     return state;
   }
 
+  // ------------------------------------------------------------------------
+  // Reading the real database
+  //
+  // GET /api/admin/companies/overview returns the companies with their real
+  // counts, the onboarding applications, the programs and the trips. The lists
+  // are mapped into the shapes these pages already render, and `state.live`
+  // records which parts are real. Everything else on these pages (quality
+  // scores, risk levels, branches, documents, agreements, governance, clauses)
+  // has no table behind it yet and stays the prototype list.
+  // ------------------------------------------------------------------------
+  var APP_STAGE = {
+    approved: 'approved',
+    rejected: 'rejected',
+    withdrawn: 'rejected',
+    needs_information: 'waiting_docs',
+    submitted: 'pending_decision',
+    under_review: 'pending_decision',
+    resubmitted: 'pending_decision',
+    draft: 'draft'
+  };
+  var TRIP_STATUS = { open: 'active', planned: 'upcoming', full: 'full', departed: 'departed', completed: 'completed', cancelled: 'cancelled' };
+
+  // A page stamped as real data must never print "null" or "undefined". Any
+  // display value the database does not hold reads as a dash instead.
+  function dash(v) { return (v === null || v === undefined || v === '') ? '—' : v; }
+  // Whole-row version: any field the database does not hold reads as a dash,
+  // so a concatenation like id + ' • ' + city can never print "undefined".
+  function dashRow(row) {
+    if (!row || typeof row !== 'object') return row;
+    Object.keys(row).forEach(function (k) { row[k] = dash(row[k]); });
+    return row;
+  }
+
+  async function syncFromBackend() {
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return false;
+    try {
+      var data = await window.AdminWorkspace.apiFetch('/api/admin/companies/overview', { method: 'GET' });
+      if (!data || !data.success || !Array.isArray(data.companies)) return false;
+
+      var st = loadState();
+
+      st.companies = data.companies.map(function (c) {
+        return {
+          id: c.id,
+          name_ar: c.name_ar,
+          name_en: c.name_en || c.name_ar,
+          status: c.status,
+          license_no: c.license_number,
+          license_expires_on: c.license_expires_on || null,
+          commercial_registry: c.commercial_registry || null,
+          responsible_person: c.responsible_person || null,
+          phone: c.phone || null,
+          email: c.email || null,
+          city_ar: c.governorate || null,
+          city_en: c.governorate || null,
+          classification: c.partnership_level || null,
+          commission_rate_bp: c.commission_rate_bp,
+          commission_rate_percent: c.commission_rate_percent,
+          default_deposit_percent: c.default_deposit_percent,
+          max_installments: c.max_installments,
+          bookings_count: c.bookings_count,
+          contracts_count: c.agreements_count,
+          programs_count: c.programs_count,
+          users_count: c.users_count,
+          created_at: c.created_at,
+          // No table behind these yet.
+          type: null, quality_score: null, compliance_score: null, risk_level: null,
+          active_branches: null, tax_id: null, notes_ar: null, notes_en: null, restrictions: []
+        };
+      });
+
+      st.applications = (data.applications || []).map(function (a) {
+        return {
+          id: a.id,
+          company_id: a.company_id || null,
+          company_name_ar: a.proposed_name_ar,
+          company_name_en: a.proposed_name_en || a.proposed_name_ar,
+          license_no: a.license_number || null,
+          responsible_person: a.responsible_person || null,
+          phone: a.phone || null,
+          email: a.email || null,
+          stage: APP_STAGE[a.status] || a.status,
+          db_status: a.status,
+          submitted_at: a.submitted_at || a.created_at,
+          reviewed_at: a.reviewed_at || null,
+          notes_ar: a.notes || null,
+          notes_en: a.notes || null,
+          overdue: false,
+          checklist: [],
+          // No table behind these yet.
+          qualification_score: null, risk_level: null, docs_complete_pct: null,
+          reviewer_ar: null, reviewer_en: null, backup_reviewer_ar: null, backup_reviewer_en: null
+        };
+      });
+
+      st.programs = (data.programs || []).map(function (p) {
+        return {
+          id: p.id,
+          company_id: p.company_id,
+          title_ar: p.title_ar,
+          title_en: p.title_en || p.title_ar,
+          category: p.category,
+          tier: p.tier,
+          status: p.status,
+          duration_days: p.duration_days,
+          trips_count: p.trips_count,
+          min_price_piastres: p.min_price_piastres,
+          approval_status: p.status === 'active' ? 'approved' : (p.status === 'archived' ? 'archived' : 'pending_approval')
+        };
+      });
+
+      st.trips = (data.trips || []).map(function (t) {
+        return {
+          id: t.id,
+          program_id: t.program_id,
+          code: t.code,
+          departure_date: t.departure_date,
+          return_date: t.return_date,
+          total_capacity: t.capacity,
+          reserved_seats: t.seats_reserved,
+          pending_seats: 0,
+          waitlist_count: 0,
+          status: TRIP_STATUS[t.status] || t.status,
+          db_status: t.status
+        };
+      });
+
+      // Contracts: the agreements table, mapped into the shape this register
+      // already renders. A live agreement whose end date falls inside the next
+      // 60 days is the one thing this card can honestly call "near renewal".
+      var todayIso = new Date().toISOString().slice(0, 10);
+      var renewalCut = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+      st.contracts = (data.agreements || []).map(function (a) {
+        var status = a.status;
+        if (status === 'active' && a.effective_to && a.effective_to >= todayIso && a.effective_to <= renewalCut) status = 'near_renewal';
+        if (status === 'draft') status = 'pending_approval';
+        return {
+          id: a.id,
+          company_id: a.company_id,
+          company_name_ar: a.company_name_ar || null,
+          type: a.scope,
+          version: a.contract_number || null,
+          title_ar: a.title,
+          title_en: a.title,
+          status: status,
+          db_status: a.status,
+          signature_status: a.signed_at ? 'signed' : 'awaiting_signature',
+          start_date: a.effective_from,
+          end_date: a.effective_to,
+          signed_at: a.signed_at || null,
+          // No table behind these yet.
+          clauses_count: null, obligations_due: null, notes_ar: null, notes_en: null
+        };
+      });
+
+      // The agreements register reads the same rows, with the commission rate
+      // that is in force for the company today and the register's own word for
+      // an agreement that is running: approved and published to Accounts.
+      var rateByCompanyId = {};
+      (data.companies || []).forEach(function (c) { rateByCompanyId[c.id] = c.commission_rate_percent; });
+      st.agreements = (data.agreements || []).map(function (a) {
+        var status = a.status === 'active' ? 'approved' : (a.status === 'draft' ? 'pending_approval' : a.status);
+        return {
+          id: a.id,
+          company_id: a.company_id,
+          company_name_ar: a.company_name_ar || null,
+          title_ar: a.title,
+          title_en: a.title,
+          contract_number: a.contract_number || null,
+          scope: a.scope,
+          rate_pct: rateByCompanyId[a.company_id] == null ? null : rateByCompanyId[a.company_id],
+          priority: null,
+          status: status,
+          db_status: a.status,
+          published_to_accounts: a.status === 'active',
+          effective_from: a.effective_from,
+          effective_to: a.effective_to
+        };
+      });
+
+      st.companies.forEach(function (c) { dashRow(c); });
+      st.applications.forEach(function (a) { dashRow(a); });
+      st.programs.forEach(function (p) { dashRow(p); });
+      st.trips.forEach(function (t) { dashRow(t); });
+      st.contracts.forEach(function (c) { dashRow(c); });
+      st.agreements.forEach(function (a) { dashRow(a); });
+
+      st.live = { companies: true, applications: true, programs: true, trips: true, contracts: true, agreements: true };
+      // The page reads the module-level state, so the mapped copy becomes it.
+      state = st;
+      save();
+      if (window.AdminWorkspace.refresh) window.AdminWorkspace.refresh();
+      return true;
+    } catch (err) {
+      console.warn('[AdminCompaniesData] syncFromBackend fallback:', err && err.message);
+      return false;
+    }
+  }
+
   window.AdminCompaniesData = {
+    syncFromBackend: syncFromBackend,
     getState: function () { return state; },
     save: save,
     getCompany: function (id) { return state.companies.find(function (c) { return c.id === id; }) || null; },
@@ -414,6 +614,15 @@
     addAudit: addAudit,
     resetAll: resetAll
   };
+
+  // Read the database as soon as the page is ready. The pages render from the
+  // state, so a sync that lands before or after their first render ends in the
+  // same place: they re-render once the refresh call goes out.
+  function bootSync() {
+    try { syncFromBackend(); } catch (_) {}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootSync);
+  else bootSync();
 })();
 
 

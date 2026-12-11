@@ -174,7 +174,7 @@
   // --- Initialize & Bind Booking ---
   function init() {
     const urlParams = new URLSearchParams(window.location.search);
-    const bookingId = urlParams.get('id') || 'BK-2026-1045';
+    const bookingId = urlParams.get('id') || null;
 
     loadBooking(bookingId);
     setupTabs();

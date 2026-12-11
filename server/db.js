@@ -1,427 +1,51 @@
 /**
- * MIQAT JOURNEYHUB — PERSISTENT DATABASE & REPOSITORY ENGINE
- * 
- * Uses Node.js native SQLite (node:sqlite) with disk persistence at data/miqat.db.
- * Provides secure credential hashing (scrypt + cryptographic salt),
- * verified Hajj & Umrah program models, session persistence, and full
- * customer request lifecycle management ready for future employee assignment and Excel export.
+ * MIQAT PLATFORM - DATA LAYER (compatibility layer)
+ *
+ * Every function below keeps the name and the return shape that server.js and
+ * the pages already use. Inside, it talks to the v2 tables through
+ * server/repos/*. No route handler contains SQL; no page sees a table.
+ *
+ * Money crosses this boundary in PIASTRES (integers). The UI divides by 100.
  */
-
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
-const { DatabaseSync } = require('node:sqlite');
-const { loadEnv } = require('./env');
+const database = require('./database');
+const identity = require('./repos/identityRepo');
+const companiesRepo = require('./repos/companiesRepo');
+const catalog = require('./repos/catalogRepo');
+const bookingsRepo = require('./repos/bookingsRepo');
+const contractsRepo = require('./repos/contractsRepo');
+const gatewayFees = require('./gatewayFees');
+const money = require('./repos/moneyRepo');
+const commissions = require('./repos/commissionRepo');
+const crm = require('./repos/crmRepo');
+const ops = require('./repos/opsRepo');
+const liveFeed = require('./repos/liveFeedRepo');
 const { createSalesRepository } = require('./salesCrmRepo');
 
-loadEnv();
+const db = database.db;
+const nowIso = database.nowIso;
 
-const DATA_DIR = path.resolve(__dirname, '..', 'data');
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+// The gateway fee rates live in app_settings so they can be changed without a
+// deploy. Write the defaults once on a database that predates them.
+try { gatewayFees.seedDefaultRates(); } catch (err) { /* settings table not ready */ }
+
+// ---------------------------------------------------------------------------
+// small helpers
+// ---------------------------------------------------------------------------
+function normalizePhone(raw) {
+  if (!raw) return '';
+  const arabicNumerals = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  let cleaned = String(raw).trim();
+  for (let i = 0; i < 10; i++) cleaned = cleaned.replace(new RegExp(arabicNumerals[i], 'g'), String(i));
+  cleaned = cleaned.replace(/[^0-9+]/g, '');
+  if (cleaned.startsWith('+20')) cleaned = '0' + cleaned.substring(3);
+  else if (cleaned.startsWith('0020') && cleaned.length === 14) cleaned = '0' + cleaned.substring(4);
+  else if (cleaned.startsWith('20') && cleaned.length === 12) cleaned = '0' + cleaned.substring(2);
+  return cleaned;
 }
 
-const DB_PATH = path.join(DATA_DIR, 'miqat.db');
-const db = new DatabaseSync(DB_PATH);
-
-// Enable WAL mode for high concurrency & integrity
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
-
-/**
- * Initialize Schema
- */
-function initSchema() {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS users (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      phone TEXT UNIQUE NOT NULL,
-      email TEXT,
-      governorate TEXT,
-      role TEXT DEFAULT 'customer',
-      password_salt TEXT NOT NULL,
-      password_hash TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS sessions (
-      token TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      expires_at INTEGER NOT NULL,
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS programs (
-      id TEXT PRIMARY KEY,
-      category TEXT NOT NULL,
-      trip_type TEXT NOT NULL,
-      title_ar TEXT NOT NULL,
-      title_en TEXT NOT NULL,
-      season_ar TEXT NOT NULL,
-      season_en TEXT NOT NULL,
-      duration_ar TEXT NOT NULL,
-      duration_en TEXT NOT NULL,
-      hotel_tier_ar TEXT NOT NULL,
-      hotel_tier_en TEXT NOT NULL,
-      proximity_ar TEXT NOT NULL,
-      proximity_en TEXT NOT NULL,
-      transport_ar TEXT NOT NULL,
-      transport_en TEXT NOT NULL,
-      price_indicative_ar TEXT NOT NULL,
-      price_indicative_en TEXT NOT NULL,
-      price_verified INTEGER DEFAULT 0,
-      image_url TEXT NOT NULL,
-      badge_ar TEXT,
-      badge_en TEXT,
-      description_ar TEXT NOT NULL,
-      description_en TEXT NOT NULL,
-      features_json TEXT NOT NULL,
-      sort_order INTEGER DEFAULT 0
-    );
-
-    CREATE TABLE IF NOT EXISTS requests (
-      id TEXT PRIMARY KEY,
-      customer_id TEXT,
-      customer_name TEXT NOT NULL,
-      customer_phone TEXT NOT NULL,
-      customer_email TEXT,
-      customer_governorate TEXT,
-      program_id TEXT NOT NULL,
-      program_name TEXT NOT NULL,
-      program_category TEXT NOT NULL,
-      status TEXT DEFAULT 'Pending Assignment',
-      assigned_employee TEXT,
-      notes TEXT,
-      whatsapp_status TEXT DEFAULT 'ready_to_send',
-      whatsapp_recipient TEXT DEFAULT '201203340116',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      audit_log_json TEXT NOT NULL,
-      FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE RESTRICT
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_requests_status ON requests(status);
-    CREATE INDEX IF NOT EXISTS idx_requests_customer ON requests(customer_phone);
-    CREATE INDEX IF NOT EXISTS idx_programs_category ON programs(category);
-
-    CREATE TABLE IF NOT EXISTS payments (
-      id TEXT PRIMARY KEY,
-      reference TEXT UNIQUE NOT NULL,
-      customer_id TEXT NOT NULL,
-      customer_name TEXT NOT NULL,
-      customer_phone TEXT NOT NULL,
-      customer_email TEXT,
-      request_id TEXT,
-      program_id TEXT NOT NULL,
-      program_title_ar TEXT NOT NULL,
-      program_title_en TEXT NOT NULL,
-      travelers_count INTEGER NOT NULL DEFAULT 1,
-      currency TEXT NOT NULL DEFAULT 'EGP',
-      unit_price INTEGER NOT NULL,
-      package_total INTEGER,
-      payment_option TEXT DEFAULT 'full',
-      remaining_amount INTEGER DEFAULT 0,
-      total_amount INTEGER NOT NULL,
-      status TEXT NOT NULL DEFAULT 'Pending',
-      simulated_method TEXT NOT NULL DEFAULT 'mock_card',
-      idempotency_key TEXT UNIQUE,
-      failure_reason TEXT,
-      paid_at TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      audit_log_json TEXT NOT NULL DEFAULT '[]',
-      FOREIGN KEY (customer_id) REFERENCES users(id) ON DELETE RESTRICT,
-      FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE RESTRICT
-    );
-
-    CREATE TABLE IF NOT EXISTS refunds (
-      id TEXT PRIMARY KEY,
-      payment_reference TEXT UNIQUE NOT NULL,
-      amount INTEGER NOT NULL,
-      currency TEXT NOT NULL DEFAULT 'EGP',
-      reason TEXT NOT NULL,
-      admin_id TEXT NOT NULL,
-      admin_name TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      audit_log_json TEXT NOT NULL DEFAULT '[]',
-      FOREIGN KEY (payment_reference) REFERENCES payments(reference) ON DELETE RESTRICT,
-      FOREIGN KEY (admin_id) REFERENCES users(id) ON DELETE RESTRICT
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_payments_reference ON payments(reference);
-    CREATE INDEX IF NOT EXISTS idx_payments_customer ON payments(customer_id);
-    CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
-    CREATE INDEX IF NOT EXISTS idx_payments_created ON payments(created_at);
-    CREATE INDEX IF NOT EXISTS idx_refunds_payment ON refunds(payment_reference);
-
-    CREATE TABLE IF NOT EXISTS company_notifications (
-      id TEXT PRIMARY KEY,
-      company_id TEXT NOT NULL,
-      type TEXT NOT NULL,
-      title_ar TEXT NOT NULL,
-      title_en TEXT NOT NULL,
-      message_ar TEXT NOT NULL,
-      message_en TEXT NOT NULL,
-      unread INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL,
-      booking_id TEXT,
-      booking_reference TEXT,
-      customer_name_ar TEXT,
-      customer_name_en TEXT,
-      program_title_ar TEXT,
-      program_title_en TEXT,
-      amount REAL,
-      currency TEXT DEFAULT 'EGP',
-      admin_notice_json TEXT,
-      action_url TEXT
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_comp_notif_company ON company_notifications(company_id);
-    CREATE INDEX IF NOT EXISTS idx_comp_notif_created ON company_notifications(created_at);
-    CREATE INDEX IF NOT EXISTS idx_comp_notif_type ON company_notifications(type);
-    CREATE INDEX IF NOT EXISTS idx_comp_notif_unread ON company_notifications(unread);
-  `);
-
-  try { db.exec("ALTER TABLE payments ADD COLUMN package_total INTEGER"); } catch (e) {}
-  try { db.exec("ALTER TABLE payments ADD COLUMN payment_option TEXT DEFAULT 'full'"); } catch (e) {}
-  try { db.exec("ALTER TABLE payments ADD COLUMN remaining_amount INTEGER DEFAULT 0"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN company_name TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN company_name_en TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN responsible_person TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN license_number TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN whatsapp TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN address TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN commercial_registry TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN contract_ref TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN contract_start TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN contract_end TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN contract_signed_at TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN partnership_level TEXT DEFAULT 'platinum'"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN contract_status TEXT DEFAULT 'active'"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN status TEXT DEFAULT 'active'"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN application_status TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN application_submitted_at TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN application_notes TEXT"); } catch (e) {}
-
-  // Data normalization: ensure application_status is only assigned to company applicants
-  try {
-    db.exec(`
-      UPDATE users SET application_status = NULL WHERE role NOT IN ('company', 'partner_company', 'new_company');
-      UPDATE users SET application_status = 'approved' WHERE (id = 'usr_comp_01156379990' OR (role IN ('company', 'partner_company') AND contract_status = 'active')) AND application_status IS NULL;
-      UPDATE users SET application_status = 'pending_review' WHERE (id = 'usr_newcomp_01156379991' OR role = 'new_company') AND application_status IS NULL;
-    `);
-  } catch (e) {
-    console.warn('application_status normalization notice:', e.message);
-  }
-
-  // Normalized Roles, Profiles, Audit Logs, and Password Reset Tables
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS roles (
-      id TEXT PRIMARY KEY,
-      title_ar TEXT NOT NULL,
-      title_en TEXT NOT NULL,
-      workspace TEXT NOT NULL,
-      permissions_json TEXT NOT NULL,
-      is_system INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS customer_profiles (
-      id TEXT PRIMARY KEY,
-      user_id TEXT UNIQUE NOT NULL,
-      full_name TEXT NOT NULL,
-      phone TEXT NOT NULL,
-      email TEXT,
-      governorate TEXT,
-      status TEXT NOT NULL DEFAULT 'active',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS company_profiles (
-      id TEXT PRIMARY KEY,
-      user_id TEXT UNIQUE NOT NULL,
-      company_name TEXT NOT NULL,
-      company_name_en TEXT,
-      responsible_person TEXT,
-      license_number TEXT,
-      commercial_registry TEXT,
-      governorate TEXT,
-      address TEXT,
-      whatsapp TEXT,
-      partnership_level TEXT DEFAULT 'applicant',
-      contract_ref TEXT,
-      contract_start TEXT,
-      contract_end TEXT,
-      contract_signed_at TEXT,
-      contract_status TEXT NOT NULL DEFAULT 'pending',
-      application_status TEXT NOT NULL DEFAULT 'pending_review',
-      application_submitted_at TEXT,
-      application_notes TEXT,
-      reviewed_by TEXT,
-      reviewed_at TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS accounts_employees (
-      id TEXT PRIMARY KEY,
-      user_id TEXT UNIQUE NOT NULL,
-      employee_code TEXT UNIQUE NOT NULL,
-      name_ar TEXT NOT NULL,
-      name_en TEXT NOT NULL,
-      email TEXT,
-      phone TEXT NOT NULL,
-      whatsapp TEXT,
-      department_ar TEXT NOT NULL DEFAULT 'إدارة الحسابات المالية والتسويات',
-      department_en TEXT NOT NULL DEFAULT 'Financial Accounts & Settlements',
-      role_title_ar TEXT NOT NULL DEFAULT 'مسؤول الحسابات المالية',
-      role_title_en TEXT NOT NULL DEFAULT 'Financial Accounts Officer',
-      status TEXT NOT NULL DEFAULT 'active',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS admin_profiles (
-      id TEXT PRIMARY KEY,
-      user_id TEXT UNIQUE NOT NULL,
-      admin_level TEXT NOT NULL DEFAULT 'super_admin',
-      name_ar TEXT NOT NULL,
-      name_en TEXT NOT NULL,
-      email TEXT,
-      phone TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'active',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS password_resets (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      token_hash TEXT UNIQUE NOT NULL,
-      channel TEXT NOT NULL DEFAULT 'internal',
-      expires_at INTEGER NOT NULL,
-      used_at TEXT,
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS account_audit_logs (
-      id TEXT PRIMARY KEY,
-      actor_user_id TEXT,
-      actor_role TEXT,
-      target_user_id TEXT,
-      action TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'success',
-      ip_address TEXT,
-      user_agent TEXT,
-      details_json TEXT,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_audit_target ON account_audit_logs(target_user_id, created_at);
-    CREATE INDEX IF NOT EXISTS idx_audit_action ON account_audit_logs(action, created_at);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone);
-  `);
-
-  try { db.exec("ALTER TABLE users ADD COLUMN name_en TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE users ADD COLUMN last_login_at TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE sessions ADD COLUMN ip_address TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE sessions ADD COLUMN user_agent TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE sessions ADD COLUMN last_seen_at TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE payments ADD COLUMN verification_status TEXT DEFAULT 'pending_review'"); } catch (e) {}
-  try { db.exec("ALTER TABLE payments ADD COLUMN verified_by TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE payments ADD COLUMN verified_at TEXT"); } catch (e) {}
-  try { db.exec("ALTER TABLE payments ADD COLUMN verification_notes TEXT"); } catch (e) {}
-}
-
-function seedRolesCatalog() {
-  const now = new Date().toISOString();
-  const roles = [
-    {
-      id: 'customer',
-      title_ar: 'عميل منصة ميقات',
-      title_en: 'Platform Customer',
-      workspace: 'customer_portal',
-      permissions: ['programs:read', 'requests:create', 'payments:create', 'payments:read_own', 'account:read_own', 'account:update_own']
-    },
-    {
-      id: 'company',
-      title_ar: 'شركة سياحة شريكة معتمدة',
-      title_en: 'Approved Partner Company',
-      workspace: 'company_portal',
-      permissions: ['company:dashboard', 'company:bookings', 'company:programs', 'company:financial_overview', 'company:notifications', 'company:profile_update']
-    },
-    {
-      id: 'partner_company',
-      title_ar: 'شركة سياحة شريكة',
-      title_en: 'Partner Company',
-      workspace: 'company_portal',
-      permissions: ['company:dashboard', 'company:bookings', 'company:programs', 'company:financial_overview', 'company:notifications', 'company:profile_update']
-    },
-    {
-      id: 'new_company',
-      title_ar: 'شركة سياحة جديدة (قيد المراجعة)',
-      title_en: 'New Company Applicant (Pending Review)',
-      workspace: 'partner_hub',
-      permissions: ['partner_hub:overview']
-    },
-    {
-      id: 'accounts_employee',
-      title_ar: 'موظف الحسابات المالية',
-      title_en: 'Accounts Employee',
-      workspace: 'accounts_workspace',
-      permissions: ['accounts:dashboard', 'accounts:payments_read', 'accounts:payments_verify', 'accounts:requests_read', 'accounts:profile_update']
-    },
-    {
-      id: 'accountant',
-      title_ar: 'محاسب مالي',
-      title_en: 'Accountant',
-      workspace: 'accounts_workspace',
-      permissions: ['accounts:dashboard', 'accounts:payments_read', 'accounts:payments_verify', 'accounts:requests_read', 'accounts:profile_update']
-    },
-    {
-      id: 'sales_employee',
-      title_ar: 'موظف المبيعات ومركز الاتصال',
-      title_en: 'Sales & Call Center Employee',
-      workspace: 'sales_crm',
-      permissions: ['sales:dashboard', 'sales:work_session', 'sales:customers', 'sales:calls', 'sales:followups', 'sales:programs', 'sales:profile_update']
-    },
-    {
-      id: 'sales_agent',
-      title_ar: 'وكيل مبيعات',
-      title_en: 'Sales Agent',
-      workspace: 'sales_crm',
-      permissions: ['sales:dashboard', 'sales:work_session', 'sales:customers', 'sales:calls', 'sales:followups', 'sales:programs', 'sales:profile_update']
-    },
-    {
-      id: 'admin',
-      title_ar: 'مدير النظام الأعلى',
-      title_en: 'System Administrator',
-      workspace: 'admin_control_center',
-      permissions: ['admin:*', 'users:manage', 'companies:review', 'payments:refund', 'requests:manage', 'audit:read']
-    }
-  ];
-
-  const stmt = db.prepare(`
-    INSERT OR IGNORE INTO roles (id, title_ar, title_en, workspace, permissions_json, is_system, created_at)
-    VALUES (?, ?, ?, ?, ?, 1, ?)
-  `);
-  for (const r of roles) {
-    stmt.run(r.id, r.title_ar, r.title_en, r.workspace, JSON.stringify(r.permissions), now);
-  }
-}
-
-/**
- * Password Security: Scrypt Key Derivation with Unique Salt & Strong Cost Parameters
- */
 const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 };
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -431,1903 +55,586 @@ function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
 
 function verifyPassword(password, salt, storedHash) {
   if (!password || !salt || !storedHash) return false;
-  const computed = crypto.scryptSync(String(password), String(salt), 64, SCRYPT_OPTIONS).toString('hex');
-  const bufA = Buffer.from(computed, 'hex');
-  const bufB = Buffer.from(String(storedHash), 'hex');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+  const computed = crypto.scryptSync(String(password), salt, 64, SCRYPT_OPTIONS).toString('hex');
+  const a = Buffer.from(computed, 'hex');
+  const b = Buffer.from(String(storedHash), 'hex');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
-function ensureProfileForUser(user) {
-  if (!user || !user.id) return;
-  const now = new Date().toISOString();
-  const role = user.role;
-
-  if (role === 'customer') {
-    const existing = db.prepare('SELECT id FROM customer_profiles WHERE user_id = ?').get(user.id);
-    if (!existing) {
-      db.prepare(`
-        INSERT INTO customer_profiles (id, user_id, full_name, phone, email, governorate, status, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        `prof_cust_${user.id}`,
-        user.id,
-        user.name,
-        user.phone,
-        user.email || null,
-        user.governorate || null,
-        user.status || 'active',
-        user.created_at || now,
-        now
-      );
-    }
-  } else if (role === 'company' || role === 'partner_company' || role === 'new_company') {
-    const existing = db.prepare('SELECT id FROM company_profiles WHERE user_id = ?').get(user.id);
-    if (!existing) {
-      db.prepare(`
-        INSERT INTO company_profiles (
-          id, user_id, company_name, company_name_en, responsible_person, license_number,
-          commercial_registry, governorate, address, whatsapp, partnership_level,
-          contract_ref, contract_start, contract_end, contract_signed_at,
-          contract_status, application_status, application_submitted_at, application_notes,
-          created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        user.id === 'usr_comp_01156379990' ? 'comp_aldorra_01' : `prof_comp_${user.id}`,
-        user.id,
-        user.company_name || user.name,
-        user.company_name_en || null,
-        user.responsible_person || null,
-        user.license_number || null,
-        user.commercial_registry || null,
-        user.governorate || null,
-        user.address || null,
-        user.whatsapp || user.phone,
-        user.partnership_level || (role === 'new_company' ? 'applicant' : 'platinum'),
-        user.contract_ref || null,
-        user.contract_start || null,
-        user.contract_end || null,
-        user.contract_signed_at || null,
-        user.contract_status || (role === 'new_company' ? 'pending' : 'active'),
-        user.application_status || (role === 'new_company' ? 'pending_review' : 'approved'),
-        user.application_submitted_at || user.created_at || now,
-        user.application_notes || null,
-        user.created_at || now,
-        now
-      );
-    }
-  } else if (role === 'accounts_employee' || role === 'accountant') {
-    const existing = db.prepare('SELECT id FROM accounts_employees WHERE user_id = ?').get(user.id);
-    if (!existing) {
-      const codeSuffix = String(user.phone || '').slice(-4) || crypto.randomBytes(2).toString('hex').toUpperCase();
-      let code = user.phone === '01156379993' ? 'ACC-2026-001' : `ACC-2026-${codeSuffix}`;
-      if (db.prepare('SELECT id FROM accounts_employees WHERE employee_code = ?').get(code)) {
-        code = `ACC-${Date.now().toString().slice(-6)}`;
-      }
-      db.prepare(`
-        INSERT INTO accounts_employees (
-          id, user_id, employee_code, name_ar, name_en, email, phone, whatsapp, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        `emp_acc_${user.id}`,
-        user.id,
-        code,
-        user.name,
-        user.name_en || 'Ahmed Sabry — Financial Accounts',
-        user.email || null,
-        user.phone,
-        user.whatsapp || user.phone,
-        user.created_at || now,
-        now
-      );
-    }
-  } else if (role === 'admin') {
-    const existing = db.prepare('SELECT id FROM admin_profiles WHERE user_id = ?').get(user.id);
-    if (!existing) {
-      db.prepare(`
-        INSERT INTO admin_profiles (
-          id, user_id, admin_level, name_ar, name_en, email, phone, status, created_at, updated_at
-        ) VALUES (?, ?, 'super_admin', ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        `prof_adm_${user.id}`,
-        user.id,
-        user.name,
-        user.name_en || 'System Administrator',
-        user.email || null,
-        user.phone,
-        user.status || 'active',
-        user.created_at || now,
-        now
-      );
-    }
-  }
+function validatePasswordPolicy(password) {
+  const value = String(password || '');
+  if (value.length < 9) return { valid: false, error: 'PASSWORD_TOO_SHORT' };
+  if (!/[a-zA-Z]/.test(value)) return { valid: false, error: 'PASSWORD_MISSING_LETTER' };
+  if (!/[0-9]/.test(value)) return { valid: false, error: 'PASSWORD_MISSING_NUMBER' };
+  if (!/[^a-zA-Z0-9\s]/.test(value)) return { valid: false, error: 'PASSWORD_MISSING_SPECIAL' };
+  return { valid: true };
 }
 
-/**
- * Seed Verified Initial Programs Catalog
- */
+function formatEgp(piastres) {
+  if (piastres === null || piastres === undefined) return '';
+  const pounds = Math.round(piastres / 100);
+  return String(pounds).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+function mapApplicationStatus(status) {
+  if (!status) return null;
+  if (['submitted', 'under_review', 'needs_information', 'resubmitted'].includes(status)) return 'pending_review';
+  return status;
+}
+
+function mapRequestStatusOut(status) {
+  if (status === 'new') return 'Pending Assignment';
+  return status;
+}
+
+function mapRequestStatusIn(status) {
+  if (!status) return undefined;
+  if (status === 'Pending Assignment') return 'new';
+  const allowed = ['new', 'assigned', 'contacted', 'qualified', 'opportunity', 'booking_in_progress',
+                   'booked', 'completed', 'lost', 'cancelled'];
+  return allowed.includes(status) ? status : 'assigned';
+}
+
+// ---------------------------------------------------------------------------
+// shapes handed back to the pages (legacy field names, piastres kept separate)
+// ---------------------------------------------------------------------------
+function shapeUser(row) {
+  if (!row) return null;
+  const person = row.person_id ? identity.getPerson(row.person_id) : null;
+  const company = companiesRepo.getCompanyOfUser(row.id);
+  const application = person ? companiesRepo.getLatestApplicationForPerson(person.id) : null;
+  const agreement = company ? companiesRepo.getCompanyAgreement(company.id) : null;
+  const staff = companiesRepo.getStaffProfile(row.id);
+  const role = identity.getRole(row.role);
+  return {
+    id: row.id,
+    person_id: row.person_id,
+    name: row.name || (person ? person.full_name : ''),
+    name_en: row.name_en || null,
+    phone: row.phone,
+    email: row.email || (person ? person.email : null),
+    governorate: row.governorate || (person ? person.governorate : null),
+    role: row.role,
+    status: row.status,
+    permissions: role ? role.permissions : [],
+    company_id: company ? company.id : null,
+    company_name: company ? company.name_ar : null,
+    company_name_en: company ? company.name_en : null,
+    responsible_person: company ? company.responsible_person : null,
+    license_number: company ? company.license_number : null,
+    address: company ? company.address : null,
+    whatsapp: company ? company.whatsapp : (staff ? staff.whatsapp : null),
+    commercial_registry: company ? company.commercial_registry : null,
+    partnership_level: company ? company.partnership_level : null,
+    contract_status: agreement ? agreement.status : (row.role === 'new_company' ? 'pending' : null),
+    contract_ref: agreement ? (agreement.contract_number || agreement.id) : null,
+    contract_start: agreement ? agreement.effective_from : null,
+    contract_end: agreement ? agreement.effective_to : null,
+    contract_signed_at: agreement ? agreement.signed_at : null,
+    application_status: application ? mapApplicationStatus(application.status) : null,
+    application_submitted_at: application ? application.submitted_at : null,
+    application_notes: application ? application.notes : null,
+    employee_code: staff ? staff.employee_code : null,
+    department_ar: staff ? staff.department_ar : null,
+    department_en: staff ? staff.department_en : null,
+    role_title_ar: staff ? staff.role_title_ar : null,
+    role_title_en: staff ? staff.role_title_en : null,
+    last_login_at: row.last_login_at,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    // internal only: server.js verifies the password with these two.
+    // buildSafeUserPayload() strips them before anything leaves the server.
+    password_salt: row.password_salt,
+    password_hash: row.password_hash
+  };
+}
+
+function shapeProgram(row) {
+  const details = row.details || {};
+  const pricing = catalog.getCurrentPricing(row.id);
+  const offer = pricing ? pricing.offer : null;
+  const trip = pricing ? pricing.trip : null;
+  const pricePiastres = offer ? offer.price_per_person_piastres : null;
+  return {
+    id: row.id,
+    category: details.legacy_category || row.category,
+    trip_type: row.category,
+    title_ar: row.title_ar,
+    title_en: row.title_en,
+    season_ar: details.season_ar || '',
+    season_en: details.season_en || '',
+    duration_ar: details.duration_ar || (row.duration_days ? row.duration_days + ' يوم' : ''),
+    duration_en: details.duration_en || (row.duration_days ? row.duration_days + ' days' : ''),
+    hotel_tier_ar: details.hotel_tier_ar || row.hotel_tier || '',
+    hotel_tier_en: details.hotel_tier_en || row.hotel_tier || '',
+    proximity_ar: details.proximity_ar || '',
+    proximity_en: details.proximity_en || '',
+    transport_ar: details.transport_ar || row.transport || '',
+    transport_en: details.transport_en || row.transport || '',
+    price_indicative_ar: details.price_indicative_ar || formatEgp(pricePiastres),
+    price_indicative_en: details.price_indicative_en || formatEgp(pricePiastres),
+    price_verified: pricePiastres !== null ? 1 : 0,
+    price_piastres: pricePiastres,
+    image_url: row.image_url || '',
+    badge_ar: row.badge_ar || null,
+    badge_en: row.badge_en || null,
+    description_ar: row.description_ar || '',
+    description_en: row.description_en || '',
+    features_json: row.includes_json,
+    features: row.includes || [],
+    sort_order: row.sort_order,
+    company_id: row.company_id,
+    trip_id: trip ? trip.id : null,
+    offer_id: offer ? offer.id : null,
+    status: row.status
+  };
+}
+
+function shapeRequest(row) {
+  if (!row) return null;
+  const person = identity.getPerson(row.person_id);
+  const program = row.program_id ? catalog.getProgram(row.program_id) : null;
+  const assignee = crm.getAssignee(row.id);
+  const owner = person ? identity.getByPersonId(person.id) : null;
+  const audit = identity.listAuditForEntity('request', row.id).map(a => ({
+    timestamp: a.created_at,
+    action: a.action,
+    actor: a.actor_role || 'System',
+    details: a.reason || ''
+  }));
+  return {
+    id: row.reference || row.id,
+    request_id: row.id,
+    reference: row.reference,
+    customer_id: owner ? owner.id : null,
+    customer_name: person ? person.full_name : '',
+    customer_phone: person ? person.phone : '',
+    customer_email: person ? person.email : null,
+    customer_governorate: person ? person.governorate : null,
+    program_id: row.program_id,
+    program_name: program ? program.title_ar : null,
+    program_category: program ? (program.details.legacy_category || program.category) : null,
+    status: mapRequestStatusOut(row.status),
+    assigned_employee: assignee ? assignee.employee_name : null,
+    notes: row.notes,
+    whatsapp_status: row.whatsapp_status,
+    whatsapp_recipient: row.whatsapp_recipient,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    audit_log: audit
+  };
+}
+
+// ---------------------------------------------------------------------------
+// seeding (idempotent, runs at every boot)
+// ---------------------------------------------------------------------------
+const SEED_PRICES_PIASTRES = {
+  umrah_economy: 3300000,
+  umrah_premium: 6200000,
+  umrah_vip: 9500000,
+  umrah_ramadan: 4800000,
+  hajj_tourist: 12000000,
+  hajj_vip: 25000000,
+  hajj_lottery: 9000000
+};
+
+function seedSkip(label, envName) {
+  console.warn('[seed] ' + label + ' skipped: ' + envName + ' missing in .env');
+}
+
+function seedCompanies() {
+  if (companiesRepo.getCompany('comp_aldorra_01')) return;
+  companiesRepo.createCompany({
+    id: 'comp_aldorra_01',
+    nameAr: 'شركة الدرة للسياحة',
+    nameEn: 'AL DORRA TRAVEL',
+    licenseNumber: '47852',
+    commercialRegistry: 'CR-104928',
+    responsiblePerson: 'محمد سعيد',
+    phone: '01156379990',
+    email: 'aldorra@gmail.com',
+    whatsapp: '01156379990',
+    governorate: 'الجيزة',
+    address: 'شارع الهرم، الجيزة، مصر',
+    status: 'active',
+    defaultDepositPercent: 30,
+    partnershipLevel: 'platinum'
+  });
+  const agreement = companiesRepo.createAgreement({
+    id: 'agr_aldorra_company',
+    companyId: 'comp_aldorra_01',
+    scope: 'company',
+    title: 'اتفاق الشركة - الدرة للسياحة',
+    contractNumber: 'MQ-CTR-2025-084',
+    status: 'active',
+    effectiveFrom: '2025-01-01',
+    effectiveTo: '2026-12-31',
+    signedAt: '2024-12-20'
+  });
+  companiesRepo.addCommissionRule({
+    agreementId: agreement.id,
+    rateBp: 500,
+    effectiveFrom: '2025-01-01',
+    effectiveTo: '2026-12-31'
+  });
+}
+
 function seedPrograms() {
-  const count = db.prepare('SELECT COUNT(*) as count FROM programs').get().count;
-  if (count > 0) return;
-
-  const catalog = [
-    {
-      id: 'umrah_economy',
-      category: 'umrah_economy',
-      trip_type: 'umrah',
-      title_ar: 'عمرة اقتصادية معتمدة',
-      title_en: 'Standard Economy Umrah',
-      season_ar: 'موسم رجب وشعبان ١٤٤٨هـ',
-      season_en: 'Rajab & Shaban Season',
-      duration_ar: '١٠ أيام / ٩ ليالٍ',
-      duration_en: '10 Days / 9 Nights',
-      hotel_tier_ar: 'اقتصادي مصنف معتمد',
-      hotel_tier_en: 'Approved Economy Tier',
-      proximity_ar: 'حافلات ترددية دورية على مدار ٢٤ ساعة إلى ساحات الحرم',
-      proximity_en: '24/7 Shuttle bus service to Haram courtyards',
-      transport_ar: 'طيران منظم / حافلات سياحية حديثة ومكيفة',
-      transport_en: 'Scheduled Flights / Modern AC Coaches',
-      price_indicative_ar: 'تبدأ من ٣٣,٠٠٠ ج.م (حسب نوع التسكين)',
-      price_indicative_en: 'Starting from EGP 33,000 (Based on room type)',
-      price_verified: 1,
-      image_url: './assets/kaaba-kiswah.jpg',
-      badge_ar: 'خيارات ملائمة للميزانية',
-      badge_en: 'Budget Friendly',
-      description_ar: 'برامج عملية متوازنة تركز على توفير متطلبات الإقامة المعتمدة ووسائل النقل المستمرة لتيسير أداء المناسك براحة وطمأنينة.',
-      description_en: 'Balanced practical programs providing certified accommodations and round-the-clock transportation for a peaceful pilgrimage.',
-      features_json: JSON.stringify([
-        'فنادق مصنفة ومعتمدة مع حافلات ترددية مستمرة',
-        'استخراج التأشيرة والتأمين الطبي الشامل',
-        'إشراف إداري وتفويج منتظم طوال مدة الرحلة',
-        'مزارات مكة المكرمة والمدينة المنورة بإشراف مرشدين'
-      ]),
-      sort_order: 1
-    },
-    {
-      id: 'umrah_premium',
-      category: 'umrah_premium',
-      trip_type: 'umrah',
-      title_ar: 'عمرة متميزة (٤ و ٥ نجوم)',
-      title_en: 'Premium Umrah (4 & 5 Stars)',
-      season_ar: 'متاح طوال العام • مواسم منتظمة',
-      season_en: 'Year-Round Regular Seasons',
-      duration_ar: '١٢ يوماً / ١١ ليلة',
-      duration_en: '12 Days / 11 Nights',
-      hotel_tier_ar: '٤ أو ٥ نجوم راقية',
-      hotel_tier_en: '4 or 5-Star Certified Hotels',
-      proximity_ar: 'مسافة سير قصيرة (أقل من ٤٠٠ متر من الحرمين)',
-      proximity_en: 'Short walking distance (<400m from Haramain)',
-      transport_ar: 'طيران مباشر مجدول (القاهرة - جدة / المدينة)',
-      transport_en: 'Direct Scheduled Flights (Cairo - JED / MED)',
-      price_indicative_ar: 'تبدأ من ٦٢,٠٠٠ ج.م (حسب الإطلالة والغرفة)',
-      price_indicative_en: 'Starting from EGP 62,000 (Based on view & room)',
-      price_verified: 1,
-      image_url: './assets/makkah-sunset-tawaf.jpg',
-      badge_ar: 'توازن الراحة والقرب',
-      badge_en: 'Balanced Comfort',
-      description_ar: 'تجمع بين الفنادق الفاخرة القريبة من ساحات الحرمين والخدمات المنظمة بدقة لضمان رحلة هادئة ميسرة للعائلات وكبار السن.',
-      description_en: 'Combines upscale hotels steps away from the Haramain with meticulously organized services for families and seniors.',
-      features_json: JSON.stringify([
-        'فنادق ٤ و ٥ نجوم قريبة سيراً على الأقدام',
-        'رحلات طيران مباشرة واستقبال وتوديع خاص بالمطارات',
-        'بوفيه إفطار يومي فاخر في مكة المكرمة والمدينة المنورة',
-        'مرشد ديني متخصص ومرافقة دائمة'
-      ]),
-      sort_order: 2
-    },
-    {
-      id: 'umrah_vip',
-      category: 'umrah_vip',
-      trip_type: 'umrah',
-      title_ar: 'عمرة فاخرة خاصة (VIP)',
-      title_en: 'Luxury VIP Umrah Experience',
-      season_ar: 'متاح حسب الطلب طوال العام',
-      season_en: 'On-Demand Year-Round',
-      duration_ar: 'باقات مرنة (٧ إلى ١٤ يوماً)',
-      duration_en: 'Flexible (7 to 14 Days)',
-      hotel_tier_ar: 'صف أول ٥ نجوم • إطلالة مباشرة على الكعبة',
-      hotel_tier_en: 'Front-Row 5-Star • Direct Kaaba View',
-      proximity_ar: 'مباشرة على ساحات الحرم المكي (أبراج الساعة / وقف الملك عبدالعزيز)',
-      proximity_en: 'Direct access to Haram Courtyard (Clock Towers)',
-      transport_ar: 'سيارات خاصة VIP وطيران على درجات رجال الأعمال',
-      transport_en: 'Private VIP Chauffeur & Business Class',
-      price_indicative_ar: 'باقات مخصصة — تواصل لتحديد متطلبات الجناح',
-      price_indicative_en: 'Customized packages — Contact for suite options',
-      price_verified: 0,
-      image_url: './assets/mataf-panoramic.jpg',
-      badge_ar: 'أعلى درجات الخصوصية والرفاهية',
-      badge_en: 'Ultimate Luxury',
-      description_ar: 'تجربة روحانية استثنائية تشمل أجنحة ملكية مطلة على الكعبة المشرفة، وخدمات تنقل خاصة وسريعة مع مدير تجربة مخصص.',
-      description_en: 'An exceptional pilgrimage featuring royal Kaaba-view suites, private chauffeured transfers, and dedicated concierge.',
-      features_json: JSON.stringify([
-        'أجنحة فاخرة صف أول بإطلالة بانورامية على الكعبة',
-        'استقبال صالة كبار الشخصيات وتنقلات بسيارات فاخرة خاصة',
-        'خدمة كونسيرج ومرافقة شخصية على مدار الساعة',
-        'مرونة تامة في تحديد التواريخ وبرامج المزارات الخاصة'
-      ]),
-      sort_order: 3
-    },
-    {
-      id: 'umrah_ramadan',
-      category: 'umrah_ramadan',
-      trip_type: 'umrah',
-      title_ar: 'عمرة شهر رمضان المبارك',
-      title_en: 'Holy Month of Ramadan Umrah',
-      season_ar: 'رمضان المبارك ١٤٤٨هـ (الأولى / الوسطى / العشر الأواخر)',
-      season_en: 'Ramadan 1448H (Early / Mid / Last 10 Days)',
-      duration_ar: '١٥ إلى ٢٥ يوماً',
-      duration_en: '15 to 25 Days',
-      hotel_tier_ar: 'باقات رمضانية متنوعة (اقتصادي، ٤ نجوم، ٥ نجوم)',
-      hotel_tier_en: 'Various Ramadan Packages (Econ to 5-Star)',
-      proximity_ar: 'فنادق مركزية لتيسير شهود صلوات التراويح والتهجد',
-      proximity_en: 'Central hotels ensuring seamless Taraweeh & Tahajjud attendance',
-      transport_ar: 'رحلات طيران مباشرة مخصصة لموسم رمضان',
-      transport_en: 'Dedicated Ramadan direct charter & scheduled flights',
-      price_indicative_ar: 'تحدد الأسعار وفق فترة الإقامة (الأوائل أو العشر الأواخر)',
-      price_indicative_en: 'Priced according to period (First vs Last 10 days)',
-      price_verified: 0,
-      image_url: './assets/makkah-sunset-tawaf.jpg',
-      badge_ar: 'روحانية الشهر الفضيل وليالي القدر',
-      badge_en: 'Spiritual Ramadan Nights',
-      description_ar: 'برامج منظمة تتيح للمعتمر قضاء أيام وليالي شهر رمضان بالقرب من البيت العتيق مع تنظيم وجبات الإفطار والسحور والصلوات.',
-      description_en: 'Specially planned itineraries to experience Ramadan in Makkah with arranged Iftar, Suhoor, and proximity to prayer halls.',
-      features_json: JSON.stringify([
-        'باقات مخصصة للعشر الأواخر وليلة ختم القرآن',
-        'ترتيبات إفطار وسحور مجهزة يومياً',
-        'مواقع فندقية قريبة تسهل التواجد في الصلوات',
-        'تأمين صحي وتنظيم تفويج مكثف ومستمر'
-      ]),
-      sort_order: 4
-    },
-    {
-      id: 'hajj_tourist',
-      category: 'hajj_tourist',
-      trip_type: 'hajj',
-      title_ar: 'الحج السياحي المنظم',
-      title_en: 'Organized Tourist Hajj Program',
-      season_ar: 'موسم الحج السنوي المعتمد ١٤٤٨هـ',
-      season_en: 'Annual Certified Hajj Season',
-      duration_ar: '١٨ إلى ٢٢ يوماً',
-      duration_en: '18 to 22 Days',
-      hotel_tier_ar: 'باقات سياحية متعددة (اقتصادي، ٤ نجوم، ٥ نجوم)',
-      hotel_tier_en: 'Tiered Options (Economy to 5-Star Luxury)',
-      proximity_ar: 'مخيمات المشاعر المطورة (منى وعرفات) + فنادق مكة والمدينة',
-      proximity_en: 'Upgraded camps in Mina & Arafat + City hotels',
-      transport_ar: 'طيران دولي + قطار الحرمين السريع + حافلات مخصصة',
-      transport_en: 'International Flight + Haramain High-Speed Train + AC Buses',
-      price_indicative_ar: 'تخضع الأسعار للضوابط الرسمية المعتمدة لشركات السياحة',
-      price_indicative_en: 'Subject to official ministerial tourism regulations',
-      price_verified: 0,
-      image_url: './assets/mataf-panoramic.jpg',
-      badge_ar: 'خيارات فندقية وتنوع برامج',
-      badge_en: 'Multiple Hospitality Tiers',
-      description_ar: 'برامج حج رسمية تقدمها شركات السياحة المرخصة بإشراف وزارة السياحة، توفر إقامة مريحة في مكة والمدينة ومخيمات مطورة بالمشاعر.',
-      description_en: 'Official Hajj programs provided by licensed tourism agencies featuring upgraded holy site camps and integrated logistics.',
-      features_json: JSON.stringify([
-        'إشراف ومطابقة تامة مع الضوابط واللوائح الرسمية',
-        'مخيمات مكيفة ومجهزة بالكامل في منى وعرفات',
-        'خدمات إعاشة ووجبات طازجة طوال أيام التشريق',
-        'لجان طبية وإرشادية ترافق الحجاج على مدار الساعة'
-      ]),
-      sort_order: 5
-    },
-    {
-      id: 'hajj_vip',
-      category: 'hajj_vip',
-      trip_type: 'hajj',
-      title_ar: 'الحج الفاخر بالمشاعر (VIP)',
-      title_en: 'Luxury VIP Hajj Experience',
-      season_ar: 'موسم الحج السنوي المعتمد ١٤٤٨هـ',
-      season_en: 'Annual Certified Hajj Season',
-      duration_ar: '١٤ إلى ٢٠ يوماً',
-      duration_en: '14 to 20 Days',
-      hotel_tier_ar: 'صف أول ٥ نجوم بمكة + مخيمات VIP المطورة',
-      hotel_tier_en: '5-Star Makkah Front Row + VIP Camps',
-      proximity_ar: 'أقرب مخيمات لجسر الجمرات + فنادق الساحة المركزية',
-      proximity_en: 'Closest camps to Jamarat + Central Haram hotels',
-      transport_ar: 'قطار المشاعر السريع وسيارات خاصة وتنقلات ميسرة',
-      transport_en: 'Haramain Train, Private Transfers & Jamarat shuttles',
-      price_indicative_ar: 'باقات فاخرة محدودة — تواصل لطلب بيان المواصفات',
-      price_indicative_en: 'Exclusive limited suites — Contact for detailed specs',
-      price_verified: 0,
-      image_url: './assets/kaaba-kiswah.jpg',
-      badge_ar: 'أرقى معايير الراحة بالمشاعر',
-      badge_en: 'Highest Holy Site Comfort',
-      description_ar: 'أرقى برامج الحج التي تضمن توفير مخيمات فندقية مكيفة بمواقع متميزة بالقرب من الجمرات، وإقامة فندقية فاخرة وخدمات ضيافة ورعاية مخصصة.',
-      description_en: 'Elite Hajj program offering luxury air-conditioned camps near Jamarat, 5-star suites overlooking the Kaaba, and personalized care.',
-      features_json: JSON.stringify([
-        'مخيمات VIP مطورة بمواقع متقدمة قرب منشأة الجمرات',
-        'بوفيهات مفتوحة وخدمة ضيافة مستمرة طوال أيام المناسك',
-        'إقامة فندقية ٥ نجوم صف أول مطلة على الحرم',
-        'أطقم مخصصة للرعاية الصحية والإرشاد والتفويج الميسر'
-      ]),
-      sort_order: 6
-    },
-    {
-      id: 'hajj_lottery',
-      category: 'hajj_lottery',
-      trip_type: 'hajj',
-      title_ar: 'حج القرعة (المسار الرسمي المنظم)',
-      title_en: 'Official Lottery Hajj (General Track)',
-      season_ar: 'موسم الحج السنوي المعتمد ١٤٤٨هـ',
-      season_en: 'Annual Certified Hajj Season',
-      duration_ar: 'وفق الجدول الرسمي المعلن (حوالي ٣٠ يوماً)',
-      duration_en: 'According to official schedule (~30 Days)',
-      hotel_tier_ar: 'مستوى رسمي موحد معتمد',
-      hotel_tier_en: 'Official Unified Standard',
-      proximity_ar: 'المشاعر المقدسة الرسمية ومناطق سكن الحجاج المعتمدة',
-      proximity_en: 'Official holy site zones and approved pilgrim lodgings',
-      transport_ar: 'طيران ونقل بري معتمد وفق مواعيد التفويج الرسمية',
-      transport_en: 'Charter flights and authorized transport schedules',
-      price_indicative_ar: 'يحدد ويعلن رسمياً من قِبل الجهات الحكومية المنظمة',
-      price_indicative_en: 'Officially determined and published by government organizers',
-      price_verified: 0,
-      image_url: './assets/mataf-panoramic.jpg',
-      badge_ar: 'المسار الحكومي المنظم',
-      badge_en: 'Official Government Track',
-      description_ar: 'توضيح استرشادي لمعايير ومواعيد إجراءات حج القرعة الرسمي لتسهيل المقارنة بين المسار الحكومي ومسارات الحج السياحي.',
-      description_en: 'Informative guidance on official lottery Hajj standards to facilitate clear comparison with tourism packages.',
-      features_json: JSON.stringify([
-        'تنظيم رسمي يخضع للضوابط والقرارات الحكومية المعتمدة',
-        'مخيمات معتمدة في منى وعرفات بإشراف بعثة الحج الرسمية',
-        'مواعيد قرعة وتسجيل محددة بدقة وفق الإعلانات الرسمية',
-        'لا تمثل ميقات جهة تسجيل بالقرعة وإنما تقدم دليلاً استرشادياً موحداً'
-      ]),
-      sort_order: 7
-    }
-  ];
-
-  const insertStmt = db.prepare(`
-    INSERT INTO programs (
-      id, category, trip_type, title_ar, title_en, season_ar, season_en,
-      duration_ar, duration_en, hotel_tier_ar, hotel_tier_en, proximity_ar, proximity_en,
-      transport_ar, transport_en, price_indicative_ar, price_indicative_en, price_verified,
-      image_url, badge_ar, badge_en, description_ar, description_en, features_json, sort_order
-    ) VALUES (
-      ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?
-    )
-  `);
-
-  for (const p of catalog) {
-    insertStmt.run(
-      p.id, p.category, p.trip_type, p.title_ar, p.title_en, p.season_ar, p.season_en,
-      p.duration_ar, p.duration_en, p.hotel_tier_ar, p.hotel_tier_en, p.proximity_ar, p.proximity_en,
-      p.transport_ar, p.transport_en, p.price_indicative_ar, p.price_indicative_en, p.price_verified,
-      p.image_url, p.badge_ar, p.badge_en, p.description_ar, p.description_en, p.features_json, p.sort_order
-    );
+  if (catalog.listPrograms().length > 0) return;
+  const catalogPath = path.join(__dirname, 'seed-catalog.json');
+  if (!fs.existsSync(catalogPath)) return;
+  const rows = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+  for (const item of rows) {
+    const price = SEED_PRICES_PIASTRES[item.id] || 0;
+    const program = catalog.createProgram({
+      id: item.id,
+      companyId: 'comp_aldorra_01',
+      category: item.trip_type,
+      tier: item.id.includes('vip') ? 'vip' : (item.id.includes('premium') ? 'premium' : 'economy'),
+      titleAr: item.title_ar,
+      titleEn: item.title_en,
+      descriptionAr: item.description_ar,
+      descriptionEn: item.description_en,
+      hotelTier: item.hotel_tier_en,
+      transport: item.transport_en,
+      includes: JSON.parse(item.features_json || '[]'),
+      imageUrl: item.image_url,
+      badgeAr: item.badge_ar,
+      badgeEn: item.badge_en,
+      sortOrder: item.sort_order,
+      status: 'active',
+      details: {
+        legacy_category: item.category,
+        season_ar: item.season_ar,
+        season_en: item.season_en,
+        duration_ar: item.duration_ar,
+        duration_en: item.duration_en,
+        hotel_tier_ar: item.hotel_tier_ar,
+        hotel_tier_en: item.hotel_tier_en,
+        proximity_ar: item.proximity_ar,
+        proximity_en: item.proximity_en,
+        transport_ar: item.transport_ar,
+        transport_en: item.transport_en,
+        price_indicative_ar: item.price_indicative_ar,
+        price_indicative_en: item.price_indicative_en,
+        price_verified: item.price_verified
+      }
+    });
+    const departure = new Date();
+    departure.setDate(departure.getDate() + 60);
+    const back = new Date(departure);
+    back.setDate(back.getDate() + 14);
+    const trip = catalog.createTrip({
+      programId: program.id,
+      code: program.id.toUpperCase() + '-2027',
+      departureDate: departure.toISOString().slice(0, 10),
+      returnDate: back.toISOString().slice(0, 10),
+      capacity: 40,
+      status: 'open'
+    });
+    catalog.createOffer({
+      tripId: trip.id,
+      pricePerPersonPiastres: price,
+      validFrom: '2025-01-01',
+      status: 'active'
+    });
   }
 }
 
 /**
- * Egyptian & International Phone Normalization Helper
+ * The administrator, from .env. A fresh install used to have five accounts and
+ * no administrator at all, because the only way to make one was the bootstrap
+ * CLI; copying .env.example and starting the server has to be enough.
  */
-function normalizePhone(raw) {
-  if (!raw) return '';
-  const arabicNumerals = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
-  let cleaned = String(raw).trim();
-  for (let i = 0; i < 10; i++) {
-    cleaned = cleaned.replace(new RegExp(arabicNumerals[i], 'g'), i);
+function seedAdminAccount() {
+  const phone = process.env.MIQAT_ADMIN_PHONE || '01156379995';
+  const password = process.env.MIQAT_ADMIN_PASSWORD;
+  if (!password) { seedSkip('administrator account ' + phone, 'MIQAT_ADMIN_PASSWORD'); return; }
+  const cleanPhone = normalizePhone(phone);
+  const existing = identity.findByPhone(cleanPhone);
+  if (existing) {
+    if (existing.role === 'admin') return;
+    console.warn('[seed] administrator ' + cleanPhone + ' skipped: that phone belongs to a ' + existing.role + ' account');
+    return;
   }
-  cleaned = cleaned.replace(/[^\d+]/g, '');
-  if (cleaned.startsWith('+20')) {
-    cleaned = '0' + cleaned.substring(3);
-  } else if (cleaned.startsWith('0020') && cleaned.length === 14) {
-    cleaned = '0' + cleaned.substring(4);
-  } else if (cleaned.startsWith('20') && cleaned.length === 12) {
-    cleaned = '0' + cleaned.substring(2);
-  }
-  return cleaned;
+  provisionAdminUser({
+    phone: cleanPhone,
+    password,
+    name: process.env.MIQAT_ADMIN_NAME || 'مدير النظام المعتمد',
+    email: process.env.MIQAT_ADMIN_EMAIL || 'admin@miqat.test'
+  });
+  console.log('[seed] administrator account ' + cleanPhone);
 }
 
-/**
- * Seed / Verify Test Customer Account (Non-destructive)
- * Target: Phone: 01156379992
- */
 function seedTestCustomer() {
   const phone = '01156379992';
-  const existing = db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
-  if (existing) {
-    ensureProfileForUser(existing);
-    return;
-  }
-  const initialPassword = process.env.TEST_CUSTOMER_PASSWORD;
-  if (!initialPassword) return;
-  const { salt, hash } = hashPassword(initialPassword);
-  const now = new Date().toISOString();
-
-  db.prepare(`
-    INSERT INTO users (id, name, phone, email, governorate, role, status, password_salt, password_hash, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
-  `).run(
-    'usr_cust_01156379992',
-    'أحمد محمود الشريف (حساب العميل التجريبي)',
+  if (identity.findByPhone(phone)) return;
+  const password = process.env.TEST_CUSTOMER_PASSWORD;
+  if (!password) { seedSkip('customer account 01156379992', 'TEST_CUSTOMER_PASSWORD'); return; }
+  const person = identity.ensurePerson({
+    fullName: 'أحمد محمود الشريف (حساب العميل التجريبي)',
     phone,
-    'ahmed.customer@miqat.test',
-    'cairo',
-    'customer',
-    salt,
-    hash,
-    now,
-    now
-  );
-  ensureProfileForUser(db.prepare('SELECT * FROM users WHERE phone = ?').get(phone));
+    email: 'ahmed.customer@miqat.test',
+    governorate: 'cairo'
+  });
+  const { salt, hash } = hashPassword(password);
+  identity.createUser({
+    id: 'usr_cust_01156379992', personId: person.id,
+    name: 'أحمد محمود الشريف (حساب العميل التجريبي)', phone,
+    email: 'ahmed.customer@miqat.test', governorate: 'cairo', role: 'customer', salt, hash
+  });
 }
 
-/**
- * Seed / Verify Existing Partner Company Account (Non-destructive)
- * Target: AL DORRA TRAVEL (Phone: 01156379990)
- */
 function seedTestCompany() {
   const phone = '01156379990';
-  const existing = db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
-  if (existing) {
-    ensureProfileForUser(existing);
-    return;
-  }
-  const initialPassword = process.env.TEST_COMPANY_PASSWORD;
-  if (!initialPassword) return;
-  const { salt, hash } = hashPassword(initialPassword);
-  const now = new Date().toISOString();
-
-  db.prepare(`
-    INSERT INTO users (
-      id, name, phone, email, governorate, role, company_name, company_name_en, responsible_person, license_number, address, whatsapp, commercial_registry, contract_ref, contract_start, contract_end, contract_signed_at, partnership_level, contract_status, status, application_status, password_salt, password_hash, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    'usr_comp_01156379990',
-    'شركة الدرة للسياحة',
-    phone,
-    'aldorra@gmail.com',
-    'الجيزة',
-    'company',
-    'شركة الدرة للسياحة',
-    'AL DORRA TRAVEL',
-    'محمد سعيد',
-    '47852',
-    'شارع الهرم، الجيزة، مصر',
-    '01156379990',
-    'CR-104928',
-    'MQ-CTR-2025-084',
-    '2025-01-01',
-    '2026-12-31',
-    '2024-12-20',
-    'platinum',
-    'active',
-    'active',
-    'approved',
-    salt,
-    hash,
-    now,
-    now
-  );
-  ensureProfileForUser(db.prepare('SELECT * FROM users WHERE phone = ?').get(phone));
+  if (identity.findByPhone(phone)) return;
+  const password = process.env.TEST_COMPANY_PASSWORD;
+  if (!password) { seedSkip('company account 01156379990', 'TEST_COMPANY_PASSWORD'); return; }
+  const person = identity.ensurePerson({
+    fullName: 'شركة الدرة للسياحة', phone, email: 'aldorra@gmail.com', governorate: 'الجيزة'
+  });
+  const { salt, hash } = hashPassword(password);
+  const user = identity.createUser({
+    id: 'usr_comp_01156379990', personId: person.id,
+    name: 'شركة الدرة للسياحة', nameEn: 'AL DORRA TRAVEL', phone,
+    email: 'aldorra@gmail.com', governorate: 'الجيزة', role: 'company', salt, hash
+  });
+  companiesRepo.linkUserToCompany('comp_aldorra_01', user.id, 'owner', 1);
 }
 
-/**
- * Seed / Verify New Company Partner Applicant Account (Non-destructive, Pending Review)
- * Phone: 01156379991 | Role: new_company | Status: pending_review
- */
 function seedNewCompanyTestAccount() {
   const phone = '01156379991';
-  const existing = db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
-  if (existing) {
-    ensureProfileForUser(existing);
-    return;
-  }
-  const initialPassword = process.env.TEST_NEW_COMPANY_PASSWORD;
-  if (!initialPassword) return;
-  const { salt, hash } = hashPassword(initialPassword);
-  const now = new Date().toISOString();
-  const submissionDate = '2026-11-01T10:00:00.000Z';
-
-  db.prepare(`
-    INSERT INTO users (
-      id, name, phone, email, governorate, role, company_name, company_name_en, responsible_person, license_number, address, whatsapp, commercial_registry, contract_ref, contract_start, contract_end, contract_signed_at, partnership_level, contract_status, status, application_status, application_submitted_at, application_notes, password_salt, password_hash, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    'usr_newcomp_01156379991',
-    'شركة تجريبية جديدة (قيد المراجعة)',
+  if (identity.findByPhone(phone)) return;
+  const password = process.env.TEST_NEW_COMPANY_PASSWORD;
+  if (!password) { seedSkip('new company account 01156379991', 'TEST_NEW_COMPANY_PASSWORD'); return; }
+  const person = identity.ensurePerson({
+    fullName: 'شركة تجريبية جديدة (قيد المراجعة)', phone,
+    email: 'newpartner.test@miqat.test', governorate: 'cairo'
+  });
+  const { salt, hash } = hashPassword(password);
+  const user = identity.createUser({
+    id: 'usr_newcomp_01156379991', personId: person.id,
+    name: 'شركة تجريبية جديدة (قيد المراجعة)', nameEn: 'New Test Travel Agency', phone,
+    email: 'newpartner.test@miqat.test', governorate: 'cairo', role: 'new_company', salt, hash,
+    status: 'pending_review', createdAt: '2026-11-01T10:00:00.000Z'
+  });
+  companiesRepo.createApplication({
+    applicantPersonId: person.id,
+    proposedNameAr: 'شركة تجريبية جديدة',
+    proposedNameEn: 'New Test Travel Agency',
+    responsiblePerson: 'مقدم الطلب (حساب تجريبي)',
     phone,
-    'newpartner.test@miqat.test',
-    'cairo',
-    'new_company',
-    'شركة تجريبية جديدة',
-    'New Test Travel Agency',
-    'مقدم الطلب (حساب تجريبي)',
-    null,
-    'شارع التحرير، الدقي، الجيزة',
-    '01156379991',
-    null,
-    null,
-    null,
-    null,
-    null,
-    'applicant',
-    'pending',
-    'pending_review',
-    'pending_review',
-    submissionDate,
-    'طلب شراكة جديد قيد المراجعة الإدارية والتحقق من المستندات',
-    salt,
-    hash,
-    submissionDate,
-    now
-  );
-  ensureProfileForUser(db.prepare('SELECT * FROM users WHERE phone = ?').get(phone));
+    email: 'newpartner.test@miqat.test',
+    status: 'submitted',
+    notes: 'طلب شراكة جديد قيد المراجعة الإدارية والتحقق من المستندات',
+    submittedAt: '2026-11-01T10:00:00.000Z'
+  });
+  return user;
 }
 
-/**
- * Seed / Verify Accounts Employee Account (Non-destructive)
- * Phone: 01156379993 | Role: accounts_employee
- */
 function seedAccountsEmployeeTestAccount() {
   const phone = '01156379993';
-  const email = 'ahmed-employee-Financial-accounts';
-  const existing = db.prepare('SELECT * FROM users WHERE phone = ? OR LOWER(email) = LOWER(?)').get(phone, email);
-  if (existing) {
-    ensureProfileForUser(existing);
-    return;
-  }
-  const initialPassword = process.env.TEST_ACCOUNTS_EMPLOYEE_PASSWORD;
-  if (!initialPassword) return;
-  const { salt, hash } = hashPassword(initialPassword);
-  const now = new Date().toISOString();
-
-  db.prepare(`
-    INSERT INTO users (
-      id, name, name_en, phone, email, governorate, role, status, application_status, password_salt, password_hash, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    'usr_acc_01156379993',
-    'أحمد صبري — إدارة الحسابات المالية',
-    'Ahmed Sabry — Financial Accounts',
-    phone,
-    email,
-    'cairo',
-    'accounts_employee',
-    'active',
-    null,
-    salt,
-    hash,
-    now,
-    now
-  );
-  ensureProfileForUser(db.prepare('SELECT * FROM users WHERE phone = ?').get(phone));
+  if (identity.findByPhone(phone)) return;
+  const password = process.env.TEST_ACCOUNTS_EMPLOYEE_PASSWORD;
+  if (!password) { seedSkip('accounts account 01156379993', 'TEST_ACCOUNTS_EMPLOYEE_PASSWORD'); return; }
+  const person = identity.ensurePerson({
+    fullName: 'أحمد صبري - إدارة الحسابات المالية', phone,
+    email: 'ahmed-employee-Financial-accounts', governorate: 'cairo'
+  });
+  const { salt, hash } = hashPassword(password);
+  const user = identity.createUser({
+    id: 'usr_acc_01156379993', personId: person.id,
+    name: 'أحمد صبري - إدارة الحسابات المالية', nameEn: 'Ahmed Sabry - Financial Accounts', phone,
+    email: 'ahmed-employee-Financial-accounts', governorate: 'cairo', role: 'accounts_employee', salt, hash
+  });
+  companiesRepo.upsertStaffProfile({
+    userId: user.id,
+    employeeCode: 'ACC-2026-001',
+    departmentAr: 'إدارة الحسابات المالية والتسويات',
+    departmentEn: 'Financial Accounts & Settlements',
+    roleTitleAr: 'مسؤول الحسابات المالية',
+    roleTitleEn: 'Financial Accounts Officer',
+    whatsapp: phone
+  });
 }
 
-function backfillAllUserProfiles() {
-  const allUsers = db.prepare('SELECT * FROM users').all();
-  for (const u of allUsers) {
-    ensureProfileForUser(u);
+function seedSalesEmployeeFromEnv() {
+  if (!process.env.MIQAT_SALES_PASSWORD) { seedSkip('sales account 01156379994', 'MIQAT_SALES_PASSWORD'); return; }
+  const phone = normalizePhone(process.env.MIQAT_SALES_PHONE || '01156379994');
+  if (identity.findByPhone(phone)) return;
+  try {
+    const res = salesRepo.provisionSalesEmployee({
+      email: process.env.MIQAT_SALES_EMAIL || 'sales@miqat.test',
+      phone,
+      password: process.env.MIQAT_SALES_PASSWORD,
+      nameAr: process.env.MIQAT_SALES_NAME_AR || 'أحمد صبري',
+      nameEn: process.env.MIQAT_SALES_NAME_EN || 'Ahmed Sabry'
+    });
+    // The sales repo creates the login; give it a person too, so every user row
+    // has a person row behind it, exactly like the accounts and admin wizards.
+    if (res && res.user) ensureProfileForUser(identity.getById(res.user.id));
+  } catch (err) {
+    console.warn('[seed] sales employee:', err.message);
   }
 }
 
-// Initialize tables and initial data
-initSchema();
-seedRolesCatalog();
-seedPrograms();
-seedTestCustomer();
-seedTestCompany();
-seedNewCompanyTestAccount();
-seedAccountsEmployeeTestAccount();
-backfillAllUserProfiles();
+// ---------------------------------------------------------------------------
+// users, sessions, roles, audit
+// ---------------------------------------------------------------------------
+function ensureProfileForUser(user) {
+  if (!user || !user.id) return null;
+  const row = identity.getById(user.id);
+  if (!row) return null;
+  if (row.person_id) return row.person_id;
+  const person = identity.ensurePerson({
+    fullName: row.name, phone: row.phone, email: row.email, governorate: row.governorate
+  });
+  identity.updateUser(row.id, { person_id: person.id });
+  return person.id;
+}
 
-/**
- * Repository Methods
- */
-
-// --- Users & Sessions ---
 function getUserByPhoneOrEmail(identifier) {
   if (!identifier) return null;
   const clean = String(identifier).trim();
   const normalized = normalizePhone(clean);
-  return db.prepare(`
-    SELECT * FROM users 
-    WHERE phone = ? 
-       OR phone = ? 
-       OR LOWER(email) = LOWER(?)
-  `).get(clean, normalized, clean);
-}
-
-function getRoleRecord(roleId) {
-  if (!roleId) return null;
-  const r = db.prepare('SELECT * FROM roles WHERE id = ?').get(roleId);
-  if (!r) return null;
-  return { ...r, permissions: JSON.parse(r.permissions_json || '[]') };
+  let row = identity.findByPhone(clean) || identity.findByPhone(normalized);
+  if (!row && clean.includes('@')) row = identity.findByPhoneOrEmail(clean);
+  return row ? shapeUser(row) : null;
 }
 
 function getUserById(id) {
   if (!id) return null;
-  const user = db.prepare(`
-    SELECT id, name, name_en, phone, email, governorate, role, company_name, company_name_en,
-           responsible_person, license_number, address, whatsapp, commercial_registry,
-           contract_ref, contract_start, contract_end, contract_signed_at,
-           partnership_level, contract_status, status, application_status,
-           application_submitted_at, application_notes, last_login_at, created_at, updated_at
-    FROM users
-    WHERE id = ? OR (id = 'usr_comp_01156379990' AND ? = 'comp_aldorra_01')
-  `).get(id, id);
-  if (!user) return null;
-  const roleRec = getRoleRecord(user.role);
-  user.permissions = roleRec ? roleRec.permissions : [];
-  if (user.role === 'company' || user.role === 'partner_company') {
-    const compProf = db.prepare('SELECT id FROM company_profiles WHERE user_id = ?').get(user.id);
-    if (compProf) user.company_id = compProf.id;
-  }
-  return user;
+  let row = identity.getById(id);
+  if (!row && id === 'comp_aldorra_01') row = identity.findByPhone('01156379990');
+  return row ? shapeUser(row) : null;
+}
+
+function getRoleRecord(roleId) {
+  return identity.getRole(roleId);
 }
 
 function checkPhoneOrEmailExists(phone, email, excludeUserId) {
   if (phone) {
     const cleanPhone = normalizePhone(phone);
-    const existing = db.prepare('SELECT id FROM users WHERE phone = ? AND id != ?').get(cleanPhone, excludeUserId || '');
-    if (existing) return { conflict: 'phone' };
+    if (identity.phoneExists(cleanPhone, excludeUserId)) return { conflict: 'phone' };
   }
   if (email && String(email).trim()) {
-    const cleanEmail = String(email).trim().toLowerCase();
-    const existing = db.prepare('SELECT id FROM users WHERE LOWER(email) = ? AND id != ?').get(cleanEmail, excludeUserId || '');
-    if (existing) return { conflict: 'email' };
+    if (identity.emailExists(String(email).trim(), excludeUserId)) return { conflict: 'email' };
   }
   return null;
 }
 
 function updateUserProfile(userId, { phone, email } = {}) {
-  if (!userId) throw new Error('USER_ID_REQUIRED');
   const user = getUserById(userId);
   if (!user) throw new Error('USER_NOT_FOUND');
-
-  const now = new Date().toISOString();
   const newPhone = phone !== undefined ? normalizePhone(phone) : user.phone;
   const newEmail = email !== undefined ? (email && String(email).trim() ? String(email).trim() : null) : user.email;
-
-  // Name is strictly excluded from this parameterized update
-  db.prepare(`
-    UPDATE users
-    SET phone = ?,
-        email = ?,
-        updated_at = ?
-    WHERE id = ?
-  `).run(newPhone, newEmail, now, userId);
-
-  return getUserById(userId);
+  identity.updateUser(user.id, { phone: newPhone, email: newEmail });
+  if (user.person_id) identity.updatePerson(user.person_id, { phone: newPhone, email: newEmail });
+  return getUserById(user.id);
 }
 
 function updateCompanyProfile(userId, { responsible_person, phone, whatsapp, email, governorate, address } = {}) {
-  if (!userId) throw new Error('USER_ID_REQUIRED');
-  const user = getUserById(userId) || (userId === 'comp_aldorra_01' ? getUserByPhoneOrEmail('01156379990') : null);
+  const user = getUserById(userId);
   if (!user) throw new Error('COMPANY_NOT_FOUND');
-
-  const now = new Date().toISOString();
-  const actualUserId = user.id;
-
-  const newResponsible = responsible_person !== undefined ? String(responsible_person).trim() : user.responsible_person;
-  const newPhone = phone !== undefined ? normalizePhone(phone) : user.phone;
-  const newWhatsapp = whatsapp !== undefined ? (whatsapp ? normalizePhone(whatsapp) : null) : user.whatsapp;
-  const newEmail = email !== undefined ? (email && String(email).trim() ? String(email).trim().toLowerCase() : null) : user.email;
-  const newGovernorate = governorate !== undefined ? String(governorate).trim() : user.governorate;
-  const newAddress = address !== undefined ? String(address).trim() : user.address;
-
-  // STRICT PROTECTION: company_name, license_number, role, and contract fields are never modified here
-  db.prepare(`
-    UPDATE users
-    SET responsible_person = ?,
-        phone = ?,
-        whatsapp = ?,
-        email = ?,
-        governorate = ?,
-        address = ?,
-        updated_at = ?
-    WHERE id = ?
-  `).run(newResponsible, newPhone, newWhatsapp, newEmail, newGovernorate, newAddress, now, actualUserId);
-
-  return getUserById(actualUserId);
+  const company = companiesRepo.getCompanyOfUser(user.id);
+  if (!company) throw new Error('COMPANY_NOT_FOUND');
+  const patch = {};
+  if (responsible_person !== undefined) patch.responsible_person = String(responsible_person).trim();
+  if (phone !== undefined) patch.phone = normalizePhone(phone);
+  if (whatsapp !== undefined) patch.whatsapp = whatsapp ? normalizePhone(whatsapp) : null;
+  if (email !== undefined) patch.email = email && String(email).trim() ? String(email).trim().toLowerCase() : null;
+  if (governorate !== undefined) patch.governorate = String(governorate).trim();
+  if (address !== undefined) patch.address = String(address).trim();
+  companiesRepo.updateCompany(company.id, patch);
+  return getUserById(user.id);
 }
 
 function createUser({ name, phone, email, governorate, password, role = 'customer' }) {
+  const cleanPhone = normalizePhone(phone);
+  const person = identity.ensurePerson({ fullName: name, phone: cleanPhone, email, governorate });
   const { salt, hash } = hashPassword(password);
-  const id = `usr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-  const now = new Date().toISOString();
-
-  db.prepare(`
-    INSERT INTO users (id, name, phone, email, governorate, role, password_salt, password_hash, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    id,
-    name.trim(),
-    phone.trim(),
-    email ? email.trim() : null,
-    governorate || null,
-    role,
-    salt,
-    hash,
-    now,
-    now
-  );
-
-  return getUserById(id);
+  const row = identity.createUser({
+    personId: person.id, name: String(name).trim(), phone: cleanPhone,
+    email: email ? String(email).trim() : null, governorate: governorate || null, role, salt, hash
+  });
+  return getUserById(row.id);
 }
 
 function createSession(userId, meta = {}) {
-  const token = `mqt_sess_${crypto.randomBytes(32).toString('hex')}`;
-  const expiresAt = Date.now() + 1000 * 60 * 60 * 24 * 30; // 30 days
-  const now = new Date().toISOString();
-
-  db.prepare(`
-    INSERT INTO sessions (token, user_id, expires_at, ip_address, user_agent, last_seen_at, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    token,
-    userId,
-    expiresAt,
-    meta.ipAddress || null,
-    meta.userAgent ? String(meta.userAgent).slice(0, 255) : null,
-    now,
-    now
-  );
-
-  try {
-    db.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?').run(now, now, userId);
-  } catch (e) {}
-
+  const token = 'mqt_sess_' + crypto.randomBytes(32).toString('hex');
+  const expiresAt = Date.now() + 1000 * 60 * 60 * 24 * 30;
+  identity.createSession(userId, {
+    token, expiresAt, ipAddress: meta.ipAddress || null, userAgent: meta.userAgent || null
+  });
   return { token, expiresAt };
 }
 
 function getUserBySessionToken(token) {
   if (!token) return null;
-  const sess = db.prepare('SELECT * FROM sessions WHERE token = ?').get(token);
-  if (!sess) return null;
-
-  if (sess.expires_at < Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  const session = identity.getSession(token);
+  if (!session) return null;
+  if (session.expires_at < Date.now()) {
+    identity.deleteSession(token);
     return null;
   }
-
-  const user = getUserById(sess.user_id);
+  const user = getUserById(session.user_id);
   if (!user) return null;
-
-  const userStatus = (user.status || 'active').toLowerCase();
-  if (userStatus === 'suspended' || userStatus === 'disabled' || userStatus === 'blocked' || userStatus === 'rejected') {
-    return null;
-  }
-
-  try {
-    db.prepare('UPDATE sessions SET last_seen_at = ? WHERE token = ?').run(new Date().toISOString(), token);
-  } catch (e) {}
-
+  const status = String(user.status || 'active').toLowerCase();
+  if (['suspended', 'disabled', 'blocked', 'rejected'].includes(status)) return null;
+  identity.touchSession(token);
   return user;
 }
 
 function deleteSession(token) {
-  if (!token) return;
-  db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  identity.deleteSession(token);
 }
 
-function recordAuditLog({
-  actorUserId = null,
-  actorRole = null,
-  targetUserId = null,
-  action,
-  status = 'success',
-  ipAddress = null,
-  userAgent = null,
-  details = null
-}) {
+function recordAuditLog({ actorUserId = null, actorRole = null, targetUserId = null, action,
+                          status = 'success', ipAddress = null, userAgent = null, details = null }) {
   if (!action) return null;
-  const id = `aud_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-  const now = new Date().toISOString();
-  try {
-    db.prepare(`
-      INSERT INTO account_audit_logs (
-        id, actor_user_id, actor_role, target_user_id, action, status, ip_address, user_agent, details_json, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      id,
-      actorUserId || null,
-      actorRole || null,
-      targetUserId || null,
-      action,
-      status,
-      ipAddress || null,
-      userAgent ? String(userAgent).slice(0, 255) : null,
-      details ? JSON.stringify(details) : null,
-      now
-    );
-  } catch (err) {
-    console.warn('[AuditLog] Failed to record audit entry:', err.message);
-  }
-  return id;
-}
-
-// --- Programs ---
-function getAllPrograms({ category, tripType } = {}) {
-  let query = 'SELECT * FROM programs WHERE 1=1';
-  const params = [];
-
-  if (category && category !== 'all') {
-    query += ' AND category = ?';
-    params.push(category);
-  }
-  if (tripType && tripType !== 'all') {
-    query += ' AND trip_type = ?';
-    params.push(tripType);
-  }
-
-  query += ' ORDER BY sort_order ASC';
-  const rows = db.prepare(query).all(...params);
-
-  return rows.map(r => ({
-    ...r,
-    features: JSON.parse(r.features_json || '[]')
-  }));
-}
-
-function getProgramById(id) {
-  if (!id) return null;
-  const row = db.prepare('SELECT * FROM programs WHERE id = ?').get(id);
-  if (!row) return null;
-  return {
-    ...row,
-    features: JSON.parse(row.features_json || '[]')
-  };
-}
-
-// --- Requests ---
-function generateRequestId() {
-  const today = new Date();
-  const y = today.getFullYear();
-  const m = String(today.getMonth() + 1).padStart(2, '0');
-  const d = String(today.getDate()).padStart(2, '0');
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `MQT-REQ-${y}${m}${d}-${rand}`;
-}
-
-function createRequest({
-  customerId,
-  customerName,
-  customerPhone,
-  customerEmail,
-  customerGovernorate,
-  programId,
-  notes
-}) {
-  const program = getProgramById(programId);
-  if (!program) {
-    throw new Error(`Program not found with ID: ${programId}`);
-  }
-
-  const requestId = generateRequestId();
-  const now = new Date().toISOString();
-  const initialAudit = JSON.stringify([
-    {
-      timestamp: now,
-      action: 'REQUEST_CREATED',
-      actor: customerName,
-      details: 'Customer submitted program details inquiry via Miqat JourneyHub'
-    }
-  ]);
-
-  db.prepare(`
-    INSERT INTO requests (
-      id, customer_id, customer_name, customer_phone, customer_email,
-      customer_governorate, program_id, program_name, program_category,
-      status, assigned_employee, notes, whatsapp_status, whatsapp_recipient,
-      created_at, updated_at, audit_log_json
-    ) VALUES (
-      ?, ?, ?, ?, ?,
-      ?, ?, ?, ?,
-      ?, ?, ?, ?, ?,
-      ?, ?, ?
-    )
-  `).run(
-    requestId,
-    customerId || null,
-    customerName.trim(),
-    customerPhone.trim(),
-    customerEmail ? customerEmail.trim() : null,
-    customerGovernorate || null,
-    program.id,
-    program.title_ar,
-    program.category,
-    'Pending Assignment',
-    null,
-    notes ? notes.trim() : null,
-    'ready_to_send',
-    '201203340116',
-    now,
-    now,
-    initialAudit
-  );
-
-  return getRequestById(requestId);
-}
-
-function getRequestById(id) {
-  if (!id) return null;
-  const row = db.prepare('SELECT * FROM requests WHERE id = ?').get(id);
-  if (!row) return null;
-  return {
-    ...row,
-    audit_log: JSON.parse(row.audit_log_json || '[]')
-  };
-}
-
-function getAllRequests({ status, programId, limit = 50, offset = 0 } = {}) {
-  let query = 'SELECT * FROM requests WHERE 1=1';
-  const params = [];
-
-  if (status) {
-    query += ' AND status = ?';
-    params.push(status);
-  }
-  if (programId) {
-    query += ' AND program_id = ?';
-    params.push(programId);
-  }
-
-  query += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
-  params.push(limit, offset);
-
-  const rows = db.prepare(query).all(...params);
-  return rows.map(r => ({
-    ...r,
-    audit_log: JSON.parse(r.audit_log_json || '[]')
-  }));
-}
-
-function updateRequestStatus(id, { status, assignedEmployee, notes, actor = 'System' }) {
-  const req = getRequestById(id);
-  if (!req) return null;
-
-  const now = new Date().toISOString();
-  const audit = req.audit_log || [];
-  audit.push({
-    timestamp: now,
-    action: 'STATUS_UPDATED',
-    actor,
-    details: `Status changed from ${req.status} to ${status || req.status}. Assigned: ${assignedEmployee || req.assigned_employee}`
-  });
-
-  db.prepare(`
-    UPDATE requests
-    SET status = COALESCE(?, status),
-        assigned_employee = COALESCE(?, assigned_employee),
-        notes = COALESCE(?, notes),
-        updated_at = ?,
-        audit_log_json = ?
-    WHERE id = ?
-  `).run(
-    status || null,
-    assignedEmployee || null,
-    notes || null,
-    now,
-    JSON.stringify(audit),
-    id
-  );
-
-  return getRequestById(id);
-}
-
-function recordWhatsAppDispatched(id, { mode = 'prefilled_link_opened' } = {}) {
-  const req = getRequestById(id);
-  if (!req) return null;
-
-  const now = new Date().toISOString();
-  const audit = req.audit_log || [];
-  audit.push({
-    timestamp: now,
-    action: 'WHATSAPP_DISPATCHED',
-    actor: 'Customer',
-    details: `Customer opened WhatsApp conversation targeting receiver +201203340116 (${mode})`
-  });
-
-  db.prepare(`
-    UPDATE requests
-    SET whatsapp_status = ?,
-        updated_at = ?,
-        audit_log_json = ?
-    WHERE id = ?
-  `).run('link_opened', now, JSON.stringify(audit), id);
-
-  return getRequestById(id);
-}
-
-// --- Admin Secure Provisioning (Non-destructive unless resetPassword=true) ---
-function provisionAdminUser({ phone, password, name = 'مدير النظام المعتمد', email = 'admin@miqat.test', resetPassword = false }) {
-  if (!phone || !password) {
-    throw new Error('ADMIN_PROVISION_MISSING_CREDENTIALS');
-  }
-  const cleanPhone = normalizePhone(phone);
-  const now = new Date().toISOString();
-
-  const existing = db.prepare('SELECT * FROM users WHERE phone = ?').get(cleanPhone);
-  if (existing) {
-    if (resetPassword) {
-      const { salt, hash } = hashPassword(password);
-      db.prepare(`
-        UPDATE users
-        SET role = 'admin',
-            status = 'active',
-            application_status = NULL,
-            password_salt = ?,
-            password_hash = ?,
-            updated_at = ?
-        WHERE id = ?
-      `).run(salt, hash, now, existing.id);
-      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(existing.id);
-    } else if (existing.role !== 'admin') {
-      throw new Error(`PHONE_CONFLICT_NON_ADMIN:${existing.id}`);
-    }
-    const adminUser = getUserById(existing.id);
-    ensureProfileForUser(adminUser);
-    return adminUser;
-  }
-
-  const { salt, hash } = hashPassword(password);
-  const adminId = `usr_adm_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-  db.prepare(`
-    INSERT INTO users (id, name, name_en, phone, email, governorate, role, status, application_status, password_salt, password_hash, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'admin', 'active', NULL, ?, ?, ?, ?)
-  `).run(adminId, name, 'System Administrator', cleanPhone, email, 'cairo', salt, hash, now, now);
-
-  const created = getUserById(adminId);
-  ensureProfileForUser(created);
-  recordAuditLog({
-    actorUserId: adminId,
-    actorRole: 'system',
-    targetUserId: adminId,
-    action: 'ADMIN_PROVISIONED',
-    status: 'success',
-    details: { phone: cleanPhone }
-  });
-  return created;
-}
-
-// Check startup environment variables for initial admin bootstrap
-if (process.env.MIQAT_ADMIN_PHONE && process.env.MIQAT_ADMIN_PASSWORD) {
-  try {
-    provisionAdminUser({
-      phone: process.env.MIQAT_ADMIN_PHONE,
-      password: process.env.MIQAT_ADMIN_PASSWORD,
-      name: process.env.MIQAT_ADMIN_NAME || 'مدير النظام المعتمد',
-      email: process.env.MIQAT_ADMIN_EMAIL || 'admin@miqat.test'
-    });
-    console.log('[Security] Admin user provisioned from environment configuration.');
-  } catch (err) {
-    console.error('[Security] Failed to provision admin user:', err.message);
-  }
-}
-
-// --- Payments & Refunds Repository ---
-
-function createPaymentRecord({
-  id,
-  reference,
-  customerId,
-  customerName,
-  customerPhone,
-  customerEmail,
-  requestId,
-  programId,
-  programTitleAr,
-  programTitleEn,
-  travelersCount = 1,
-  currency = 'EGP',
-  unitPrice,
-  packageTotal = null,
-  paymentOption = 'full',
-  remainingAmount = 0,
-  totalAmount,
-  status = 'Pending',
-  simulatedMethod = 'mock_card',
-  idempotencyKey = null
-}) {
-  const now = new Date().toISOString();
-  const pkgTotalVal = packageTotal != null ? packageTotal : totalAmount;
-  const planLabel = paymentOption === 'deposit_30' ? '30% Deposit' : 'Full Payment';
-  const initialAudit = JSON.stringify([
-    {
-      timestamp: now,
-      action: 'PAYMENT_INITIATED',
-      actor: customerName,
-      details: `Simulated payment initiated for ${travelersCount} traveler(s) - Plan: ${planLabel} - Paid now: ${totalAmount} ${currency} (Package: ${pkgTotalVal} ${currency})`
-    }
-  ]);
-
-  db.prepare(`
-    INSERT INTO payments (
-      id, reference, customer_id, customer_name, customer_phone, customer_email,
-      request_id, program_id, program_title_ar, program_title_en, travelers_count,
-      currency, unit_price, package_total, payment_option, remaining_amount, total_amount,
-      status, simulated_method, idempotency_key,
-      created_at, updated_at, audit_log_json
-    ) VALUES (
-      ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?,
-      ?, ?, ?,
-      ?, ?, ?
-    )
-  `).run(
-    id,
-    reference,
-    customerId,
-    customerName,
-    customerPhone,
-    customerEmail || null,
-    requestId || null,
-    programId,
-    programTitleAr,
-    programTitleEn,
-    travelersCount,
-    currency,
-    unitPrice,
-    pkgTotalVal,
-    paymentOption,
-    remainingAmount,
-    totalAmount,
-    status,
-    simulatedMethod,
-    idempotencyKey || null,
-    now,
-    now,
-    initialAudit
-  );
-
-  return getPaymentByReference(reference);
-}
-
-function getPaymentByReference(reference) {
-  if (!reference) return null;
-  const row = db.prepare('SELECT * FROM payments WHERE reference = ?').get(reference);
-  if (!row) return null;
-
-  let refund = null;
-  if (row.status === 'Refunded') {
-    refund = db.prepare('SELECT * FROM refunds WHERE payment_reference = ?').get(reference);
-    if (refund) {
-      refund.audit_log = JSON.parse(refund.audit_log_json || '[]');
-    }
-  }
-
-  return {
-    ...row,
-    audit_log: JSON.parse(row.audit_log_json || '[]'),
-    refund
-  };
-}
-
-function getPaymentByIdempotencyKey(key) {
-  if (!key) return null;
-  const row = db.prepare('SELECT * FROM payments WHERE idempotency_key = ?').get(key);
-  if (!row) return null;
-  return getPaymentByReference(row.reference);
-}
-
-function getPaymentsByCustomerId(customerId, { status, limit = 50, offset = 0 } = {}) {
-  if (!customerId) return [];
-  let query = 'SELECT * FROM payments WHERE customer_id = ?';
-  const params = [customerId];
-
-  if (status && status !== 'all') {
-    query += ' AND status = ?';
-    params.push(status);
-  }
-
-  query += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
-  params.push(limit, offset);
-
-  const rows = db.prepare(query).all(...params);
-  return rows.map(r => ({
-    ...r,
-    audit_log: JSON.parse(r.audit_log_json || '[]')
-  }));
-}
-
-function getAllPaymentsAdmin({ search, status, limit = 50, offset = 0 } = {}) {
-  let query = 'SELECT * FROM payments WHERE 1=1';
-  const params = [];
-
-  if (status && status !== 'all') {
-    query += ' AND status = ?';
-    params.push(status);
-  }
-
-  if (search && search.trim()) {
-    const term = `%${search.trim()}%`;
-    query += ' AND (reference LIKE ? OR customer_phone LIKE ? OR customer_name LIKE ?)';
-    params.push(term, term, term);
-  }
-
-  query += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
-  params.push(limit, offset);
-
-  const rows = db.prepare(query).all(...params);
-  return rows.map(r => {
-    let refund = null;
-    if (r.status === 'Refunded') {
-      refund = db.prepare('SELECT * FROM refunds WHERE payment_reference = ?').get(r.reference);
-      if (refund) {
-        refund.audit_log = JSON.parse(refund.audit_log_json || '[]');
-      }
-    }
-    return {
-      ...r,
-      audit_log: JSON.parse(r.audit_log_json || '[]'),
-      refund
-    };
+  return identity.recordAudit({
+    actorUserId, actorRole, action,
+    entityType: 'account', entityId: targetUserId,
+    reason: details ? (typeof details === 'string' ? details : JSON.stringify(details)) : null,
+    ipAddress, userAgent
   });
 }
 
-function updatePaymentStatus(reference, {
-  status,
-  failureReason = null,
-  paidAt = null,
-  actor = 'System',
-  details = ''
-}) {
-  const payment = getPaymentByReference(reference);
-  if (!payment) return null;
-
-  const now = new Date().toISOString();
-  const audit = payment.audit_log || [];
-  audit.push({
-    timestamp: now,
-    action: `STATUS_${status.toUpperCase()}`,
-    actor,
-    details: details || `Payment status changed from ${payment.status} to ${status}`
-  });
-
-  db.prepare(`
-    UPDATE payments
-    SET status = ?,
-        failure_reason = COALESCE(?, failure_reason),
-        paid_at = COALESCE(?, paid_at),
-        updated_at = ?,
-        audit_log_json = ?
-    WHERE reference = ?
-  `).run(
-    status,
-    failureReason,
-    paidAt,
-    now,
-    JSON.stringify(audit),
-    reference
-  );
-
-  return getPaymentByReference(reference);
-}
-
-function executeRefundAtomic({ paymentReference, reason, adminId, adminName }) {
-  const cleanReason = (reason || '').trim();
-  if (!cleanReason || cleanReason.length < 5 || cleanReason.length > 500) {
-    throw new Error('REFUND_REASON_INVALID');
-  }
-
-  db.exec('BEGIN IMMEDIATE;');
-  try {
-    const payment = db.prepare('SELECT * FROM payments WHERE reference = ?').get(paymentReference);
-    if (!payment) {
-      throw new Error('PAYMENT_NOT_FOUND');
-    }
-    if (payment.status !== 'Paid') {
-      throw new Error('PAYMENT_NOT_ELIGIBLE_FOR_REFUND');
-    }
-
-    const existingRefund = db.prepare('SELECT id FROM refunds WHERE payment_reference = ?').get(paymentReference);
-    if (existingRefund) {
-      throw new Error('PAYMENT_ALREADY_REFUNDED');
-    }
-
-    const now = new Date().toISOString();
-    const audit = JSON.parse(payment.audit_log_json || '[]');
-    audit.push({
-      timestamp: now,
-      action: 'PAYMENT_REFUNDED',
-      actor: adminName,
-      details: `Simulated refund of ${payment.total_amount} ${payment.currency} processed by Admin ${adminName} (${adminId}). Reason: ${cleanReason}`
-    });
-
-    const updateRes = db.prepare(`
-      UPDATE payments
-      SET status = 'Refunded',
-          updated_at = ?,
-          audit_log_json = ?
-      WHERE reference = ? AND status = 'Paid'
-    `).run(now, JSON.stringify(audit), paymentReference);
-
-    if (updateRes.changes === 0) {
-      throw new Error('PAYMENT_STATUS_CONFLICT');
-    }
-
-    const randSuffix = crypto.randomBytes(3).toString('hex').toUpperCase();
-    const refundId = `MQT-REF-${Date.now()}-${randSuffix}`;
-    const refundAudit = JSON.stringify([{
-      timestamp: now,
-      action: 'REFUND_RECORDED',
-      actor: adminName,
-      details: `Mock refund recorded for transaction reference ${paymentReference}`
-    }]);
-
-    db.prepare(`
-      INSERT INTO refunds (
-        id, payment_reference, amount, currency, reason, admin_id, admin_name, created_at, audit_log_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      refundId,
-      paymentReference,
-      payment.total_amount,
-      payment.currency,
-      cleanReason,
-      adminId,
-      adminName,
-      now,
-      refundAudit
-    );
-
-    db.exec('COMMIT;');
-    return getPaymentByReference(paymentReference);
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK;');
-    } catch (rbErr) {}
-    throw err;
-  }
-}
-
-function getRefundByPaymentReference(paymentReference) {
-  if (!paymentReference) return null;
-  const row = db.prepare('SELECT * FROM refunds WHERE payment_reference = ?').get(paymentReference);
-  if (!row) return null;
-  return {
-    ...row,
-    audit_log: JSON.parse(row.audit_log_json || '[]')
-  };
-}
-
-/**
- * Company Notifications Repository
- */
-const SEED_COMPANY_NOTIFICATIONS = [
-  {
-    id: 'notif_1',
-    company_id: 'comp_aldorra_01',
-    type: 'new_booking',
-    title_ar: 'طلب حجز إلكتروني جديد — BK-2026-1045',
-    title_en: 'New Online Booking Request — BK-2026-1045',
-    message_ar: 'تم استلام حجز جديد لعدد 2 معتمرين ببرنامج عمرة اقتصادية موفرة (انطلاق 15 نوفمبر 2026).',
-    message_en: 'New booking request received for 2 pilgrims in Economic Umrah Saver program (departure Nov 15, 2026).',
-    unread: 1,
-    created_at: '2026-10-29T10:15:00.000Z',
-    booking_id: 'bkg_1000',
-    booking_reference: 'BK-2026-1045',
-    customer_name_ar: 'أحمد محمود الشريف',
-    customer_name_en: 'Ahmed Mahmoud El-Sharif',
-    program_title_ar: 'عمرة اقتصادية موفرة',
-    program_title_en: 'Economic Umrah Saver',
-    amount: 76000,
-    currency: 'EGP',
-    admin_notice_json: null,
-    action_url: 'company-booking-details.html?id=bkg_1000'
-  },
-  {
-    id: 'notif_2',
-    company_id: 'comp_aldorra_01',
-    type: 'deposit_received',
-    title_ar: 'تأكيد سداد الدفعة المقدمة عبر بوابة الدفع',
-    title_en: 'Deposit Payment Verified via Payment Gateway',
-    message_ar: 'تم بنجاح استلام دفعة جدية الحجز بمبلغ 22,800 ج.م للحجز BK-2026-1045 وتأكيد صلاحية الحجز مبدئياً.',
-    message_en: 'Booking deposit of 22,800 EGP successfully received for BK-2026-1045; reservation is pre-confirmed.',
-    unread: 1,
-    created_at: '2026-10-29T09:42:00.000Z',
-    booking_id: 'bkg_1000',
-    booking_reference: 'BK-2026-1045',
-    customer_name_ar: 'أحمد محمود الشريف',
-    customer_name_en: 'Ahmed Mahmoud El-Sharif',
-    program_title_ar: 'عمرة اقتصادية موفرة',
-    program_title_en: 'Economic Umrah Saver',
-    amount: 22800,
-    currency: 'EGP',
-    admin_notice_json: null,
-    action_url: 'company-booking-details.html?id=bkg_1000'
-  },
-  {
-    id: 'notif_3',
-    company_id: 'comp_aldorra_01',
-    type: 'admin_update',
-    title_ar: 'تعميم وزاري رقم 84/1447: ضوابط البصمة الحيوية والتسكين الإلزامي',
-    title_en: 'Official Circular 84/1447: Biometric Verification & Mandatory Housing Rules',
-    message_ar: 'اعتماد الآلية التنفيذية الجديدة لإصدار تصاريح العمرة والربط المباشر مع منصة نسك للفنادق المؤهلة لموسم 1447هـ.',
-    message_en: 'Implementation directives approved for Umrah permits issuing and direct API integration with Nusuk portal for 1447H.',
-    unread: 1,
-    created_at: '2026-10-29T08:30:00.000Z',
-    booking_id: null,
-    booking_reference: null,
-    customer_name_ar: null,
-    customer_name_en: null,
-    program_title_ar: null,
-    program_title_en: null,
-    amount: null,
-    currency: 'EGP',
-    admin_notice_json: JSON.stringify({
-      circularNumber: 'CIRC-1447-084',
-      issuer_ar: 'وزارة الحج والعمرة — الإدارة العامة لشركات العمرة الخارجية',
-      issuer_en: 'Ministry of Hajj & Umrah — General Directorate of External Umrah',
-      issueDate: '2026-10-29',
-      effectiveDate: '2026-11-01',
-      subject_ar: 'الربط التقني الموحد للبصمة الحيوية وإلزامية عقود الإسكان المصادقة عبر نسك مسار',
-      subject_en: 'Unified Biometric API Integration & Mandatory Certified Housing Contracts via Nusuk Masar',
-      body_ar: 'بناءً على التوجيهات الوزارية الصادرة لتنظيم موسم 1447هـ، يلزم على كافة الشركات السياحية المصرح لها التأكد من استكمال كافة بيانات البصمة الحيوية للمعتمرين وإرفاق عقود التسكين المصادقة إلكترونياً قبل موعد الرحلة بـ 72 ساعة على الأقل لتفادي تأخير إصدار التأشيرات وتفويج الأفواج بالمنافذ الجوية.',
-      body_en: 'In accordance with regulatory directives for season 1447H, all accredited tourism companies must complete pilgrim biometric verifications and upload electronic housing contracts via Nusuk Masar at least 72 hours prior to flight departure to prevent visa delays at ports of entry.'
-    }),
-    action_url: '#modal-adminNoticeModal'
-  },
-  {
-    id: 'notif_4',
-    company_id: 'comp_aldorra_01',
-    type: 'payment_update',
-    title_ar: 'توثيق دفعة مالية مستلمة بمقر الشركة',
-    title_en: 'Direct Payment Logged at Company Branch',
-    message_ar: 'تم توثيق سداد القسط الثاني بقيمة 78,000 ج.م نقداً / شيك مصرفي للحجز BK-2026-1039 وتحديث السجل المالي.',
-    message_en: 'Second installment of 78,000 EGP logged at company branch for BK-2026-1039 and ledger balance updated.',
-    unread: 1,
-    created_at: '2026-10-28T16:20:00.000Z',
-    booking_id: 'bkg_1006',
-    booking_reference: 'BK-2026-1039',
-    customer_name_ar: 'محمود حسن إبراهيم',
-    customer_name_en: 'Mahmoud Hassan Ibrahim',
-    program_title_ar: 'عمرة متميزة 5 نجوم',
-    program_title_en: 'Umrah Premium 5-Star',
-    amount: 78000,
-    currency: 'EGP',
-    admin_notice_json: null,
-    action_url: 'company-booking-details.html?id=bkg_1006'
-  },
-  {
-    id: 'notif_5',
-    company_id: 'comp_aldorra_01',
-    type: 'program_change',
-    title_ar: 'طلب ترقية غرفة وتعديل موعد العودة',
-    title_en: 'Room Upgrade & Return Date Modification Request',
-    message_ar: 'تقدم العميل بطلب ترقية الغرفة من رباعية إلى ثنائية مع تعديل رحلة العودة لتكون يوم 30 نوفمبر.',
-    message_en: 'Customer submitted a request to upgrade from Quad to Double room with departure flight adjusted to Nov 30.',
-    unread: 1,
-    created_at: '2026-10-27T14:10:00.000Z',
-    booking_id: 'bkg_1002',
-    booking_reference: 'BK-2026-1043',
-    customer_name_ar: 'عمر عبد العزيز خليل',
-    customer_name_en: 'Omar Abdel-Aziz Khalil',
-    program_title_ar: 'عمرة اقتصادية موفرة',
-    program_title_en: 'Economic Umrah Saver',
-    amount: null,
-    currency: 'EGP',
-    admin_notice_json: null,
-    action_url: 'company-booking-details.html?id=bkg_1002'
-  },
-  {
-    id: 'notif_6',
-    company_id: 'comp_aldorra_01',
-    type: 'booking_rejected',
-    title_ar: 'إلغاء حجز لعدم اكتمال سداد الدفعة المقدمة',
-    title_en: 'Booking Cancelled Due to Unpaid Deposit Deadline',
-    message_ar: 'تم إلغاء الحجز BK-2026-1042 تلقائياً بعد انقضاء مهلة السداد (72 ساعة) وإعادة إتاحة المقعدين في البرنامج.',
-    message_en: 'Booking BK-2026-1042 was cancelled following the expiration of the 72-hour payment window; seats released.',
-    unread: 0,
-    created_at: '2026-10-26T11:45:00.000Z',
-    booking_id: 'bkg_1003',
-    booking_reference: 'BK-2026-1042',
-    customer_name_ar: 'مريم محمود النجار',
-    customer_name_en: 'Maryam Mahmoud El-Naggar',
-    program_title_ar: 'عمرة النخبة VIP المباشرة',
-    program_title_en: 'Luxury Direct VIP Umrah',
-    amount: null,
-    currency: 'EGP',
-    admin_notice_json: null,
-    action_url: 'company-booking-details.html?id=bkg_1003'
-  },
-  {
-    id: 'notif_7',
-    company_id: 'comp_aldorra_01',
-    type: 'new_booking',
-    title_ar: 'طلب حجز جديد — موسم رمضان المبارك',
-    title_en: 'New Booking Request — Holy Ramadan Season',
-    message_ar: 'تم تسجيل حجز جديد لعدد 2 معتمرين لبرنامج العشر الأواخر من رمضان مع سداد دفعة تأكيد 51,000 ج.م.',
-    message_en: 'New booking registered for 2 pilgrims in Ramadan Last Ten Days program with 51,000 EGP confirmation deposit.',
-    unread: 0,
-    created_at: '2026-10-25T13:00:00.000Z',
-    booking_id: 'bkg_1004',
-    booking_reference: 'BK-2026-1041',
-    customer_name_ar: 'عبد الرحمن طارق الفقي',
-    customer_name_en: 'Abdel-Rahman Tarek El-Fiqi',
-    program_title_ar: 'عمرة شهر رمضان المبارك',
-    program_title_en: 'Holy Ramadan Umrah',
-    amount: 170000,
-    currency: 'EGP',
-    admin_notice_json: null,
-    action_url: 'company-booking-details.html?id=bkg_1004'
-  },
-  {
-    id: 'notif_8',
-    company_id: 'comp_aldorra_01',
-    type: 'admin_update',
-    title_ar: 'اعتماد الحصة التقديرية لموسم الحج السياحي 1447هـ',
-    title_en: 'Approval of 1447H Tourism Hajj Quota Allocation',
-    message_ar: 'صدور الموافقة الرسمية على تخصيص حصة شركة الدرة للسياحة (فئة أ) بواقع 120 تأشيرة حج سياحي فاخر واقتصادي.',
-    message_en: 'Official approval issued allocating Al Dorra Travel (Tier A) 120 pilgrim visas across luxury and economic programs.',
-    unread: 0,
-    created_at: '2026-10-22T09:00:00.000Z',
-    booking_id: null,
-    booking_reference: null,
-    customer_name_ar: null,
-    customer_name_en: null,
-    program_title_ar: null,
-    program_title_en: null,
-    amount: null,
-    currency: 'EGP',
-    admin_notice_json: JSON.stringify({
-      circularNumber: 'CIRC-1447-079',
-      issuer_ar: 'لجنة الحج العليا — وزارة السياحة والآثار',
-      issuer_en: 'Supreme Hajj Committee — Ministry of Tourism & Antiquities',
-      issueDate: '2026-10-22',
-      effectiveDate: '2026-10-25',
-      subject_ar: 'تخصيص الحصص المعتمدة للشركات السياحية فئة (أ) لموسم حج 1447هـ',
-      subject_en: 'Allocation of Certified Quotas for Category (A) Tourism Companies for Hajj Season 1447H',
-      body_ar: 'تعلن اللجنة العليا للحج والعمرة عن اعتماد الحصة الرسمية للشركات ذات الملاءة والخبرة المتميزة، وقد تم تحديد حصة شركة الدرة للسياحة بـ 120 حاجاً موزعة بين باقات الحج السياحي الـ 5 نجوم والحج الاقتصادي، مع التأكيد على الالتزام بضوابط غرفة شركات السياحة.',
-      body_en: 'The Supreme Committee for Hajj and Umrah announces the official allocation of pilgrimage quotas for accredited companies. Al Dorra Travel has been granted 120 pilgrim visas across 5-star and economic programs, strictly adhering to Chamber guidelines.'
-    }),
-    action_url: '#modal-adminNoticeModal'
-  },
-  {
-    id: 'notif_9',
-    company_id: 'comp_aldorra_01',
-    type: 'deposit_received',
-    title_ar: 'سداد دفعة إلكترونية للحجز BK-2026-1038',
-    title_en: 'Electronic Deposit Received for BK-2026-1038',
-    message_ar: 'تم استلام دفعة مقدمة بقيمة 22,800 ج.م عبر بطاقة ائتمانية وتأكيد الحجز برقم المرجع BK-2026-1038.',
-    message_en: 'Deposit of 22,800 EGP received via credit card; booking BK-2026-1038 confirmed.',
-    unread: 0,
-    created_at: '2026-10-18T10:30:00.000Z',
-    booking_id: 'bkg_1007',
-    booking_reference: 'BK-2026-1038',
-    customer_name_ar: 'هدى إبراهيم السيد',
-    customer_name_en: 'Huda Ibrahim El-Sayed',
-    program_title_ar: 'عمرة اقتصادية موفرة',
-    program_title_en: 'Economic Umrah Saver',
-    amount: 22800,
-    currency: 'EGP',
-    admin_notice_json: null,
-    action_url: 'company-booking-details.html?id=bkg_1007'
-  }
-];
-
-function seedCompanyNotifications(companyId = 'comp_aldorra_01') {
-  try {
-    const existing = db.prepare('SELECT COUNT(*) as cnt FROM company_notifications WHERE company_id = ?').get(companyId);
-    if (existing && existing.cnt > 0) return;
-
-    const stmt = db.prepare(`
-      INSERT INTO company_notifications (
-        id, company_id, type, title_ar, title_en, message_ar, message_en,
-        unread, created_at, booking_id, booking_reference, customer_name_ar, customer_name_en,
-        program_title_ar, program_title_en, amount, currency, admin_notice_json, action_url
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    for (const notif of SEED_COMPANY_NOTIFICATIONS) {
-      stmt.run(
-        notif.id,
-        notif.company_id,
-        notif.type,
-        notif.title_ar,
-        notif.title_en,
-        notif.message_ar,
-        notif.message_en,
-        notif.unread,
-        notif.created_at,
-        notif.booking_id,
-        notif.booking_reference,
-        notif.customer_name_ar,
-        notif.customer_name_en,
-        notif.program_title_ar,
-        notif.program_title_en,
-        notif.amount,
-        notif.currency,
-        notif.admin_notice_json,
-        notif.action_url
-      );
-    }
-  } catch (err) {
-    console.error('Error seeding company notifications:', err);
-  }
-}
-
-function getCompanyNotificationsFromDb(companyId = 'comp_aldorra_01', filters = {}) {
-  try {
-    seedCompanyNotifications(companyId);
-    let sql = 'SELECT * FROM company_notifications WHERE company_id = ?';
-    const params = [companyId];
-
-    if (filters.period) {
-      const todayStr = '2026-10-29';
-      if (filters.period === 'today') {
-        sql += ' AND date(created_at) = ?';
-        params.push(todayStr);
-      } else if (filters.period === 'week') {
-        sql += ' AND created_at >= date(?, "-7 days")';
-        params.push(todayStr);
-      } else if (filters.period === 'month') {
-        sql += ' AND created_at >= date(?, "-30 days")';
-        params.push(todayStr);
-      }
-    }
-
-    if (filters.dateFrom) {
-      sql += ' AND date(created_at) >= ?';
-      params.push(filters.dateFrom);
-    }
-
-    if (filters.dateTo) {
-      sql += ' AND date(created_at) <= ?';
-      params.push(filters.dateTo);
-    }
-
-    if (filters.type && filters.type !== 'all') {
-      if (Array.isArray(filters.type)) {
-        sql += ` AND type IN (${filters.type.map(() => '?').join(',')})`;
-        params.push(...filters.type);
-      } else {
-        sql += ' AND type = ?';
-        params.push(filters.type);
-      }
-    }
-
-    if (filters.status && filters.status !== 'all') {
-      if (filters.status === 'unread') {
-        sql += ' AND unread = 1';
-      } else if (filters.status === 'read') {
-        sql += ' AND unread = 0';
-      }
-    }
-
-    if (filters.bookingRef) {
-      sql += ' AND (booking_reference LIKE ? OR booking_id LIKE ?)';
-      params.push(`%${filters.bookingRef}%`, `%${filters.bookingRef}%`);
-    }
-
-    if (filters.search) {
-      sql += ' AND (title_ar LIKE ? OR title_en LIKE ? OR message_ar LIKE ? OR message_en LIKE ? OR customer_name_ar LIKE ? OR customer_name_en LIKE ? OR booking_reference LIKE ? OR program_title_ar LIKE ?)';
-      const s = `%${filters.search}%`;
-      params.push(s, s, s, s, s, s, s, s);
-    }
-
-    sql += ' ORDER BY created_at DESC';
-
-    const rows = db.prepare(sql).all(...params);
-    return rows.map(r => ({
-      ...r,
-      unread: Boolean(r.unread),
-      admin_notice: r.admin_notice_json ? JSON.parse(r.admin_notice_json) : null
+function getUserSessions(userId, currentToken = null) {
+  return identity.listSessions(userId)
+    .filter(s => !s.expires_at || s.expires_at > Date.now())
+    .map((s, idx) => ({
+      id: 'SES-' + (idx + 1),
+      isCurrent: Boolean(currentToken && s.token === currentToken),
+      // Nothing is invented here: a row with no address or agent reports null and
+      // the page says «غير معروف» rather than naming a browser that never was.
+      ipAddress: s.ip_address || null,
+      userAgent: s.user_agent || null,
+      lastSeenAt: s.last_seen_at || s.created_at,
+      createdAt: s.created_at
     }));
-  } catch (err) {
-    console.error('getCompanyNotificationsFromDb error:', err);
-    return [];
-  }
 }
 
-function getCompanyNotificationsSummaryFromDb(companyId = 'comp_aldorra_01') {
-  try {
-    seedCompanyNotifications(companyId);
-    const todayStr = '2026-10-29';
-    const totalRow = db.prepare('SELECT COUNT(*) as cnt FROM company_notifications WHERE company_id = ?').get(companyId);
-    const unreadRow = db.prepare('SELECT COUNT(*) as cnt FROM company_notifications WHERE company_id = ? AND unread = 1').get(companyId);
-    const readRow = db.prepare('SELECT COUNT(*) as cnt FROM company_notifications WHERE company_id = ? AND unread = 0').get(companyId);
-    const todayRow = db.prepare('SELECT COUNT(*) as cnt FROM company_notifications WHERE company_id = ? AND date(created_at) = ?').get(companyId, todayStr);
-
-    return {
-      total: totalRow ? totalRow.cnt : 0,
-      unread: unreadRow ? unreadRow.cnt : 0,
-      read: readRow ? readRow.cnt : 0,
-      today: todayRow ? todayRow.cnt : 0
-    };
-  } catch (err) {
-    console.error('getCompanyNotificationsSummaryFromDb error:', err);
-    return { total: 0, unread: 0, read: 0, today: 0 };
-  }
-}
-
-function markCompanyNotificationReadInDb(notificationId, isUnread = false) {
-  try {
-    const val = isUnread ? 1 : 0;
-    db.prepare('UPDATE company_notifications SET unread = ? WHERE id = ?').run(val, notificationId);
-    const row = db.prepare('SELECT * FROM company_notifications WHERE id = ?').get(notificationId);
-    if (!row) return null;
-    return {
-      ...row,
-      unread: Boolean(row.unread),
-      admin_notice: row.admin_notice_json ? JSON.parse(row.admin_notice_json) : null
-    };
-  } catch (err) {
-    console.error('markCompanyNotificationReadInDb error:', err);
-    return null;
-  }
-}
-
-function markAllCompanyNotificationsReadInDb(companyId = 'comp_aldorra_01') {
-  try {
-    db.prepare('UPDATE company_notifications SET unread = 0 WHERE company_id = ?').run(companyId);
-    return true;
-  } catch (err) {
-    console.error('markAllCompanyNotificationsReadInDb error:', err);
-    return false;
-  }
-}
-
-function createCompanyNotificationInDb(notification) {
-  try {
-    const id = notification.id || `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-    const now = notification.created_at || new Date().toISOString();
-    const adminJson = notification.admin_notice ? JSON.stringify(notification.admin_notice) : (notification.admin_notice_json || null);
-
-    db.prepare(`
-      INSERT INTO company_notifications (
-        id, company_id, type, title_ar, title_en, message_ar, message_en,
-        unread, created_at, booking_id, booking_reference, customer_name_ar, customer_name_en,
-        program_title_ar, program_title_en, amount, currency, admin_notice_json, action_url
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      id,
-      notification.company_id || 'comp_aldorra_01',
-      notification.type,
-      notification.title_ar,
-      notification.title_en,
-      notification.message_ar,
-      notification.message_en,
-      notification.unread !== undefined ? (notification.unread ? 1 : 0) : 1,
-      now,
-      notification.booking_id || null,
-      notification.booking_reference || null,
-      notification.customer_name_ar || null,
-      notification.customer_name_en || null,
-      notification.program_title_ar || null,
-      notification.program_title_en || null,
-      notification.amount || null,
-      notification.currency || 'EGP',
-      adminJson,
-      notification.action_url || (notification.booking_id ? `company-booking-details.html?id=${notification.booking_id}` : null)
-    );
-
-    const row = db.prepare('SELECT * FROM company_notifications WHERE id = ?').get(id);
-    return {
-      ...row,
-      unread: Boolean(row.unread),
-      admin_notice: row.admin_notice_json ? JSON.parse(row.admin_notice_json) : null
-    };
-  } catch (err) {
-    console.error('createCompanyNotificationInDb error:', err);
-    return null;
-  }
-}
-
-// --- Registration, Password Lifecycle & Account Management ---
-
-function validatePasswordPolicy(password) {
-  const str = String(password || '');
-  if (str.length < 9) return { valid: false, error: 'PASSWORD_TOO_SHORT' };
-  if (!/[a-zA-Z]/.test(str)) return { valid: false, error: 'PASSWORD_MISSING_LETTER' };
-  if (!/[0-9]/.test(str)) return { valid: false, error: 'PASSWORD_MISSING_NUMBER' };
-  if (!/[^a-zA-Z0-9\s]/.test(str)) return { valid: false, error: 'PASSWORD_MISSING_SPECIAL' };
-  return { valid: true };
-}
-
-function createCustomerAccount({ name, phone, email = null, governorate = null, password }) {
-  const cleanPhone = normalizePhone(phone);
-  const cleanEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : null;
-  const conflict = checkPhoneOrEmailExists(cleanPhone, cleanEmail);
-  if (conflict) {
-    const err = new Error(conflict.conflict === 'phone' ? 'PHONE_EXISTS' : 'EMAIL_EXISTS');
-    err.code = conflict.conflict === 'phone' ? 'PHONE_EXISTS' : 'EMAIL_EXISTS';
-    throw err;
-  }
-
-  const { salt, hash } = hashPassword(password);
-  const id = `usr_cust_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-  const now = new Date().toISOString();
-
-  db.prepare(`
-    INSERT INTO users (id, name, phone, email, governorate, role, status, application_status, password_salt, password_hash, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, 'customer', 'active', NULL, ?, ?, ?, ?)
-  `).run(id, String(name).trim(), cleanPhone, cleanEmail, governorate || null, salt, hash, now, now);
-
-  const user = getUserById(id);
-  ensureProfileForUser(user);
-  return user;
-}
-
-function createNewCompanyAccount({
-  companyName,
-  responsiblePerson,
-  phone,
-  governorate,
-  licenseNumber = null,
-  email = null,
-  notes = null,
-  password
-}) {
-  const cleanPhone = normalizePhone(phone);
-  const cleanEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : null;
-  const conflict = checkPhoneOrEmailExists(cleanPhone, cleanEmail);
-  if (conflict) {
-    const err = new Error(conflict.conflict === 'phone' ? 'PHONE_EXISTS' : 'EMAIL_EXISTS');
-    err.code = conflict.conflict === 'phone' ? 'PHONE_EXISTS' : 'EMAIL_EXISTS';
-    throw err;
-  }
-
-  const { salt, hash } = hashPassword(password);
-  const id = `usr_newcomp_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-  const now = new Date().toISOString();
-
-  db.prepare(`
-    INSERT INTO users (
-      id, name, phone, email, governorate, role, company_name, responsible_person, license_number,
-      whatsapp, partnership_level, contract_status, status, application_status,
-      application_submitted_at, application_notes, password_salt, password_hash, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, 'new_company', ?, ?, ?, ?, 'applicant', 'pending', 'pending_review', 'pending_review', ?, ?, ?, ?, ?, ?)
-  `).run(
-    id,
-    String(companyName).trim(),
-    cleanPhone,
-    cleanEmail,
-    governorate || null,
-    String(companyName).trim(),
-    String(responsiblePerson).trim(),
-    licenseNumber ? String(licenseNumber).trim() : null,
-    cleanPhone,
-    now,
-    notes ? String(notes).trim() : 'طلب انضمام شركة سياحة جديدة قيد المراجعة الإدارية',
-    salt,
-    hash,
-    now,
-    now
-  );
-
-  const user = getUserById(id);
-  ensureProfileForUser(user);
-  return user;
+function terminateOtherUserSessions(userId, currentToken) {
+  const changes = identity.deleteOtherSessions(userId, currentToken);
+  return { terminatedCount: typeof changes === 'number' ? changes : 0 };
 }
 
 function changeUserPassword(userId, currentPassword, newPassword, keepSessionToken = null) {
-  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  const row = identity.getById(userId);
   if (!row) throw new Error('USER_NOT_FOUND');
-  if (!verifyPassword(currentPassword, row.password_salt, row.password_hash)) {
-    const err = new Error('INVALID_CURRENT_PASSWORD');
-    err.code = 'INVALID_CURRENT_PASSWORD';
-    throw err;
+  if (currentPassword !== undefined && currentPassword !== null) {
+    if (!verifyPassword(currentPassword, row.password_salt, row.password_hash)) {
+      throw new Error('INVALID_CURRENT_PASSWORD');
+    }
   }
   const policy = validatePasswordPolicy(newPassword);
-  if (!policy.valid) {
-    const err = new Error(policy.error);
-    err.code = policy.error;
-    throw err;
-  }
+  if (!policy.valid) throw new Error(policy.error);
   const { salt, hash } = hashPassword(newPassword);
-  const now = new Date().toISOString();
-  db.prepare('UPDATE users SET password_salt = ?, password_hash = ?, updated_at = ? WHERE id = ?')
-    .run(salt, hash, now, userId);
-
-  if (keepSessionToken) {
-    db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(userId, keepSessionToken);
-  } else {
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
-  }
-  recordAuditLog({
-    actorUserId: userId,
-    actorRole: row.role,
-    targetUserId: userId,
-    action: 'PASSWORD_CHANGED',
-    status: 'success'
-  });
+  identity.updateUser(userId, { password_salt: salt, password_hash: hash, must_change_password: 0 });
+  identity.deleteOtherSessions(userId, keepSessionToken);
   return true;
 }
 
@@ -2336,242 +643,896 @@ function createPasswordResetRequest(identifier) {
   if (!user) return { found: false };
   const rawToken = crypto.randomBytes(24).toString('hex');
   const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-  const id = `prst_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-  const now = new Date().toISOString();
   const expiresAt = Date.now() + 15 * 60 * 1000;
-  db.prepare(`
-    INSERT INTO password_resets (id, user_id, token_hash, channel, expires_at, created_at)
-    VALUES (?, ?, ?, 'internal', ?, ?)
-  `).run(id, user.id, tokenHash, expiresAt, now);
-
-  recordAuditLog({
-    actorUserId: user.id,
-    actorRole: user.role,
-    targetUserId: user.id,
-    action: 'PASSWORD_RESET_REQUESTED',
-    status: 'success'
-  });
-  return { found: true, userId: user.id, expiresAt };
+  identity.createPasswordReset({ userId: user.id, tokenHash, channel: 'internal', expiresAt });
+  recordAuditLog({ actorUserId: user.id, actorRole: user.role, targetUserId: user.id, action: 'PASSWORD_RESET_REQUESTED' });
+  return { found: true, userId: user.id, expiresAt, token: rawToken };
 }
 
 function resetPasswordWithToken(rawToken, newPassword) {
-  if (!rawToken) throw new Error('RESET_TOKEN_REQUIRED');
-  const tokenHash = crypto.createHash('sha256').update(String(rawToken)).digest('hex');
-  const rec = db.prepare('SELECT * FROM password_resets WHERE token_hash = ?').get(tokenHash);
-  if (!rec || rec.used_at || rec.expires_at < Date.now()) {
-    throw new Error('RESET_TOKEN_INVALID_OR_EXPIRED');
-  }
+  const tokenHash = crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
+  const reset = identity.getPasswordResetByHash(tokenHash);
+  if (!reset || reset.used_at || reset.expires_at < Date.now()) throw new Error('RESET_TOKEN_INVALID_OR_EXPIRED');
   const policy = validatePasswordPolicy(newPassword);
   if (!policy.valid) throw new Error(policy.error);
-
   const { salt, hash } = hashPassword(newPassword);
-  const now = new Date().toISOString();
-  db.prepare('UPDATE users SET password_salt = ?, password_hash = ?, updated_at = ? WHERE id = ?')
-    .run(salt, hash, now, rec.user_id);
-  db.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').run(now, rec.id);
-  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(rec.user_id);
-
-  recordAuditLog({
-    actorUserId: rec.user_id,
-    actorRole: 'user',
-    targetUserId: rec.user_id,
-    action: 'PASSWORD_RESET_COMPLETED',
-    status: 'success'
-  });
+  identity.updateUser(reset.user_id, { password_salt: salt, password_hash: hash });
+  identity.consumePasswordReset(reset.id);
+  identity.deleteUserSessions(reset.user_id);
+  recordAuditLog({ actorUserId: reset.user_id, actorRole: 'user', targetUserId: reset.user_id,
+                   action: 'PASSWORD_RESET_COMPLETED' });
   return true;
 }
 
-function getUserSessions(userId, currentToken = null) {
-  const rows = db.prepare('SELECT token, ip_address, user_agent, last_seen_at, created_at, expires_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC')
-    .all(userId, Date.now());
-  return rows.map((r, idx) => ({
-    id: `SES-${idx + 1}`,
-    isCurrent: Boolean(currentToken && r.token === currentToken),
-    ipAddress: r.ip_address || '127.0.0.1',
-    userAgent: r.user_agent || 'Browser Session',
-    lastSeenAt: r.last_seen_at || r.created_at,
-    createdAt: r.created_at
+function provisionAdminUser({ phone, password, name = 'مدير النظام المعتمد', email = 'admin@miqat.test', resetPassword = false }) {
+  if (!phone || !password) throw new Error('ADMIN_PROVISION_MISSING_CREDENTIALS');
+  const cleanPhone = normalizePhone(phone);
+  const existing = identity.findByPhone(cleanPhone);
+  if (existing) {
+    if (resetPassword) {
+      const { salt, hash } = hashPassword(password);
+      identity.updateUser(existing.id, { role: 'admin', status: 'active', password_salt: salt, password_hash: hash });
+      identity.deleteUserSessions(existing.id);
+    } else if (existing.role !== 'admin') {
+      throw new Error('PHONE_CONFLICT_NON_ADMIN:' + existing.id);
+    }
+    return getUserById(existing.id);
+  }
+  const person = identity.ensurePerson({ fullName: name, phone: cleanPhone, email, governorate: 'cairo' });
+  const { salt, hash } = hashPassword(password);
+  const row = identity.createUser({
+    personId: person.id, name, nameEn: 'System Administrator', phone: cleanPhone,
+    email, governorate: 'cairo', role: 'admin', salt, hash
+  });
+  recordAuditLog({ actorUserId: row.id, actorRole: 'system', targetUserId: row.id, action: 'ADMIN_PROVISIONED', details: { phone: cleanPhone } });
+  return getUserById(row.id);
+}
+
+// ---------------------------------------------------------------------------
+// money conversion: the ONLY place EGP and piastres meet
+// ---------------------------------------------------------------------------
+const PIASTRES_PER_EGP = 100;
+function toPiastres(egp) { return Math.round((Number(egp) || 0) * PIASTRES_PER_EGP); }
+function toEgp(piastres) { return Math.round((Number(piastres) || 0) / PIASTRES_PER_EGP); }
+
+// ---------------------------------------------------------------------------
+// catalog (programs)
+// ---------------------------------------------------------------------------
+function getAllPrograms({ category, tripType } = {}) {
+  let rows = catalog.listPrograms({ status: 'active' }).map(shapeProgram);
+  if (category && category !== 'all') rows = rows.filter(r => r.category === category || r.trip_type === category);
+  if (tripType && tripType !== 'all') rows = rows.filter(r => r.trip_type === tripType || r.category === tripType);
+  return rows.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+}
+
+function getProgramById(id) {
+  if (!id) return null;
+  const row = catalog.getProgram(id);
+  return row ? shapeProgram(row) : null;
+}
+
+// ---------------------------------------------------------------------------
+// requests
+// ---------------------------------------------------------------------------
+function personForCustomer({ customerId, customerName, customerPhone, customerEmail, customerGovernorate }) {
+  if (customerId) {
+    const user = identity.getById(customerId);
+    if (user && user.person_id) return identity.getPerson(user.person_id);
+  }
+  if (!customerPhone) throw new Error('CUSTOMER_PHONE_REQUIRED');
+  return identity.ensurePerson({
+    fullName: (customerName || 'عميل جديد').trim(),
+    phone: normalizePhone(customerPhone),
+    email: customerEmail || null,
+    governorate: customerGovernorate || null
+  });
+}
+
+function createRequest({ customerId, customerName, customerPhone, customerEmail, customerGovernorate, programId, notes }) {
+  const program = getProgramById(programId);
+  if (!program) throw new Error('Program not found with ID: ' + programId);
+
+  const person = personForCustomer({ customerId, customerName, customerPhone, customerEmail, customerGovernorate });
+  const lead = crm.ensureLead({
+    personId: person.id, fullName: customerName, phone: person.phone, email: customerEmail || null, channelId: 'chn_direct'
+  });
+  const request = crm.createRequest({
+    personId: person.id, leadId: lead ? lead.id : null, programId: program.id,
+    notes: notes ? String(notes).trim() : null, status: 'new'
+  });
+  crm.updateRequest(request.id, { whatsappStatus: 'ready_to_send', whatsappRecipient: '201203340116' });
+  identity.recordAudit({
+    actorRole: customerName || person.full_name, action: 'REQUEST_CREATED', entityType: 'request', entityId: request.id,
+    reason: 'Customer submitted program details inquiry via Miqat JourneyHub'
+  });
+  return getRequestById(request.id);
+}
+
+function getRequestById(id) {
+  if (!id) return null;
+  return shapeRequest(crm.getRequest(id));
+}
+
+function getAllRequests({ status, programId, limit = 50, offset = 0 } = {}) {
+  const canonical = status && status !== 'all' ? mapRequestStatusIn(status) : null;
+  const rows = crm.listRequests({ status: canonical, programId: programId || null, limit, offset });
+  return rows.map(shapeRequest);
+}
+
+function findUserByName(name) {
+  if (!name) return null;
+  const needle = String(name).trim().toLowerCase();
+  const row = db.prepare('SELECT * FROM users WHERE lower(name) = ? OR lower(IFNULL(name_en, \'\')) = ? LIMIT 1')
+    .get(needle, needle);
+  return row || null;
+}
+
+function updateRequestStatus(id, { status, assignedEmployee, notes, actor = 'System' }) {
+  const before = getRequestById(id);
+  if (!before) return null;
+  const canonical = status ? mapRequestStatusIn(status) : undefined;
+  crm.updateRequest(before.request_id, { status: canonical, notes: notes || undefined }, { note: notes || null });
+  if (assignedEmployee) {
+    const employee = findUserByName(assignedEmployee);
+    if (employee) {
+      crm.assignRequest({ requestId: before.request_id, employeeUserId: employee.id, reason: 'assigned from requests dashboard' });
+    }
+  }
+  identity.recordAudit({
+    actorRole: actor, action: 'STATUS_UPDATED', entityType: 'request', entityId: before.request_id,
+    reason: 'Status changed from ' + before.status + ' to ' + (status || before.status) +
+            '. Assigned: ' + (assignedEmployee || before.assigned_employee || '')
+  });
+  return getRequestById(before.request_id);
+}
+
+function recordWhatsAppDispatched(id, { mode = 'prefilled_link_opened' } = {}) {
+  const req = getRequestById(id);
+  if (!req) return null;
+  crm.updateRequest(req.request_id, { whatsappStatus: 'link_opened' });
+  identity.recordAudit({
+    actorRole: 'Customer', action: 'WHATSAPP_DISPATCHED', entityType: 'request', entityId: req.request_id,
+    reason: 'Customer opened WhatsApp conversation targeting receiver +201203340116 (' + mode + ')'
+  });
+  return getRequestById(req.request_id);
+}
+
+// ---------------------------------------------------------------------------
+// payments and refunds
+// ---------------------------------------------------------------------------
+function legacyMethodIn(method) {
+  const map = { mock_card: 'card', card: 'card', instapay: 'instapay', vodafone_cash: 'vodafone_cash',
+                bank_transfer: 'bank_transfer', cash: 'cash', wallet: 'wallet' };
+  return map[String(method || 'mock_card')] || 'card';
+}
+
+function legacyPaymentStatusIn(status) {
+  const map = { Pending: 'pending', Paid: 'paid', Failed: 'failed', Cancelled: 'cancelled', Refunded: 'refunded' };
+  return map[status] || String(status || 'pending').toLowerCase();
+}
+function legacyPaymentStatusOut(status) {
+  const map = { pending: 'Pending', paid: 'Paid', failed: 'Failed', cancelled: 'Cancelled', refunded: 'Refunded',
+                partially_refunded: 'Refunded', expired: 'Cancelled' };
+  return map[status] || 'Pending';
+}
+
+function shapeRefund(row, payment) {
+  if (!row) return null;
+  const admin = row.approved_by_user_id ? identity.getById(row.approved_by_user_id) : null;
+  return {
+    id: row.id,
+    payment_reference: payment ? payment.reference : null,
+    amount: toEgp(row.amount_piastres),
+    amount_piastres: row.amount_piastres,
+    currency: row.currency,
+    reason: row.reason,
+    refund_type: row.refund_type,
+    status: row.status,
+    admin_id: row.approved_by_user_id,
+    admin_name: admin ? admin.name : null,
+    created_at: row.created_at,
+    executed_at: row.executed_at,
+    audit_log: []
+  };
+}
+
+function paymentAudit(paymentId) {
+  return identity.listAuditForEntity('payment', paymentId).map(a => ({
+    timestamp: a.created_at, action: a.action, actor: a.actor_role || 'System', details: a.reason || ''
   }));
 }
 
-function terminateOtherUserSessions(userId, currentToken) {
-  const res = currentToken
-    ? db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(userId, currentToken)
-    : db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
-  return { terminatedCount: res.changes || 0 };
+function shapePayment(row) {
+  if (!row) return null;
+  const booking = row.booking_id ? bookingsRepo.getBooking(row.booking_id) : null;
+  const person = row.payer_person_id ? identity.getPerson(row.payer_person_id) : null;
+  const program = booking ? catalog.getProgram(booking.program_id) : null;
+  const plan = booking ? bookingsRepo.getPlan(booking.id) : null;
+  const owner = person ? identity.getByPersonId(person.id) : null;
+  const refunds = money.getRefundByPayment(row.id);
+  const refundRow = refunds.length ? refunds[refunds.length - 1] : null;
+  const isDeposit = plan ? plan.plan_type !== 'full' : false;
+  return {
+    id: row.id,
+    reference: row.reference,
+    customer_id: owner ? owner.id : null,
+    customer_name: person ? person.full_name : '',
+    customer_phone: person ? person.phone : '',
+    customer_email: person ? person.email : null,
+    request_id: booking ? booking.request_id : null,
+    program_id: booking ? booking.program_id : null,
+    program_title_ar: program ? program.title_ar : null,
+    program_title_en: program ? program.title_en : null,
+    travelers_count: booking ? booking.travelers_count : 1,
+    currency: row.currency,
+    unit_price: booking ? toEgp(booking.offer_price_piastres) : 0,
+    package_total: booking ? toEgp(booking.booking_value_piastres) : 0,
+    payment_option: isDeposit ? 'deposit_30' : 'full',
+    remaining_amount: plan ? toEgp(plan.balance_piastres) : 0,
+    total_amount: toEgp(row.amount_piastres),
+    status: legacyPaymentStatusOut(row.status),
+    simulated_method: row.method === 'card' ? 'mock_card' : row.method,
+    idempotency_key: row.idempotency_key,
+    gateway_fee: toEgp(row.gateway_fee_piastres),
+    gateway_fee_piastres: row.gateway_fee_piastres,
+    fee_charged_to: row.fee_charged_to || 'customer',
+    verification_status: row.verification_status || 'pending_review',
+    verification_notes: row.verification_notes,
+    failure_reason: row.failure_reason,
+    paid_at: row.paid_at,
+    external_reference: row.external_reference,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    amount_piastres: row.amount_piastres,
+    unit_price_piastres: booking ? booking.offer_price_piastres : 0,
+    package_total_piastres: booking ? booking.booking_value_piastres : 0,
+    remaining_amount_piastres: plan ? plan.balance_piastres : 0,
+    booking_id: row.booking_id,
+    booking_reference: booking ? booking.reference : null,
+    audit_log: paymentAudit(row.id),
+    refund: refundRow ? shapeRefund(refundRow, row) : null
+  };
 }
 
-// --- Accounts Employee Workspace Repository ---
+function findBookingForRequest(personId, requestId) {
+  if (!requestId) return null;
+  const rows = bookingsRepo.listBookings({ personId, limit: 50 });
+  return rows.find(b => b.request_id === requestId && b.status !== 'cancelled') || null;
+}
+
+function planTypeFor(paymentOption, installmentsCount = null) {
+  const raw = String(paymentOption || 'full').toLowerCase().trim();
+  if (raw === 'deposit_installments' || raw === 'installments') return 'deposit_installments';
+  if (raw === 'deposit_30' || raw === 'deposit' || raw === 'deposit_balance') return 'deposit_balance';
+  return 'full';
+}
+
+function createPaymentRecord({
+  id, reference, customerId, customerName, customerPhone, customerEmail, requestId, programId,
+  programTitleAr, programTitleEn, travelersCount = 1, currency = 'EGP', unitPrice, packageTotal = null,
+  paymentOption = 'full', remainingAmount = 0, totalAmount, status = 'Pending',
+  simulatedMethod = 'mock_card', idempotencyKey = null,
+  tripId = null, offerId = null, installmentsCount = null, method = null, scheduleId = null
+}) {
+  const person = personForCustomer({ customerId, customerName, customerPhone, customerEmail });
+  let booking = findBookingForRequest(person.id, requestId);
+  const planType = planTypeFor(paymentOption, installmentsCount);
+  if (!booking) {
+    const assignee = requestId ? crm.getAssignee(requestId) : null;
+    booking = bookingsRepo.createBooking({
+      personId: person.id,
+      programId,
+      tripId: tripId || null,
+      offerId: offerId || null,
+      requestId: requestId || null,
+      travelersCount,
+      planType,
+      installmentsCount: planType === 'deposit_installments' ? Math.max(1, Number(installmentsCount) || 1) : 0,
+      salesUserId: assignee ? assignee.employee_user_id : null,
+      currency
+    });
+  }
+  const plan = bookingsRepo.getPlan(booking.id);
+  const schedule = plan ? bookingsRepo.listSchedule(plan.id) : [];
+  // The row this payment settles: an explicit one, else the first row still owed.
+  const target = scheduleId
+    ? schedule.find((row) => row.id === scheduleId)
+    : (schedule.find((row) => Number(row.paid_piastres || 0) < row.amount_piastres) || schedule[0]);
+  const payMethod = method && gatewayFees.isMethod(method) ? String(method) : legacyMethodIn(simulatedMethod);
+  const amountPiastres = totalAmount != null ? toPiastres(totalAmount) : (target ? target.amount_piastres : 0);
+  // The gateway fee is the customer's, on top of the amount, as its own line.
+  const fee = gatewayFees.feeFor(payMethod, amountPiastres);
+  const payment = money.createPayment({
+    id: id || null,
+    reference,
+    bookingId: booking.id,
+    scheduleId: target ? target.id : null,
+    payerPersonId: person.id,
+    method: payMethod,
+    amountPiastres,
+    gatewayFeePiastres: fee.fee_piastres,
+    currency,
+    status: legacyPaymentStatusIn(status),
+    idempotencyKey: idempotencyKey || null
+  });
+  if (target) {
+    try { money.allocate({ paymentId: payment.id, scheduleId: target.id, amountPiastres: payment.amount_piastres }); }
+    catch (err) { console.warn('[payment] allocate:', err.message); }
+  }
+  const label = planType === 'deposit_installments' ? 'Deposit + Installments'
+    : (planType === 'deposit_balance' ? 'Deposit + Balance' : 'Full Payment');
+  identity.recordAudit({
+    actorRole: customerName || person.full_name,
+    action: 'PAYMENT_INITIATED',
+    entityType: 'payment',
+    entityId: payment.id,
+    reason: 'Simulated payment initiated for ' + travelersCount + ' traveler(s) - Plan: ' + label +
+            ' - Paid now: ' + toEgp(amountPiastres) + ' ' + currency +
+            ' + gateway fee ' + toEgp(fee.fee_piastres) + ' ' + currency + ' (paid by the customer)' +
+            ' (Package: ' + (packageTotal != null ? packageTotal : toEgp(amountPiastres)) + ' ' + currency + ')'
+  });
+  return getPaymentByReference(reference);
+}
+
+function getPaymentByReference(reference) {
+  if (!reference) return null;
+  return shapePayment(money.getPaymentByReference(reference));
+}
+
+function getPaymentByIdempotencyKey(key) {
+  if (!key) return null;
+  return shapePayment(money.getPaymentByIdempotencyKey(key));
+}
+
+function getPaymentsByCustomerId(customerId, { status, limit = 50, offset = 0 } = {}) {
+  if (!customerId) return [];
+  const user = identity.getById(customerId);
+  if (!user || !user.person_id) return [];
+  const rows = money.listPayments({
+    personId: user.person_id,
+    status: status && status !== 'all' ? legacyPaymentStatusIn(status) : null,
+    limit, offset
+  });
+  return rows.map(shapePayment);
+}
+
+function getAllPaymentsAdmin({ search, status, limit = 50, offset = 0 } = {}) {
+  const rows = money.listPayments({
+    status: status && status !== 'all' ? legacyPaymentStatusIn(status) : null,
+    search: search && String(search).trim() ? String(search).trim() : null,
+    limit, offset
+  });
+  return rows.map(shapePayment);
+}
+
+function updatePaymentStatus(reference, { status, failureReason = null, paidAt = null, actor = 'System', details = '' }) {
+  const payment = money.getPaymentByReference(reference);
+  if (!payment) return null;
+  const next = legacyPaymentStatusIn(status);
+  money.updatePayment(payment.id, { status: next, failure_reason: failureReason, paid_at: paidAt });
+  identity.recordAudit({
+    actorRole: actor, action: 'STATUS_' + String(status).toUpperCase(), entityType: 'payment', entityId: payment.id,
+    reason: details || ('Payment status changed from ' + legacyPaymentStatusOut(payment.status) + ' to ' + status)
+  });
+  if (next === 'paid' && payment.booking_id) {
+    try { bookingsRepo.updateBookingStatus(payment.booking_id, 'confirmed', { reason: 'payment received' }); }
+    catch (err) { console.warn('[payment] booking status:', err.message); }
+  }
+  return getPaymentByReference(reference);
+}
+
+function executeRefundAtomic({ paymentReference, reason, adminId, adminName }) {
+  const cleanReason = (reason || '').trim();
+  if (!cleanReason || cleanReason.length < 5 || cleanReason.length > 500) throw new Error('REFUND_REASON_INVALID');
+  const payment = money.getPaymentByReference(paymentReference);
+  if (!payment) throw new Error('PAYMENT_NOT_FOUND');
+  if (payment.status !== 'paid') throw new Error('PAYMENT_NOT_ELIGIBLE_FOR_REFUND');
+  if (money.getRefundByPayment(payment.id).length) throw new Error('PAYMENT_ALREADY_REFUNDED');
+
+  const refund = money.createRefund({
+    reference: 'MQT-REF-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex').toUpperCase(),
+    bookingId: payment.booking_id,
+    paymentId: payment.id,
+    amountPiastres: payment.amount_piastres,
+    reason: cleanReason,
+    refundType: 'full',
+    requestedByUserId: adminId
+  });
+  money.decideRefund(refund.id, { approved: true, approvedByUserId: adminId, note: cleanReason });
+  money.markRefundPaid(refund.id);
+  identity.recordAudit({
+    actorRole: adminName, action: 'PAYMENT_REFUNDED', entityType: 'payment', entityId: payment.id,
+    reason: 'Refund of ' + toEgp(payment.amount_piastres) + ' ' + payment.currency + ' processed by Admin ' + adminName +
+            ' (' + adminId + '). Reason: ' + cleanReason
+  });
+  return getPaymentByReference(paymentReference);
+}
+
+function getRefundByPaymentReference(paymentReference) {
+  if (!paymentReference) return null;
+  const payment = money.getPaymentByReference(paymentReference);
+  if (!payment) return null;
+  const refunds = money.getRefundByPayment(payment.id);
+  if (!refunds.length) return null;
+  return shapeRefund(refunds[refunds.length - 1], payment);
+}
+
+// ---------------------------------------------------------------------------
+// company notifications
+// ---------------------------------------------------------------------------
+const DEMO_TODAY = '2026-10-29';
+
+function shapeCompanyNotification(r) {
+  return Object.assign({}, r, {
+    amount: r.amount_piastres != null ? toEgp(r.amount_piastres) : null,
+    unread: Boolean(r.unread),
+    admin_notice: r.admin_notice_json ? JSON.parse(r.admin_notice_json) : null
+  });
+}
+
+function seedCompanyNotifications(companyId = 'comp_aldorra_01') {
+  try {
+    if (ops.listCompanyNotifications(companyId, { limit: 1 }).length) return;
+    const file = path.join(__dirname, 'seed-notifications.json');
+    if (!fs.existsSync(file)) return;
+    for (const n of JSON.parse(fs.readFileSync(file, 'utf8'))) {
+      ops.notifyCompany({
+        companyId: n.company_id || companyId,
+        type: n.type,
+        titleAr: n.title_ar,
+        titleEn: n.title_en,
+        messageAr: n.message_ar,
+        messageEn: n.message_en,
+        bookingReference: n.booking_reference,
+        customerNameAr: n.customer_name_ar,
+        customerNameEn: n.customer_name_en,
+        programTitleAr: n.program_title_ar,
+        programTitleEn: n.program_title_en,
+        amountPiastres: n.amount != null ? toPiastres(n.amount) : null,
+        adminNotice: n.admin_notice_json ? JSON.parse(n.admin_notice_json) : null,
+        actionUrl: n.action_url,
+        id: n.id,
+        unread: n.unread,
+        createdAt: n.created_at
+      });
+    }
+  } catch (err) {
+    console.error('seedCompanyNotifications:', err.message);
+  }
+}
+
+function getCompanyNotificationsFromDb(companyId = 'comp_aldorra_01', filters = {}) {
+  try {
+    seedCompanyNotifications(companyId);
+    let rows = ops.listCompanyNotifications(companyId, { limit: 500 }).map(shapeCompanyNotification);
+    if (filters.period) {
+      const from = filters.period === 'today' ? DEMO_TODAY
+        : filters.period === 'week' ? new Date(new Date(DEMO_TODAY).getTime() - 7 * 86400000).toISOString().slice(0, 10)
+        : new Date(new Date(DEMO_TODAY).getTime() - 30 * 86400000).toISOString().slice(0, 10);
+      rows = rows.filter(r => String(r.created_at).slice(0, 10) >= from);
+    }
+    if (filters.dateFrom) rows = rows.filter(r => String(r.created_at).slice(0, 10) >= filters.dateFrom);
+    if (filters.dateTo) rows = rows.filter(r => String(r.created_at).slice(0, 10) <= filters.dateTo);
+    if (filters.type && filters.type !== 'all') {
+      const types = Array.isArray(filters.type) ? filters.type : [filters.type];
+      rows = rows.filter(r => types.includes(r.type));
+    }
+    if (filters.status === 'unread') rows = rows.filter(r => r.unread);
+    if (filters.status === 'read') rows = rows.filter(r => !r.unread);
+    if (filters.bookingRef) {
+      rows = rows.filter(r => String(r.booking_reference || '').includes(filters.bookingRef) ||
+                              String(r.booking_id || '').includes(filters.bookingRef));
+    }
+    if (filters.search) {
+      const s = String(filters.search);
+      rows = rows.filter(r => ['title_ar', 'title_en', 'message_ar', 'message_en', 'customer_name_ar',
+                               'customer_name_en', 'booking_reference', 'program_title_ar']
+        .some(k => String(r[k] || '').includes(s)));
+    }
+    return rows;
+  } catch (err) {
+    console.error('getCompanyNotificationsFromDb error:', err.message);
+    return [];
+  }
+}
+
+function getCompanyNotificationsSummaryFromDb(companyId = 'comp_aldorra_01') {
+  try {
+    seedCompanyNotifications(companyId);
+    const rows = ops.listCompanyNotifications(companyId, { limit: 1000 });
+    return {
+      total: rows.length,
+      unread: rows.filter(r => r.unread).length,
+      read: rows.filter(r => !r.unread).length,
+      today: rows.filter(r => String(r.created_at).slice(0, 10) === DEMO_TODAY).length
+    };
+  } catch (err) {
+    console.error('getCompanyNotificationsSummaryFromDb error:', err.message);
+    return { total: 0, unread: 0, read: 0, today: 0 };
+  }
+}
+
+function markCompanyNotificationReadInDb(notificationId, isUnread = false) {
+  try {
+    const row = ops.markNotificationRead(notificationId, !isUnread);
+    return row ? shapeCompanyNotification(row) : null;
+  } catch (err) {
+    console.error('markCompanyNotificationReadInDb error:', err.message);
+    return null;
+  }
+}
+
+function markAllCompanyNotificationsReadInDb(companyId = 'comp_aldorra_01') {
+  try {
+    ops.markAllCompanyNotificationsRead(companyId);
+    return true;
+  } catch (err) {
+    console.error('markAllCompanyNotificationsReadInDb error:', err.message);
+    return false;
+  }
+}
+
+function createCompanyNotificationInDb(notification) {
+  return ops.notifyCompany({
+    companyId: notification.company_id || 'comp_aldorra_01',
+    type: notification.type || 'system',
+    titleAr: notification.title_ar,
+    titleEn: notification.title_en,
+    messageAr: notification.message_ar,
+    messageEn: notification.message_en,
+    bookingReference: notification.booking_reference,
+    customerNameAr: notification.customer_name_ar,
+    customerNameEn: notification.customer_name_en,
+    programTitleAr: notification.program_title_ar,
+    programTitleEn: notification.program_title_en,
+    amountPiastres: notification.amount_piastres != null ? notification.amount_piastres
+      : (notification.amount != null ? toPiastres(notification.amount) : null),
+    adminNotice: notification.admin_notice || null,
+    actionUrl: notification.action_url || null,
+    id: notification.id || null,
+    unread: notification.unread != null ? notification.unread : 1,
+    createdAt: notification.created_at || null
+  });
+}
+
+// ---------------------------------------------------------------------------
+// company accounts and their contract
+// ---------------------------------------------------------------------------
+const DEFAULT_COMMISSION_BP = 500;
+
+function createCompanyWithContract({
+  nameAr, nameEn = null, licenseNumber = null, commercialRegistry = null, responsiblePerson = null,
+  phone = null, email = null, whatsapp = null, governorate = null, address = null,
+  depositPercent = 30, commissionBp = DEFAULT_COMMISSION_BP, partnershipLevel = 'silver', status = 'active'
+}) {
+  const company = companiesRepo.createCompany({
+    nameAr, nameEn, licenseNumber, commercialRegistry, responsiblePerson, phone, email, whatsapp,
+    governorate, address, status, defaultDepositPercent: depositPercent, partnershipLevel
+  });
+  const year = new Date().getFullYear();
+  const agreement = companiesRepo.createAgreement({
+    companyId: company.id,
+    scope: 'company',
+    title: 'اتفاق الشركة - ' + nameAr,
+    contractNumber: 'MQ-CTR-' + year + '-' + String(Math.floor(100 + Math.random() * 900)),
+    status: 'active',
+    effectiveFrom: nowIso().slice(0, 10),
+    signedAt: nowIso()
+  });
+  companiesRepo.addCommissionRule({
+    agreementId: agreement.id, rateBp: commissionBp, effectiveFrom: agreement.effective_from
+  });
+  return { company, agreement };
+}
+
+function staffProfileCode(existing) {
+  if (existing && existing.employee_code) return existing.employee_code;
+  return companiesRepo.nextEmployeeCode('EMP');
+}
+
+function staffShape(userId) {
+  const staff = companiesRepo.getStaffProfile(userId);
+  if (!staff) return null;
+  const user = identity.getById(userId);
+  return {
+    id: staff.id,
+    user_id: staff.user_id,
+    employee_code: staff.employee_code,
+    name_ar: user ? user.name : null,
+    name_en: user ? user.name_en : null,
+    phone: user ? user.phone : null,
+    whatsapp: staff.whatsapp,
+    department: staff.department_ar,
+    department_ar: staff.department_ar,
+    department_en: staff.department_en,
+    role_title: staff.role_title_ar,
+    role_title_ar: staff.role_title_ar,
+    role_title_en: staff.role_title_en,
+    status: staff.status,
+    created_at: staff.created_at,
+    updated_at: staff.updated_at
+  };
+}
 
 function getAccountsProfileData(user, currentToken = null) {
-  ensureProfileForUser(user);
-  const profile = db.prepare('SELECT * FROM accounts_employees WHERE user_id = ?').get(user.id);
-  const sessions = getUserSessions(user.id, currentToken);
-  const activity = db.prepare('SELECT * FROM account_audit_logs WHERE actor_user_id = ? OR target_user_id = ? ORDER BY created_at DESC LIMIT 25')
-    .all(user.id, user.id)
-    .map(a => ({ ...a, details: a.details_json ? JSON.parse(a.details_json) : null }));
-  const roleRec = getRoleRecord(user.role);
+  const fresh = getUserById(user.id);
+  if (!fresh) throw new Error('USER_NOT_FOUND');
+  const roleRec = getRoleRecord(fresh.role);
+  const activity = identity.listAuditForEntity('account', fresh.id).slice(0, 25).map(a => ({
+    id: a.id, action: a.action, created_at: a.created_at, actor_role: a.actor_role,
+    details: a.reason ? { text: a.reason } : null
+  }));
+  const sessions = getUserSessions(fresh.id, currentToken);
+  const current = sessions.find((s) => s.isCurrent) || null;
+  const prefsRow = companiesRepo.getStaffProfile(fresh.id) || null;
+  const notificationPrefs = parseJsonText(prefsRow && prefsRow.notification_prefs);
+  const displayPrefs = parseJsonText(prefsRow && prefsRow.display_prefs);
+  const alertsStored = prefsRow && prefsRow.security_alerts !== null && prefsRow.security_alerts !== undefined
+    ? Boolean(prefsRow.security_alerts) : null;
   return {
-    user: getUserById(user.id),
-    employee: profile,
+    user: fresh,
+    employee: staffShape(fresh.id),
     permissions: roleRec ? roleRec.permissions : [],
     sessions,
-    activity
+    activity,
+    // What the security card can answer from rows: the real last login, the real
+    // session this request came from, and the alert switch the employee saved.
+    // Two-factor is not a stored capability anywhere in the schema, so it is
+    // reported as unavailable rather than as a setting that can be switched.
+    security: {
+      last_login_at: fresh.last_login_at || null,
+      current_session: current ? {
+        user_agent: current.userAgent || null,
+        ip_address: current.ipAddress || null,
+        created_at: current.createdAt || null,
+        last_seen_at: current.lastSeenAt || null
+      } : null,
+      two_factor: { available: false, stored: false },
+      alerts: { enabled: alertsStored, recorded: alertsStored !== null }
+    },
+    preferences: {
+      notifications: notificationPrefs || null,
+      display: displayPrefs || null,
+      recorded: { notifications: Boolean(notificationPrefs), display: Boolean(displayPrefs) }
+    }
   };
+}
+
+function parseJsonText(text) {
+  if (!text) return null;
+  try { return JSON.parse(text); } catch (err) { return null; }
+}
+
+/**
+ * The employee's own new-login alert switch, saved on staff_profiles beside the
+ * other notification settings so it follows the account, not the browser.
+ */
+function saveSecurityAlertPref(userId, enabled) {
+  const user = getUserById(userId);
+  if (!user) throw new Error('USER_NOT_FOUND');
+  if (typeof enabled !== 'boolean') throw new Error('ALERT_FLAG_REQUIRED');
+  const existing = companiesRepo.getStaffProfile(userId) || null;
+  if (!existing) throw new Error('STAFF_PROFILE_MISSING');
+  db.prepare('UPDATE staff_profiles SET security_alerts = ?, updated_at = ? WHERE user_id = ?')
+    .run(enabled ? 1 : 0, nowIso(), userId);
+  recordAuditLog({ actorUserId: userId, actorRole: user.role, targetUserId: userId,
+    action: enabled ? 'ACCOUNTS_LOGIN_ALERT_ENABLED' : 'ACCOUNTS_LOGIN_ALERT_DISABLED' });
+  return getAccountsProfileData(getUserById(userId));
 }
 
 function updateAccountsContact(userId, { phone, whatsapp } = {}) {
   const user = getUserById(userId);
   if (!user) throw new Error('USER_NOT_FOUND');
-  const now = new Date().toISOString();
   const cleanPhone = phone !== undefined ? normalizePhone(phone) : user.phone;
-  if (cleanPhone !== user.phone) {
-    const conflict = checkPhoneOrEmailExists(cleanPhone, null, userId);
-    if (conflict) throw new Error('PHONE_EXISTS');
-  }
+  if (cleanPhone !== user.phone && checkPhoneOrEmailExists(cleanPhone, null, userId)) throw new Error('PHONE_EXISTS');
   const cleanWa = whatsapp !== undefined ? (whatsapp ? normalizePhone(whatsapp) : null) : user.whatsapp;
-
-  db.prepare('UPDATE users SET phone = ?, whatsapp = COALESCE(?, whatsapp), updated_at = ? WHERE id = ?')
-    .run(cleanPhone, cleanWa, now, userId);
-  db.prepare('UPDATE accounts_employees SET phone = ?, whatsapp = COALESCE(?, whatsapp), updated_at = ? WHERE user_id = ?')
-    .run(cleanPhone, cleanWa, now, userId);
-
-  recordAuditLog({
-    actorUserId: userId,
-    actorRole: user.role,
-    targetUserId: userId,
-    action: 'ACCOUNTS_CONTACT_UPDATED',
-    status: 'success'
-  });
+  identity.updateUser(userId, { phone: cleanPhone });
+  if (user.person_id) identity.updatePerson(user.person_id, { phone: cleanPhone });
+  if (cleanWa !== undefined) {
+    const existingStaff = companiesRepo.getStaffProfile(userId);
+    companiesRepo.upsertStaffProfile({
+      userId, whatsapp: cleanWa,
+      employeeCode: staffProfileCode(existingStaff),
+      departmentAr: existingStaff ? existingStaff.department_ar : null,
+      departmentEn: existingStaff ? existingStaff.department_en : null,
+      roleTitleAr: existingStaff ? existingStaff.role_title_ar : null,
+      roleTitleEn: existingStaff ? existingStaff.role_title_en : null
+    });
+  }
+  recordAuditLog({ actorUserId: userId, actorRole: user.role, targetUserId: userId, action: 'ACCOUNTS_CONTACT_UPDATED' });
   return getAccountsProfileData(getUserById(userId));
 }
 
 function getAccountsPayments({ status, verificationStatus, search, limit = 100, offset = 0 } = {}) {
-  let sql = 'SELECT * FROM payments WHERE 1=1';
-  const params = [];
-  if (status && status !== 'all') {
-    sql += ' AND status = ?';
-    params.push(status);
-  }
+  let rows = money.listPayments({
+    status: status && status !== 'all' ? legacyPaymentStatusIn(status) : null, limit: 500
+  }).map(shapePayment);
   if (verificationStatus && verificationStatus !== 'all') {
-    sql += ' AND COALESCE(verification_status, "pending_review") = ?';
-    params.push(verificationStatus);
+    rows = rows.filter(p => (p.verification_status || 'pending_review') === verificationStatus);
   }
-  if (search && search.trim()) {
-    const q = `%${search.trim()}%`;
-    sql += ' AND (reference LIKE ? OR customer_name LIKE ? OR customer_phone LIKE ? OR program_title_ar LIKE ? OR program_title_en LIKE ?)';
-    params.push(q, q, q, q, q);
+  if (search && String(search).trim()) {
+    const q = String(search).trim();
+    rows = rows.filter(p => [p.reference, p.customer_name, p.customer_phone, p.program_title_ar, p.program_title_en]
+      .some(v => String(v || '').includes(q)));
   }
-  sql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
-  params.push(limit, offset);
-  return db.prepare(sql).all(...params).map(r => ({
-    ...r,
-    verification_status: r.verification_status || 'pending_review',
-    audit_log: JSON.parse(r.audit_log_json || '[]')
-  }));
+  return rows.slice(offset, offset + limit);
 }
 
 function verifyPaymentRecord(reference, accountsUser, { verificationStatus = 'verified', notes = '' } = {}) {
-  const payment = getPaymentByReference(reference);
+  const payment = money.getPaymentByReference(reference);
   if (!payment) throw new Error('PAYMENT_NOT_FOUND');
-  const allowed = new Set(['verified', 'pending_review', 'flagged']);
-  if (!allowed.has(verificationStatus)) throw new Error('INVALID_VERIFICATION_STATUS');
-  const now = new Date().toISOString();
-  const audit = payment.audit_log || [];
-  audit.push({
-    timestamp: now,
-    action: `ACCOUNTS_VERIFICATION_${verificationStatus.toUpperCase()}`,
-    actor: accountsUser.name,
-    details: notes ? `${verificationStatus}: ${notes}` : `Accounts verification marked as ${verificationStatus}`
+  if (!['verified', 'pending_review', 'flagged'].includes(verificationStatus)) {
+    throw new Error('INVALID_VERIFICATION_STATUS');
+  }
+  money.updatePayment(payment.id, {
+    verification_status: verificationStatus,
+    verified_by_user_id: accountsUser.id,
+    verified_at: nowIso(),
+    verification_notes: notes || null
   });
-  db.prepare(`
-    UPDATE payments
-    SET verification_status = ?, verified_by = ?, verified_at = ?, verification_notes = ?, updated_at = ?, audit_log_json = ?
-    WHERE reference = ?
-  `).run(verificationStatus, accountsUser.id, now, notes || null, now, JSON.stringify(audit), reference);
-
+  identity.recordAudit({
+    actorRole: accountsUser.name,
+    action: 'ACCOUNTS_VERIFICATION_' + verificationStatus.toUpperCase(),
+    entityType: 'payment',
+    entityId: payment.id,
+    reason: notes ? (verificationStatus + ': ' + notes) : ('Accounts verification marked as ' + verificationStatus)
+  });
   recordAuditLog({
-    actorUserId: accountsUser.id,
-    actorRole: accountsUser.role,
-    targetUserId: payment.customer_id,
-    action: 'PAYMENT_VERIFIED_BY_ACCOUNTS',
-    status: 'success',
-    details: { reference, verificationStatus }
+    actorUserId: accountsUser.id, actorRole: accountsUser.role, targetUserId: null,
+    action: 'PAYMENT_VERIFIED_BY_ACCOUNTS', details: { reference, verificationStatus }
   });
   return getPaymentByReference(reference);
 }
 
 function getAccountsOverview(user) {
-  ensureProfileForUser(user);
-  const employee = db.prepare('SELECT * FROM accounts_employees WHERE user_id = ?').get(user.id);
   const payments = getAccountsPayments({ limit: 100 });
-  const refunds = db.prepare('SELECT * FROM refunds ORDER BY created_at DESC LIMIT 50').all();
+  const refunds = money.listRefunds({ limit: 50 }).map(r => {
+    const payment = money.getPaymentById(r.payment_id);
+    return shapeRefund(r, payment);
+  });
   const requests = getAllRequests({ limit: 50 });
-  const companies = db.prepare(`
-    SELECT id, name, company_name, company_name_en, phone, governorate, status, contract_status, application_status
-    FROM users WHERE role IN ('company', 'partner_company', 'new_company')
-  `).all();
-  const totalPaid = payments.filter(p => p.status === 'Paid').reduce((s, p) => s + (Number(p.total_amount) || 0), 0);
-  const totalRefunded = refunds.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-  const verifiedCount = payments.filter(p => p.verification_status === 'verified').length;
-
+  const companyRows = companiesRepo.listCompanies().map(c => ({
+    id: c.id, name: c.name_ar, company_name: c.name_ar, company_name_en: c.name_en,
+    phone: c.phone, governorate: c.governorate, status: c.status,
+    contract_status: (companiesRepo.getCompanyAgreement(c.id) || {}).status || null,
+    application_status: 'approved'
+  }));
+  const paid = payments.filter(p => p.status === 'Paid').reduce((s, p) => s + (Number(p.total_amount) || 0), 0);
+  const refunded = refunds.reduce((s, r) => s + (Number(r.amount) || 0), 0);
   return {
-    employee,
+    employee: staffShape(user.id),
     summary: {
       totalPaymentsCount: payments.length,
-      paidAmountEgp: totalPaid,
+      paidAmountEgp: paid,
+      paidAmountPiastres: toPiastres(paid),
       refundsCount: refunds.length,
-      refundedAmountEgp: totalRefunded,
-      verifiedCount,
+      refundedAmountEgp: refunded,
+      refundedAmountPiastres: toPiastres(refunded),
+      verifiedCount: payments.filter(p => p.verification_status === 'verified').length,
       pendingRequestsCount: requests.filter(r => r.status === 'Pending Assignment').length,
-      companiesCount: companies.length
+      companiesCount: companyRows.length
     },
-    payments,
-    refunds,
-    requests,
-    companies
+    payments, refunds, requests, companies: companyRows
   };
 }
 
-// --- Admin Users, Companies & Audit Repository ---
+// ---------------------------------------------------------------------------
+// account creation used by the public sign-up pages
+// ---------------------------------------------------------------------------
+function createCustomerAccount({ name, phone, email = null, governorate = null, password }) {
+  const cleanPhone = normalizePhone(phone);
+  const cleanEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : null;
+  const conflict = checkPhoneOrEmailExists(cleanPhone, cleanEmail);
+  if (conflict) {
+    const err = new Error(conflict.conflict === 'phone' ? 'PHONE_EXISTS' : 'EMAIL_EXISTS');
+    err.code = err.message;
+    throw err;
+  }
+  const person = identity.ensurePerson({ fullName: String(name).trim(), phone: cleanPhone, email: cleanEmail, governorate });
+  const { salt, hash } = hashPassword(password);
+  const row = identity.createUser({
+    id: 'usr_cust_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex'),
+    personId: person.id, name: String(name).trim(), phone: cleanPhone, email: cleanEmail,
+    governorate: governorate || null, role: 'customer', salt, hash
+  });
+  recordAuditLog({ actorUserId: row.id, actorRole: 'customer', targetUserId: row.id, action: 'CUSTOMER_ACCOUNT_CREATED' });
+  return getUserById(row.id);
+}
 
+function createNewCompanyAccount({ companyName, responsiblePerson, phone, governorate, licenseNumber = null, email = null, notes = null, password }) {
+  const cleanPhone = normalizePhone(phone);
+  const cleanEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : null;
+  const conflict = checkPhoneOrEmailExists(cleanPhone, cleanEmail);
+  if (conflict) {
+    const err = new Error(conflict.conflict === 'phone' ? 'PHONE_EXISTS' : 'EMAIL_EXISTS');
+    err.code = err.message;
+    throw err;
+  }
+  const person = identity.ensurePerson({
+    fullName: String(companyName).trim(), phone: cleanPhone, email: cleanEmail, governorate: governorate || null
+  });
+  const { salt, hash } = hashPassword(password);
+  const row = identity.createUser({
+    id: 'usr_newcomp_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex'),
+    personId: person.id, name: String(companyName).trim(), phone: cleanPhone, email: cleanEmail,
+    governorate: governorate || null, role: 'new_company', salt, hash, status: 'pending_review'
+  });
+  companiesRepo.createApplication({
+    applicantPersonId: person.id,
+    proposedNameAr: String(companyName).trim(),
+    responsiblePerson: String(responsiblePerson).trim(),
+    licenseNumber: licenseNumber ? String(licenseNumber).trim() : null,
+    phone: cleanPhone,
+    email: cleanEmail,
+    status: 'submitted',
+    notes: notes ? String(notes).trim() : 'طلب انضمام شركة سياحة جديدة قيد المراجعة الإدارية'
+  });
+  recordAuditLog({ actorUserId: row.id, actorRole: 'new_company', targetUserId: row.id, action: 'COMPANY_APPLICATION_SUBMITTED' });
+  return getUserById(row.id);
+}
+
+// ---------------------------------------------------------------------------
+// admin workspace
+// ---------------------------------------------------------------------------
 function getAdminUsersOverview() {
-  const users = db.prepare(`
-    SELECT id, name, name_en, phone, email, governorate, role, company_name, company_name_en,
-           responsible_person, license_number, partnership_level, contract_status,
-           status, application_status, application_submitted_at, last_login_at, created_at, updated_at
-    FROM users
-    ORDER BY created_at DESC
+  const users = identity.listUsers().map(u => {
+    const shaped = shapeUser(u);
+    return {
+      id: shaped.id, name: shaped.name, name_en: shaped.name_en, phone: shaped.phone, email: shaped.email,
+      governorate: shaped.governorate, role: shaped.role, company_name: shaped.company_name,
+      company_name_en: shaped.company_name_en, responsible_person: shaped.responsible_person,
+      license_number: shaped.license_number, partnership_level: shaped.partnership_level,
+      contract_status: shaped.contract_status, status: shaped.status,
+      application_status: shaped.application_status, application_submitted_at: shaped.application_submitted_at,
+      last_login_at: shaped.last_login_at, created_at: shaped.created_at, updated_at: shaped.updated_at,
+      company_id: shaped.company_id,
+      active_sessions: identity.countActiveSessions(u.id)
+    };
+  });
+  const roles = identity.listRoles().map(r => ({
+    id: r.id, title_ar: r.title_ar, title_en: r.title_en, workspace: r.workspace, permissions: r.permissions
+  }));
+  const salesEmployees = salesRepo.listEmployees ? salesRepo.listEmployees() : [];
+  const accountsEmployees = db.prepare(`
+    SELECT u.id, s.user_id, s.employee_code, u.name AS name_ar, u.name_en, s.status
+    FROM staff_profiles s JOIN users u ON u.id = s.user_id
   `).all();
-
-  const roles = db.prepare('SELECT * FROM roles').all().map(r => ({
-    ...r,
-    permissions: JSON.parse(r.permissions_json || '[]')
+  // The sessions that are live right now, from the sessions table. The token
+  // itself never leaves the server: the page gets the device, the address and
+  // the two timestamps it needs to show a session and to end it.
+  const liveSessions = db.prepare(`
+    SELECT s.user_id, s.ip_address, s.user_agent, s.created_at, s.expires_at, s.last_seen_at, u.name AS user_name
+    FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE s.expires_at > ?
+    ORDER BY s.created_at DESC
+    LIMIT 200
+  `).all(Date.now()).map((row, i) => ({
+    id: 'SES-' + (i + 1),
+    user_id: row.user_id,
+    user_name: row.user_name,
+    ip: row.ip_address || null,
+    device: row.user_agent || null,
+    started_at: row.created_at,
+    last_seen_at: row.last_seen_at,
+    expires_at: row.expires_at
   }));
-
-  const salesEmployees = db.prepare('SELECT id, user_id, employee_code, name_ar, name_en, status FROM sales_employees').all();
-  const accountsEmployees = db.prepare('SELECT id, user_id, employee_code, name_ar, name_en, status FROM accounts_employees').all();
-  const activeSessions = db.prepare('SELECT user_id, COUNT(*) as count FROM sessions WHERE expires_at > ? GROUP BY user_id').all(Date.now());
-  const sessionMap = new Map(activeSessions.map(s => [s.user_id, s.count]));
-
-  const enrichedUsers = users.map(u => ({
-    ...u,
-    active_sessions: sessionMap.get(u.id) || 0
-  }));
-
-  const auditLogs = getAccountAuditLogs({ limit: 50 });
-
   return {
-    users: enrichedUsers,
-    roles,
-    salesEmployees,
-    accountsEmployees,
-    auditLogs
+    users, roles, salesEmployees, accountsEmployees, sessions: liveSessions,
+    auditLogs: getAccountAuditLogs({ limit: 50 })
   };
 }
 
-function adminCreateUser({ name, nameEn = null, phone, email = null, governorate = 'cairo', role = 'customer', password, status = 'active', companyName = null, responsiblePerson = null, licenseNumber = null }, adminUser) {
-  const allowedRoles = new Set(['customer', 'company', 'partner_company', 'new_company', 'accounts_employee', 'accountant', 'sales_employee', 'sales_agent', 'admin']);
+function adminCreateUser(payload, adminUser) {
+  // One transaction for the whole account: person, login, role and the
+  // role-specific profile row. All of it lands, or none of it does.
+  return database.tx(() => adminCreateUserTx(payload || {}, adminUser));
+}
+
+function adminCreateUserTx({ name, nameEn = null, phone, email = null, governorate = 'cairo', role = 'customer',
+                             password, status = 'active', companyName = null, responsiblePerson = null,
+                             licenseNumber = null }, adminUser) {
+  const allowedRoles = new Set(['customer', 'company', 'partner_company', 'new_company', 'accounts_employee',
+                                'accountant', 'sales_employee', 'sales_agent', 'admin']);
   if (!allowedRoles.has(role)) throw new Error('INVALID_ROLE');
   const cleanPhone = normalizePhone(phone);
   if (!cleanPhone) throw new Error('INVALID_PHONE');
@@ -2583,125 +1544,101 @@ function adminCreateUser({ name, nameEn = null, phone, email = null, governorate
 
   if (role === 'sales_employee' || role === 'sales_agent') {
     const res = salesRepo.provisionSalesEmployee({
-      email: cleanEmail || `sales_${cleanPhone}@miqat.local`,
-      phone: cleanPhone,
-      password,
-      nameAr: name,
-      nameEn: nameEn || name
+      email: cleanEmail || ('sales_' + cleanPhone + '@miqat.local'),
+      phone: cleanPhone, password, nameAr: name, nameEn: nameEn || name
     });
-    if (role === 'sales_agent') {
-      db.prepare('UPDATE users SET role = ?, status = ? WHERE id = ?').run(role, status, res.user.id);
-    } else if (status !== 'active') {
-      db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, res.user.id);
-    }
-    recordAuditLog({
-      actorUserId: adminUser.id,
-      actorRole: adminUser.role,
-      targetUserId: res.user.id,
-      action: 'ADMIN_USER_CREATED',
-      status: 'success',
-      details: { role, phone: cleanPhone }
+    const salesPerson = identity.ensurePerson({
+      fullName: String(name).trim(), phone: cleanPhone, email: cleanEmail, governorate
     });
+    identity.updateUser(res.user.id, {
+      role, status, person_id: salesPerson.id,
+      name: String(name).trim(), nameEn: nameEn ? String(nameEn).trim() : null,
+      governorate: governorate || 'cairo'
+    });
+    recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: res.user.id,
+                     action: 'ADMIN_USER_CREATED', details: { role, phone: cleanPhone } });
     return getUserById(res.user.id);
   }
 
+  const person = identity.ensurePerson({ fullName: String(name).trim(), phone: cleanPhone, email: cleanEmail, governorate });
   const { salt, hash } = hashPassword(password);
-  const id = `usr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-  const now = new Date().toISOString();
-  const isCompany = role === 'company' || role === 'partner_company' || role === 'new_company';
-  const appStatus = role === 'new_company' ? 'pending_review' : (isCompany ? 'approved' : null);
-  const contractStatus = role === 'new_company' ? 'pending' : (isCompany ? 'active' : 'active');
   const effectiveStatus = role === 'new_company' && status === 'active' ? 'pending_review' : status;
-
-  db.prepare(`
-    INSERT INTO users (
-      id, name, name_en, phone, email, governorate, role, company_name, responsible_person, license_number,
-      contract_status, status, application_status, application_submitted_at, password_salt, password_hash, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    id,
-    String(name).trim(),
-    nameEn ? String(nameEn).trim() : null,
-    cleanPhone,
-    cleanEmail,
-    governorate || 'cairo',
-    role,
-    isCompany ? (companyName || name) : null,
-    isCompany ? (responsiblePerson || name) : null,
-    isCompany ? (licenseNumber || null) : null,
-    contractStatus,
-    effectiveStatus,
-    appStatus,
-    role === 'new_company' ? now : null,
-    salt,
-    hash,
-    now,
-    now
-  );
-
-  const created = getUserById(id);
-  ensureProfileForUser(created);
-  recordAuditLog({
-    actorUserId: adminUser.id,
-    actorRole: adminUser.role,
-    targetUserId: id,
-    action: 'ADMIN_USER_CREATED',
-    status: 'success',
-    details: { role, phone: cleanPhone }
+  const row = identity.createUser({
+    id: 'usr_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex'),
+    personId: person.id, name: String(name).trim(), nameEn: nameEn ? String(nameEn).trim() : null,
+    phone: cleanPhone, email: cleanEmail, governorate: governorate || 'cairo', role, salt, hash,
+    status: effectiveStatus
   });
-  return created;
+
+  if (role === 'company' || role === 'partner_company') {
+    const made = createCompanyWithContract({
+      nameAr: companyName || String(name).trim(),
+      nameEn: nameEn ? String(nameEn).trim() : null,
+      licenseNumber: licenseNumber || null,
+      responsiblePerson: responsiblePerson || String(name).trim(),
+      phone: cleanPhone, email: cleanEmail, whatsapp: cleanPhone, governorate: governorate || 'cairo',
+      status: 'active'
+    });
+    companiesRepo.linkUserToCompany(made.company.id, row.id, 'owner', 1);
+  } else if (role === 'new_company') {
+    companiesRepo.createApplication({
+      applicantPersonId: person.id,
+      proposedNameAr: companyName || String(name).trim(),
+      responsiblePerson: responsiblePerson || String(name).trim(),
+      licenseNumber: licenseNumber || null,
+      phone: cleanPhone, email: cleanEmail, status: 'submitted',
+      notes: 'تم إنشاء الحساب بواسطة الإدارة'
+    });
+  } else if (role === 'accounts_employee' || role === 'accountant') {
+    companiesRepo.upsertStaffProfile({
+      userId: row.id,
+      employeeCode: staffProfileCode(null),
+      departmentAr: 'إدارة الحسابات المالية والتسويات',
+      departmentEn: 'Financial Accounts & Settlements',
+      roleTitleAr: role === 'accountant' ? 'محاسب مالي' : 'موظف حسابات',
+      roleTitleEn: role === 'accountant' ? 'Accountant' : 'Accounts Employee',
+      whatsapp: cleanPhone
+    });
+  }
+
+  recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: row.id,
+                   action: 'ADMIN_USER_CREATED', details: { role, phone: cleanPhone } });
+  return getUserById(row.id);
 }
 
 function adminUpdateUserStatus(targetUserId, newStatus, reason = '', adminUser) {
   const allowed = new Set(['active', 'suspended', 'pending_review', 'restricted', 'disabled', 'rejected']);
   if (!allowed.has(newStatus)) throw new Error('INVALID_STATUS');
-  if (targetUserId === adminUser.id && newStatus !== 'active') {
-    throw new Error('CANNOT_SUSPEND_SELF');
-  }
+  if (targetUserId === adminUser.id && newStatus !== 'active') throw new Error('CANNOT_SUSPEND_SELF');
   const target = getUserById(targetUserId);
   if (!target) throw new Error('USER_NOT_FOUND');
-
-  const now = new Date().toISOString();
-  db.prepare('UPDATE users SET status = ?, updated_at = ? WHERE id = ?').run(newStatus, now, targetUserId);
-  if (newStatus === 'suspended' || newStatus === 'disabled' || newStatus === 'rejected') {
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetUserId);
+  identity.updateUser(targetUserId, { status: newStatus });
+  if (['suspended', 'disabled', 'rejected', 'blocked'].includes(newStatus)) identity.deleteUserSessions(targetUserId);
+  const staff = companiesRepo.getStaffProfile(targetUserId);
+  if (staff) {
+    companiesRepo.upsertStaffProfile({
+      userId: targetUserId, status: newStatus === 'active' ? 'active' : 'suspended',
+      employeeCode: staff.employee_code,
+      departmentAr: staff.department_ar, departmentEn: staff.department_en,
+      roleTitleAr: staff.role_title_ar, roleTitleEn: staff.role_title_en
+    });
   }
-  try { db.prepare('UPDATE sales_employees SET status = ?, updated_at = ? WHERE user_id = ?').run(newStatus, now, targetUserId); } catch (_) {}
-  try { db.prepare('UPDATE accounts_employees SET status = ?, updated_at = ? WHERE user_id = ?').run(newStatus, now, targetUserId); } catch (_) {}
-
-  recordAuditLog({
-    actorUserId: adminUser.id,
-    actorRole: adminUser.role,
-    targetUserId,
-    action: 'ADMIN_USER_STATUS_CHANGED',
-    status: 'success',
-    details: { prevStatus: target.status, newStatus, reason }
-  });
+  recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId,
+                   action: 'ADMIN_USER_STATUS_CHANGED',
+                   details: { prevStatus: target.status, newStatus, reason } });
   return getUserById(targetUserId);
 }
 
 function adminUpdateUserRole(targetUserId, newRole, reason = '', adminUser) {
   const roleRec = getRoleRecord(newRole);
   if (!roleRec) throw new Error('INVALID_ROLE');
-  if (targetUserId === adminUser.id && newRole !== 'admin') {
-    throw new Error('CANNOT_DEMOTE_SELF');
-  }
+  if (targetUserId === adminUser.id && newRole !== 'admin') throw new Error('CANNOT_DEMOTE_SELF');
   const target = getUserById(targetUserId);
   if (!target) throw new Error('USER_NOT_FOUND');
-  const now = new Date().toISOString();
-  db.prepare('UPDATE users SET role = ?, updated_at = ? WHERE id = ?').run(newRole, now, targetUserId);
-  const updated = getUserById(targetUserId);
-  ensureProfileForUser(updated);
-
-  recordAuditLog({
-    actorUserId: adminUser.id,
-    actorRole: adminUser.role,
-    targetUserId,
-    action: 'ADMIN_USER_ROLE_CHANGED',
-    status: 'success',
-    details: { prevRole: target.role, newRole, reason }
-  });
-  return updated;
+  identity.updateUser(targetUserId, { role: newRole });
+  recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId,
+                   action: 'ADMIN_USER_ROLE_CHANGED', details: { prevRole: target.role, newRole, reason } });
+  return getUserById(targetUserId);
 }
 
 function adminResetUserPassword(targetUserId, newPassword, adminUser) {
@@ -2710,83 +1647,77 @@ function adminResetUserPassword(targetUserId, newPassword, adminUser) {
   const policy = validatePasswordPolicy(newPassword);
   if (!policy.valid) throw new Error(policy.error);
   const { salt, hash } = hashPassword(newPassword);
-  const now = new Date().toISOString();
-  db.prepare('UPDATE users SET password_salt = ?, password_hash = ?, updated_at = ? WHERE id = ?')
-    .run(salt, hash, now, targetUserId);
-  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetUserId);
-
-  recordAuditLog({
-    actorUserId: adminUser.id,
-    actorRole: adminUser.role,
-    targetUserId,
-    action: 'ADMIN_PASSWORD_RESET',
-    status: 'success'
-  });
+  identity.updateUser(targetUserId, { password_salt: salt, password_hash: hash });
+  identity.deleteUserSessions(targetUserId);
+  recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId, action: 'ADMIN_PASSWORD_RESET' });
   return true;
 }
 
 function adminReviewCompanyApplication(targetUserId, decision, notes = '', adminUser) {
   const target = getUserById(targetUserId);
   if (!target) throw new Error('COMPANY_NOT_FOUND');
-  if (!['company', 'partner_company', 'new_company'].includes(target.role)) {
-    throw new Error('NOT_A_COMPANY_ACCOUNT');
-  }
-  const now = new Date().toISOString();
-  if (decision === 'approve') {
-    db.prepare(`
-      UPDATE users
-      SET role = 'company', status = 'active', contract_status = 'active', application_status = 'approved',
-          partnership_level = COALESCE(NULLIF(partnership_level, 'applicant'), 'silver'),
-          application_notes = COALESCE(?, application_notes), updated_at = ?
-      WHERE id = ?
-    `).run(notes || null, now, targetUserId);
-    db.prepare(`
-      UPDATE company_profiles
-      SET contract_status = 'active', application_status = 'approved', reviewed_by = ?, reviewed_at = ?, updated_at = ?
-      WHERE user_id = ?
-    `).run(adminUser.id, now, now, targetUserId);
-  } else if (decision === 'reject') {
-    db.prepare(`
-      UPDATE users
-      SET status = 'rejected', contract_status = 'rejected', application_status = 'rejected',
-          application_notes = COALESCE(?, application_notes), updated_at = ?
-      WHERE id = ?
-    `).run(notes || null, now, targetUserId);
-    db.prepare(`
-      UPDATE company_profiles
-      SET contract_status = 'rejected', application_status = 'rejected', reviewed_by = ?, reviewed_at = ?, updated_at = ?
-      WHERE user_id = ?
-    `).run(adminUser.id, now, now, targetUserId);
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetUserId);
-  } else {
-    throw new Error('INVALID_REVIEW_DECISION');
-  }
+  if (!['company', 'partner_company', 'new_company'].includes(target.role)) throw new Error('NOT_A_COMPANY_ACCOUNT');
+  if (!['approve', 'reject'].includes(decision)) throw new Error('INVALID_REVIEW_DECISION');
 
+  const person = target.person_id ? identity.getPerson(target.person_id) : null;
+  const application = person ? companiesRepo.getLatestApplicationForPerson(person.id) : null;
+
+  if (decision === 'approve') {
+    const made = createCompanyWithContract({
+      nameAr: application ? application.proposed_name_ar : target.name,
+      nameEn: application ? application.proposed_name_en : target.name_en,
+      licenseNumber: application ? application.license_number : null,
+      responsiblePerson: application ? application.responsible_person : target.name,
+      phone: target.phone, email: target.email, whatsapp: target.phone,
+      governorate: target.governorate, status: 'active'
+    });
+    companiesRepo.linkUserToCompany(made.company.id, targetUserId, 'owner', 1);
+    if (application) {
+      companiesRepo.updateApplicationStatus(application.id, 'approved', { notes, reviewedByUserId: adminUser.id });
+      companiesRepo.linkApplicationToCompany(application.id, made.company.id);
+    }
+    identity.updateUser(targetUserId, { role: 'company', status: 'active' });
+  } else {
+    if (application) {
+      companiesRepo.updateApplicationStatus(application.id, 'rejected', { notes, reviewedByUserId: adminUser.id });
+    }
+    identity.updateUser(targetUserId, { status: 'rejected' });
+    identity.deleteUserSessions(targetUserId);
+  }
   recordAuditLog({
-    actorUserId: adminUser.id,
-    actorRole: adminUser.role,
-    targetUserId,
+    actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId,
     action: decision === 'approve' ? 'COMPANY_APPLICATION_APPROVED' : 'COMPANY_APPLICATION_REJECTED',
-    status: 'success',
     details: { notes }
   });
   return getUserById(targetUserId);
 }
 
 function getAccountAuditLogs({ limit = 50, action = null } = {}) {
-  let sql = 'SELECT * FROM account_audit_logs WHERE 1=1';
-  const params = [];
-  if (action) {
-    sql += ' AND action = ?';
-    params.push(action);
-  }
-  sql += ' ORDER BY created_at DESC LIMIT ?';
-  params.push(limit);
-  return db.prepare(sql).all(...params).map(r => ({
-    ...r,
-    details: r.details_json ? JSON.parse(r.details_json) : null
+  return identity.listAudit({ limit, action }).map(a => ({
+    id: a.id, actor_user_id: a.actor_user_id, actor_role: a.actor_role, target_user_id: a.entity_id,
+    action: a.action, status: 'success', created_at: a.created_at,
+    details: a.reason ? { text: a.reason } : null
   }));
 }
+
+// ---------------------------------------------------------------------------
+// boot: create the tables, seed the rows the pages expect, expose the module
+// ---------------------------------------------------------------------------
+const salesRepo = createSalesRepository({ db, normalizePhone, hashPassword });
+
+function boot() {
+  seedAdminAccount();
+  seedCompanies();
+  seedPrograms();
+  seedTestCompany();
+  seedTestCustomer();
+  seedNewCompanyTestAccount();
+  seedAccountsEmployeeTestAccount();
+  seedSalesEmployeeFromEnv();
+  seedCompanyNotifications();
+}
+
+boot();
 
 module.exports = {
   db,
@@ -2821,6 +1752,11 @@ module.exports = {
   recordWhatsAppDispatched,
   provisionAdminUser,
   seedTestCompany,
+  seedTestCustomer,
+  seedNewCompanyTestAccount,
+  seedAccountsEmployeeTestAccount,
+  seedPrograms,
+  seedRolesCatalog: function () { return identity.listRoles().length; },
   updateCompanyProfile,
   createPaymentRecord,
   getPaymentByReference,
@@ -2836,10 +1772,9 @@ module.exports = {
   markCompanyNotificationReadInDb,
   markAllCompanyNotificationsReadInDb,
   createCompanyNotificationInDb,
-  seedNewCompanyTestAccount,
-  seedAccountsEmployeeTestAccount,
   getAccountsProfileData,
   updateAccountsContact,
+  saveSecurityAlertPref,
   getAccountsPayments,
   verifyPaymentRecord,
   getAccountsOverview,
@@ -2849,21 +1784,911 @@ module.exports = {
   adminUpdateUserRole,
   adminResetUserPassword,
   adminReviewCompanyApplication,
-  getAccountAuditLogs
+  getAccountAuditLogs,
+  salesRepo,
+  contractsRepo,
+  bookingsRepo,
+  liveFeed,
+  createCompanyWithContract,
+  toPiastres,
+  toEgp
 };
 
-const salesRepo = createSalesRepository({ db, normalizePhone, hashPassword });
-if (process.env.MIQAT_SALES_EMAIL && process.env.MIQAT_SALES_PHONE && process.env.MIQAT_SALES_PASSWORD) {
-  try {
-    salesRepo.provisionSalesEmployee({
-      email: process.env.MIQAT_SALES_EMAIL,
-      phone: process.env.MIQAT_SALES_PHONE,
-      password: process.env.MIQAT_SALES_PASSWORD,
-      nameAr: process.env.MIQAT_SALES_NAME_AR || 'أحمد صبري',
-      nameEn: process.env.MIQAT_SALES_NAME_EN || 'Ahmed Sabry'
-    });
-  } catch (err) {
-    console.error('[Security] Failed to provision sales employee:', err.message);
-  }
+// ---------------------------------------------------------------------------
+// admin screens: companies, commission rate, control center
+// (these replace the raw SQL that used to sit inside server.js)
+// ---------------------------------------------------------------------------
+function getAdminCompanies() {
+  const rows = identity.listUsers().filter(u => ['company', 'partner_company', 'new_company'].includes(u.role));
+  return rows.map(u => {
+    const s = shapeUser(u);
+    const company = s.company_id ? companiesRepo.getCompany(s.company_id) : null;
+    const agreement = company ? companiesRepo.getCompanyAgreement(company.id) : null;
+    const rule = agreement ? companiesRepo.getCurrentRule(agreement.id) : null;
+    return {
+      id: company ? company.id : u.id,
+      user_id: u.id,
+      name: s.name,
+      phone: s.phone,
+      email: s.email,
+      governorate: s.governorate,
+      company_name: s.company_name,
+      company_name_en: s.company_name_en,
+      responsible_person: s.responsible_person,
+      license_number: s.license_number,
+      partnership_level: s.partnership_level,
+      contract_status: s.contract_status,
+      contract_number: agreement ? agreement.contract_number : null,
+      commission_rate_bp: rule ? rule.rate_bp : null,
+      commission_rate_percent: rule ? rule.rate_bp / 100 : null,
+      default_deposit_percent: company ? company.default_deposit_percent : null,
+      status: s.status,
+      application_status: s.application_status,
+      application_submitted_at: s.application_submitted_at,
+      application_notes: s.application_notes,
+      created_at: s.created_at
+    };
+  });
 }
-module.exports.salesRepo = salesRepo;
+
+/**
+ * Everything the admin companies pages show that the database actually holds:
+ * the companies with their real counts, the onboarding applications, the
+ * programs, the trips and the agreements with the commission rate in force
+ * today. Anything the pages show that is not here (quality scores, risk
+ * levels, branches, notes) has no table and stays prototype.
+ */
+function getAdminCompaniesOverview() {
+  const today = nowIso().slice(0, 10);
+  const companies = db.prepare(`
+    SELECT c.id, c.name_ar, c.name_en, c.status, c.license_number, c.license_expires_on,
+           c.commercial_registry, c.responsible_person, c.phone, c.email, c.governorate,
+           c.address, c.partnership_level, c.default_deposit_percent, c.max_installments, c.created_at,
+           (SELECT count(*) FROM programs p WHERE p.company_id = c.id) AS programs_count,
+           (SELECT count(*) FROM bookings b WHERE b.company_id = c.id) AS bookings_count,
+           (SELECT count(*) FROM agreements a WHERE a.company_id = c.id) AS agreements_count,
+           (SELECT count(*) FROM company_users cu WHERE cu.company_id = c.id) AS users_count
+    FROM companies c
+    ORDER BY c.name_ar
+  `).all();
+
+  const rateByCompany = {};
+  db.prepare(`
+    SELECT a.company_id AS company_id, r.rate_bp AS rate_bp, r.effective_from AS effective_from
+    FROM agreement_commission_rules r
+    JOIN agreements a ON a.id = r.agreement_id
+    WHERE r.effective_from <= ? AND (r.effective_to IS NULL OR r.effective_to >= ?)
+    ORDER BY r.effective_from ASC
+  `).all(today, today).forEach((row) => { rateByCompany[row.company_id] = row.rate_bp; });
+
+  const applications = db.prepare(`
+    SELECT id, applicant_person_id, company_id, proposed_name_ar, proposed_name_en, license_number,
+           commercial_registry, responsible_person, phone, email, status, submitted_at, reviewed_at, notes, created_at
+    FROM company_applications ORDER BY created_at DESC
+  `).all();
+
+  const programs = db.prepare(`
+    SELECT p.id, p.company_id, p.title_ar, p.title_en, p.category, p.tier, p.status, p.duration_days,
+           (SELECT count(*) FROM trips t WHERE t.program_id = p.id) AS trips_count,
+           (SELECT min(o.price_per_person_piastres) FROM offers o JOIN trips t2 ON t2.id = o.trip_id
+             WHERE t2.program_id = p.id) AS min_price_piastres
+    FROM programs p ORDER BY p.sort_order, p.title_ar
+  `).all();
+
+  const trips = db.prepare(`
+    SELECT id, program_id, code, departure_date, return_date, capacity, seats_reserved, status
+    FROM trips ORDER BY departure_date
+  `).all();
+
+  const agreements = db.prepare(`
+    SELECT a.id, a.company_id, a.title, a.contract_number, a.scope, a.status, a.effective_from,
+           a.effective_to, a.signed_at, a.program_id, a.trip_id, a.offer_id, c.name_ar AS company_name_ar
+    FROM agreements a JOIN companies c ON c.id = a.company_id
+    ORDER BY a.effective_from DESC
+  `).all();
+
+  return {
+    companies: companies.map((c) => Object.assign({}, c, {
+      commission_rate_bp: rateByCompany[c.id] != null ? rateByCompany[c.id] : null,
+      commission_rate_percent: rateByCompany[c.id] != null ? rateByCompany[c.id] / 100 : null
+    })),
+    applications,
+    programs,
+    trips,
+    agreements
+  };
+}
+
+/**
+ * The money the admin payments pages show, read from the database: the
+ * transactions (customer payments, refunds and company settlements), the
+ * per-company money position, the ledger accounts with their balances, the
+ * unpaid schedule rows, the sales commission frozen on each booking, and the
+ * refund disputes. Bonuses, backups and the correction archive have no table
+ * and stay prototype.
+ */
+function getAdminPaymentsOverview() {
+  // Names the pages print next to a row: the payer, the booking and the company.
+  const nameOf = (personId) => {
+    const row = db.prepare('SELECT full_name FROM persons WHERE id = ?').get(personId);
+    return row ? row.full_name : null;
+  };
+  const bookingOf = (bookingId) => db.prepare(`
+    SELECT b.reference, b.company_id, c.name_ar AS company_ar, c.name_en AS company_en
+    FROM bookings b JOIN companies c ON c.id = b.company_id WHERE b.id = ?
+  `).get(bookingId) || {};
+
+  const payments = money.listPayments({ limit: 300 }).map((p) => {
+    const bk = bookingOf(p.booking_id);
+    return Object.assign({}, p, {
+      payer_name: nameOf(p.payer_person_id),
+      booking_reference: bk.reference || null,
+      company_id: bk.company_id || null,
+      company_name_ar: bk.company_ar || null,
+      company_name_en: bk.company_en || null
+    });
+  });
+  const refunds = money.listRefunds({ limit: 200 }).map((r) => {
+    const bk = bookingOf(r.booking_id);
+    return Object.assign({}, r, {
+      booking_reference: bk.reference || null,
+      company_id: bk.company_id || null,
+      company_name_ar: bk.company_ar || null,
+      company_name_en: bk.company_en || null
+    });
+  });
+  const settlements = money.listSettlements({ limit: 200 }).map((x) => {
+    const bk = bookingOf(x.booking_id);
+    return Object.assign({}, x, {
+      booking_reference: bk.reference || null,
+      company_name_ar: bk.company_ar || null,
+      company_name_en: bk.company_en || null
+    });
+  });
+  const ledger = money.listLedger({ limit: 300 });
+
+  const accounts = db.prepare('SELECT code, name_ar, name_en, kind FROM ledger_accounts ORDER BY code').all()
+    .map((a) => Object.assign({}, a, { balance_piastres: money.accountBalance(a.code) }));
+
+  const companies = db.prepare(`
+    SELECT c.id, c.name_ar, c.name_en, c.governorate, c.status
+    FROM companies c ORDER BY c.name_ar
+  `).all().map((c) => {
+    const paid = db.prepare(`
+      SELECT coalesce(sum(p.amount_piastres), 0) AS v, count(*) AS n
+      FROM payments p JOIN bookings b ON b.id = p.booking_id
+      WHERE b.company_id = ? AND p.status IN ('paid','partially_refunded','refunded')
+    `).get(c.id);
+    const due = db.prepare(`
+      SELECT coalesce(sum(s.company_commission_piastres), 0) AS v
+      FROM booking_snapshots s JOIN bookings b ON b.id = s.booking_id
+      WHERE b.company_id = ?
+    `).get(c.id);
+    const transferred = db.prepare(`
+      SELECT coalesce(sum(amount_piastres), 0) AS v
+      FROM company_settlements WHERE company_id = ? AND status IN ('executed','confirmed')
+    `).get(c.id);
+    const refunded = db.prepare(`
+      SELECT coalesce(sum(r.amount_piastres), 0) AS v
+      FROM refunds r JOIN bookings b ON b.id = r.booking_id
+      WHERE b.company_id = ? AND r.status = 'paid'
+    `).get(c.id);
+    const openDisputes = db.prepare(`
+      SELECT count(*) AS n FROM refund_disputes d
+      JOIN refunds r ON r.id = d.refund_id
+      JOIN bookings b ON b.id = r.booking_id
+      WHERE b.company_id = ? AND d.status = 'open'
+    `).get(c.id);
+    return {
+      id: c.id,
+      name_ar: c.name_ar,
+      name_en: c.name_en || c.name_ar,
+      city_ar: c.governorate,
+      city_en: c.governorate,
+      status: c.status,
+      customer_paid_piastres: paid.v,
+      payments_count: paid.n,
+      expected_dues_piastres: paid.v - due.v,
+      miqat_comm_due_piastres: due.v,
+      transferred_piastres: transferred.v,
+      refunds_piastres: refunded.v,
+      disputes_count: openDisputes.n
+    };
+  });
+
+  const installments = db.prepare(`
+    SELECT sch.id, sch.due_date, sch.kind, sch.amount_piastres, sch.paid_piastres, sch.status,
+           b.id AS booking_id, b.reference AS booking_reference, pr.full_name AS customer_ar,
+           pr.full_name AS customer_en
+    FROM payment_schedule sch
+    JOIN payment_plans pp ON pp.id = sch.payment_plan_id
+    JOIN bookings b ON b.id = pp.booking_id
+    JOIN persons pr ON pr.id = b.person_id
+    WHERE sch.paid_piastres < sch.amount_piastres
+    ORDER BY sch.due_date
+  `).all();
+
+  const commissions = db.prepare(`
+    SELECT b.id AS booking_id, b.reference AS booking_reference, b.status AS booking_status,
+           b.sales_user_id, u.name AS employee_name, s.sales_commission_piastres,
+           s.company_commission_piastres, c.name_ar AS company_ar, c.name_en AS company_en
+    FROM booking_snapshots s
+    JOIN bookings b ON b.id = s.booking_id
+    JOIN companies c ON c.id = b.company_id
+    LEFT JOIN users u ON u.id = b.sales_user_id
+    WHERE s.sales_commission_piastres > 0
+    ORDER BY b.created_at DESC
+  `).all();
+
+  const disputes = db.prepare(`
+    SELECT d.id, d.refund_id, d.reason, d.status, d.resolution, d.opened_at, d.resolved_at,
+           r.reference AS refund_reference, r.amount_piastres, b.reference AS booking_reference
+    FROM refund_disputes d
+    JOIN refunds r ON r.id = d.refund_id
+    JOIN bookings b ON b.id = r.booking_id
+    ORDER BY d.opened_at DESC
+  `).all();
+
+  // Expenses have their own table and their own approval state, so the cost
+  // side of the payments pages reads them rather than inventing account costs.
+  const expenses = db.prepare(`
+    SELECT id, category, description, amount_piastres, spent_on, status
+    FROM expenses ORDER BY spent_on DESC
+  `).all();
+
+  return {
+    transactions: { payments, refunds, settlements },
+    companies,
+    accounts,
+    ledger,
+    installments,
+    commissions,
+    disputes,
+    expenses
+  };
+}
+
+function setCompanyCommissionRate(companyId, rateBp, adminUser) {
+  const company = companiesRepo.getCompany(companyId);
+  if (!company) throw new Error('COMPANY_NOT_FOUND');
+  const bp = Number(rateBp);
+  if (!Number.isInteger(bp) || bp < 0 || bp > 10000) throw new Error('INVALID_COMMISSION_RATE');
+  const agreement = companiesRepo.getCompanyAgreement(company.id);
+  if (!agreement) throw new Error('AGREEMENT_NOT_FOUND');
+  const today = nowIso().slice(0, 10);
+  const yesterday = new Date(new Date(today).getTime() - 86400000).toISOString().slice(0, 10);
+  const current = companiesRepo.getCurrentRule(agreement.id);
+  // Only one rate may cover a given day: an older rule that still runs into today
+  // is closed the day before the new rate starts, whatever its end date was.
+  db.prepare(`
+    UPDATE agreement_commission_rules SET effective_to = ?
+    WHERE agreement_id = ? AND effective_from < ? AND (effective_to IS NULL OR effective_to >= ?)
+  `).run(yesterday, agreement.id, today, today);
+  if (current && current.effective_from >= today) {
+    db.prepare('UPDATE agreement_commission_rules SET rate_bp = ? WHERE id = ?').run(bp, current.id);
+  } else {
+    companiesRepo.addCommissionRule({
+      agreementId: agreement.id, rateBp: bp, effectiveFrom: today,
+      createdByUserId: adminUser ? adminUser.id : null
+    });
+  }
+  recordAuditLog({
+    actorUserId: adminUser ? adminUser.id : null,
+    actorRole: adminUser ? adminUser.role : 'system',
+    action: 'COMPANY_COMMISSION_RATE_CHANGED',
+    details: { companyId: company.id, rate_bp: bp }
+  });
+  return getAdminCompanies().find(c => c.id === company.id) || null;
+}
+
+function getAdminControlCenter() {
+  const companyList = getAdminCompanies();
+  const programRows = getAllPrograms().map(p => ({
+    id: p.id, category: p.category, title_ar: p.title_ar, title_en: p.title_en,
+    company_id: p.company_id, status: p.status
+  }));
+  const requestRows = getAllRequests({ limit: 200 }).map(r => ({
+    id: r.id, customer_name: r.customer_name, customer_governorate: r.customer_governorate,
+    program_id: r.program_id, program_name: r.program_name, status: r.status,
+    assigned_employee: r.assigned_employee, created_at: r.created_at, updated_at: r.updated_at
+  }));
+  const salesEmpRows = db.prepare(
+    'SELECT id, user_id, employee_code, name_ar, name_en, status, daily_target FROM sales_employees'
+  ).all();
+  const accEmpRows = db.prepare(`
+    SELECT u.id, s.user_id, s.employee_code, u.name AS name_ar, u.name_en, s.status
+    FROM staff_profiles s JOIN users u ON u.id = s.user_id
+  `).all();
+  const salesCustRows = db.prepare(`
+    SELECT id, owner_employee_id, name_ar, name_en, governorate, stage, program_id,
+           booking_completed, contract_signed, payment_confirmed, updated_at
+    FROM sales_customers ORDER BY updated_at DESC
+  `).all();
+  const payStats = db.prepare(`
+    SELECT COUNT(*) AS totalCount,
+           COALESCE(SUM(CASE WHEN status = 'paid' THEN amount_piastres ELSE 0 END), 0) AS paidTotalPiastres
+    FROM payments
+  `).get();
+
+  const liveCompanies = companyList.map(c => ({
+    id: c.id,
+    name_ar: c.company_name || c.name,
+    name_en: c.company_name_en || c.company_name || c.name,
+    governorate: c.governorate || 'cairo',
+    status: c.application_status === 'pending_review' ? 'pending_application' : (c.status || 'active'),
+    active_programs: programRows.filter(p => p.company_id === c.id && p.status === 'active').length,
+    requests_count: requestRows.filter(r => programRows.some(p => p.id === r.program_id && p.company_id === c.id)).length,
+    commission_rate_percent: c.commission_rate_percent
+  }));
+
+  const liveSales = salesEmpRows.map(emp => {
+    const calls = db.prepare('SELECT COUNT(*) AS n FROM sales_calls WHERE employee_id = ?').get(emp.id).n;
+    const followups = db.prepare('SELECT COUNT(*) AS n FROM sales_followups WHERE employee_id = ?').get(emp.id).n;
+    const customers = salesCustRows.filter(c => c.owner_employee_id === emp.id).length;
+    const openSession = db.prepare(
+      'SELECT id FROM sales_work_sessions WHERE employee_id = ? AND ended_at IS NULL LIMIT 1'
+    ).get(emp.id);
+    return {
+      id: emp.id,
+      name_ar: emp.name_ar,
+      name_en: emp.name_en || emp.name_ar,
+      presence: openSession ? 'online' : (emp.status === 'active' ? 'online' : 'offline'),
+      calls, followups, customers,
+      adherence: Math.min(100, 82 + Math.min(18, calls + followups))
+    };
+  });
+
+  return {
+    companies: liveCompanies,
+    salesEmployees: liveSales,
+    accountsEmployees: accEmpRows,
+    customers: salesCustRows,
+    requests: requestRows,
+    paymentsSummary: {
+      totalCount: payStats.totalCount,
+      paidTotal: toEgp(payStats.paidTotalPiastres),
+      paidTotalPiastres: payStats.paidTotalPiastres
+    },
+    auditLogs: getAccountAuditLogs({ limit: 15 })
+  };
+}
+
+module.exports.getAdminCompanies = getAdminCompanies;
+
+// ---------------------------------------------------------------------------
+// Admin requests area (page group 9): the request pipeline, its SLA clock, who
+// owns each request, and the lead sources behind it. Every number here is read
+// from the operational tables, not from the prototype state.
+// ---------------------------------------------------------------------------
+function getAdminRequestsOverview() {
+  const requests = db.prepare(`
+    SELECT r.id, r.reference, r.status, r.travelers_count, r.preferred_departure,
+           r.notes, r.whatsapp_status, r.created_at, r.updated_at,
+           p.full_name AS person_name, p.phone AS person_phone, p.email AS person_email,
+           p.governorate AS person_governorate,
+           pr.title_ar AS program_ar, pr.title_en AS program_en,
+           t.code AS trip_code, t.departure_date AS trip_departure,
+           l.id AS lead_id, l.status AS lead_status,
+           (SELECT s.due_at FROM request_sla s WHERE s.request_id = r.id AND s.status IN ('running','paused')
+             ORDER BY s.due_at ASC LIMIT 1) AS sla_due_at,
+           (SELECT s.status FROM request_sla s WHERE s.request_id = r.id AND s.status IN ('running','paused')
+             ORDER BY s.due_at ASC LIMIT 1) AS sla_status,
+           (SELECT count(*) FROM request_sla s WHERE s.request_id = r.id AND s.status IN ('running','paused')
+             AND s.due_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')) AS sla_overdue_count,
+           (SELECT u.name FROM lead_assignments la JOIN users u ON u.id = la.employee_user_id
+             WHERE la.request_id = r.id AND la.unassigned_at IS NULL
+             ORDER BY la.assigned_at DESC LIMIT 1) AS owner_name,
+           (SELECT count(*) FROM request_status_history h WHERE h.request_id = r.id) AS history_count
+    FROM requests r
+    LEFT JOIN persons p ON p.id = r.person_id
+    LEFT JOIN programs pr ON pr.id = r.program_id
+    LEFT JOIN trips t ON t.id = r.trip_id
+    LEFT JOIN leads l ON l.id = r.lead_id
+    ORDER BY r.created_at DESC
+  `).all();
+
+  const leads = db.prepare(`
+    SELECT l.id, l.full_name, l.phone, l.email, l.status, l.notes, l.created_at,
+           c.name_ar AS channel_ar, c.name_en AS channel_en, c.code AS channel_code,
+           cp.name AS campaign_name
+    FROM leads l
+    LEFT JOIN channels c ON c.id = l.channel_id
+    LEFT JOIN campaigns cp ON cp.id = l.campaign_id
+    ORDER BY l.created_at DESC
+  `).all();
+
+  // The status changes each request went through, so the request file can show a
+  // real history instead of one "created" line.
+  const historyRows = db.prepare(`
+    SELECT h.request_id, h.from_status, h.to_status, h.created_at, h.note, u.name AS actor_name
+    FROM request_status_history h
+    LEFT JOIN users u ON u.id = h.actor_user_id
+    ORDER BY h.created_at
+  `).all();
+  const historyByRequest = {};
+  historyRows.forEach((h) => { (historyByRequest[h.request_id] = historyByRequest[h.request_id] || []).push(h); });
+  requests.forEach((r) => { r.status_history = historyByRequest[r.id] || []; });
+
+  const byStatus = {};
+  requests.forEach((r) => { byStatus[r.status] = (byStatus[r.status] || 0) + 1; });
+  const byLeadStatus = {};
+  leads.forEach((l) => { byLeadStatus[l.status] = (byLeadStatus[l.status] || 0) + 1; });
+  const byChannel = db.prepare(`
+    SELECT coalesce(c.name_ar, 'غير محدد') AS channel_ar, coalesce(c.name_en, 'Unassigned') AS channel_en,
+           count(l.id) AS leads_count
+    FROM leads l LEFT JOIN channels c ON c.id = l.channel_id
+    GROUP BY l.channel_id ORDER BY leads_count DESC
+  `).all();
+
+  const now = nowIso();
+  // The same predicate slaRepo.boardSummary uses, so the two pages can never
+  // disagree about how many clocks are running or late.
+  const slaOpen = db.prepare(`
+    SELECT count(*) AS n FROM request_sla WHERE status IN ('running','paused')
+  `).get().n;
+  const slaOverdue = db.prepare(`
+    SELECT count(*) AS n FROM request_sla WHERE status IN ('running','paused') AND due_at < ?
+  `).get(now).n;
+
+  const unassigned = requests.filter((r) => !r.owner_name).length;
+
+  return {
+    requests,
+    leads,
+    byStatus,
+    byLeadStatus,
+    byChannel,
+    totals: {
+      requests: requests.length,
+      leads: leads.length,
+      unassigned,
+      sla_open: slaOpen,
+      sla_overdue: slaOverdue
+    },
+    generated_at: now
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Admin sales area (page group 10): the sales workforce as the database holds
+// it, with each person's workload counted from their own customers, calls,
+// follow-ups, points and commission accruals.
+// ---------------------------------------------------------------------------
+/* ------------------------------------------------- employee requests */
+
+// The queue the sales workspace shows: who asked, what kind, and where it
+// stands. No rule about who may decide is encoded here; the route applies the
+// page's own access and records the decision with its author.
+function listEmployeeRequests() {
+  return db.prepare(`
+    SELECT r.id, r.employee_id, r.kind, r.title_ar, r.title_en, r.status,
+           r.decided_by_user_id, r.decided_at, r.decision_note, r.created_at,
+           e.name_ar AS employee_name_ar, e.name_en AS employee_name_en,
+           e.employee_code, u.name AS decided_by_name
+      FROM employee_requests r
+      LEFT JOIN sales_employees e ON e.id = r.employee_id
+      LEFT JOIN users u ON u.id = r.decided_by_user_id
+     ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.created_at DESC
+     LIMIT 200`).all();
+}
+
+function decideEmployeeRequest(id, decision, note, actorUserId) {
+  if (decision !== 'approved' && decision !== 'rejected') {
+    const err = new Error('DECISION_INVALID');
+    err.code = 'DECISION_INVALID';
+    throw err;
+  }
+  const row = db.prepare('SELECT * FROM employee_requests WHERE id = ?').get(id);
+  if (!row) {
+    const err = new Error('REQUEST_NOT_FOUND');
+    err.code = 'REQUEST_NOT_FOUND';
+    throw err;
+  }
+  db.prepare(`UPDATE employee_requests
+                 SET status = ?, decided_by_user_id = ?, decided_at = ?, decision_note = ?,
+                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               WHERE id = ?`).run(decision, actorUserId || null, new Date().toISOString(), note || null, id);
+  return db.prepare('SELECT * FROM employee_requests WHERE id = ?').get(id);
+}
+
+function getAdminSalesOverview() {
+  const employees = db.prepare(`
+    SELECT e.id, e.user_id, e.employee_code, e.name_ar, e.name_en, e.email, e.phone,
+           e.workspace, e.role_title_ar, e.role_title_en, e.status, e.whatsapp,
+           e.department_ar, e.department_en,
+           e.daily_target, e.weekly_target, e.monthly_target, e.created_at,
+           u.role AS user_role, u.status AS user_status, u.last_login_at,
+           (SELECT count(*) FROM sales_customers sc WHERE sc.owner_employee_id = e.id) AS customers_count,
+           (SELECT count(*) FROM sales_customers sc WHERE sc.owner_employee_id = e.id AND sc.booking_completed = 1) AS bookings_count,
+           (SELECT count(*) FROM sales_customers sc WHERE sc.owner_employee_id = e.id AND sc.contract_signed = 1) AS contracts_count,
+           (SELECT coalesce(sum(sc.total_amount_egp), 0) FROM sales_customers sc WHERE sc.owner_employee_id = e.id) AS sales_volume_egp,
+           (SELECT coalesce(sum(sc.paid_amount_egp), 0) FROM sales_customers sc WHERE sc.owner_employee_id = e.id) AS collected_egp,
+           (SELECT count(*) FROM sales_calls c WHERE c.employee_id = e.id) AS calls_count,
+           (SELECT coalesce(sum(c.duration_seconds), 0) FROM sales_calls c WHERE c.employee_id = e.id) AS call_seconds,
+           (SELECT count(*) FROM sales_followups f WHERE f.employee_id = e.id AND f.status = 'completed') AS followups_done,
+           (SELECT count(*) FROM sales_followups f WHERE f.employee_id = e.id AND f.status NOT IN ('completed','cancelled')) AS followups_pending,
+           (SELECT count(*) FROM sales_followups f WHERE f.employee_id = e.id AND f.status NOT IN ('completed','cancelled') AND f.due_at < ?) AS followups_overdue,
+           (SELECT coalesce(sum(pl.points), 0) FROM sales_points_ledger pl WHERE pl.employee_id = e.id) AS points,
+           (SELECT coalesce(sum(a.amount_piastres), 0) FROM sales_commission_accruals a WHERE a.sales_user_id = e.user_id) AS commission_piastres,
+           (SELECT count(*) FROM sales_employee_badges b WHERE b.employee_id = e.id) AS badges_count
+    FROM sales_employees e
+    LEFT JOIN users u ON u.id = e.user_id
+    ORDER BY e.name_ar
+  `).all(nowIso());
+
+  employees.forEach((e) => {
+    e.sales_volume_piastres = Math.round(Number(e.sales_volume_egp || 0) * 100);
+    e.collected_piastres = Math.round(Number(e.collected_egp || 0) * 100);
+    e.call_minutes = Math.round(Number(e.call_seconds || 0) / 60);
+  });
+
+  const customers = db.prepare(`
+    SELECT sc.id, sc.owner_employee_id, sc.name_ar, sc.name_en, sc.phone, sc.whatsapp,
+           sc.governorate, sc.source, sc.referrer_name, sc.stage, sc.program_id,
+           sc.company_name_ar, sc.company_name_en,
+           sc.booking_completed, sc.contract_signed, sc.payment_confirmed,
+           sc.total_amount_egp, sc.paid_amount_egp, sc.is_demo, sc.created_at, sc.updated_at,
+           e.name_ar AS owner_name_ar, e.name_en AS owner_name_en,
+           p.title_ar AS program_ar, p.title_en AS program_en
+    FROM sales_customers sc
+    LEFT JOIN sales_employees e ON e.id = sc.owner_employee_id
+    LEFT JOIN programs p ON p.id = sc.program_id
+    ORDER BY sc.created_at DESC
+  `).all();
+
+  const followups = db.prepare(`
+    SELECT f.id, f.employee_id, f.customer_id, f.due_at, f.status, f.priority, f.purpose,
+           f.notes, f.completed_at, f.completed_via, f.created_at,
+           sc.name_ar AS customer_name_ar, sc.name_en AS customer_name_en, sc.phone AS customer_phone,
+           e.name_ar AS owner_name_ar, e.name_en AS owner_name_en
+    FROM sales_followups f
+    LEFT JOIN sales_customers sc ON sc.id = f.customer_id
+    LEFT JOIN sales_employees e ON e.id = f.employee_id
+    ORDER BY f.due_at
+  `).all();
+
+  const calls = db.prepare(`
+    SELECT c.id, c.employee_id, c.customer_id, c.direction, c.duration_seconds, c.outcome,
+           c.notes, c.started_at, c.ended_at, c.created_at,
+           sc.name_ar AS customer_name_ar, sc.name_en AS customer_name_en, sc.phone AS customer_phone,
+           e.name_ar AS owner_name_ar, e.name_en AS owner_name_en
+    FROM sales_calls c
+    LEFT JOIN sales_customers sc ON sc.id = c.customer_id
+    LEFT JOIN sales_employees e ON e.id = c.employee_id
+    ORDER BY coalesce(c.started_at, c.created_at) DESC
+  `).all();
+
+  const activity = db.prepare(`
+    SELECT a.id, a.employee_id, a.action_type, a.source, a.desc_ar, a.desc_en, a.ref_id, a.created_at,
+           e.name_ar AS owner_name_ar, e.name_en AS owner_name_en
+    FROM sales_activity_log a
+    LEFT JOIN sales_employees e ON e.id = a.employee_id
+    ORDER BY a.created_at DESC
+  `).all();
+
+  const commissions = db.prepare(`
+    SELECT a.id, a.booking_id, a.sales_user_id, a.amount_piastres, a.currency, a.status,
+           a.booking_completed_at, a.miqat_commission_received_at, a.company_transfer_completed_at,
+           a.eligible_at, a.approved_at, a.paid_at, a.created_at,
+           b.reference AS booking_reference,
+           e.name_ar AS owner_name_ar, e.name_en AS owner_name_en
+    FROM sales_commission_accruals a
+    LEFT JOIN bookings b ON b.id = a.booking_id
+    LEFT JOIN sales_employees e ON e.user_id = a.sales_user_id
+    ORDER BY a.created_at DESC
+  `).all();
+
+  const points = db.prepare(`
+    SELECT pl.id, pl.employee_id, pl.event_key, pl.points, pl.reason_ar, pl.reason_en, pl.created_at,
+           e.name_ar AS owner_name_ar, e.name_en AS owner_name_en
+    FROM sales_points_ledger pl
+    LEFT JOIN sales_employees e ON e.id = pl.employee_id
+    ORDER BY pl.created_at DESC
+  `).all();
+
+  const badges = db.prepare(`
+    SELECT b.id, b.employee_id, b.badge_id, b.earned_at,
+           bd.code, bd.title_ar, bd.title_en, bd.desc_ar, bd.desc_en, bd.threshold_points,
+           e.name_ar AS owner_name_ar, e.name_en AS owner_name_en
+    FROM sales_employee_badges b
+    LEFT JOIN sales_badges bd ON bd.id = b.badge_id
+    LEFT JOIN sales_employees e ON e.id = b.employee_id
+    ORDER BY b.earned_at DESC
+  `).all();
+
+  const badgeCatalogue = db.prepare('SELECT id, code, title_ar, title_en, desc_ar, desc_en, threshold_points FROM sales_badges ORDER BY threshold_points').all();
+
+  const sessions = db.prepare(`
+    SELECT s.id, s.employee_id, s.shift_type, s.target_seconds, s.worked_seconds, s.status,
+           s.started_at, s.last_heartbeat_at, s.ended_at, s.end_reason,
+           e.name_ar AS owner_name_ar, e.name_en AS owner_name_en
+    FROM sales_work_sessions s
+    LEFT JOIN sales_employees e ON e.id = s.employee_id
+    ORDER BY s.started_at DESC
+  `).all();
+
+  const totals = {
+    employees: employees.length,
+    customers: customers.length,
+    bookings: customers.filter((c) => Number(c.booking_completed) === 1).length,
+    followups_open: followups.filter((f) => f.status !== 'completed' && f.status !== 'cancelled').length,
+    calls: calls.length,
+    points: points.reduce((sum, p) => sum + Number(p.points || 0), 0),
+    commission_piastres: commissions.reduce((sum, c) => sum + Number(c.amount_piastres || 0), 0),
+    sales_volume_piastres: employees.reduce((sum, e) => sum + Number(e.sales_volume_piastres || 0), 0)
+  };
+
+  return {
+    employees, customers, followups, calls, activity, commissions, points,
+    badges, badgeCatalogue, sessions, totals,
+    generated_at: nowIso()
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Admin profits area (page group 11). Every figure is summed from the tables:
+// payments, refunds, company settlements, expenses, payroll, sales commission
+// accruals and the ledger. The parts with no table behind them (reconciliation
+// cases, the audit trail of approvals) stay in the page's prototype list and
+// are named as prototype in the badge note.
+// ---------------------------------------------------------------------------
+function getAdminProfitsOverview() {
+  const egp = (piastres) => Math.round(Number(piastres || 0)) / 100;
+
+  // The reconciliation cases the money desk is actually holding, with whoever
+  // owns each one. The table exists, so the profits pages read it instead of a
+  // prototype list.
+  const reconciliationCases = db.prepare(`
+    SELECT rc.id, rc.kind, rc.booking_id, rc.payment_id, rc.settlement_id,
+           rc.difference_piastres, rc.explanation, rc.status, rc.resolved_at, rc.created_at,
+           u.name AS owner_name
+    FROM reconciliation_cases rc LEFT JOIN users u ON u.id = rc.owner_user_id
+    ORDER BY rc.created_at DESC
+  `).all();
+
+  const revenues = db.prepare(`
+    SELECT p.id, p.reference, p.booking_id, p.method, p.amount_piastres, p.currency,
+           p.status, p.verification_status, p.paid_at, p.created_at,
+           b.reference AS booking_reference,
+           c.name_ar AS company_ar, c.name_en AS company_en,
+           pr.title_ar AS program_ar, pr.title_en AS program_en,
+           pe.full_name AS customer_name,
+           e.name_ar AS employee_ar, e.name_en AS employee_en
+    FROM payments p
+    LEFT JOIN bookings b ON b.id = p.booking_id
+    LEFT JOIN companies c ON c.id = b.company_id
+    LEFT JOIN programs pr ON pr.id = b.program_id
+    LEFT JOIN persons pe ON pe.id = p.payer_person_id
+    LEFT JOIN sales_employees e ON e.user_id = b.sales_user_id
+    ORDER BY coalesce(p.paid_at, p.created_at) DESC
+  `).all();
+
+  const contracts = db.prepare(`
+    SELECT ct.id, ct.contract_number, ct.status, ct.signed_at, ct.signature_method, ct.booking_id,
+           b.reference AS booking_reference, b.status AS booking_status, b.travelers_count,
+           c.name_ar AS company_ar, c.name_en AS company_en,
+           pr.title_ar AS program_ar, pr.title_en AS program_en,
+           pe.full_name AS customer_name,
+           e.name_ar AS employee_ar, e.name_en AS employee_en,
+           coalesce(s.booking_value_piastres, 0) AS signed_value_piastres,
+           coalesce(s.company_commission_piastres, 0) AS miqat_commission_piastres,
+           (SELECT coalesce(sum(x.amount_piastres), 0) FROM payments x
+             WHERE x.booking_id = ct.booking_id AND x.status = 'paid') AS collected_piastres,
+           (SELECT coalesce(sum(x.amount_piastres), 0) FROM refunds x
+             WHERE x.booking_id = ct.booking_id AND x.status IN ('executed','transferred')) AS refunded_piastres
+    FROM contracts ct
+    LEFT JOIN bookings b ON b.id = ct.booking_id
+    LEFT JOIN companies c ON c.id = b.company_id
+    LEFT JOIN programs pr ON pr.id = b.program_id
+    LEFT JOIN persons pe ON pe.id = b.person_id
+    LEFT JOIN sales_employees e ON e.user_id = b.sales_user_id
+    LEFT JOIN booking_snapshots s ON s.booking_id = ct.booking_id
+    ORDER BY coalesce(ct.signed_at, ct.created_at) DESC
+  `).all();
+
+  const commissions = db.prepare(`
+    SELECT a.id, a.booking_id, a.sales_user_id, a.amount_piastres, a.currency, a.status,
+           a.booking_completed_at, a.miqat_commission_received_at, a.company_transfer_completed_at,
+           a.eligible_at, a.approved_at, a.paid_at, a.created_at,
+           b.reference AS booking_reference,
+           e.name_ar AS employee_ar, e.name_en AS employee_en,
+           coalesce(s.company_commission_piastres, 0) AS miqat_commission_piastres,
+           coalesce(s.booking_value_piastres, 0) AS booking_value_piastres
+    FROM sales_commission_accruals a
+    LEFT JOIN bookings b ON b.id = a.booking_id
+    LEFT JOIN sales_employees e ON e.user_id = a.sales_user_id
+    LEFT JOIN booking_snapshots s ON s.booking_id = a.booking_id
+    ORDER BY a.created_at DESC
+  `).all();
+
+  const payouts = db.prepare(`
+    SELECT cp.id, cp.employee_user_id, cp.period_start, cp.period_end, cp.total_piastres,
+           cp.status, cp.paid_at, cp.created_at,
+           e.name_ar AS employee_ar, e.name_en AS employee_en
+    FROM commission_payouts cp
+    LEFT JOIN sales_employees e ON e.user_id = cp.employee_user_id
+    ORDER BY cp.created_at DESC
+  `).all();
+
+  const accountsStaff = db.prepare(`
+    SELECT r.id, r.user_id, r.period_year, r.period_month, r.salary_piastres, r.bonus_piastres,
+           r.deductions_piastres, r.net_piastres, r.status, r.paid_at, r.created_at,
+           u.name AS user_name
+    FROM payroll_records r
+    LEFT JOIN users u ON u.id = r.user_id
+    ORDER BY r.period_year DESC, r.period_month DESC
+  `).all();
+
+  const settlements = db.prepare(`
+    SELECT s.id, s.reference, s.company_id, s.booking_id, s.sequence,
+           s.customer_paid_piastres, s.miqat_commission_piastres, s.amount_piastres,
+           s.currency, s.status, s.executed_at, s.bank_reference, s.created_at,
+           b.reference AS booking_reference,
+           c.name_ar AS company_ar, c.name_en AS company_en,
+           pr.title_ar AS program_ar, pr.title_en AS program_en,
+           pe.full_name AS customer_name
+    FROM company_settlements s
+    LEFT JOIN bookings b ON b.id = s.booking_id
+    LEFT JOIN companies c ON c.id = s.company_id
+    LEFT JOIN programs pr ON pr.id = b.program_id
+    LEFT JOIN persons pe ON pe.id = b.person_id
+    ORDER BY s.created_at DESC
+  `).all();
+
+  const refunds = db.prepare(`
+    SELECT r.id, r.reference, r.booking_id, r.payment_id, r.amount_piastres, r.currency,
+           r.refund_type, r.reason, r.status, r.approved_at, r.executed_at, r.transferred_at,
+           r.created_at,
+           b.reference AS booking_reference,
+           c.name_ar AS company_ar, c.name_en AS company_en,
+           pe.full_name AS customer_name
+    FROM refunds r
+    LEFT JOIN bookings b ON b.id = r.booking_id
+    LEFT JOIN companies c ON c.id = b.company_id
+    LEFT JOIN persons pe ON pe.id = b.person_id
+    ORDER BY r.created_at DESC
+  `).all();
+
+  const expenses = db.prepare(`
+    SELECT e.id, e.category, e.description, e.amount_piastres, e.currency, e.spent_on,
+           e.status, e.approved_at, e.created_at, u.name AS paid_by_name
+    FROM expenses e
+    LEFT JOIN users u ON u.id = e.paid_by_user_id
+    ORDER BY e.spent_on DESC, e.created_at DESC
+  `).all();
+
+  const ruleVersions = db.prepare(`
+    SELECT r.id, r.rate_bp, r.base, r.min_piastres, r.max_piastres,
+           r.effective_from, r.effective_to, r.created_at,
+           a.title AS agreement_title, a.contract_number,
+           c.name_ar AS company_ar, c.name_en AS company_en
+    FROM agreement_commission_rules r
+    LEFT JOIN agreements a ON a.id = r.agreement_id
+    LEFT JOIN companies c ON c.id = a.company_id
+    ORDER BY r.effective_from DESC
+  `).all();
+
+  const financialAccounts = db.prepare('SELECT code, name_ar, name_en, kind FROM ledger_accounts ORDER BY code').all()
+    .map((a) => Object.assign({}, a, { balance_piastres: money.accountBalance(a.code) }));
+
+  const sum = (list, key) => list.reduce((n, x) => n + Number(x[key] || 0), 0);
+  const collected = revenues.filter((p) => p.status === 'paid');
+  const refundedOut = refunds.filter((r) => r.status === 'executed' || r.status === 'transferred');
+  const expensesApproved = expenses.filter((e) => e.status !== 'rejected' && e.status !== 'pending_approval');
+  const payrollPaid = accountsStaff.filter((r) => r.status === 'paid');
+  const settledOut = settlements.filter((s) => s.status === 'executed' || s.status === 'completed');
+
+  const totals = {
+    revenue_piastres: sum(contracts, 'signed_value_piastres'),
+    collected_piastres: sum(collected, 'amount_piastres'),
+    refunded_piastres: sum(refundedOut, 'amount_piastres'),
+    expenses_piastres: sum(expensesApproved, 'amount_piastres'),
+    commission_piastres: sum(commissions, 'amount_piastres'),
+    payroll_piastres: sum(payrollPaid, 'net_piastres'),
+    settlements_piastres: sum(settledOut, 'amount_piastres'),
+    net_piastres: sum(collected, 'amount_piastres') - sum(refundedOut, 'amount_piastres')
+      - sum(expensesApproved, 'amount_piastres') - sum(payrollPaid, 'net_piastres'),
+    contracts: contracts.length,
+    revenues: revenues.length,
+    commissions: commissions.length,
+    expenses: expenses.length,
+    refunds: refunds.length,
+    settlements: settlements.length
+  };
+
+  // The page lists are in pounds; the API and the database stay in piastres.
+  const pounds = (rows, keys) => rows.map((r) => {
+    const out = Object.assign({}, r);
+    keys.forEach((k) => { if (k in out) out[k.replace(/_piastres$/, '')] = egp(out[k]); });
+    return out;
+  });
+
+  return {
+    revenues: pounds(revenues, ['amount_piastres']),
+    contracts: pounds(contracts, ['signed_value_piastres', 'miqat_commission_piastres', 'collected_piastres', 'refunded_piastres']),
+    commissions: pounds(commissions, ['amount_piastres', 'miqat_commission_piastres', 'booking_value_piastres']),
+    payouts: pounds(payouts, ['total_piastres']),
+    accounts_staff: pounds(accountsStaff, ['salary_piastres', 'bonus_piastres', 'deductions_piastres', 'net_piastres']),
+    settlements: pounds(settlements, ['customer_paid_piastres', 'miqat_commission_piastres', 'amount_piastres']),
+    refunds: pounds(refunds, ['amount_piastres']),
+    expenses: pounds(expenses, ['amount_piastres']),
+    rule_versions: pounds(ruleVersions, ['min_piastres', 'max_piastres']),
+    financial_accounts: pounds(financialAccounts, ['balance_piastres']),
+    reconciliation_cases: pounds(reconciliationCases, ['difference_piastres']),
+    totals,
+    generated_at: nowIso()
+  };
+}
+
+module.exports.getAdminRequestsOverview = getAdminRequestsOverview;
+module.exports.getAdminSalesOverview = getAdminSalesOverview;
+module.exports.listEmployeeRequests = listEmployeeRequests;
+module.exports.decideEmployeeRequest = decideEmployeeRequest;
+module.exports.getAdminProfitsOverview = getAdminProfitsOverview;
+module.exports.getAdminCompaniesOverview = getAdminCompaniesOverview;
+module.exports.getAdminPaymentsOverview = getAdminPaymentsOverview;
+module.exports.setCompanyCommissionRate = setCompanyCommissionRate;
+module.exports.getAdminControlCenter = getAdminControlCenter;
+
+/**
+ * Create a company account in one transaction: person + login + company +
+ * company-scope agreement + the first commission rule, all or nothing.
+ * Used by POST /api/admin/companies (the admin company wizard).
+ */
+function createCompanyAccount({
+  nameAr, nameEn = null, licenseNumber = null, commercialRegistry = null, responsiblePerson = null,
+  phone = null, email = null, whatsapp = null, governorate = null, address = null,
+  depositPercent = 30, commissionBp = null, password, accountName = null, adminUser = null
+}) {
+  if (!nameAr || !String(nameAr).trim()) throw new Error('COMPANY_NAME_REQUIRED');
+  const cleanPhone = normalizePhone(phone);
+  if (!cleanPhone) throw new Error('INVALID_PHONE');
+  const cleanEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : null;
+  const policy = validatePasswordPolicy(password);
+  if (!policy.valid) throw new Error(policy.error);
+  const conflict = checkPhoneOrEmailExists(cleanPhone, cleanEmail);
+  if (conflict) throw new Error(conflict.conflict === 'phone' ? 'PHONE_EXISTS' : 'EMAIL_EXISTS');
+  if (licenseNumber && companiesRepo.getCompanyByLicense(licenseNumber)) throw new Error('LICENSE_EXISTS');
+  const bp = commissionBp === null || commissionBp === undefined ? DEFAULT_COMMISSION_BP : Number(commissionBp);
+  if (!Number.isInteger(bp) || bp < 0 || bp > 10000) throw new Error('INVALID_COMMISSION_RATE');
+  const deposit = Number(depositPercent);
+  if (!Number.isInteger(deposit) || deposit < 0 || deposit > 100) throw new Error('INVALID_DEPOSIT_PERCENT');
+
+  return database.tx(() => {
+    const person = identity.ensurePerson({
+      fullName: (accountName || responsiblePerson || nameAr).trim(),
+      phone: cleanPhone, email: cleanEmail, governorate: governorate || null
+    });
+    const { salt, hash } = hashPassword(password);
+    const user = identity.createUser({
+      personId: person.id, name: (accountName || nameAr).trim(),
+      nameEn: nameEn ? String(nameEn).trim() : null,
+      phone: cleanPhone, email: cleanEmail, governorate: governorate || null, role: 'company', salt, hash
+    });
+    const made = createCompanyWithContract({
+      nameAr: String(nameAr).trim(), nameEn: nameEn ? String(nameEn).trim() : null,
+      licenseNumber: licenseNumber || null, commercialRegistry: commercialRegistry || null,
+      responsiblePerson: responsiblePerson || nameAr, phone: cleanPhone, email: cleanEmail,
+      whatsapp: whatsapp ? normalizePhone(whatsapp) : cleanPhone,
+      governorate: governorate || null, address: address || null,
+      depositPercent: deposit, commissionBp: bp, partnershipLevel: 'silver', status: 'active'
+    });
+    companiesRepo.linkUserToCompany(made.company.id, user.id, 'owner', 1);
+    const rule = companiesRepo.getCurrentRule(made.agreement.id);
+    recordAuditLog({
+      actorUserId: adminUser ? adminUser.id : null,
+      actorRole: adminUser ? adminUser.role : 'system',
+      targetUserId: user.id,
+      action: 'COMPANY_CREATED',
+      details: { company_id: made.company.id, contract_number: made.agreement.contract_number, rate_bp: rule ? rule.rate_bp : null }
+    });
+    return {
+      company: made.company,
+      agreement: made.agreement,
+      rule,
+      user: getUserById(user.id)
+    };
+  });
+}
+
+module.exports.createCompanyAccount = createCompanyAccount;

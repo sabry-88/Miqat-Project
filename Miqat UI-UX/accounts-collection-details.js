@@ -170,7 +170,8 @@
     if (rcptDate) rcptDate.textContent = c.transaction_date.split(' ')[0];
     if (rcptAmount) rcptAmount.textContent = formatMoney(c.amount);
     if (rcptRrn) rcptRrn.textContent = c.rrn;
-    if (rcptBen) rcptBen.textContent = isAr ? 'حساب ميقات الرئيسي' : 'Miqat Main Escrow';
+    // The receiving account is not recorded anywhere, so it is not named here.
+    if (rcptBen) rcptBen.textContent = c.beneficiary_account || '—';
 
     // File Metadata
     const elFilename = document.getElementById('proof-meta-filename');
@@ -180,6 +181,12 @@
       if (elFilename) elFilename.textContent = c.proof_file.filename;
       if (elFilesize) elFilesize.textContent = c.proof_file.size;
       if (elFileUploaded) elFileUploaded.textContent = c.proof_file.uploaded_at;
+    } else {
+      // No document is attached to this payment. Say so instead of leaving the
+      // prototype file name that shipped in the markup on screen.
+      if (elFilename) elFilename.textContent = isAr ? 'لا يوجد إشعار مرفق بهذه الدفعة' : 'No notice attached to this payment';
+      if (elFilesize) elFilesize.textContent = '—';
+      if (elFileUploaded) elFileUploaded.textContent = '—';
     }
 
     // Section E: Decision Controls Visibility

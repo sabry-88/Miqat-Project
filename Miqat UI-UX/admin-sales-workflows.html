@@ -47,6 +47,12 @@
     <main class="acc-main-content" id="main-content" role="main">
       <nav class="adm-section-nav" id="adm-sls-subnav" aria-label="Sales Management Sections"></nav>
       <div id="sls-page-root"></div>
+      <div id="adm-live-feed"
+           data-live-feed="/api/admin/sales/working-hours"
+           data-live-feed-title="ساعات العمل الأسبوعية الفعلية"
+           data-live-feed-title-en="The weekly working hours as recorded"
+           data-live-feed-desc="أيام العمل الأسبوعية وساعاتها كما هي محفوظة في قاعدة البيانات، ويوم الأحد أول الأسبوع. جدول الحضور والورديات في البطاقة المجاورة ما زال تجريبياً."
+           data-live-feed-desc-en="The weekly working days and their hours exactly as stored, Sunday first. The attendance and shifts table on the neighbouring card is still prototype."></div>
     </main>
   </div>
   <dialog id="adm-logout-dialog" class="sls-dialog adm-confirm-modal" aria-labelledby="adm-logout-title">
@@ -54,9 +60,13 @@
     <div class="adm-dialog-body"><p class="sls-card-desc" data-i18n="admin_cc.logout_confirm_body">هل تريد تسجيل الخروج من لوحة الإدارة؟</p></div>
     <form method="dialog" class="adm-dialog-actions"><button type="submit" value="cancel" class="acc-btn acc-btn-secondary" autofocus data-i18n="admin_cc.btn_cancel">إلغاء</button><button type="submit" value="confirm" class="acc-btn acc-btn-primary" data-i18n="admin_cc.btn_logout">تسجيل الخروج</button></form>
   </dialog>
+  <script src="./ui-visibility.js"></script>
   <script src="./admin-workspace.js"></script>
   <script src="./admin-sales-data.js"></script>
+  <script src="./admin-demo-badges.js"></script>
   <script src="./admin-sales-shell.js"></script>
   <script src="./admin-sales-modules.js"></script>
+  <script src="./admin-live-employee-requests.js"></script>
+  <script src="./admin-live-feed.js"></script>
 </body>
 </html>

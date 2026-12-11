@@ -17,18 +17,31 @@
   const STORAGE_THEME = 'miqat_theme';
 
   const API_BASE_URL = (function () {
-    if (typeof window !== 'undefined' && window.location) {
-      if (window.location.port === '4173') return '';
-      const host = window.location.hostname || '127.0.0.1';
-      return `http://${host}:4173`;
-    }
-    return 'http://127.0.0.1:4173';
+    // Same origin whenever the app serves the page, whatever port it
+    // listens on. Only a page opened from disk needs the local address.
+    if (typeof window === 'undefined' || !window.location) return 'http://127.0.0.1:4173';
+    if (window.location.protocol === 'file:') return 'http://127.0.0.1:4173';
+    return '';
   })();
 
   let currentLang = localStorage.getItem(STORAGE_LANG) || 'ar';
   let currentTheme = localStorage.getItem(STORAGE_THEME) || 'light';
   let currentPeriod = 'all';
   let currentSpecificDate = null;
+  // Today's date in Cairo, as rendered by the server (see /api/company/dashboard).
+  // The pages never guess it: they print what the server sent.
+  let serverToday = null;
+  function todayIso() { return (serverToday && serverToday.iso) ? serverToday.iso : ''; }
+  function applyServerToday() {
+    const iso = todayIso();
+    if (!iso) return;
+    ['dashboardDatePicker', 'filterBookingDate', 'finDatePicker'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.max = iso;
+      if (!el.value) el.value = iso;
+    });
+  }
   let currentTableStatusFilter = 'All';
   let currentMultiCriteriaFilter = null;
   let currentDict = null;
@@ -157,18 +170,15 @@
   function updateDateDisplay(dateStr) {
     const dateEl = document.getElementById('dashboardDateDisplay');
     if (!dateEl) return;
-    let d;
-    if (dateStr) {
-      const parts = dateStr.split('-');
-      d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-    } else {
-      d = new Date(2026, 9, 30); // 30 Oct 2026
-    }
+    const iso = dateStr || todayIso();
+    if (!iso) { dateEl.textContent = ''; return; }
+    const parts = iso.split('-');
+    const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
     const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
     try {
       dateEl.textContent = d.toLocaleDateString(currentLang === 'ar' ? 'ar-EG' : 'en-US', options);
     } catch (e) {
-      dateEl.textContent = dateStr || (currentLang === 'ar' ? 'الجمعة، 30 أكتوبر 2026' : 'Friday, October 30, 2026');
+      dateEl.textContent = iso;
     }
   }
 
@@ -279,6 +289,11 @@
       console.error('MiqatCompanyMockData not loaded!');
       return;
     }
+
+    // The header date is the server's date in Cairo, never a fixed string.
+    serverToday = currentMetrics.serverDate || serverToday;
+    applyServerToday();
+    if (!specificDate) updateDateDisplay(null);
 
     const { kpi, popularPrograms, statusDistribution, categoriesDistribution, monthlyActivity, recentBookings, activities, notifications } = currentMetrics;
 
@@ -1382,8 +1397,8 @@
     if (resetDateBtn) {
       resetDateBtn.addEventListener('click', () => {
         currentSpecificDate = null;
-        if (datePicker) datePicker.value = '2026-10-30';
-        updateDateDisplay('2026-10-30');
+        if (datePicker) datePicker.value = todayIso();
+        updateDateDisplay(null);
         resetDateBtn.style.display = 'none';
 
         document.querySelectorAll('.period-btn').forEach(b => {
@@ -1410,8 +1425,8 @@
         // Reset specific date filter when period is chosen
         currentSpecificDate = null;
         if (resetDateBtn) resetDateBtn.style.display = 'none';
-        if (datePicker) datePicker.value = '2026-10-30';
-        updateDateDisplay('2026-10-30');
+        if (datePicker) datePicker.value = todayIso();
+        updateDateDisplay(null);
 
         renderDashboard(period);
       });
@@ -2871,18 +2886,15 @@
   function updateFinDateDisplay(dateStr) {
     const dateEl = document.getElementById('finDateDisplay');
     if (!dateEl) return;
-    let d;
-    if (dateStr) {
-      const parts = dateStr.split('-');
-      d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-    } else {
-      d = new Date(2026, 9, 30);
-    }
+    const iso = dateStr || todayIso();
+    if (!iso) { dateEl.textContent = ''; return; }
+    const parts = iso.split('-');
+    const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
     const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
     try {
       dateEl.textContent = d.toLocaleDateString(currentLang === 'ar' ? 'ar-EG' : 'en-US', options);
     } catch (e) {
-      dateEl.textContent = dateStr || (currentLang === 'ar' ? 'الجمعة، 30 أكتوبر 2026' : 'Friday, October 30, 2026');
+      dateEl.textContent = iso;
     }
   }
 
@@ -3325,8 +3337,8 @@
           if (resetFinDateBtn) resetFinDateBtn.style.display = 'none';
           
           const finDatePicker = document.getElementById('finDatePicker');
-          if (finDatePicker) finDatePicker.value = '2026-10-30';
-          updateFinDateDisplay('2026-10-30');
+          if (finDatePicker) finDatePicker.value = todayIso();
+          updateFinDateDisplay(null);
 
           renderFinancialOverviewPage();
         });
@@ -3358,8 +3370,8 @@
     if (resetFinDateBtn) {
       resetFinDateBtn.addEventListener('click', () => {
         financialFilterState.date = null;
-        if (finDatePicker) finDatePicker.value = '2026-10-30';
-        updateFinDateDisplay('2026-10-30');
+        if (finDatePicker) finDatePicker.value = todayIso();
+        updateFinDateDisplay(null);
         resetFinDateBtn.style.display = 'none';
 
         document.querySelectorAll('.fin-period-pill').forEach(b => {
@@ -3374,7 +3386,7 @@
     }
 
     // Initialize date display
-    updateFinDateDisplay('2026-10-30');
+    updateFinDateDisplay(null);
 
     // 3. Search Text
     const searchInput = document.getElementById('finSearchInput');
@@ -3484,6 +3496,9 @@
     const data = window.MiqatCompanyMockData.getFinancialOverviewData(financialFilterState);
     if (!data) return;
 
+    serverToday = data.serverDate || serverToday;
+    applyServerToday();
+
     const isAr = currentLang === 'ar';
     const currSym = isAr ? 'ج.م' : 'EGP';
     // Fix 1: Number localization for Financial Summary Cards
@@ -3493,7 +3508,7 @@
     const formatMoney = (n) => Number(n || 0).toLocaleString('en-US');
 
     // Update date filter display with active language
-    updateFinDateDisplay(financialFilterState.date || '2026-10-30');
+    updateFinDateDisplay(financialFilterState.date || todayIso());
 
     // 1. Update KPI Card 1: Total Booking Value
     const kpiValEl = document.getElementById('kpiTotalBookingValue');
@@ -3502,8 +3517,8 @@
     const kpiBookingsBadge = document.getElementById('kpiTotalBookingsCountBadge');
     if (kpiBookingsBadge) {
       kpiBookingsBadge.textContent = isAr
-        ? `${formatFinNum(data.summary.totalBookingsCount)} حجزاً معتمداً`
-        : `${formatFinNum(data.summary.totalBookingsCount)} Confirmed Bookings`;
+        ? `${formatFinNum(data.summary.totalBookingsCount)} حجزاً`
+        : `${formatFinNum(data.summary.totalBookingsCount)} Bookings`;
     }
 
     // 2. Update KPI Card 2: Platform Collections
@@ -5479,6 +5494,11 @@
     }
   }
 
+  // True when the last read fell back to the prototype file because the feed
+  // could not be read. The page says so instead of showing prototype notices
+  // as if the company had received them.
+  let notificationsFromMock = false;
+
   async function fetchNotificationsList(filters = {}) {
     try {
       const queryParams = new URLSearchParams();
@@ -5494,6 +5514,7 @@
       if (res.ok) {
         const body = await res.json();
         if (body.success && Array.isArray(body.data)) {
+          notificationsFromMock = false;
           return body.data;
         }
       }
@@ -5503,8 +5524,10 @@
 
     const mockData = window.MiqatCompanyMockData || window.CompanyMockData;
     if (mockData && mockData.getCompanyNotifications) {
+      notificationsFromMock = true;
       return mockData.getCompanyNotifications(filters);
     }
+    notificationsFromMock = false;
     return [];
   }
 
@@ -5800,6 +5823,20 @@
 
     const notifications = await fetchNotificationsList(notifFilterState);
     renderNotificationsActiveChips(summary.total || notifications.length, notifications.length);
+    // Say it in words when the list below is the prototype file, not the feed.
+    (function () {
+      var old = document.getElementById('notif-source-note');
+      if (old) old.remove();
+      if (!notificationsFromMock) return;
+      var p = document.createElement('p');
+      p.id = 'notif-source-note';
+      p.className = 'notif-source-note';
+      p.setAttribute('style', 'margin:0 0 0.75rem;padding:0.6rem 0.75rem;border-radius:var(--radius-sm);background:var(--color-surface-subtle);color:var(--color-text-muted);font-size:0.82rem;');
+      p.textContent = (currentLang === 'ar')
+        ? 'تعذّر قراءة فيد الشركة من السيرفر دلوقتي. أي تنبيه تحت جاي من ملف بيانات تجريبي، مش من قاعدة البيانات.'
+        : 'The company feed could not be read just now. Anything below comes from the prototype file, not from the database.';
+      container.parentNode.insertBefore(p, container);
+    })();
 
     if (!notifications || notifications.length === 0) {
       container.style.display = 'none';

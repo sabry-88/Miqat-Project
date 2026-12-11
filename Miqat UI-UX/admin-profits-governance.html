@@ -78,6 +78,18 @@
     <main class="acc-main-content" id="main-content" role="main">
       <nav class="adm-cmp-hybrid-nav" id="adm-prf-hybrid-nav" aria-label="My Profits Navigation"></nav>
       <div id="prf-page-root"></div>
+      <div id="adm-live-feed"
+           data-live-feed="/api/admin/profits/audit"
+           data-live-feed-title="سجل التدقيق المالي الفعلي"
+           data-live-feed-title-en="The money audit trail as recorded"
+           data-live-feed-desc="كل عملية مالية أو اعتماد مسجل في سجل التدقيق غير القابل للتعديل: العملية، والكيان، ومن نفذها، والسبب، والأحدث أولاً. سجل الاعتماد في البطاقة المجاورة ما زال تجريبياً."
+           data-live-feed-desc-en="Every money or approval action written to the append-only audit log: the action, the entity, who did it and why, newest first. The approval log on the neighbouring card is still prototype."></div>
+      <div id="adm-live-feed-approvals"
+           data-live-feed="/api/admin/profits/approvals"
+           data-live-feed-title="سجل الاعتماد الفعلي"
+           data-live-feed-title-en="The approval log as recorded"
+           data-live-feed-desc="قرارات الاعتماد المسجلة على المرتجعات والمصروفات والتسويات والتصحيحات المالية: النوع، والحالة، ومين طلب، ومين قرر، والملاحظة. قراءة بس، مفيش اعتماد بيتعمل من الكارت ده."
+           data-live-feed-desc-en="The recorded decisions on refunds, expenses, settlements and financial corrections: the kind, the status, who asked, who decided and the note. Read only, no approval is made from this card."></div>
     </main>
   </div>
 
@@ -97,9 +109,12 @@
     <form method="dialog" class="adm-dialog-actions"><button type="submit" value="cancel" class="acc-btn acc-btn-secondary" autofocus data-i18n="admin_cc.btn_cancel">إلغاء</button><button type="submit" value="confirm" class="acc-btn acc-btn-primary" data-i18n="admin_cc.btn_logout">تسجيل الخروج</button></form>
   </dialog>
 
+  <script src="./ui-visibility.js"></script>
   <script src="./admin-workspace.js"></script>
   <script src="./admin-profits-data.js"></script>
   <script src="./admin-profits-shell.js"></script>
+  <script src="./admin-demo-badges.js"></script>
   <script src="./admin-profits-gov.js"></script>
+  <script src="./admin-live-feed.js"></script>
 </body>
 </html>

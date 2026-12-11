@@ -2380,8 +2380,11 @@ async function main() {
     'deciding the request removes it from the action center, because the list is the table', 'still listed');
   db.prepare("DELETE FROM permission_requests WHERE id = 'pr-board-1'").run();
 
-  check(!!one(db, "SELECT value FROM app_settings WHERE key = 'demo_seeded_at'"),
-    'the install records the moment it planted its demo rows, so a page can tell seeded rows from real ones', 'no marker');
+  // Demo is a fact about the row, carried by its own flag, not by when it was
+  // written. The seeding code sets it; no route does.
+  const flaggedCompany = one(db, "SELECT is_demo FROM companies WHERE id = 'comp_aldorra_01'");
+  check(!!flaggedCompany && Number(flaggedCompany.is_demo) === 1,
+    'the row the installer planted carries its own is_demo flag', JSON.stringify(flaggedCompany));
 
   const boardSeeded = board.seeded || {};
   check(boardSeeded.customers && boardSeeded.customers.seeded === boardSeeded.customers.total && boardSeeded.customers.total === board.counts.customers,
@@ -2456,8 +2459,14 @@ async function main() {
   check(r.s === 200 && r.j.data && r.j.data.seeded && r.j.data.seeded.salesEmployees,
     'the workforce read says how many of the people it lists came from the install seed', JSON.stringify(r.j.data && r.j.data.seeded));
   const wfSeedCounts = r.j.data.seeded.salesEmployees;
-  check(wfSeedCounts.seeded >= 1 && wfSeedCounts.seeded <= wfSeedCounts.total,
-    'the seeded count is a real count of the sales_employees rows', JSON.stringify(wfSeedCounts));
+  // Only the row the installer planted carries the flag; the two employees the
+  // tests create through the admin route are real rows, however new they are.
+  const seededEmp = one(db, "SELECT u.is_demo FROM sales_employees e JOIN users u ON u.id = e.user_id WHERE u.phone = '01156379994'");
+  const apiEmp = one(db, "SELECT u.is_demo FROM sales_employees e JOIN users u ON u.id = e.user_id WHERE u.phone = '01200000999'");
+  check(wfSeedCounts.seeded >= 1 && wfSeedCounts.seeded <= wfSeedCounts.total && Number(seededEmp && seededEmp.is_demo) === 1,
+    'the seeded count is the rows the installer flagged, and the planted employee carries the flag', JSON.stringify(wfSeedCounts) + ' ' + JSON.stringify(seededEmp));
+  check(!!apiEmp && Number(apiEmp.is_demo) === 0,
+    'an employee created through the admin route is never flagged as demo', JSON.stringify(apiEmp));
   const wfCardSrc = fs.readFileSync(path.join(UI, 'admin-workforce-live.js'), 'utf8');
   check(wfCardSrc.indexOf('صفوف تجريبية في قاعدة البيانات') !== -1 && wfCardSrc.indexOf('data.seeded.salesEmployees') !== -1,
     'the workforce card badges planted employees as demo rows instead of live data', 'page source');

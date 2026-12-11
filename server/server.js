@@ -4448,15 +4448,20 @@ const server = http.createServer(async (req, res) => {
     // first sales employees itself, so the card needs to know how many of the
     // people it lists came from that seed rather than from a real hire.
     try {
-      const marker = (db.db.prepare("SELECT value FROM app_settings WHERE key = 'demo_seeded_at'").get() || {}).value || null;
-      const countSeeded = (table) => {
-        const total = db.db.prepare('SELECT COUNT(*) AS c FROM ' + table).get().c;
-        const seeded = marker ? db.db.prepare('SELECT COUNT(*) AS c FROM ' + table + ' WHERE created_at <= ?').get(marker).c : 0;
-        return { seeded, total };
+      // A row is demo only when the seeding code flagged it. Nothing here reads
+      // a timestamp: a row a real user created is never labelled demo.
+      const countSeeded = (table, joinSql) => {
+        try {
+          const total = db.db.prepare('SELECT COUNT(*) AS c FROM ' + table).get().c;
+          const seeded = joinSql
+            ? db.db.prepare('SELECT COUNT(*) AS c ' + joinSql).get().c
+            : db.db.prepare('SELECT COUNT(*) AS c FROM ' + table + ' WHERE is_demo = 1').get().c;
+          return { seeded, total };
+        } catch (_) { return { seeded: 0, total: 0 }; }
       };
+      // A sales employee is planted when the login behind it was planted.
       snap.seeded = {
-        marker,
-        salesEmployees: countSeeded('sales_employees'),
+        salesEmployees: countSeeded('sales_employees', 'FROM sales_employees e JOIN users u ON u.id = e.user_id WHERE u.is_demo = 1'),
         staffProfiles: countSeeded('staff_profiles'),
         users: countSeeded('users')
       };
@@ -5117,31 +5122,37 @@ const server = http.createServer(async (req, res) => {
         return { ar: 'منذ ' + h + ' ساعة', en: h + 'h ago' };
       };
 
-      const seedMarker = (sql.prepare("SELECT value FROM app_settings WHERE key = 'demo_seeded_at'").get() || {}).value || null;
-      const isSeededRow = (iso) => !!(seedMarker && iso && String(iso) <= String(seedMarker));
+      // Demo is a fact about the row, carried by its own flag.
+      const isSeededRow = (table, id) => {
+        if (!table || !id) return false;
+        try {
+          const row = sql.prepare('SELECT is_demo FROM ' + table + ' WHERE id = ?').get(id);
+          return !!(row && Number(row.is_demo) === 1);
+        } catch (_) { return false; }
+      };
       const actionItems = [];
       const pushItem = (o) => {
         const w = waitLabel(o.created_at);
-        actionItems.push(Object.assign({ wait_label_ar: w.ar, wait_label_en: w.en, status: 'pending', seeded: isSeededRow(o.created_at) }, o));
+        actionItems.push(Object.assign({ wait_label_ar: w.ar, wait_label_en: w.en, status: 'pending', seeded: isSeededRow(o.__table, o.id) }, o));
       };
 
       for (const a of sql.prepare("SELECT id, company_id, proposed_name_ar, proposed_name_en, submitted_at FROM company_applications WHERE status IN ('pending','pending_review','submitted') ORDER BY submitted_at DESC LIMIT 10").all()) {
-        pushItem({ id: 'app:' + a.id, category: 'company_application', severity: 'high', title_ar: 'طلب انضمام شركة: ' + (a.proposed_name_ar || a.id), title_en: 'Company application: ' + (a.proposed_name_en || a.proposed_name_ar || a.id), reason_ar: 'طلب لسه مستني قرار الإدارة', reason_en: 'Waiting on an admin decision', impact_ar: 'فتح حساب شركة جديد', impact_en: 'Opens a new company account', owner_ar: 'المالك / الإدارة', owner_en: 'Owner / Admin', entity_type: 'company', entity_id: a.company_id || a.id, created_at: a.submitted_at });
+        pushItem({ __table: 'company_applications', id: 'app:' + a.id, category: 'company_application', severity: 'high', title_ar: 'طلب انضمام شركة: ' + (a.proposed_name_ar || a.id), title_en: 'Company application: ' + (a.proposed_name_en || a.proposed_name_ar || a.id), reason_ar: 'طلب لسه مستني قرار الإدارة', reason_en: 'Waiting on an admin decision', impact_ar: 'فتح حساب شركة جديد', impact_en: 'Opens a new company account', owner_ar: 'المالك / الإدارة', owner_en: 'Owner / Admin', entity_type: 'company', entity_id: a.company_id || a.id, created_at: a.submitted_at });
       }
       for (const r of sql.prepare("SELECT id, reference, amount_piastres, created_at FROM refunds WHERE status = 'pending' ORDER BY created_at ASC LIMIT 10").all()) {
-        pushItem({ id: 'refund:' + r.id, category: 'approval', severity: 'high', title_ar: 'طلب استرداد ' + r.reference, title_en: 'Refund request ' + r.reference, reason_ar: 'مبلغ ' + (r.amount_piastres / 100).toFixed(2) + ' ج.م مستني قرار', reason_en: (r.amount_piastres / 100).toFixed(2) + ' EGP waiting on a decision', impact_ar: 'فلوس العميل', impact_en: 'Customer money', owner_ar: 'الحسابات', owner_en: 'Accounts', entity_type: 'refund', entity_id: r.id, created_at: r.created_at });
+        pushItem({ __table: 'refunds', id: 'refund:' + r.id, category: 'approval', severity: 'high', title_ar: 'طلب استرداد ' + r.reference, title_en: 'Refund request ' + r.reference, reason_ar: 'مبلغ ' + (r.amount_piastres / 100).toFixed(2) + ' ج.م مستني قرار', reason_en: (r.amount_piastres / 100).toFixed(2) + ' EGP waiting on a decision', impact_ar: 'فلوس العميل', impact_en: 'Customer money', owner_ar: 'الحسابات', owner_en: 'Accounts', entity_type: 'refund', entity_id: r.id, created_at: r.created_at });
       }
       for (const r of sql.prepare("SELECT id, reference, permission_label_ar, permission_label_en, created_at FROM permission_requests WHERE status IN ('open','pending') ORDER BY created_at ASC LIMIT 10").all()) {
-        pushItem({ id: 'perm:' + r.id, category: 'approval', severity: 'medium', title_ar: 'طلب صلاحية: ' + (r.permission_label_ar || r.reference), title_en: 'Permission request: ' + (r.permission_label_en || r.reference), reason_ar: 'بانتظار قرار', reason_en: 'Waiting on a decision', impact_ar: 'صلاحيات موظف', impact_en: 'Employee permissions', owner_ar: 'الإدارة', owner_en: 'Admin', entity_type: 'request', entity_id: r.id, created_at: r.created_at });
+        pushItem({ __table: 'permission_requests', id: 'perm:' + r.id, category: 'approval', severity: 'medium', title_ar: 'طلب صلاحية: ' + (r.permission_label_ar || r.reference), title_en: 'Permission request: ' + (r.permission_label_en || r.reference), reason_ar: 'بانتظار قرار', reason_en: 'Waiting on a decision', impact_ar: 'صلاحيات موظف', impact_en: 'Employee permissions', owner_ar: 'الإدارة', owner_en: 'Admin', entity_type: 'request', entity_id: r.id, created_at: r.created_at });
       }
       for (const r of sql.prepare("SELECT id, booking_id, reason, created_at FROM booking_cancellations WHERE status = 'pending' ORDER BY created_at ASC LIMIT 10").all()) {
-        pushItem({ id: 'cancel:' + r.id, category: 'approval', severity: 'high', title_ar: 'طلب إلغاء حجز ' + r.booking_id, title_en: 'Cancellation request for booking ' + r.booking_id, reason_ar: r.reason || 'من غير سبب مسجل', reason_en: r.reason || 'No reason recorded', impact_ar: 'حجز وفلوس', impact_en: 'A booking and its money', owner_ar: 'الحسابات', owner_en: 'Accounts', entity_type: 'request', entity_id: r.id, created_at: r.created_at });
+        pushItem({ __table: 'booking_cancellations', id: 'cancel:' + r.id, category: 'approval', severity: 'high', title_ar: 'طلب إلغاء حجز ' + r.booking_id, title_en: 'Cancellation request for booking ' + r.booking_id, reason_ar: r.reason || 'من غير سبب مسجل', reason_en: r.reason || 'No reason recorded', impact_ar: 'حجز وفلوس', impact_en: 'A booking and its money', owner_ar: 'الحسابات', owner_en: 'Accounts', entity_type: 'request', entity_id: r.id, created_at: r.created_at });
       }
       for (const r of sql.prepare("SELECT r.id, r.reference, s.due_at FROM request_sla s JOIN requests r ON r.id = s.request_id WHERE s.status IN ('running','paused') AND s.due_at < strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY s.due_at ASC LIMIT 10").all()) {
-        pushItem({ id: 'sla:' + r.id, category: 'overdue_request', severity: 'critical', title_ar: 'تجاوز مهلة الرد: ' + r.reference, title_en: 'Response SLA breached: ' + r.reference, reason_ar: 'المهلة خلصت والطلب لسه مفتوح', reason_en: 'The deadline passed with the request still open', impact_ar: 'عميل مستني', impact_en: 'A customer is waiting', owner_ar: 'متابعة الطلبات', owner_en: 'Request desk', entity_type: 'request', entity_id: r.id, created_at: r.due_at });
+        pushItem({ __table: 'requests', id: 'sla:' + r.id, category: 'overdue_request', severity: 'critical', title_ar: 'تجاوز مهلة الرد: ' + r.reference, title_en: 'Response SLA breached: ' + r.reference, reason_ar: 'المهلة خلصت والطلب لسه مفتوح', reason_en: 'The deadline passed with the request still open', impact_ar: 'عميل مستني', impact_en: 'A customer is waiting', owner_ar: 'متابعة الطلبات', owner_en: 'Request desk', entity_type: 'request', entity_id: r.id, created_at: r.due_at });
       }
       for (const r of sql.prepare("SELECT id, kind, created_at FROM reconciliation_cases WHERE status IN ('open','pending') ORDER BY created_at ASC LIMIT 10").all()) {
-        pushItem({ id: 'recon:' + r.id, category: 'approval', severity: 'medium', title_ar: 'حالة تسوية مفتوحة ' + r.id, title_en: 'Open reconciliation case ' + r.id, reason_ar: 'محتاجة قرار', reason_en: 'Needs a decision', impact_ar: 'مطابقة مالية', impact_en: 'Financial matching', owner_ar: 'الحسابات', owner_en: 'Accounts', entity_type: 'request', entity_id: r.id, created_at: r.created_at });
+        pushItem({ __table: 'reconciliation_cases', id: 'recon:' + r.id, category: 'approval', severity: 'medium', title_ar: 'حالة تسوية مفتوحة ' + r.id, title_en: 'Open reconciliation case ' + r.id, reason_ar: 'محتاجة قرار', reason_en: 'Needs a decision', impact_ar: 'مطابقة مالية', impact_en: 'Financial matching', owner_ar: 'الحسابات', owner_en: 'Accounts', entity_type: 'request', entity_id: r.id, created_at: r.created_at });
       }
 
       const activity = sql.prepare("SELECT a.id, a.action, a.entity_type, a.entity_id, a.actor_role, a.created_at, u.name AS actor_name FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id ORDER BY a.created_at DESC LIMIT 25").all()
@@ -5247,28 +5258,21 @@ const server = http.createServer(async (req, res) => {
         // the is_demo flag where the table has one, and the recorded seed moment
         // everywhere else, so a card can say what its numbers really are.
         seeded: (function () {
-          const marker = seedMarker;
-          const atOrBefore = (table, where) => {
+          const counts = (table) => {
             try {
-              const q = 'SELECT COUNT(*) AS c FROM ' + table + (marker ? ' WHERE created_at <= ?' : '') + (where ? (marker ? ' AND ' : ' WHERE ') + where : '');
-              return marker ? sql.prepare(q).get(marker).c : 0;
-            } catch (_) { return 0; }
-          };
-          const total = (table, where) => {
-            try {
-              const q = 'SELECT COUNT(*) AS c FROM ' + table + (where ? ' WHERE ' + where : '');
-              return sql.prepare(q).get().c;
-            } catch (_) { return 0; }
+              const total = sql.prepare('SELECT COUNT(*) AS c FROM ' + table).get().c;
+              const seeded = sql.prepare('SELECT COUNT(*) AS c FROM ' + table + ' WHERE is_demo = 1').get().c;
+              return { seeded, total };
+            } catch (_) { return { seeded: 0, total: 0 }; }
           };
           return {
-            marker,
             customers: { seeded: custRows.filter((c) => c.is_demo).length, total: custRows.length },
-            companies: { seeded: atOrBefore('companies'), total: total('companies') },
-            programs: { seeded: atOrBefore('programs'), total: total('programs') },
-            bookings: { seeded: atOrBefore('bookings'), total: total('bookings') },
-            contracts: { seeded: atOrBefore('contracts'), total: total('contracts') },
-            requests: { seeded: atOrBefore('requests'), total: total('requests') },
-            employeeRequests: { seeded: atOrBefore('employee_requests'), total: total('employee_requests') }
+            companies: counts('companies'),
+            programs: counts('programs'),
+            bookings: counts('bookings'),
+            contracts: counts('contracts'),
+            requests: counts('requests'),
+            employeeRequests: counts('employee_requests')
           };
         })()
       });

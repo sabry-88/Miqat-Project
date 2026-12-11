@@ -497,6 +497,7 @@ ensureStaffPreferences();
 ensureStaffPresence();
 ensureSettlementStates();
 ensureAccountsOpsTables();
+ensureGovernanceTables();
 
 function nowIso() {
   return new Date().toISOString();
@@ -574,12 +575,87 @@ function ensureAccountsOpsTables() {
   `);
 }
 
+
+/**
+ * The tables behind the pages that were kept as prototype: access review
+ * campaigns, the break-glass log, employee evaluations and development plans.
+ * Created on load, seeded with nothing.
+ */
+function ensureGovernanceTables() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS access_review_campaigns (
+      id            TEXT PRIMARY KEY,
+      title_ar      TEXT NOT NULL,
+      title_en      TEXT,
+      status        TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+      owner_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      due_at        TEXT,
+      created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE TABLE IF NOT EXISTS access_review_items (
+      id           TEXT PRIMARY KEY,
+      campaign_id  TEXT NOT NULL REFERENCES access_review_campaigns(id) ON DELETE CASCADE,
+      user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      decision     TEXT CHECK (decision IN ('keep','revoke','pending')),
+      decided_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
+      decided_at   TEXT,
+      created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_access_review_items ON access_review_items(campaign_id, decision);
+
+    CREATE TABLE IF NOT EXISTS break_glass_log (
+      id             TEXT PRIMARY KEY,
+      actor_user_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      target_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      reason         TEXT NOT NULL,
+      granted_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      expires_at     TEXT,
+      revoked_at     TEXT,
+      status         TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','expired','revoked'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_break_glass_actor ON break_glass_log(actor_user_id, granted_at);
+
+    CREATE TABLE IF NOT EXISTS company_quality_scores (
+      id          TEXT PRIMARY KEY,
+      company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      score_pct   INTEGER NOT NULL CHECK (score_pct BETWEEN 0 AND 100),
+      measured_at TEXT NOT NULL,
+      source      TEXT,
+      created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_company_quality ON company_quality_scores(company_id, measured_at);
+
+    CREATE TABLE IF NOT EXISTS employee_evaluations (
+      id               TEXT PRIMARY KEY,
+      user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      period_start     TEXT NOT NULL,
+      period_end       TEXT NOT NULL,
+      score_pct        INTEGER NOT NULL CHECK (score_pct BETWEEN 0 AND 100),
+      reviewer_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      notes            TEXT,
+      created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_employee_evaluations ON employee_evaluations(user_id, period_end);
+
+    CREATE TABLE IF NOT EXISTS employee_development_plans (
+      id           TEXT PRIMARY KEY,
+      user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title_ar     TEXT NOT NULL,
+      title_en     TEXT,
+      status       TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','done','dropped')),
+      target_date  TEXT,
+      created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_dev_plans_user ON employee_development_plans(user_id, status);
+  `);
+}
+
 function tableCount() {
   return db.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").get().c;
 }
 
 module.exports = {
   db, DB_PATH, DATA_DIR, SCHEMA_PATH, columnExists, ensureColumns, ensureRefundWorkflow,
-  ensureDocumentReview, ensureShiftRules, ensureAccountsOpsTables,
+  ensureDocumentReview, ensureShiftRules, ensureAccountsOpsTables, ensureGovernanceTables,
   applySchema, isInitialised, tableExists, nowIso, newId, tx, tableCount, archive, inspect
 };

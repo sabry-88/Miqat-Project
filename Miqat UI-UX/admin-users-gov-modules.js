@@ -109,10 +109,38 @@
   /* --------------------------------------------------------------------------
      PHASE 7: SECURITY, SESSIONS, ACCESS REVIEWS, BREAK-GLASS & AUDIT
      -------------------------------------------------------------------------- */
+  // The break-glass log and the access review campaigns come from their own
+  // tables. Until they arrive the two cards say so; nothing on them falls back
+  // to the prototype lists.
+  var liveSec = { loaded: false, loading: false, breakGlass: null, campaigns: null };
+
+  function loadSecurityLive(then) {
+    if (liveSec.loading) return;
+    liveSec.loading = true;
+    var AW = window.AdminWorkspace;
+    var p1 = AW.apiFetch('/api/admin/break-glass', { method: 'GET' }).then(function (r) {
+      liveSec.breakGlass = (r && r.success && Array.isArray(r.entries)) ? r.entries : [];
+    }).catch(function () { liveSec.breakGlass = []; });
+    var p2 = AW.apiFetch('/api/admin/access-reviews', { method: 'GET' }).then(function (r) {
+      liveSec.campaigns = (r && r.success && Array.isArray(r.campaigns)) ? r.campaigns : [];
+    }).catch(function () { liveSec.campaigns = []; });
+    Promise.all([p1, p2]).then(function () {
+      liveSec.loaded = true;
+      liveSec.loading = false;
+      // The badge pass reads this, so it knows the two cards are on real rows.
+      window.MiqatUsersSecurityLive = { breakGlass: liveSec.breakGlass !== null, accessReviews: liveSec.campaigns !== null };
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderSecurity() {
     var root = document.getElementById('usr-page-root');
     var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
     var en = AW.isEn(), st = D.getState();
+
+    if (!liveSec.loaded && !liveSec.loading) {
+      loadSecurityLive(function () { if (window.location.pathname.indexOf('admin-users-security') !== -1) renderSecurity(); });
+    }
 
     root.innerHTML =
       renderHeader('مركز الأمن والجلسات والوصول الطارئ', 'Security, Sessions & Emergency Access Center',
@@ -135,21 +163,29 @@
       '<div class="adm-usr-2col">' +
         '<section class="sls-card">' +
           '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Access Review Campaigns' : 'حملات مراجعة الصلاحيات') + '</h2>' +
-          st.accessReviews.map(function (rv) {
-            return '<div class="adm-usr-feed-item" style="margin-bottom:0.55rem;">' +
-              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? rv.title_en : rv.title_ar) + '</strong>' + SH.statusPill(rv.status, en) + '</div>' +
-              '<div style="font-size:0.76rem;color:var(--color-text-muted);margin-top:0.25rem;">' + AW.esc((en ? rv.owner_en : rv.owner_ar) + ' • Due: ' + rv.due_date + ' • ' + rv.progress + '%') + '</div>' +
-            '</div>';
-          }).join('') +
+          ((liveSec.campaigns || []).length
+            ? liveSec.campaigns.map(function (rv) {
+                return '<div class="adm-usr-feed-item" style="margin-bottom:0.55rem;">' +
+                  '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? rv.title_en : rv.title_ar) + '</strong>' + SH.statusPill(rv.status, en) + '</div>' +
+                  '<div style="font-size:0.76rem;color:var(--color-text-muted);margin-top:0.25rem;">' + AW.esc((rv.owner_name || '—') +
+                    ' • ' + (en ? 'items: ' : 'عناصر: ') + AW.formatNumber(rv.item_count) +
+                    ' • ' + (rv.progress_pct === null ? (en ? 'no decisions yet' : 'مفيش قرارات لسه') : AW.formatNumber(rv.progress_pct) + '%') +
+                    (rv.due_at ? ' • ' + AW.formatDateTime(rv.due_at) : '')) + '</div>' +
+                '</div>';
+              }).join('')
+            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(liveSec.loaded ? (en ? 'No access review campaign has been created yet.' : 'مفيش حملة مراجعة صلاحيات اتسجلت لسه.') : (en ? 'Reading the campaigns...' : 'بيقرا الحملات...')) + '</p>') +
         '</section>' +
         '<section class="sls-card">' +
           '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Break-Glass & Security Incidents' : 'سجل الوصول الطارئ والحوادث الأمنية') + '</h2>' +
-          st.breakGlassLogs.map(function (bg) {
-            return '<div class="adm-usr-feed-item" style="margin-bottom:0.55rem;">' +
-              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(bg.id + ' • ' + bg.target_id) + '</strong>' + SH.statusPill(bg.status, en) + '</div>' +
-              '<div style="font-size:0.78rem;margin-top:0.25rem;">' + AW.esc(en ? bg.reason_en : bg.reason_ar) + '</div>' +
-            '</div>';
-          }).join('') +
+          ((liveSec.breakGlass || []).length
+            ? liveSec.breakGlass.map(function (bg) {
+                return '<div class="adm-usr-feed-item" style="margin-bottom:0.55rem;">' +
+                  '<div class="adm-usr-kpi-top"><strong>' + AW.esc((bg.actor_name || bg.actor_user_id || '—') + (bg.target_name ? ' → ' + bg.target_name : '')) + '</strong>' + SH.statusPill(bg.status, en) + '</div>' +
+                  '<div style="font-size:0.78rem;margin-top:0.25rem;">' + AW.esc(bg.reason) + '</div>' +
+                  '<div style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(AW.formatDateTime(bg.granted_at) + (bg.expires_at ? ' • ' + (en ? 'expires ' : 'ينتهي ') + AW.formatDateTime(bg.expires_at) : '')) + '</div>' +
+                '</div>';
+              }).join('')
+            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(liveSec.loaded ? (en ? 'No break-glass entry has been logged.' : 'مفيش سجل وصول طارئ اتسجل.') : (en ? 'Reading the log...' : 'بيقرا السجل...')) + '</p>') +
         '</section>' +
       '</div>';
 
@@ -170,9 +206,22 @@
           dlg.querySelector('#bg-go').addEventListener('click', function () {
             var rsn = dlg.querySelector('#bg-rsn').value.trim();
             if (!rsn) { AW.showToast(en ? 'Reason is required.' : 'المبرر إلزامي.'); return; }
-            D.createBreakGlass(dlg.querySelector('#bg-tgt').value, rsn, dlg.querySelector('#bg-dur').value);
-            SH.closeModal();
-            AW.showToast(en ? 'Break-Glass logged.' : 'تم تسجيل الوصول الطارئ.');
+            AW.apiFetch('/api/admin/break-glass', {
+              method: 'POST',
+              body: JSON.stringify({
+                targetUserId: dlg.querySelector('#bg-tgt').value || null,
+                reason: rsn,
+                minutes: Number(dlg.querySelector('#bg-dur').value) || 30
+              })
+            }).then(function (res) {
+              if (!res || !res.success) throw new Error('REQUEST_FAILED');
+              SH.closeModal();
+              AW.showToast(en ? 'Break-glass entry written to the log.' : 'تم تسجيل الوصول الطارئ في السجل.');
+              liveSec.loaded = false;
+              renderSecurity();
+            }).catch(function () {
+              AW.showToast(en ? 'Could not write the break-glass entry.' : 'تعذر تسجيل الوصول الطارئ.');
+            });
             renderSecurity();
           });
         }

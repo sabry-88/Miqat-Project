@@ -309,10 +309,27 @@
       secBody = '<ul class="adm-det-checklist">' + emp.docs.map(function (d) {
         return '<li><span>' + AW.esc(en ? d.name_en : d.name_ar) + ' (' + AW.esc(d.expires) + ')</span>' + SH.statusPill(d.status, en) + '</li>';
       }).join('') + '</ul>' +
-      '<div class="adm-det-kv-grid" style="margin-top:0.85rem;">' +
-        '<div class="adm-det-kv"><span>' + (en ? 'Evaluation Score' : 'نتيجة التقييم') + '</span><strong>' + AW.formatNumber(emp.eval_score) + '%</strong></div>' +
-        '<div class="adm-det-kv"><span>' + (en ? 'Warnings' : 'الإنذارات والمخالفات') + '</span><strong>' + AW.formatNumber(emp.warnings) + '</strong></div>' +
-      '</div><div class="adm-acc-emp-task" style="margin-top:0.85rem;">' + AW.esc(en ? emp.dev_plan_en : emp.dev_plan_ar) + '</div>';
+      (function () {
+        var score = (liveEval.scores || {})[emp.id];
+        var plans = (liveEval.plans || []).filter(function (p) { return p.user_id === emp.id; });
+        var plan = plans[0] || null;
+        return '<div class="adm-det-kv-grid" style="margin-top:0.85rem;">' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Latest evaluation score' : 'آخر نتيجة تقييم') + '</span><strong>' +
+            AW.esc(score ? AW.formatNumber(score.score_pct) + '%' : (en ? 'not recorded' : 'غير مسجلة')) + '</strong></div>' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Evaluation period ends' : 'نهاية فترة التقييم') + '</span><strong>' +
+            AW.esc(score && score.period_end ? AW.formatDate(score.period_end) : '—') + '</strong></div>' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Warnings' : 'الإنذارات والمخالفات') + '</span><strong>' +
+            AW.esc(en ? 'nothing records it' : 'مفيش حاجة بتسجّلها') + '</strong></div>' +
+        '</div>' +
+        '<div class="adm-acc-emp-task" style="margin-top:0.85rem;">' +
+          (plan
+            ? AW.esc((en ? plan.title_en : plan.title_ar) + ' • ' + plan.status + (plan.target_date ? ' • ' + AW.formatDate(plan.target_date) : ''))
+            : AW.esc(en ? 'No development plan on record.' : 'مفيش خطة تطوير مسجلة.')) +
+        '</div>' +
+        (plans.length > 1 ? '<ul class="adm-det-checklist" style="margin-top:0.5rem;">' + plans.slice(1).map(function (pl) {
+          return '<li><span>' + AW.esc(en ? pl.title_en : pl.title_ar) + '</span>' + SH.statusPill(pl.status, en) + '</li>';
+        }).join('') + '</ul>' : '');
+      })();
     } else if (localState.e360Tab === 'security') {
       secBody = '<div class="adm-det-kv-grid">' +
         '<div class="adm-det-kv"><span>' + (en ? 'Independent Username' : 'اسم المستخدم المستقل') + '</span><strong>' + AW.esc(emp.username) + '</strong></div>' +
@@ -882,8 +899,26 @@
     }
   }
 
+  // Evaluation scores and development plans come from employee_evaluations and
+  // employee_development_plans. Anything with no row prints "not recorded".
+  var liveEval = { loaded: false, scores: null, plans: null };
+  function loadEvalLive(then) {
+    if (liveEval.loaded) { if (then) then(); return; }
+    var p1 = AW.apiFetch('/api/admin/employee-scores', { method: 'GET' }).then(function (r) {
+      liveEval.scores = (r && r.success && r.scores) ? r.scores : {};
+    }).catch(function () { liveEval.scores = {}; });
+    var p2 = AW.apiFetch('/api/admin/development-plans', { method: 'GET' }).then(function (r) {
+      liveEval.plans = (r && r.success && Array.isArray(r.plans)) ? r.plans : [];
+    }).catch(function () { liveEval.plans = []; });
+    Promise.all([p1, p2]).then(function () { liveEval.loaded = true; if (then) then(); });
+  }
+  window.MiqatSalesEvalLive = liveEval;
+
   AW.init().then(function () {
-    render();
+    loadEvalLive(function () {
+      window.MiqatSalesEvalReady = true;
+      render();
+    });
     AW.onRefresh(render);
   }).catch(function () {});
 })();

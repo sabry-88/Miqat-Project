@@ -737,9 +737,125 @@
     }).join('');
   }
 
+
+  // The analytics studio, read from the database. Every figure is either a real
+  // count or sum from the tables, or the words "not recorded" when no table
+  // holds it. The invented 245,000 settlements, 166,500 refunds, 69,000 branch
+  // revenue and 414,400 collections are gone with the prototype list they came
+  // from.
+  function renderAnalyticsLive() {
+    var grid = document.getElementById('adm-acc-analytics-grid');
+    if (!grid) return;
+    var en = AW.isEn();
+    var sum = state.liveSummary || {};
+    var ops = state.liveOps || [];
+    var team = state.liveTeam || [];
+    var egp = function (piastres) { return AW.formatNumber(Math.round((Number(piastres) || 0) / 100)) + ' ' + tr('egp'); };
+    var notRecorded = en ? 'nothing records it' : 'مفيش حاجة بتسجّله';
+
+    var tabs = [
+      { id: 'financial', ar: 'الأداء المالي والتحصيل', en: 'Financial & Collections' },
+      { id: 'workforce', ar: 'أداء الموظفين والكفاءة', en: 'Workforce & Efficiency' },
+      { id: 'companies', ar: 'الشركات والجودة والتأخيرات', en: 'Companies, Quality & Delays' },
+      { id: 'trends', ar: 'الاتجاهات والمقارنات', en: 'Trends & Comparisons' }
+    ];
+
+    var tabsHtml = '<div class="adm-acc-an-toolbar"><div class="adm-acc-an-tabs" role="tablist">' +
+      tabs.map(function (t) {
+        var active = state.anTab === t.id ? ' is-active' : '';
+        return '<button type="button" class="adm-acc-tab' + active + '" data-an-tab="' + t.id + '">' + AW.esc(en ? t.en : t.ar) + '</button>';
+      }).join('') + '</div></div>';
+
+    var stat = function (label, value, pill) {
+      return '<div class="adm-acc-an-stat"><div class="adm-acc-an-stat-top"><span>' + AW.esc(label) + '</span>' +
+        (pill ? '<span class="status-pill status-pill-navy">' + AW.esc(pill) + '</span>' : '') + '</div>' +
+        '<strong>' + AW.esc(value) + '</strong></div>';
+    };
+
+    var summaryStrip = '<div class="adm-acc-an-summary-strip">' +
+      stat(en ? 'Collected (paid payments)' : 'المحصّل (مدفوعات مسددة)', egp(sum.paidAmountPiastres), en ? 'Payments table' : 'جدول المدفوعات') +
+      stat(en ? 'Deposits collected' : 'العربون المحصّل', sum.depositsPiastres === undefined ? notRecorded : egp(sum.depositsPiastres), en ? 'Payment schedule' : 'جدول الأقساط') +
+      stat(en ? 'Refunds' : 'الاستردادات', egp(sum.refundedAmountPiastres), en ? 'Refunds table' : 'جدول الاستردادات') +
+      stat(en ? 'Settlements pending approval' : 'تسويات بانتظار الاعتماد', egp(sum.settlementsPendingPiastres), en ? 'Settlements table' : 'جدول التسويات') +
+    '</div>';
+
+    var bar = function (label, valueText, pct) {
+      return '<div class="adm-acc-bar-row"><div class="adm-acc-bar-meta"><span>' + AW.esc(label) + '</span><span>' + AW.esc(valueText) + '</span></div>' +
+        '<div class="adm-acc-bar-track"><div class="adm-acc-bar-fill" style="width:' + Math.max(0, Math.min(100, pct)) + '%;"></div></div></div>';
+    };
+
+    var KIND = {
+      collection: en ? 'Collections' : 'تحصيل',
+      refund: en ? 'Refunds' : 'استرداد',
+      settlement: en ? 'Settlements' : 'تسوية',
+      reconciliation: en ? 'Reconciliation' : 'مطابقة',
+      adjustment: en ? 'Adjustments' : 'تسوية يدوية'
+    };
+    var STATUS = {
+      pending: en ? 'Pending' : 'معلقة',
+      in_progress: en ? 'In progress' : 'جاري تنفيذها',
+      approved: en ? 'Approved' : 'معتمدة',
+      rejected: en ? 'Rejected' : 'مرفوضة',
+      completed: en ? 'Completed' : 'منتهية'
+    };
+
+    var body = '';
+    if (state.anTab === 'financial') {
+      var kinds = Object.keys(KIND).map(function (k) {
+        var rows = ops.filter(function (o) { return o.kind === k; });
+        return { key: k, count: rows.length, amount: rows.reduce(function (s2, o) { return s2 + (Number(o.amount_piastres) || 0); }, 0) };
+      });
+      var maxKind = Math.max.apply(null, kinds.map(function (k) { return k.amount; }).concat([1]));
+      body = '<div class="adm-usr-2col">' +
+        '<div class="adm-usr-chart-box"><h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.55rem;">' + AW.esc(en ? 'Operations queue by type' : 'طابور العمليات حسب النوع') + '</h3>' +
+          (ops.length ? kinds.map(function (k) { return bar(KIND[k.key], k.count + ' • ' + egp(k.amount), (k.amount / maxKind) * 100); }).join('')
+            : '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no rows yet.' : 'طابور العمليات مفيهوش صفوف لسه.') + '</p>') +
+        '</div>' +
+        '<div class="adm-usr-chart-box"><h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.55rem;">' + AW.esc(en ? 'Operations queue by status' : 'طابور العمليات حسب الحالة') + '</h3>' +
+          (ops.length ? Object.keys(STATUS).map(function (k2) {
+            var c = ops.filter(function (o) { return o.status === k2; }).length;
+            return bar(STATUS[k2], String(c), ops.length ? (c / ops.length) * 100 : 0);
+          }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no rows yet.' : 'طابور العمليات مفيهوش صفوف لسه.') + '</p>') +
+        '</div>' +
+      '</div>';
+    } else if (state.anTab === 'workforce') {
+      body = '<div class="adm-usr-chart-box"><h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.55rem;">' + AW.esc(en ? 'Completed work per employee' : 'العمليات المكتملة لكل موظف') + '</h3>' +
+        (team.length ? (function () {
+          var maxDone = Math.max.apply(null, team.map(function (t) { return t.completed_today; }).concat([1]));
+          return team.map(function (t) {
+            return bar((en ? t.name_en : t.name_ar), AW.formatNumber(t.completed_today), (t.completed_today / maxDone) * 100);
+          }).join('');
+        })() : '<p class="sls-card-desc">' + AW.esc(en ? 'No staff rows in the database yet.' : 'مفيش صفوف موظفين في قاعدة البيانات لسه.') + '</p>') +
+        '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Average execution time and SLA compliance come from staff_task_timings; with no timing rows they are not recorded rather than zero.' : 'متوسط التنفيذ والالتزام بالـSLA من جدول staff_task_timings؛ ولو مفيش صفوف توقيتات بيتعرضوا «غير مسجل» مش صفر.') + '</p>' +
+        (team.length ? team.map(function (t) {
+          return '<div class="adm-acc-bar-meta"><span>' + AW.esc((en ? t.name_en : t.name_ar) + ' — ' + (en ? 'avg time' : 'متوسط التنفيذ')) + '</span><span>' +
+            AW.esc(t.avg_exec_min === null ? (en ? 'not recorded' : 'غير مسجل') : AW.formatNumber(t.avg_exec_min) + tr('min_unit')) + ' • SLA ' +
+            AW.esc(t.sla_compliance_pct === null ? (en ? 'not recorded' : 'غير مسجل') : AW.formatNumber(t.sla_compliance_pct) + '%') + '</span></div>';
+        }).join('') : '') +
+      '</div>';
+    } else if (state.anTab === 'companies') {
+      body = '<div class="adm-usr-chart-box"><h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.55rem;">' + AW.esc(en ? 'Companies on record' : 'الشركات المسجلة') + '</h3>' +
+        '<div class="adm-acc-bar-meta"><span>' + AW.esc(en ? 'Companies in the table' : 'شركات في الجدول') + '</span><span>' + AW.formatNumber(sum.companiesCount || 0) + '</span></div>' +
+        '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Quality scores, delays and branch performance are not recorded: no table holds them.' : 'درجات الجودة والتأخيرات وأداء الفروع غير مسجلة: مفيش جداول بتحملها.') + '</p>' +
+      '</div>';
+    } else {
+      var series = sum.paymentsSeries || [];
+      var maxPaid = Math.max.apply(null, series.map(function (p) { return Number(p.paid_piastres) || 0; }).concat([1]));
+      body = '<div class="adm-usr-chart-box"><h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.55rem;">' + AW.esc(en ? 'Paid payments by month' : 'المدفوعات المسددة شهرياً') + '</h3>' +
+        (series.length ? series.map(function (p) {
+          return bar(p.month, AW.formatNumber(p.payments_count) + ' • ' + egp(p.paid_piastres), ((Number(p.paid_piastres) || 0) / maxPaid) * 100);
+        }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No paid payment yet, so there is no month to plot.' : 'مفيش مدفوعة مسددة لسه، فمفيش شهور تترسم.') + '</p>') +
+        '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Branch and channel revenue are not shown: the payments table holds no branch or channel column.' : 'إيراد الفروع والقنوات مش معروض: جدول المدفوعات مفيهوش عمود للفرع أو القناة.') + '</p>' +
+      '</div>';
+    }
+
+    grid.innerHTML = tabsHtml + summaryStrip + body;
+  }
+
   function renderAnalytics() {
     var grid = document.getElementById('adm-acc-analytics-grid');
     if (!grid) return;
+    if (state.liveSummary || state.liveOps) { renderAnalyticsLive(); return; }
     var ops = getFilteredOps();
     var emps = D.getEmployees();
     var comps = D.getCompanies();

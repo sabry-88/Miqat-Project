@@ -163,8 +163,8 @@
       // read from the table, the scores beside them are not.
       '<p class="sls-item-meta" style="margin:0 0 0.75rem;">' +
         AW.esc(en
-          ? 'Companies and their status come from the companies table. The quality, compliance and risk scores beside them are prototype: no table records them yet.'
-          : 'الشركات وحالتها من جدول الشركات. أما درجات الجودة والامتثال والمخاطر اللي جانبها فهي تجريبية: مفيش جدول بيسجلها لحد الآن.') +
+          ? 'Companies and their status come from the companies table, and the quality score comes from the company quality table (companies with no measured score say "not recorded"). Risk level and compliance have no table, so the page says that instead of showing a score.'
+          : 'الشركات وحالتها من جدول الشركات، ودرجة الجودة من جدول درجات جودة الشركات (والشركة اللي ملهاش قياس مكتوب عليها «غير مسجلة»). أما مستوى المخاطر والامتثال فمفيش جداول بتسجلهم، فالصفحة بتقول كده بدل ما تعرض درجة.') +
       '</p>' +
       header(
         'دليل الشركات والمحفظة والمقارنة',
@@ -195,7 +195,7 @@
         (ui.view === 'table' ? (
           '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Company' : 'الشركة') + '</th><th>' + (en ? 'License' : 'الترخيص') + '</th><th>' + (en ? 'Quality' : 'الجودة') + '</th><th>' + (en ? 'Risk' : 'المخاطر') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Profile' : 'الملف الشامل') + '</th></tr></thead><tbody>' +
             list.map(function (c) {
-              return '<tr><td><strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.id + ' • ' + (en ? c.city_en : c.city_ar)) + '</div></td><td>' + AW.esc(c.license_no) + '</td><td class="adm-acc-num">' + AW.formatNumber(c.quality_score) + '%</td><td>' + SH.statusPill(c.risk_level, en) + '</td><td>' + SH.statusPill(c.status, en) + '</td><td><a class="acc-btn acc-btn-primary acc-btn-sm" href="admin-company-profile.html?id=' + c.id + '">' + (en ? 'Comprehensive Profile' : 'الملف الشامل للشركة') + '</a></td></tr>';
+              return '<tr><td><strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.id + ' • ' + (en ? c.city_en : c.city_ar)) + '</div></td><td>' + AW.esc(c.license_no) + '</td><td class="adm-acc-num">' + qualityCell(c, en) + '</td><td>' + AW.esc(en ? 'no table records risk' : 'مفيش جدول بيسجل المخاطر') + '</td><td>' + SH.statusPill(c.status, en) + '</td><td><a class="acc-btn acc-btn-primary acc-btn-sm" href="admin-company-profile.html?id=' + c.id + '">' + (en ? 'Comprehensive Profile' : 'الملف الشامل للشركة') + '</a></td></tr>';
             }).join('') +
           '</tbody></table></div>'
         ) : (
@@ -856,8 +856,29 @@
     else renderGovernance(root);
   }
 
+  // The quality score of each company comes from company_quality_scores. A
+  // company with no row prints "not recorded"; the risk level has no table at
+  // all, so it says so instead of showing a coloured pill.
+  var liveQuality = { loaded: false, scores: null };
+  function loadQualityLive(then) {
+    if (liveQuality.loaded) { if (then) then(); return; }
+    AW.apiFetch('/api/admin/company-quality', { method: 'GET' }).then(function (r) {
+      liveQuality.scores = (r && r.success && r.scores) ? r.scores : {};
+    }).catch(function () { liveQuality.scores = {}; }).then(function () {
+      liveQuality.loaded = true;
+      window.MiqatCompanyQualityLive = true;
+      if (then) then();
+    });
+  }
+  function qualityCell(c, en) {
+    var q = (liveQuality.scores || {})[c.id];
+    return q
+      ? '<span class="adm-acc-num">' + AW.formatNumber(q.score_pct) + '%</span>'
+      : '<span class="adm-acc-kpi-sub">' + AW.esc(en ? 'not recorded' : 'غير مسجلة') + '</span>';
+  }
+
   AW.init().then(function () {
-    render();
+    loadQualityLive(render);
     AW.onRefresh(render);
   }).catch(function () {});
 })();

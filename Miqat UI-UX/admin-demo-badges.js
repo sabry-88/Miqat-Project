@@ -119,6 +119,11 @@
     // employee ranking from /api/admin/profits/overview, so they follow that call.
     { key: 'revenues', source: 'profits overview API (executive KPI cards)', words: ['مؤشرات الأداء المالي التنفيذية'], areas: ['profits'] },
     { key: 'revenues', source: 'profits overview API (company and employee aggregates)', words: ['أداء الشركات والبرامج', 'أداء موظفي المبيعات'], areas: ['profits'] },
+    // The risk card counts the dues and approvals the profits API returned, and
+    // the insights card names the top company and employee from the same data,
+    // with its one estimate labelled as a projection.
+    { key: 'revenues', source: 'profits overview API (risks and insights)', words: ['المخاطر المالية والإجراءات', 'Financial Risks'], areas: ['profits'] },
+    { key: 'revenues', source: 'profits overview API (insights)', words: ['الرؤى التنفيذية والتوقعات', 'Data-Derived Insights'], areas: ['profits'] },
     { key: 'employees', source: 'sales employees table', words: ['الموظفين', 'موظفين', 'موظفي المبيعات', 'العملاء', 'عميل', 'الفرق', 'الأهداف الشهرية', 'التصنيفات', 'employees', 'employee performance', 'customers', 'customer', 'teams', 'team performance', 'monthly targets', 'rankings'], areas: ['sales', 'requests'] },
     { key: 'requests', source: 'requests table', words: ['الطلبات', 'requests', 'request'], areas: ['requests'] },
     // The dashboard's filter card filters the requests the database returned.
@@ -319,6 +324,11 @@
   function cardKind(t) {
     var st = dataState();
     var live = (st && st.live) || {};
+    // The security page loads its two tables itself and records that here.
+    if (window.MiqatUsersSecurityLive) {
+      if (matches(t, ['الوصول الطارئ', 'Break-Glass']) && window.MiqatUsersSecurityLive.breakGlass) return 'live';
+      if (matches(t, ['حملات مراجعة الصلاحيات', 'Access Review Campaigns']) && window.MiqatUsersSecurityLive.accessReviews) return 'live';
+    }
     if (areaKey() === 'accounts') {
       var accLive = window.MiqatAccountsLive || {};
       for (var ai = 0; ai < ACCOUNTS_LIVE_HEADINGS.length; ai++) {

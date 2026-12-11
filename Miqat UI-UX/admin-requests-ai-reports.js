@@ -30,19 +30,47 @@
     root.innerHTML =
       '<div class="sls-card adm-usr-header">' +
         '<div><h1 class="acc-page-title">' + AW.esc(en ? 'Unified AI Marketing Intelligence (Manager + Media Buyer)' : 'مركز ذكاء التسويق الموحد AI (مدير التسويق + مشتري الإعلانات)') + '</h1>' +
-        '<p class="acc-page-subtitle">' + AW.esc(en ? 'One unified AI system combining campaign diagnostics, seasonal Hajj/Umrah forecasting, and bounded approved execution (Q5 & Q8).' : 'نظام ذكاء اصطناعي موحد يجمع تشخيص الحملات، توقعات مواسم الحج والعمرة، والتنفيذ المقيد باعتماد الصلاحيات (Q5 و Q8).') + '</p></div>' +
+        '<p class="acc-page-subtitle">' + AW.esc(en ? 'Campaign diagnostics, a demand projection computed from the requests on record, and bounded approved execution (Q5 & Q8). The projection is labelled as one; nothing here claims a seasonal model the database cannot support.' : 'تشخيص الحملات، وتوقع للطلب محسوب من الطلبات المسجلة، وتنفيذ مقيد باعتماد الصلاحيات (Q5 و Q8). التوقع مكتوب عليه إنه توقع، ومفيش أي ادعاء بنموذج موسمي قاعدة البيانات ما تقدرش تدعمه.') + '</p></div>' +
         '<div class="adm-usr-header-actions"><a href="admin-daily-requests.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Back to Dashboard' : 'العودة للوحة') + '</a></div>' +
       '</div>' +
 
       /* Seasonal Hajj & Umrah Intelligence + Forecasts */
       '<div class="adm-crt-2col-split">' +
         '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Seasonal Hajj & Umrah Forecasts (Predictions Only)' : 'توقعات الطلب الموسمي للحج والعمرة (تقديرات وليست نتائج فعلية)') + '</h2>' +
-          '<div class="adm-crt-inner-card" style="display:grid;gap:0.35rem;font-size:0.82rem;">' +
-            '<strong>' + AW.esc(en ? 'Forecast: Ramadan & Shaban Umrah (+28% Demand)' : 'توقع تقديري: طلب عمرة شعبان ورمضان (+٢٨٪)') + '</strong>' +
-            '<div>' + AW.esc(en ? 'Expected Qualified Leads: 145–170 | Expected Completed Bookings: 22–28 | Confidence: 78%' : 'العملاء المؤهلون المتوقعون: ١٤٥–١٧٠ | الحجوزات المكتملة المتوقعة: ٢٢–٢٨ | مستوى الثقة: ٧٨٪') + '</div>' +
-            '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Assumptions: Maintaining Google Hajj/Umrah search budget and <2h working SLA.' : 'الافتراضات: الحفاظ على ميزانية بحث جوجل والالتزام بمهلة ساعتين عمل للرد.') + '</div>' +
-          '</div>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Demand Projection from Request History (a projection, not a measurement)' : 'توقع الطلب من سجل الطلبات (تقدير وليس قياس)') + '</h2>' +
+          (function () {
+            // A projection computed from the requests the database returned: the
+            // average number of requests per week over the last eight weeks, and
+            // the average number that reached a booked status. No seasonal claim
+            // is made, because no table records seasonality.
+            var reqs = (st.requests || []).filter(function (r) { return r.created_at; });
+            if (!reqs.length) {
+              return '<div class="adm-crt-inner-card" style="font-size:0.82rem;">' + AW.esc(en ? 'The requests table holds no row yet, so there is nothing to project from.' : 'جدول الطلبات مفيهوش صفوف لسه، فمفيش حاجة يتوقع منها.') + '</div>';
+            }
+            var now = Date.now();
+            var weekMs = 7 * 24 * 60 * 60 * 1000;
+            var weeks = 0, total = 0, booked = 0;
+            for (var w = 0; w < 8; w++) {
+              var from = now - (w + 1) * weekMs;
+              var to = now - w * weekMs;
+              var inWeek = reqs.filter(function (r) {
+                var t = new Date(r.created_at).getTime();
+                return t >= from && t < to;
+              });
+              if (inWeek.length || w < 2) weeks++;
+              total += inWeek.length;
+              booked += inWeek.filter(function (r) { return String(r.status || '').toLowerCase().indexOf('book') !== -1 || String(r.status || '').toLowerCase() === 'completed'; }).length;
+            }
+            var perWeek = weeks ? (total / weeks) : 0;
+            var bookedPerWeek = weeks ? (booked / weeks) : 0;
+            return '<div class="adm-crt-inner-card" style="display:grid;gap:0.35rem;font-size:0.82rem;">' +
+              '<strong>' + AW.esc(en ? ('Next four weeks: about ' + Math.round(perWeek * 4) + ' requests') : ('الأربع أسابيع القادمة: حوالي ' + AW.formatNumber(Math.round(perWeek * 4)) + ' طلب')) + '</strong>' +
+              '<div>' + AW.esc(en
+                ? ('Based on ' + AW.formatNumber(total) + ' requests over ' + weeks + ' week(s), an average of ' + perWeek.toFixed(1) + ' per week, of which ' + bookedPerWeek.toFixed(1) + ' reached a booked status.')
+                : ('محسوب من ' + AW.formatNumber(total) + ' طلب على ' + AW.formatNumber(weeks) + ' أسبوع، بمتوسط ' + perWeek.toFixed(1) + ' في الأسبوع، منهم ' + bookedPerWeek.toFixed(1) + ' وصلوا لحالة محجوز.')) + '</div>' +
+              '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? 'A straight-line average of the recorded weeks, not a seasonal model: no table records seasonality.' : 'متوسط خطي على الأسابيع المسجلة، وليس نموذج موسمي: مفيش جدول بيسجل الموسمية.') + '</div>' +
+            '</div>';
+          })() +
           '<div class="adm-crt-inner-card" style="display:grid;gap:0.35rem;font-size:0.82rem;">' +
             '<strong>' + AW.esc(en ? 'Media Buyer & Funnel Root-Cause Diagnosis' : 'تشخيص مشتري الإعلانات وأسباب تسرب القمع') + '</strong>' +
             '<div>' + AW.esc(en ? 'TikTok Economy ad creative attracts high raw clicks (195 leads) but only 15% qualify; shifting 25k EGP to Google Search raises projected verified ROAS.' : 'إعلان تيك توك الاقتصادي يجذب طلباً خاماً مرتفعاً (١٩٥ طلباً) بتأهيل ١٥٪ فقط؛ تحويل ٢٥ ألف ج.م لبحث جوجل يرفع العائد الموثق المتوقع.') + '</div>' +

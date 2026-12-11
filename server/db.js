@@ -2036,6 +2036,108 @@ function getCompaniesGovernance({ activityLimit = 100 } = {}) {
   };
 }
 
+// The partner-hub network figures: how much activity the platform actually holds.
+// These are the numbers a pending applicant sees on the overview page, so each one
+// is a count from its own table and reads zero on an empty install.
+function getNetworkStats() {
+  const one = (sql, ...args) => db.prepare(sql).get(...args);
+  const all = (sql, ...args) => db.prepare(sql).all(...args);
+
+  const activeCompanies = one("SELECT COUNT(*) AS c FROM companies WHERE status = 'active'").c;
+  const withLicense = one(`SELECT COUNT(*) AS c FROM companies
+                            WHERE status = 'active'
+                              AND COALESCE(TRIM(license_number),'') <> ''`).c;
+
+  // The response-time figure on the overview is the configured internal request
+  // SLA, not a number typed into the page. NULL when nobody has set one.
+  const slaRow = one("SELECT value FROM app_settings WHERE key = 'internal_request_sla_minutes'");
+  const slaMinutes = slaRow && slaRow.value !== '' && Number.isFinite(Number(slaRow.value))
+    ? Number(slaRow.value) : null;
+
+  return {
+    companies_contracted: activeCompanies,
+    companies_with_license: withLicense,
+    pilgrims_reached: one('SELECT COUNT(DISTINCT person_id) AS c FROM bookings').c,
+    requests_received: one('SELECT COUNT(*) AS c FROM requests').c,
+    requests_directed: one('SELECT COUNT(*) AS c FROM requests WHERE program_id IS NOT NULL').c,
+    bookings_completed: one("SELECT COUNT(*) AS c FROM bookings WHERE status = 'completed'").c,
+    agreements_signed: one('SELECT COUNT(*) AS c FROM agreements WHERE signed_at IS NOT NULL').c,
+    active_programs: one("SELECT COUNT(*) AS c FROM programs WHERE status = 'active'").c,
+    response_sla_minutes: slaMinutes,
+    // Requests per calendar month for the last six months, oldest first. Months
+    // with no requests are returned as zero rather than left out, so the chart
+    // shows an honest flat line instead of a gap.
+    monthly_requests: (function () {
+      const out = [];
+      const now = new Date();
+      for (let i = 5; i >= 0; i -= 1) {
+        const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+        const key = d.toISOString().slice(0, 7);
+        out.push({
+          month: key,
+          count: one(`SELECT COUNT(*) AS c FROM requests WHERE substr(created_at, 1, 7) = ?`, key).c
+        });
+      }
+      return out;
+    })(),
+    // Active companies per governorate, the network's real geography.
+    governorates: all(`SELECT COALESCE(NULLIF(TRIM(governorate), ''), 'غير مسجل') AS governorate,
+                              COUNT(*) AS companies
+                         FROM companies WHERE status = 'active'
+                        GROUP BY 1 ORDER BY companies DESC, governorate`),
+    partners: all(`SELECT c.id, c.name_ar, c.name_en, c.governorate, c.partnership_level,
+                          COALESCE(TRIM(c.license_number),'') AS license_number,
+                          (SELECT COUNT(*) FROM programs p
+                            WHERE p.company_id = c.id AND p.status = 'active') AS active_programs
+                     FROM companies c WHERE c.status = 'active'
+                    ORDER BY c.name_ar LIMIT 6`)
+  };
+}
+
+// The company row an applicant account belongs to, matched on the phone or the
+// email the company filed. NULL when the account has no company row yet.
+function findCompanyIdForUser(user) {
+  if (!user) return null;
+  const row = db.prepare(`
+    SELECT id FROM companies
+     WHERE (phone <> '' AND phone = ?)
+        OR (email <> '' AND email = ?)
+     ORDER BY created_at LIMIT 1`).get(user.phone || '', user.email || '');
+  return row ? row.id : null;
+}
+
+// The partnership application an applicant account filed. Documents for a
+// company still under review are filed against the application, not the
+// company row, which does not exist yet.
+function findApplicationIdForUser(user) {
+  if (!user) return null;
+  const row = db.prepare(`
+    SELECT id FROM company_applications
+     WHERE (phone <> '' AND phone = ?)
+        OR (email <> '' AND email = ?)
+     ORDER BY created_at DESC LIMIT 1`).get(user.phone || '', user.email || '');
+  return row ? row.id : null;
+}
+
+// The documents an applicant has actually uploaded. Matched on the company row
+// that belongs to the account, and on the account id itself, because a document
+// may be filed either way. No rows means nothing was uploaded, and the page says
+// so instead of listing files that do not exist.
+function getApplicantDocuments(ownerIds) {
+  const ids = (ownerIds || []).filter(Boolean);
+  if (!ids.length) return [];
+  const placeholders = ids.map(() => '?').join(',');
+  return db.prepare(`
+    SELECT d.id, d.owner_type, d.owner_id, d.kind, d.file_path, d.mime_type,
+           d.byte_size, d.review_status, d.created_at
+      FROM documents d
+     WHERE d.owner_id IN (${placeholders})
+     ORDER BY d.created_at DESC`).all(...ids).map((r) => ({
+    ...r,
+    filename: r.file_path ? String(r.file_path).split('/').pop() : null
+  }));
+}
+
 // The control center: platform health, the rule-based insights, the milestones the
 // data itself proves, the backup state and the analytics series. Every number is a
 // count or a measured value; a part with no rows says so instead of showing a
@@ -2716,6 +2818,10 @@ module.exports = {
   getCompaniesGovernance,
   searchCompanies,
   getControlCenter,
+  getNetworkStats,
+  getApplicantDocuments,
+  findCompanyIdForUser,
+  findApplicationIdForUser,
   salesRepo,
   contractsRepo,
   bookingsRepo,

@@ -256,6 +256,11 @@
       return;
     }
 
+    // The overview's six network figures are counts from the database, not
+    // numbers painted into the page. Read them now the guard has let the
+    // visitor through; an empty install shows zeros.
+    loadNetworkStats();
+
     try {
       const res = await apiFetch('/api/partner-hub/overview');
       if (res.status === 401) {
@@ -280,10 +285,12 @@
       const payload = (json && json.data) ? json.data : json;
       currentOverviewData = payload;
       renderOverviewData(payload, currentLang);
+      renderDocuments(payload, currentLang);
     } catch (err) {
       console.warn('API error, using cached user data:', err);
       currentOverviewData = { user: currentUser };
       renderOverviewData({ user: currentUser }, currentLang);
+      renderDocuments({ user: currentUser }, currentLang);
     }
   }
 
@@ -556,6 +563,223 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Every figure and row in the overview below reads the database. The numbers
+  // start at zero in the markup, the loaders replace them with counts, and a
+  // figure with no data says so instead of showing a placeholder.
+  // ---------------------------------------------------------------------------
+  var networkStats = null;
+
+  function arNum(v) {
+    var n = Number(v || 0);
+    var txt = n.toLocaleString('en-US');
+    return currentLang === 'en' ? txt : toArabicIndicDigits(txt);
+  }
+
+  function setFigure(id, text) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+
+  function paintNetworkStats() {
+    var st = networkStats;
+    if (!st) return;
+    setFigure('net-kpi-companies', arNum(st.companies_contracted));
+    setFigure('net-kpi-reached', arNum(st.pilgrims_reached));
+    setFigure('net-kpi-requests', arNum(st.requests_received));
+    setFigure('net-kpi-directed', arNum(st.requests_directed));
+    setFigure('net-kpi-completed', arNum(st.bookings_completed));
+    setFigure('net-kpi-agreements', arNum(st.agreements_signed));
+    setFigure('net-act-requests', arNum(st.requests_received));
+    setFigure('net-act-programs', arNum(st.active_programs));
+
+    var slaEl = document.getElementById('net-act-sla');
+    if (slaEl) {
+      if (st.response_sla_minutes == null) {
+        slaEl.textContent = currentLang === 'en' ? 'Not recorded' : 'غير مسجل';
+      } else {
+        var hrs = Math.round((st.response_sla_minutes / 60) * 10) / 10;
+        slaEl.textContent = arNum(hrs);
+      }
+    }
+
+    var share = st.companies_contracted > 0
+      ? Math.round((st.companies_with_license / st.companies_contracted) * 100)
+      : null;
+    var shareTxt = share == null
+      ? (currentLang === 'en' ? 'Not recorded' : 'غير مسجل')
+      : arNum(share) + (currentLang === 'en' ? '%' : '٪');
+    setFigure('net-licensed-share', shareTxt);
+    setFigure('net-licensed-share-hero', shareTxt);
+
+    renderMonthChart();
+    renderFunnel();
+    renderRegions();
+  }
+
+  // The six-month bar chart, drawn from the monthly request counts the route
+  // returns. A month with no requests draws a zero-height bar with its label.
+  function renderMonthChart() {
+    var svg = document.getElementById('net-month-chart');
+    if (!svg || !networkStats) return;
+    var rows = networkStats.monthly_requests || [];
+    var monthsAr = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+    var monthsEn = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var max = rows.reduce(function (m, r) { return Math.max(m, Number(r.count) || 0); }, 0);
+    var base = 180;
+    var height = 135;
+    var slot = 500 / Math.max(rows.length, 1);
+    var out = '';
+    rows.forEach(function (r, i) {
+      var idx = Number(String(r.month).slice(5, 7)) - 1;
+      var label = currentLang === 'en' ? monthsEn[idx] : monthsAr[idx];
+      var v = Number(r.count) || 0;
+      var h = max > 0 ? Math.round((v / max) * height) : 0;
+      var x = 60 + i * slot + slot * 0.15;
+      var w = slot * 0.7;
+      var y = base - h;
+      out += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1)
+        + '" height="' + h + '" rx="6" fill="url(#barGrad)"/>';
+      out += '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (y - 8).toFixed(1)
+        + '" text-anchor="middle" fill="var(--color-text)" font-size="12" font-weight="700" class="font-numeric">'
+        + arNum(v) + '</text>';
+      out += '<text x="' + (x + w / 2).toFixed(1) + '" y="202" text-anchor="middle" fill="var(--color-text-muted)" font-size="12" font-weight="600">'
+        + label + '</text>';
+    });
+    // Keep the gridlines and gradient definition, replace only the bars.
+    var defs = svg.querySelector('defs');
+    var grid = svg.querySelectorAll('line');
+    var keep = '';
+    grid.forEach(function (l) { keep += l.outerHTML; });
+    svg.innerHTML = (defs ? defs.outerHTML : '') + keep + out;
+  }
+
+  // The funnel: requests received, how many were directed to a program, and how
+  // many bookings closed. Percentages are computed, never typed in.
+  function renderFunnel() {
+    if (!networkStats) return;
+    var rec = Number(networkStats.requests_received || 0);
+    var dir = Number(networkStats.requests_directed || 0);
+    var done = Number(networkStats.bookings_completed || 0);
+    var pct = function (n) {
+      if (!rec) return currentLang === 'en' ? 'Not recorded' : 'غير مسجل';
+      return arNum(Math.round((n / rec) * 100)) + (currentLang === 'en' ? '%' : '٪');
+    };
+    setFigure('net-funnel-received', arNum(rec));
+    setFigure('net-funnel-directed', arNum(dir));
+    setFigure('net-funnel-completed', arNum(done));
+    setFigure('net-funnel-received-pct', pct(rec));
+    setFigure('net-funnel-directed-pct', pct(dir));
+    setFigure('net-funnel-completed-pct', pct(done));
+  }
+
+  // Companies per governorate, from the companies table. No rows means the list
+  // says the network has no active company yet.
+  function renderRegions() {
+    var list = document.getElementById('net-regions-list');
+    if (!list || !networkStats) return;
+    var rows = networkStats.governorates || [];
+    var en = currentLang === 'en';
+    if (!rows.length) {
+      list.innerHTML = '<div class="hub-region-item"><span class="hub-region-dot"></span><span>'
+        + (en ? 'No active company in the network yet' : 'مفيش شركة نشطة في الشبكة لحد الآن') + '</span></div>';
+      return;
+    }
+    list.innerHTML = rows.map(function (r) {
+      var name = r.governorate === 'غير مسجل' && en ? 'not recorded' : r.governorate;
+      return '<div class="hub-region-item"><span class="hub-region-dot"></span><span>'
+        + name + ' (' + arNum(r.companies) + (en ? ' active companies)' : ' شركة نشطة)') + '</span></div>';
+    }).join('');
+  }
+
+  function loadNetworkStats() {
+    return apiFetch('/api/network-stats')
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (j) {
+        if (!j || !j.stats) return;
+        networkStats = j.stats;
+        paintNetworkStats();
+        renderPartners();
+      })
+      .catch(function () {});
+  }
+
+  // The network section lists the companies that are actually active in the
+  // database. No rows means an empty state, not a sample partner.
+  function renderPartners() {
+    var box = document.getElementById('hubFeaturedPartner');
+    if (!box || !networkStats) return;
+    var partners = networkStats.partners || [];
+    if (!partners.length) {
+      box.innerHTML = '<div class="hub-partner-badge-row"><span class="hub-partner-active-tag" style="background:rgba(148,163,184,0.18);color:var(--color-text-muted);">'
+        + (currentLang === 'en' ? 'No active partner yet' : 'مفيش شركة نشطة في الشبكة')
+        + '</span></div>'
+        + '<h3 class="hub-partner-name">' + (currentLang === 'en' ? 'No company row yet' : 'مفيش صف شركة في قاعدة البيانات') + '</h3>'
+        + '<p class="hub-partner-type">' + (currentLang === 'en'
+          ? 'This card reads the companies table. It is empty until a company is activated.'
+          : 'الكارت ده بيقرأ من جدول الشركات، ويفضل فاضي لحد ما يتم تفعيل شركة.') + '</p>';
+      return;
+    }
+    var first = partners[0];
+    var name = currentLang === 'en' ? (first.name_en || first.name_ar) : (first.name_ar || first.name_en);
+    var lic = first.license_number
+      ? (currentLang === 'en' ? 'License ' : 'ترخيص رقم ') + first.license_number
+      : (currentLang === 'en' ? 'No license number recorded' : 'رقم الترخيص غير مسجل');
+    var gov = first.governorate || (currentLang === 'en' ? 'governorate not recorded' : 'المحافظة غير مسجلة');
+    var rows = partners.slice(0, 6).map(function (p) {
+      var nm = currentLang === 'en' ? (p.name_en || p.name_ar) : (p.name_ar || p.name_en);
+      return '<li class="hub-partner-feature-item"><span>' + nm + ' — ' + arNum(p.active_programs)
+        + (currentLang === 'en' ? ' active programs' : ' برنامج نشط') + '</span></li>';
+    }).join('');
+    box.innerHTML = '<div class="hub-partner-badge-row">'
+      + '<span class="hub-partner-active-tag">' + (currentLang === 'en' ? 'Active partner' : 'شريك معتمد — نشط') + '</span>'
+      + '<span class="font-numeric" style="font-size:0.80rem;color:var(--color-text-muted);">' + (currentLang === 'en' ? 'From the companies table' : 'مقروء من جدول الشركات') + '</span>'
+      + '</div>'
+      + '<h3 class="hub-partner-name">' + name + '</h3>'
+      + '<p class="hub-partner-type">' + gov + ' • ' + lic + '</p>'
+      + '<p class="hub-partner-desc">' + (currentLang === 'en'
+        ? 'Companies shown here are the rows the database marks active. The list below is the rest of the active network.'
+        : 'الشركات المعروضة هنا هي الصفوف اللي قاعدة البيانات معلمة عليها نشطة، والقائمة تحت هي باقي الشبكة النشطة.') + '</p>'
+      + '<ul class="hub-partner-features-list">' + rows + '</ul>';
+  }
+
+  // The documents section lists the files this applicant actually uploaded.
+  // No rows means nothing was uploaded, and the section says that plainly.
+  function renderDocuments(data, lang) {
+    var grid = document.getElementById('hubDocsGrid');
+    if (!grid) return;
+    var payload = data && (data.data || data);
+    // The overview route files the uploaded documents under the application.
+    var docs = (payload && payload.documents)
+      || (payload && payload.application && payload.application.documents)
+      || [];
+    var en = (lang || currentLang) === 'en';
+    if (!docs.length) {
+      grid.innerHTML = '<div class="hub-doc-item"><div class="hub-doc-content">'
+        + '<div class="hub-doc-header-row"><h3 class="hub-doc-title">'
+        + (en ? 'No documents uploaded' : 'مفيش مستندات مرفوعة')
+        + '</h3><span class="hub-doc-tag" style="opacity:.75;">'
+        + (en ? 'Empty' : 'فاضي') + '</span></div>'
+        + '<p class="hub-doc-desc">'
+        + (en ? 'This section reads the documents table for your account. It stays empty until a file is uploaded.'
+              : 'القسم ده بيقرأ جدول المستندات لحسابكم، ويفضل فاضي لحد ما يتم رفع ملف.')
+        + '</p></div></div>';
+      return;
+    }
+    grid.innerHTML = docs.map(function (d) {
+      var title = en ? (d.name_en || d.name_ar) : (d.name_ar || d.name_en);
+      var status = en ? (d.status_en || d.status) : (d.status_ar || d.status);
+      var size = en ? d.size_en : d.size_ar;
+      var fileLine = [d.file_name, size].filter(Boolean).join(' — ');
+      return '<div class="hub-doc-item"><div class="hub-doc-content">'
+        + '<div class="hub-doc-header-row"><h3 class="hub-doc-title">' + (title || '') + '</h3>'
+        + '<span class="hub-doc-tag">' + (status || '') + '</span></div>'
+        + '<p class="hub-doc-desc">' + (en ? 'Uploaded file on this account.' : 'ملف مرفوع على الحساب ده.') + '</p>'
+        + '<span class="hub-doc-file-info font-numeric">' + (fileLine || (en ? 'file name not recorded' : 'اسم الملف غير مسجل')) + '</span>'
+        + '</div></div>';
+    }).join('');
+  }
+
   // --- Initialization ---
   async function init() {
     // 1. Initial Theme
@@ -607,7 +831,10 @@
     applyTranslations(newDict, nextLang);
     if (currentOverviewData) {
       renderOverviewData(currentOverviewData, nextLang);
+      renderDocuments(currentOverviewData, nextLang);
     }
+    paintNetworkStats();
+    renderPartners();
     return nextLang;
   }
 
@@ -618,6 +845,8 @@
     applyTranslations,
     applyTheme,
     switchLanguage,
+    loadNetworkStats,
+    paintNetworkStats,
     openMobileDrawer,
     closeMobileDrawer,
     handleLogout,

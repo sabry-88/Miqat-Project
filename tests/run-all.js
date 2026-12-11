@@ -4831,6 +4831,66 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(['التنبيهات المالية الواردة فعلاً', 'وسجل التدقيق المالي', 'وتاريخ الاتفاقيات', 'وساعات العمل الأسبوعية'].every((w) => feedNoteSrc.indexOf(w) !== -1),
     'the page note names the live cards the sweep added');
 
+  // ---------------------------------------------------------------- 34 partner hub overview
+  area = '34 partner hub overview';
+
+  // The new-company overview used to show six network figures and a documents
+  // list typed into the page. Every one of them now reads a table.
+  const netAnon = await call('GET', '/api/network-stats');
+  check(netAnon.s === 401, 'the network figures refuse an anonymous call', 'HTTP ' + netAnon.s);
+  const net = await call('GET', '/api/network-stats', { token: tok['new company'] });
+  const netStats = (net.j && net.j.stats) || {};
+  const netCompanies = rows(db, "SELECT count(*) c FROM companies WHERE status = 'active'")[0].c;
+  const netRequests = rows(db, 'SELECT count(*) c FROM requests')[0].c;
+  const netPrograms = rows(db, "SELECT count(*) c FROM programs WHERE status = 'active'")[0].c;
+  check(net.s === 200 && netStats.companies_contracted === netCompanies
+    && netStats.requests_received === netRequests && netStats.active_programs === netPrograms,
+    'the overview figures are the row counts the tables hold',
+    JSON.stringify(netStats).slice(0, 200) + ' vs companies ' + netCompanies + ', requests ' + netRequests + ', programs ' + netPrograms);
+  check(Array.isArray(netStats.monthly_requests) && netStats.monthly_requests.length === 6
+    && netStats.monthly_requests.every((m) => /^\d{4}-\d{2}$/.test(m.month) && Number.isInteger(m.count)),
+    'the six-month chart gets six real months back, zeros included', JSON.stringify(netStats.monthly_requests));
+  check(Array.isArray(netStats.partners) && netStats.partners.every((p) => 'name_ar' in p && 'active_programs' in p),
+    'the partner card gets company rows with their program counts', JSON.stringify(netStats.partners || []).slice(0, 160));
+
+  const appRow = rows(db, "SELECT id FROM company_applications WHERE phone = '01156379991' LIMIT 1")[0];
+  const hubUser = rows(db, "SELECT id FROM users WHERE phone = '01156379991' LIMIT 1")[0] || {};
+  const hubCompany = rows(db, "SELECT id FROM companies WHERE phone = '01156379991' LIMIT 1")[0] || {};
+  const hubDocsBefore = rows(db, 'SELECT count(*) c FROM documents WHERE owner_id IN (?, ?, ?)',
+    hubCompany.id || '', appRow ? appRow.id : '', hubUser.id || '')[0].c;
+  let hubOv = await call('GET', '/api/partner-hub/overview', { token: tok['new company'] });
+  const ovDocs = ((hubOv.j && hubOv.j.data && hubOv.j.data.application) || {}).documents;
+  check(hubOv.s === 200 && Array.isArray(ovDocs) && ovDocs.length === hubDocsBefore,
+    'the documents list is the rows the applicant owns in the documents table, not a fixed four', 'HTTP ' + hubOv.s + ' ' + JSON.stringify(ovDocs || []).slice(0, 160) + ' vs ' + hubDocsBefore);
+  if (appRow) {
+    db.prepare("INSERT INTO documents (id, owner_type, owner_id, kind, file_path, mime_type, byte_size, review_status, created_at) VALUES ('doc_hub_test', 'company_application', ?, 'commercial_registry', '/tmp/doc_hub_test.pdf', 'application/pdf', 1887436, 'pending', ?)").run(appRow.id, new Date().toISOString());
+    hubOv = await call('GET', '/api/partner-hub/overview', { token: tok['new company'] });
+    const after = (((hubOv.j || {}).data || {}).application || {}).documents || [];
+    const mine = after.find((d) => d.id === 'doc_hub_test');
+    check(Boolean(mine) && mine.file_name === 'doc_hub_test.pdf' && mine.status_ar === 'قيد الفحص والتدقيق' && mine.size_ar === '1.8 ميجابايت',
+      'an uploaded file shows up with its own name, size and review state', JSON.stringify(mine || {}).slice(0, 200));
+    db.prepare("DELETE FROM documents WHERE id = 'doc_hub_test'").run();
+  }
+
+  const hubHtml = fs.readFileSync(path.join(UI, 'new-company-overview.html'), 'utf8');
+  const hubJs = fs.readFileSync(path.join(UI, 'partner-hub.js'), 'utf8');
+  check(hubHtml.indexOf('MOCK') === -1, 'the overview carries no MOCK badge any more');
+  check(['net-kpi-companies', 'net-kpi-reached', 'net-kpi-requests', 'net-kpi-directed', 'net-kpi-completed', 'net-kpi-agreements']
+    .every((id) => hubHtml.indexOf('id="' + id + '"') !== -1), 'the six network cards carry the ids their loader fills');
+  check(['net-month-chart', 'net-funnel-received', 'net-funnel-completed', 'net-regions-list', 'hubDocsGrid', 'hubFeaturedPartner']
+    .every((id) => hubHtml.indexOf('id="' + id + '"') !== -1), 'the chart, the funnel, the regions list, the documents and the partner card are drawn by the page');
+  check(hubJs.indexOf('/api/network-stats') !== -1 && hubJs.indexOf('loadNetworkStats') !== -1
+    && hubJs.indexOf('renderDocuments') !== -1 && hubJs.indexOf('renderMonthChart') !== -1,
+    'the page reads the figures from that route instead of painting them');
+  // The prototype numbers must be gone from both the markup and the locale files.
+  const hubLocale = JSON.parse(fs.readFileSync(path.join(UI, 'locales', 'ar.json'), 'utf8')).partner_hub;
+  const leftover = ['kpi_companies_val', 'kpi_reached_val', 'kpi_requests_val', 'kpi_directed_val', 'kpi_completed_val',
+    'kpi_agreements_val', 'funnel_step_1_num', 'funnel_step_2_num', 'funnel_step_3_num']
+    .filter((k) => hubLocale[k] !== '٠');
+  check(leftover.length === 0, 'no prototype number is left in the overview locale strings', leftover.join(', '));
+  check(hubHtml.indexOf('٨,٧٦٠') === -1 && hubHtml.indexOf('١,٧٣٠') === -1 && hubHtml.indexOf('(١٦ شركة مرخصة)') === -1,
+    'the fabricated funnel, chart and region figures are gone from the markup');
+
   // ---------------------------------------------------------------- 27 first run
   area = '27 first run';
 

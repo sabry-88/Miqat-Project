@@ -1685,52 +1685,51 @@ const server = http.createServer(async (req, res) => {
             date_en: 'Final Stage'
           }
         ],
-        documents: [
-          {
-            id: 'commercial_registry',
-            name_ar: 'السجل التجاري الساري',
-            name_en: 'Valid Commercial Register',
-            file_name: 'CR_Registration_2026.pdf',
-            status: 'uploaded',
-            status_ar: 'تم الرفع',
-            status_en: 'Uploaded',
-            size_ar: '٢٫٤ ميجابايت',
-            size_en: '2.4 MB'
-          },
-          {
-            id: 'tourism_license',
-            name_ar: 'ترخيص وزارة السياحة المصرية (فئة أ)',
-            name_en: 'Egyptian Ministry of Tourism License (Cat A)',
-            file_name: 'Tourism_License_CatA.pdf',
-            status: 'under_review',
-            status_ar: 'قيد الفحص والتدقيق',
-            status_en: 'Under Verification',
-            size_ar: '٣٫١ ميجابايت',
-            size_en: '3.1 MB'
-          },
-          {
-            id: 'tax_card',
-            name_ar: 'البطاقة الضريبية الرسمية سارية',
-            name_en: 'Valid Corporate Tax Card',
-            file_name: 'Tax_Card_Scan.pdf',
-            status: 'uploaded',
-            status_ar: 'تم الرفع',
-            status_en: 'Uploaded',
-            size_ar: '١٫٨ ميجابايت',
-            size_en: '1.8 MB'
-          },
-          {
-            id: 'bank_certificate',
-            name_ar: 'شهادة حساب بنكي رسمي باسم الشركة',
-            name_en: 'Official Corporate Bank Account Certificate',
-            file_name: 'Corporate_Bank_IBAN.pdf',
-            status: 'under_review',
-            status_ar: 'قيد الفحص والتدقيق',
-            status_en: 'Under Verification',
-            size_ar: '١٫٢ ميجابايت',
-            size_en: '1.2 MB'
-          }
-        ]
+        documents: (function () {
+          // The files this applicant actually uploaded, read from the documents
+          // table. No rows means nothing was uploaded and the page says so.
+          const ownerIds = [
+            db.findCompanyIdForUser(sessionUser),
+            db.findApplicationIdForUser(sessionUser),
+            sessionUser.id
+          ].filter(Boolean);
+          const kindNames = {
+            license: { ar: 'ترخيص وزارة السياحة', en: 'Tourism Ministry License' },
+            commercial_registry: { ar: 'السجل التجاري', en: 'Commercial Register' },
+            tax_card: { ar: 'البطاقة الضريبية', en: 'Tax Card' },
+            bank_certificate: { ar: 'شهادة حساب بنكي', en: 'Bank Account Certificate' },
+            iata: { ar: 'شهادة أياتا', en: 'IATA Certificate' }
+          };
+          const sizeOf = (bytes) => {
+            const n = Number(bytes || 0);
+            if (!n) return null;
+            if (n >= 1024 * 1024) return { ar: (n / (1024 * 1024)).toFixed(1) + ' ميجابايت', en: (n / (1024 * 1024)).toFixed(1) + ' MB' };
+            return { ar: Math.round(n / 1024) + ' كيلوبايت', en: Math.round(n / 1024) + ' KB' };
+          };
+          const statusNames = {
+            pending: { ar: 'قيد الفحص والتدقيق', en: 'Under Verification' },
+            approved: { ar: 'معتمد', en: 'Approved' },
+            rejected: { ar: 'مرفوض', en: 'Rejected' }
+          };
+          return db.getApplicantDocuments(ownerIds).map((d) => {
+            const name = kindNames[d.kind] || { ar: d.kind || 'مستند', en: d.kind || 'Document' };
+            const st = statusNames[d.review_status] || { ar: d.review_status || 'مرفوع', en: d.review_status || 'Uploaded' };
+            const size = sizeOf(d.byte_size);
+            return {
+              id: d.id,
+              kind: d.kind,
+              name_ar: name.ar,
+              name_en: name.en,
+              file_name: d.filename,
+              status: d.review_status,
+              status_ar: st.ar,
+              status_en: st.en,
+              size_ar: size ? size.ar : null,
+              size_en: size ? size.en : null,
+              uploaded_at: d.created_at
+            };
+          });
+        })()
       }
     };
 
@@ -3082,6 +3081,15 @@ const server = http.createServer(async (req, res) => {
       const code = err.message === 'REQUEST_NOT_FOUND' ? 404 : (err.message === 'ALREADY_DECIDED' || err.message === 'INVALID_DECISION') ? 409 : 400;
       return sendJson(res, code, { success: false, error: err.message });
     }
+  }
+
+  // The partner-hub overview shows platform activity to a pending applicant, so
+  // the route only needs a signed-in session, not an admin role.
+  if (pathname === '/api/network-stats' && req.method === 'GET') {
+    const user = getSessionUser(req);
+    if (!user) return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED', message: 'Authentication required' });
+    try { return sendJson(res, 200, { success: true, stats: db.getNetworkStats() }); }
+    catch (err) { return sendJson(res, 500, { success: false, error: 'NETWORK_STATS_FAILED', message: err.message }); }
   }
 
   if (pathname === '/api/admin/control-center/insights' && req.method === 'GET') {

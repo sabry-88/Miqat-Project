@@ -521,4 +521,24 @@
   }
 
   window.AdminPaymentsShell.mountPage('admin-transactions.html', render);
+
+  // Record where each card's figures came from, once, at load. The financial
+  // cards are computed by computeDashboard() over the lists admin-payments-data.js
+  // synced from /api/admin/payments/overview; the backup card has no table behind
+  // it and stays prototype.
+  if (window.MiqatCardSources) {
+    var PAY_LIVE = ['transactions', 'refunds', 'settlements', 'commissions', 'accounts', 'expenses', 'schedule'];
+    [
+      'الإيرادات والتكاليف / اتجاه الأرباح', 'Revenue & Costs / Profit Trend',
+      'الربح التشغيلي والهوامش', 'Operating Profit & Margins',
+      'توزيع الإيرادات', 'Revenue Breakdown',
+      'حركة الأرباح بين الفترتين', 'Profit Movement',
+      'التكاليف حسب الحساب', 'Costs by Account'
+    ].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: PAY_LIVE, prototype: [] });
+    });
+    ['سعة النسخ الاحتياطي والتنبيهات', 'Backup Capacity & Alerts'].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: [], prototype: ['backups', 'alerts'] });
+    });
+  }
 })();

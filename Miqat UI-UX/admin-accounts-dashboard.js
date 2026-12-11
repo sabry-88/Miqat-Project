@@ -1766,4 +1766,22 @@
     renderAll();
     AW.onRefresh(async function () { await loadLiveSummary(); renderAll(); });
   }).catch(function () {});
+
+  // Record where each card's figures came from, once, at load. The operations
+  // queue, the team and the analytics studio are drawn from state.liveOps /
+  // state.liveTeam / state.liveSummary, which this module fills from the accounts
+  // routes; the advanced filter panel is a control, not a figure, and stays
+  // untraced until it is read.
+  if (window.MiqatCardSources) {
+    [
+      'طابور العمليات حسب النوع', 'Operations queue by type',
+      'طابور العمليات حسب الحالة', 'Operations queue by status',
+      'مراقبة فريق الحسابات والالتزام بالوردية', 'Accounts team monitoring',
+      'استوديو التحليلات المالية والتشغيلية', 'Financial & Operational Analytics',
+      'مركز العمليات والموافقات والتسويات', 'Operations, Approvals & Settlements',
+      'العمليات المكتملة لكل موظف', 'Completed work per employee'
+    ].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: ['liveOps', 'liveTeam', 'liveSummary'], prototype: [] });
+    });
+  }
 })();

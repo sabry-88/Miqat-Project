@@ -3084,6 +3084,13 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (pathname === '/api/admin/control-center/insights' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { return sendJson(res, 200, { success: true, ...db.getControlCenter({}) }); }
+    catch (err) { return sendJson(res, 500, { success: false, error: 'CONTROL_CENTER_FAILED', message: err.message }); }
+  }
+
   if (pathname === '/api/admin/companies/search' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

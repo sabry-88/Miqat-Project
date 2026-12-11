@@ -329,6 +329,13 @@
   function cardKind(t) {
     var st = dataState();
     var live = (st && st.live) || {};
+    // The control center: the insights, the milestones and the health line are
+    // counted from their tables once the page has read them.
+    if (window.MiqatControlCenterInsightsLive) {
+      if (matches(t, ['الرؤى الذكية', 'Smart Insights'])) return 'live';
+      if (matches(t, ['الإنجازات والتطورات التشغيلية', 'Milestones & Operational Achievements'])) return 'live';
+      if (matches(t, ['أهم الرؤى وصحة النظام', 'Top Insights & Health'])) return 'live';
+    }
     // The companies governance page: the risk tab and the other tabs each load
     // their own tables, and the card is live only when both reads succeeded.
     if (window.MiqatCompaniesGovLive && window.MiqatCompaniesRiskLive && matches(t, ['الأداء والمخاطر والحوكمة', 'Performance, Risk, Cases'])) return 'live';
@@ -384,7 +391,7 @@
   }
 
   // Cards that hold navigation or a choice and no figures at all.
-  var NO_DATA_HEADINGS = /اختر نوع الحساب|Select Account Type|اختر نوع الحساب لبدء/;
+  var NO_DATA_HEADINGS = /اختر نوع الحساب|Select Account Type|اختر نوع الحساب لبدء|مساعد العمليات الذكي|AI Operations Assistant/;
 
   function looksNumeric(t) {
     return /^[\s\u0660-\u0669\d.,%\-+]+$/.test(String(t || '').trim()) && /[\d\u0660-\u0669]/.test(t);

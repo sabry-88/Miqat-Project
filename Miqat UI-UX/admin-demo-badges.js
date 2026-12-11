@@ -774,9 +774,13 @@
     // part of it is still prototype: that sentence names lists the page may not
     // even show.
     if (!demoBadges && !mixedBadges && liveBadges && !unlabelled.length) {
+      // A card carrying the seeded-rows badge also reads a real table, so it counts
+      // as a card read from the database. The count has to match the cards a reader
+      // can see, or the note contradicts the page.
+      var dbCards = liveBadges + seededBadges;
       var allLive = en
-        ? 'Every card on this page is read from the database (' + cardsEn(liveBadges) + '). Nothing on this page comes from a prototype list.'
-        : 'كل كارت في الصفحة دي مقروء من قاعدة البيانات (' + cardsAr(liveBadges) + '). مفيش حاجة هنا جاية من قائمة تجريبية.';
+        ? 'Every card on this page is read from the database (' + cardsEn(dbCards) + '). Nothing on this page comes from a prototype list.'
+        : 'كل كارت في الصفحة دي مقروء من قاعدة البيانات (' + cardsAr(dbCards) + '). مفيش حاجة هنا جاية من قائمة تجريبية.';
       if (p.getAttribute('data-note') !== allLive) { p.innerHTML = allLive; p.setAttribute('data-note', allLive); }
       return;
     }

@@ -323,4 +323,13 @@
   window.AdminRequestsShell.register('ai', renderAi);
   window.AdminRequestsShell.register('reports', renderReports);
   window.AdminRequestsShell.register('compare', renderCompare);
+
+  // The demand projection is computed from st.requests, the rows the requests
+  // route returned; the card says on itself that it is a projection, not a
+  // measurement.
+  if (window.MiqatCardSources) {
+    ['توقع الطلب من سجل الطلبات', 'Demand Projection from Request History'].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: ['requests'], prototype: [] });
+    });
+  }
 })();

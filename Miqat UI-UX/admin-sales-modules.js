@@ -936,4 +936,16 @@
     });
     AW.onRefresh(render);
   }).catch(function () {});
+
+  // These three cards read the sales module's own local lists: the targets, the
+  // evaluation weights in st.config, and state.auditLog. admin-sales-data.js
+  // syncs employees, teams, commissions, points, badges, sessions and activity,
+  // and names none of these, so the cards stay prototype.
+  if (window.MiqatCardSources) {
+    ['الأهداف الشهرية النشطة', 'Active Monthly Targets',
+     'أوزان التقييم ونظام الحوافز', 'Evaluation Weights & Incentives',
+     'مركز التدقيق الموحد', 'Unified Audit Center'].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: [], prototype: ['targets', 'evalWeights', 'auditLog'] });
+    });
+  }
 })();

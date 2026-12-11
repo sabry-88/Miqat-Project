@@ -1100,4 +1100,12 @@
     loadQualityLive(render);
     AW.onRefresh(render);
   }).catch(function () {});
+
+  // The side-by-side comparison picks from st.companies, which the companies
+  // module syncs from the companies route.
+  if (window.MiqatCardSources) {
+    ['مقارنة الشركات جنباً إلى جنب', 'Side-by-Side Company Comparison'].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: ['companies'], prototype: [] });
+    });
+  }
 })();

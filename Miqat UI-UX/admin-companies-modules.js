@@ -754,6 +754,9 @@
   function renderGovernance(root) {
     var en = AW.isEn();
     var st = D.getState();
+    if (!liveRisk.loaded && !liveRisk.loading) {
+      loadRiskLive(function () { if (window.location.pathname.indexOf('admin-companies-governance') !== -1) renderGovernance(root); });
+    }
 
     var tabs = [
       { id: 'performance', ar: 'الأداء والجودة', en: 'Performance & Quality' },
@@ -769,12 +772,47 @@
     var body = '';
     if (ui.govTab === 'performance') {
       body = '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Company' : 'الشركة') + '</th><th>' + (en ? 'Quality' : 'الجودة') + '</th><th>' + (en ? 'Compliance' : 'الامتثال') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th></tr></thead><tbody>' +
-        st.companies.map(function (c) { return '<tr><td>' + AW.esc(en ? c.name_en : c.name_ar) + '</td><td class="adm-acc-num">' + c.quality_score + '%</td><td class="adm-acc-num">' + c.compliance_score + '%</td><td>' + SH.statusPill(c.status, en) + '</td></tr>'; }).join('') +
+        st.companies.map(function (c) {
+          return '<tr><td>' + AW.esc(en ? c.name_en : c.name_ar) + '</td><td class="adm-acc-num">' + qualityCell(c, en) + '</td>' +
+            '<td class="adm-acc-kpi-sub">' + AW.esc(en ? 'nothing records it' : 'مفيش حاجة بتسجّله') + '</td><td>' + SH.statusPill(c.status, en) + '</td></tr>';
+        }).join('') +
       '</tbody></table></div>';
     } else if (ui.govTab === 'risk') {
-      body = '<div class="adm-acc-feed-list">' + st.risks.map(function (r) {
-        return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(r.severity, en) + '<span>' + AW.esc(r.company_id) + '</span></div><strong>' + AW.esc(en ? r.title_en : r.title_ar) + '</strong><p class="sls-card-desc">' + AW.esc(en ? r.remediation_en : r.remediation_ar) + '</p></div>';
-      }).join('') + '</div>';
+      var counts = (liveRisk.signals && liveRisk.signals.counts) || {};
+      var events = (liveRisk.signals && liveRisk.signals.events) || [];
+      var ratings = liveRisk.ratings || [];
+      var RATING = { low: en ? 'Low' : 'منخفض', medium: en ? 'Medium' : 'متوسط', high: en ? 'High' : 'مرتفع' };
+      body =
+        '<p class="sls-card-desc" style="margin:0 0 0.75rem;">' + AW.esc(en
+          ? 'Security rating, not a commercial one: it comes from denied access attempts, suspected injection against the database or against JavaScript, and request volume above a threshold in a short window, over the last 30 days. A company with no signal is low. A signal whose caller belongs to no company counts on the platform-wide side only and enters no company rating.'
+          : 'تقييم أمني وليس تجارياً: بيتبني من محاولات الوصول المرفوضة، ومحاولات الحقن على قاعدة البيانات أو على JavaScript، وارتفاع عدد الطلبات فوق حد في وقت قصير، خلال آخر ٣٠ يوم. والشركة اللي ملهاش إشارات تقييمها منخفض. والإشارة اللي جاية من مصدر مش تابع لأي شركة بتتحسب على مستوى المنصة بس، وما بتدخلش في تقييم أي شركة.') + '</p>' +
+        (ratings.length
+          ? '<div class="adm-acc-table-wrap" style="margin-bottom:0.9rem;"><table class="adm-acc-table"><thead><tr>' +
+              '<th>' + (en ? 'Company' : 'الشركة') + '</th><th>' + (en ? 'Rating' : 'التقييم') + '</th>' +
+              '<th>' + (en ? 'Denied access' : 'وصول مرفوض') + '</th><th>' + (en ? 'DB injection' : 'حقن قاعدة بيانات') + '</th>' +
+              '<th>' + (en ? 'JS injection' : 'حقن JavaScript') + '</th><th>' + (en ? 'Volume spikes' : 'ارتفاع الطلبات') + '</th>' +
+            '</tr></thead><tbody>' + ratings.map(function (r) {
+              return '<tr><td><strong>' + AW.esc(en ? r.company_name_en : r.company_name_ar) + '</strong></td>' +
+                '<td>' + SH.statusPill(r.rating === 'high' ? 'high' : (r.rating === 'medium' ? 'medium' : 'low'), en) + ' ' + AW.esc(RATING[r.rating] || r.rating) + '</td>' +
+                '<td class="adm-acc-num">' + AW.formatNumber(r.denied_count) + '</td>' +
+                '<td class="adm-acc-num">' + AW.formatNumber(r.injection_db_count) + '</td>' +
+                '<td class="adm-acc-num">' + AW.formatNumber(r.injection_js_count) + '</td>' +
+                '<td class="adm-acc-num">' + AW.formatNumber(r.volume_count) + '</td></tr>';
+            }).join('') + '</tbody></table></div>'
+          : '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + AW.esc(en ? 'No rating has been computed yet. Computing it reads the recorded signals and writes one row per company.' : 'مفيش تقييم محسوب لسه. حسابه بيقرا الإشارات المسجلة ويكتب صف لكل شركة.') + '</p>' +
+            '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="cmp-risk-recompute" style="margin-bottom:0.9rem;">' + AW.esc(en ? 'Compute ratings now' : 'احسب التقييمات الآن') + '</button>') +
+        '<div class="adm-det-kv-grid" style="margin-bottom:0.75rem;">' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Denied access attempts (30 days)' : 'محاولات وصول مرفوضة (٣٠ يوم)') + '</span><strong>' + AW.formatNumber(counts.denied_access || 0) + '</strong></div>' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Database injection attempts' : 'محاولات حقن قاعدة البيانات') + '</span><strong>' + AW.formatNumber(counts.injection_db || 0) + '</strong></div>' +
+          '<div class="adm-det-kv"><span>' + (en ? 'JavaScript injection attempts' : 'محاولات حقن JavaScript') + '</span><strong>' + AW.formatNumber(counts.injection_js || 0) + '</strong></div>' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Request volume spikes' : 'ارتفاعات عدد الطلبات') + '</span><strong>' + AW.formatNumber(counts.volume_spike || 0) + '</strong></div>' +
+        '</div>' +
+        (events.length
+          ? '<div class="adm-acc-feed-list">' + events.slice(0, 6).map(function (e) {
+              return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top"><span class="status-pill status-pill-slate">' + AW.esc(e.kind) + '</span><span>' + AW.esc(AW.formatDateTime(e.created_at)) + '</span></div>' +
+                '<div style="font-size:0.78rem;">' + AW.esc((e.path || '') + (e.detail ? ' — ' + e.detail : '')) + '</div></div>';
+            }).join('') + '</div>'
+          : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No security signal has been recorded in the last 30 days.' : 'مفيش إشارات أمنية مسجلة في آخر ٣٠ يوم.') + '</p>');
     } else if (ui.govTab === 'cases') {
       body = '<div class="adm-acc-feed-list">' + st.cases.map(function (c) {
         return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.status, en) + '<span>' + AW.esc(c.id) + '</span></div><strong>' + AW.esc(en ? c.title_en : c.title_ar) + '</strong><p class="sls-card-desc">' + AW.esc(en ? c.capa_en : c.capa_ar) + '</p></div>';
@@ -819,6 +857,9 @@
       ) +
       '<section class="sls-card">' +
         '<h2 class="sls-card-title" style="margin-bottom:0.6rem;">' + AW.esc(en ? 'Performance, risk and governance cards' : 'الأداء والمخاطر والحوكمة') + '</h2>' +
+        '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + AW.esc(en
+          ? 'The Risk tab is read from the security signal tables: the per-company rating and the platform-wide counts. The other tabs (quality and compliance, cases and CAPA, tasks, approvals, audit, reports, global search) still draw prototype lists and stay marked as such.'
+          : 'تبويب «المخاطر والقيود» مقروء من جداول إشارات الأمن: تقييم لكل شركة وأعداد على مستوى المنصة. أما باقي التبويبات (الأداء والجودة، والتواصل والحالات، والمهام، والموافقات، والتدقيق، والتقارير، والبحث الشامل) فما زالت قوائم تجريبية ومكتوب عليها كده.') + '</p>' +
         '<div class="adm-acc-tabs">' +
           tabs.map(function (t) { return '<button type="button" class="adm-acc-tab' + (ui.govTab === t.id ? ' is-active' : '') + '" data-gov-tab="' + t.id + '">' + AW.esc(en ? t.en : t.ar) + '</button>'; }).join('') +
         '</div>' +
@@ -826,6 +867,17 @@
       '</section>';
 
     root.querySelectorAll('[data-gov-tab]').forEach(function (b) { b.addEventListener('click', function () { ui.govTab = b.getAttribute('data-gov-tab'); renderGovernance(root); }); });
+    var rcBtn = document.getElementById('cmp-risk-recompute');
+    if (rcBtn) rcBtn.addEventListener('click', function () {
+      rcBtn.disabled = true;
+      AW.apiFetch('/api/admin/company-risk-ratings/recompute', { method: 'POST', body: JSON.stringify({ windowDays: 30 }) })
+        .then(function (r) {
+          if (r && r.success && Array.isArray(r.ratings)) liveRisk.ratings = r.ratings;
+          AW.showToast(en ? 'Ratings computed from the recorded signals.' : 'اتحسب التقييم من الإشارات المسجلة.');
+          renderGovernance(root);
+        })
+        .catch(function () { rcBtn.disabled = false; AW.showToast(en ? 'Could not compute the ratings.' : 'تعذر حساب التقييم.'); });
+    });
     root.querySelectorAll('[data-done-task]').forEach(function (b) { b.addEventListener('click', function () { D.completeTask(b.getAttribute('data-done-task')); AW.showToast(en ? 'Task completed.' : 'تم إتمام المهمة.'); renderGovernance(root); }); });
     var gsInp = document.getElementById('gov-global-search');
     if (gsInp) gsInp.addEventListener('input', function (e) { ui.govSearch = e.target.value; renderGovernance(root); });
@@ -859,6 +911,25 @@
   // The quality score of each company comes from company_quality_scores. A
   // company with no row prints "not recorded"; the risk level has no table at
   // all, so it says so instead of showing a coloured pill.
+  // The per-company security rating and the platform-wide indicators.
+  var liveRisk = { loaded: false, loading: false, ratings: null, signals: null };
+  function loadRiskLive(then) {
+    if (liveRisk.loading) return;
+    liveRisk.loading = true;
+    var p1 = AW.apiFetch('/api/admin/company-risk-ratings', { method: 'GET' }).then(function (r) {
+      liveRisk.ratings = (r && r.success && Array.isArray(r.ratings)) ? r.ratings : [];
+    }).catch(function () { liveRisk.ratings = []; });
+    var p2 = AW.apiFetch('/api/admin/security-signals?days=30', { method: 'GET' }).then(function (r) {
+      liveRisk.signals = (r && r.success) ? { counts: r.counts || {}, events: r.events || [] } : { counts: {}, events: [] };
+    }).catch(function () { liveRisk.signals = { counts: {}, events: [] }; });
+    Promise.all([p1, p2]).then(function () {
+      liveRisk.loaded = true;
+      liveRisk.loading = false;
+      window.MiqatCompaniesRiskLive = true;
+      if (typeof then === 'function') then();
+    });
+  }
+
   var liveQuality = { loaded: false, scores: null };
   function loadQualityLive(then) {
     if (liveQuality.loaded) { if (then) then(); return; }

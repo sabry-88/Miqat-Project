@@ -101,14 +101,25 @@ const JS_INJECTION = /(<\s*script\b|javascript\s*:|onerror\s*=|onload\s*=|\bdocu
 
 function inspectForInjection(text, req, pathLabel) {
   if (!text) return;
-  const sample = String(text).slice(0, 4000);
+  let sample = String(text).slice(0, 4000);
+  // The query string arrives percent-encoded, so an encoded quote or space would
+  // never match the patterns below. Decode once, and keep the raw text if the
+  // decoding fails.
+  try { sample = decodeURIComponent(sample); } catch (_) {}
   const userId = (req.miqatUser && req.miqatUser.id) || null;
   const ip = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : null;
+  // A signal is attributed to a company when the caller belongs to one, or when
+  // the request names one; otherwise it is platform-wide only.
+  let companyId = (req.miqatUser && req.miqatUser.company_id) || null;
+  if (!companyId) {
+    const m = /[?&]company_?id=([^&]+)/i.exec(String(req.url || ''));
+    if (m) { try { companyId = decodeURIComponent(m[1]); } catch (_) { companyId = m[1]; } }
+  }
   if (SQL_INJECTION.test(sample)) {
-    db.recordSecuritySignal({ kind: 'injection_db', userId, path: pathLabel, method: req.method, detail: sample.slice(0, 200), ip });
+    db.recordSecuritySignal({ kind: 'injection_db', companyId, userId, path: pathLabel, method: req.method, detail: sample.slice(0, 200), ip });
   }
   if (JS_INJECTION.test(sample)) {
-    db.recordSecuritySignal({ kind: 'injection_js', userId, path: pathLabel, method: req.method, detail: sample.slice(0, 200), ip });
+    db.recordSecuritySignal({ kind: 'injection_js', companyId, userId, path: pathLabel, method: req.method, detail: sample.slice(0, 200), ip });
   }
 }
 
@@ -132,6 +143,7 @@ function watchVolume(req, pathLabel) {
     bucket.flagged = true;
     db.recordSecuritySignal({
       kind: 'volume_spike',
+      companyId: (req.miqatUser && req.miqatUser.company_id) || null,
       userId: (req.miqatUser && req.miqatUser.id) || null,
       path: pathLabel,
       method: req.method,
@@ -3029,6 +3041,23 @@ const server = http.createServer(async (req, res) => {
       const body = await parseJsonBody(req);
       return sendJson(res, 200, { success: true, data: accountsPortal.updateTaskForDesk(user, decodeURIComponent(accTaskMatch[1]), body || {}) });
     } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/admin/company-risk-ratings' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { return sendJson(res, 200, { success: true, ratings: db.getCompanyRiskRatings() }); }
+    catch (err) { return sendJson(res, 500, { success: false, error: err.message }); }
+  }
+
+  if (pathname === '/api/admin/company-risk-ratings/recompute' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const days = Number(body && body.windowDays) || 30;
+      return sendJson(res, 200, { success: true, ratings: db.recomputeCompanyRiskRatings({ windowDays: days }) });
+    } catch (err) { return sendJson(res, 500, { success: false, error: err.message }); }
   }
 
   if (pathname === '/api/admin/security-signals' && req.method === 'GET') {

@@ -615,6 +615,17 @@ function ensureGovernanceTables() {
     );
     CREATE INDEX IF NOT EXISTS idx_break_glass_actor ON break_glass_log(actor_user_id, granted_at);
 
+    CREATE TABLE IF NOT EXISTS company_risk_ratings (
+      company_id        TEXT PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+      window_days       INTEGER NOT NULL DEFAULT 30,
+      denied_count      INTEGER NOT NULL DEFAULT 0,
+      injection_db_count INTEGER NOT NULL DEFAULT 0,
+      injection_js_count INTEGER NOT NULL DEFAULT 0,
+      volume_count      INTEGER NOT NULL DEFAULT 0,
+      rating            TEXT NOT NULL DEFAULT 'low' CHECK (rating IN ('low','medium','high')),
+      computed_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+
     CREATE TABLE IF NOT EXISTS security_signal_events (
       id          TEXT PRIMARY KEY,
       kind        TEXT NOT NULL CHECK (kind IN ('denied_access','injection_db','injection_js','volume_spike')),

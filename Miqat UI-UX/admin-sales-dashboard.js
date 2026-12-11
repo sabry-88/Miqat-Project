@@ -22,7 +22,7 @@
   function rowsBadge(seededInfo, whatAr, whatEn) {
     var en = AW.isEn();
     if (!seededInfo || !seededInfo.total) {
-      return '<span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the database; the table is empty.' : 'مقروء من قاعدة البيانات، والجدول فاضي.') + '">' + (en ? 'Live data' : 'بيانات مباشرة') + '</span>';
+      return '<span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the database; the table is empty.' : 'مقروء من قاعدة البيانات، والجدول فاضي.') + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
     }
     if (seededInfo.seeded >= seededInfo.total) {
       return '<span class="adm-demo-badge" title="' + AW.esc((en ? 'All ' : 'كل الـ') + seededInfo.total + ' ' + (en ? whatEn : whatAr) + (en ? ' rows were planted by the install as demo rows.' : ' صف زرعهم التنصيب كصفوف تجريبية.')) + '">' + (en ? 'Demo rows in the database' : 'صفوف تجريبية في قاعدة البيانات') + '</span>';
@@ -30,7 +30,7 @@
     if (seededInfo.seeded > 0) {
       return '<span class="adm-demo-badge" title="' + AW.esc(seededInfo.seeded + (en ? ' of ' : ' من ') + seededInfo.total + (en ? ' rows are install demo rows.' : ' صف صفوف تجريبية من التنصيب.')) + '">' + (en ? 'Mixed: demo and real rows' : 'مختلط: صفوف تجريبية وحقيقية') + '</span>';
     }
-    return '<span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the database.' : 'مقروء من قاعدة البيانات.') + '">' + (en ? 'Live data' : 'بيانات مباشرة') + '</span>';
+    return '<span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the database.' : 'مقروء من قاعدة البيانات.') + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
   }
 
   function render() {

@@ -31,15 +31,15 @@
     var seeded = (data && data.seeded && data.seeded.salesEmployees) || null;
     var badge;
     if (!rows.length) {
-      badge = '<span class="adm-live-badge" title="مقروء من قاعدة البيانات، وجدول موظفي المبيعات فاضي.">بيانات مباشرة</span>';
+      badge = '<span class="adm-live-badge" title="مقروء من قاعدة البيانات، وجدول موظفي المبيعات فاضي.">بيانات حقيقية</span>';
     } else if (!seeded || !seeded.total) {
-      badge = '<span class="adm-live-badge" title="مقروء من قاعدة البيانات، ومفيش علامة على أصل الصفوف.">بيانات مباشرة</span>';
+      badge = '<span class="adm-live-badge" title="مقروء من قاعدة البيانات، ومفيش علامة على أصل الصفوف.">بيانات حقيقية</span>';
     } else if (seeded.seeded >= seeded.total) {
       badge = '<span class="adm-demo-badge" title="كل ' + seeded.total + ' صف وراء الكارت ده زرعهم التنصيب كصفوف تجريبية.">صفوف تجريبية في قاعدة البيانات</span>';
     } else if (seeded.seeded > 0) {
       badge = '<span class="adm-demo-badge" title="' + seeded.seeded + ' من ' + seeded.total + ' صف صفوف تجريبية من التنصيب.">مختلط: صفوف تجريبية وحقيقية</span>';
     } else {
-      badge = '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">بيانات مباشرة</span>';
+      badge = '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">بيانات حقيقية</span>';
     }
     var head = bare ? '' :
         '<header class="sls-card-head"><h3 class="sls-card-title">حمل العمل الحقيقي ' + badge + '</h3></header>';

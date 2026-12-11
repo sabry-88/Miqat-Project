@@ -336,7 +336,7 @@
 
   function paintPill(liveNote) {
     var l = lang();
-    var word = l === 'ar' ? 'بيانات مباشرة' : 'Live data';
+    var word = l === 'ar' ? 'بيانات حقيقية' : 'Live data';
     var pill = document.querySelector('.acc-demo-pill span[data-i18n="accounts_workspace.demo_badge"]');
     if (pill) {
       pill.removeAttribute('data-i18n');
@@ -549,7 +549,7 @@
     // read from the database, while the sessions, security state, personal
     // activity and contact editing still come from the in-browser catalogue.
     if (document.getElementById('prf-perm-requests-list')) {
-      var word = l === 'ar' ? 'بيانات مباشرة' : 'Live data';
+      var word = l === 'ar' ? 'بيانات حقيقية' : 'Live data';
       var pill = document.querySelector('.acc-demo-pill span[data-i18n="accounts_workspace.demo_badge"]');
       if (pill) { pill.removeAttribute('data-i18n'); pill.textContent = word; }
       var host = document.querySelector('.acc-demo-pill');

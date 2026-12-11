@@ -73,7 +73,7 @@
       document.querySelector('span[data-i18n="accounts_workspace.demo_badge"]');
     if (pill) {
       pill.removeAttribute('data-i18n');
-      pill.textContent = l === 'ar' ? 'بيانات مباشرة من قاعدة البيانات' : 'Live data from the database';
+      pill.textContent = l === 'ar' ? 'بيانات حقيقية من قاعدة البيانات' : 'Live data from the database';
     }
     var tabs = document.getElementById('can-tab-reports');
     if (tabs && !tabs.querySelector('.acc-live-badge')) {

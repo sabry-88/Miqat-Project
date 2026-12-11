@@ -217,7 +217,7 @@
   // on it comes from the bookings table.
   function paintPill() {
     var l = lang();
-    var word = l === 'ar' ? 'بيانات مباشرة' : 'Live data';
+    var word = l === 'ar' ? 'بيانات حقيقية' : 'Live data';
     var pill = document.querySelector('.acc-demo-pill span[data-i18n="accounts_workspace.demo_badge"]');
     if (pill) { pill.removeAttribute('data-i18n'); pill.textContent = word; }
     var host = document.querySelector('.acc-demo-pill');

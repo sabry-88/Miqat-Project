@@ -27,7 +27,7 @@
   var DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
   function liveBadge() {
-    return '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">بيانات مباشرة</span>';
+    return '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">بيانات حقيقية</span>';
   }
 
   function render(board, settings) {

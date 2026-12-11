@@ -27,7 +27,7 @@
   }
   function num(v) { return v == null || v === '' ? '—' : String(v); }
   function liveBadge() {
-    return '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">بيانات مباشرة</span>';
+    return '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">بيانات حقيقية</span>';
   }
 
   function render(rule) {

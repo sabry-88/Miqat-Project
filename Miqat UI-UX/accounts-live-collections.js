@@ -213,7 +213,7 @@
       document.querySelector('span[data-i18n="accounts_workspace.demo_badge"]');
     if (pill) {
       pill.removeAttribute('data-i18n');
-      pill.textContent = l === 'ar' ? 'بيانات مباشرة وجزء تجريبي' : 'Live data and a prototype part';
+      pill.textContent = l === 'ar' ? 'بيانات حقيقية وجزء تجريبي' : 'Live data and a prototype part';
       var host = pill.parentNode;
       if (host && host.setAttribute) {
         host.setAttribute('title', l === 'ar'
@@ -224,7 +224,7 @@
     var title = document.querySelector('.acc-notice-title');
     if (title) {
       title.removeAttribute('data-i18n');
-      title.textContent = l === 'ar' ? 'بيانات مباشرة وجزء تجريبي' : 'Live data and a prototype part';
+      title.textContent = l === 'ar' ? 'بيانات حقيقية وجزء تجريبي' : 'Live data and a prototype part';
     }
     var desc = document.querySelector('.acc-notice-desc');
     if (desc) {

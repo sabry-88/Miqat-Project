@@ -289,7 +289,7 @@
       document.querySelector('span[data-i18n="accounts_workspace.demo_badge"]');
     if (!pill) return;
     pill.removeAttribute('data-i18n');
-    pill.textContent = l === 'ar' ? 'بيانات مباشرة من قاعدة البيانات' : 'Live data from the database';
+    pill.textContent = l === 'ar' ? 'بيانات حقيقية من قاعدة البيانات' : 'Live data from the database';
     var host = pill.parentNode;
     if (host && host.setAttribute) {
       host.setAttribute('title', l === 'ar'

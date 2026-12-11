@@ -94,11 +94,11 @@
     var pill = document.querySelector('.acc-demo-pill span[data-i18n="accounts_workspace.demo_badge"]');
     if (pill) {
       pill.removeAttribute('data-i18n');
-      pill.textContent = l === 'ar' ? 'بيانات مباشرة وجزء تجريبي' : 'Live data and a prototype part';
+      pill.textContent = l === 'ar' ? 'بيانات حقيقية وجزء تجريبي' : 'Live data and a prototype part';
     }
     var host = document.querySelector('.acc-demo-pill');
     if (host) {
-      host.setAttribute('aria-label', l === 'ar' ? 'بيانات مباشرة وجزء تجريبي' : 'Live data and a prototype part');
+      host.setAttribute('aria-label', l === 'ar' ? 'بيانات حقيقية وجزء تجريبي' : 'Live data and a prototype part');
       host.setAttribute('title', l === 'ar'
         ? 'قائمة التنبيهات وسجل النشاط وعدادات المهام وقائمة المهام من قاعدة البيانات؛ بطاقة أهم الإشعارات غير المقروءة ما زالت تجريبية.'
         : 'The notifications list, the activity feed, the task counters and the task list come from the database; the unread-notifications panel is still prototype.');

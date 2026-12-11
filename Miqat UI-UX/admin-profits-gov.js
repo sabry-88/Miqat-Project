@@ -35,7 +35,7 @@
         '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Cases in the database' : 'حالات المطابقة في قاعدة البيانات') +
             ' <span class="adm-live-badge" title="' + AW.esc(en ? 'Read from reconciliation_cases.' : 'مقروءة من جدول حالات المطابقة.') + '">' +
-            AW.esc(en ? 'Live data' : 'بيانات مباشرة') + '</span></h2>' +
+            AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           (rows.length
             ? '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
                 '<th>' + AW.esc(en ? 'Case' : 'الحالة') + '</th>' +

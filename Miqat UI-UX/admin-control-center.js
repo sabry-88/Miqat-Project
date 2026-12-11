@@ -390,7 +390,7 @@
     if (s.kind === 'demo') return '<span class="adm-demo-badge">' + AW.esc(en ? 'Prototype data' : 'بيانات تجريبية') + '</span>';
     if (s.kind === 'seeded') return '<span class="adm-demo-badge" title="' + AW.esc(en ? 'These rows were planted by the install as demo rows.' : 'الصفوف دي زرعها التنصيب كصفوف تجريبية.') + '">' + AW.esc(en ? 'Demo rows' : 'صفوف تجريبية') + '</span>';
     if (s.kind === 'mixed') return '<span class="adm-demo-badge" title="' + AW.esc(en ? 'Some rows are install demo rows.' : 'بعض الصفوف صفوف تجريبية من التنصيب.') + '">' + AW.esc(en ? 'Mixed' : 'مختلط') + '</span>';
-    return '<span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات مباشرة') + '</span>';
+    return '<span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>';
   }
   var KPI_LISTS = {
     total_customers: ['customers'], new_today: ['customers'], payment_incomplete: ['customers'],
@@ -404,11 +404,11 @@
       var items = (state.actionItems || []).filter(function (a) {
         return id === 'overdue_requests' ? a.category === 'overdue_request' : true;
       });
-      if (!items.length) return '<span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات مباشرة') + '</span>';
+      if (!items.length) return '<span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>';
       var seeded = items.filter(function (i) { return i.seeded; }).length;
       if (seeded >= items.length) return '<span class="adm-demo-badge" title="' + AW.esc(en ? 'The rows behind this number were planted by the install.' : 'الصفوف اللي ورا الرقم ده زرعها التنصيب.') + '">' + AW.esc(en ? 'Demo rows' : 'صفوف تجريبية') + '</span>';
       if (seeded > 0) return '<span class="adm-demo-badge">' + AW.esc(en ? 'Mixed' : 'مختلط') + '</span>';
-      return '<span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات مباشرة') + '</span>';
+      return '<span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>';
     }
     return tileBadge(KPI_LISTS[id] || []);
   }
@@ -587,7 +587,7 @@
           var kpiBadge = state.liveBoard
             ? kpiBadgeFor(k.id)
             : (kpiLive === true
-              ? '<span class="adm-live-badge" title="هذا الرقم مقروء من قاعدة البيانات.">' + (en ? 'Live data' : 'بيانات مباشرة') + '</span>'
+              ? '<span class="adm-live-badge" title="هذا الرقم مقروء من قاعدة البيانات.">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>'
               : (kpiLive === false
                 ? '<span class="adm-demo-badge" title="هذا الرقم من البيانات التجريبية وليس من قاعدة البيانات.">' + (en ? 'Prototype data' : 'بيانات تجريبية') + '</span>'
                 : ''));
@@ -697,10 +697,10 @@
       var workforceBadge = function (key, hasRows) {
         if (!hasRows) return '<span class="adm-demo-badge" title="هذا الجزء ما زال يعرض بيانات تجريبية وليس قاعدة البيانات.">' + (en ? 'Prototype data' : 'بيانات تجريبية') + '</span>';
         var s = wfSeeded && wfSeeded[key];
-        if (!s || !s.total) return '<span class="adm-live-badge" title="مقروء من قاعدة البيانات، والجدول فاضي.">' + (en ? 'Live data' : 'بيانات مباشرة') + '</span>';
+        if (!s || !s.total) return '<span class="adm-live-badge" title="مقروء من قاعدة البيانات، والجدول فاضي.">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
         if (s.seeded >= s.total) return '<span class="adm-demo-badge" title="' + AW.esc((en ? 'All ' : 'كل ') + s.total + (en ? ' rows behind this card were planted by the install as demo rows.' : ' صف وراء الكارت ده زرعهم التنصيب كصفوف تجريبية.')) + '">' + (en ? 'Demo rows in the database' : 'صفوف تجريبية في قاعدة البيانات') + '</span>';
         if (s.seeded > 0) return '<span class="adm-demo-badge" title="' + AW.esc((en ? s.seeded + ' of ' + s.total + ' rows are install demo rows.' : s.seeded + ' من ' + s.total + ' صف صفوف تجريبية من التنصيب.')) + '">' + (en ? 'Mixed: demo and real rows' : 'مختلط: صفوف تجريبية وحقيقية') + '</span>';
-        return '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">' + (en ? 'Live data' : 'بيانات مباشرة') + '</span>';
+        return '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
       };
       var lwOk = !!(state.liveWorkforce && state.liveWorkforce.__ok);
       var salesBadge = workforceBadge('salesEmployees', !!live || lwOk);

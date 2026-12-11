@@ -69,6 +69,9 @@
     'admin-accounts-details.html': {
       '*': { db: [], prototype: ['local'], why: 'the page makes no data call at all; every card comes from admin-accounts-data.js' }
     },
+    'admin-record-details.html': {
+      '*': { db: [], prototype: ['controlData'], why: 'the page makes no data call; it reads D.COMPANIES and D.CUSTOMERS from admin-control-data.js, the control center prototype lists' }
+    },
     'admin-sales-command.html': {
       'الحالات التشغيلية المفتوحة': { db: [], prototype: ['cases'], why: 'did not move when company_cases went from 1 row to 0' },
       'Open Operational Cases': { db: [], prototype: ['cases'] }

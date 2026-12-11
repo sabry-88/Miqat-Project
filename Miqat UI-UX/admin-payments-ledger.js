@@ -101,4 +101,12 @@
   }
 
   window.AdminPaymentsShell.mountPage(route, dispatch);
+
+  // The custody balances card reads st.accounts and st.transactions, both synced
+  // from /api/admin/payments/overview.
+  if (window.MiqatCardSources) {
+    ['أرصدة الخزائن والبنوك والمحافظ', 'Account & Cash Custody Balances'].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: ['accounts', 'transactions'], prototype: [] });
+    });
+  }
 })();

@@ -436,4 +436,11 @@
       window.MiqatCardSources.mark(h, { db: [], prototype: ['bulkImport'] });
     });
   }
+
+  // The active sessions card reads st.sessions, synced from /api/admin/users.
+  if (window.MiqatCardSources) {
+    ['الجلسات النشطة', 'Active Sessions'].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: ['sessions'], prototype: [] });
+    });
+  }
 })();

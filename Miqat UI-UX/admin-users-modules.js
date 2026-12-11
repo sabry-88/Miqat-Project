@@ -744,4 +744,11 @@
   }
 
   window.AdminUsersShell.mountPage(route, dispatch);
+
+  // The unified employee directory reads st.accounts, synced from /api/admin/users.
+  if (window.MiqatCardSources) {
+    ['دليل حسابات الموظفين الموحد', 'Unified Employee Accounts'].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: ['accounts'], prototype: [] });
+    });
+  }
 })();

@@ -404,4 +404,20 @@
   }).then(function () {
     AW.onRefresh(function () { loadLive().then(render); });
   }).catch(function () {});
+
+  // Record where each card's figures came from, once, at load. The dashboard is
+  // computed from the companies overview the module fetches: companies, programs,
+  // trips, applications, contracts, agreements and the measured quality scores.
+  if (window.MiqatCardSources) {
+    var CO_LIVE = ['companies', 'programs', 'trips', 'applications', 'contracts', 'agreements', 'quality'];
+    [
+      'أ. مؤشرات الأداء التنفيذية للشركات والبرامج', 'A. Executive Performance Indicators',
+      'د. مراقبة البرامج والرحلات والسعة', 'D. Programs & Trips Capacity',
+      'هـ. نظرة عامة على الاتفاقيات المالية والتكامل مع الحسابات', 'E. Financial Agreements & Accounts Integration',
+      'و. أداء الشركات ومؤشرات الجودة', 'F. Company Performance & Quality',
+      'اتجاه حجوزات وجودة الشركات الشريكة', 'Partner Bookings & Quality Trend'
+    ].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: CO_LIVE, prototype: [] });
+    });
+  }
 })();

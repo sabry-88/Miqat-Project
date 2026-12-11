@@ -37,7 +37,6 @@
         '<header class="sls-card-head">' +
           '<div>' +
             '<h2 class="sls-card-title">' + esc(e ? 'Registered companies & Miqat commission' : 'الشركات المسجلة وعمولة ميقات') +
-              '<span class="adm-live-badge" title="' + esc(e ? 'Read from the companies table.' : 'مقروءة من جدول الشركات في قاعدة البيانات.') + '">' + esc(e ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
             '<p class="sls-card-desc">' + esc(e
               ? 'Read from the database. Changing the rate here applies from today; bookings already made keep the rate they were priced with.'
               : 'تُقرأ من قاعدة البيانات. تعديل النسبة هنا يسري من اليوم، والحجوزات السابقة تحتفظ بنسبتها.') + '</p>' +

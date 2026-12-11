@@ -23,31 +23,72 @@
     return '<div class="sls-card adm-usr-header"><div><h1 class="acc-page-title">' + AW.esc(en ? enT : ar) + '</h1><p class="acc-page-subtitle">' + AW.esc(en ? sEn : sAr) + '</p></div><div class="adm-usr-header-actions">' + (act || '') + '</div></div>';
   }
 
+  // The reconciliation card reads reconciliation_cases: kind, the difference in
+  // piastres, the company the booking belongs to, the owner, and the status.
+  // Closing one writes the row and an audit entry.
+  var liveRecon = { loaded: false, loading: false, cases: [], error: null };
+  function loadReconciliation(then) {
+    if (liveRecon.loading) return;
+    liveRecon.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/reconciliation/cases', { method: 'GET' }).then(function (r) {
+      liveRecon.cases = (r && r.cases) || [];
+      liveRecon.error = null;
+    }).catch(function () {
+      liveRecon.cases = [];
+      liveRecon.error = 'READ_FAILED';
+    }).then(function () {
+      liveRecon.loaded = true;
+      liveRecon.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderReconciliation() {
     var root = document.getElementById('pay-page-root');
-    var AW = window.AdminWorkspace, D = window.AdminPaymentsData, SH = window.AdminPaymentsShell;
-    var en = AW.isEn(), st = D.getState();
+    var AW = window.AdminWorkspace, SH = window.AdminPaymentsShell;
+    var en = AW.isEn();
+    if (!liveRecon.loaded && !liveRecon.loading) loadReconciliation(function () { renderReconciliation(); });
+
+    var body;
+    if (!liveRecon.loaded) {
+      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'Reading reconciliation_cases…' : 'جارٍ قراءة جدول reconciliation_cases…') + '</p>';
+    } else if (liveRecon.error) {
+      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'The cases could not be read. Reload to try again.' : 'تعذّرت قراءة الحالات. أعد تحميل الصفحة للمحاولة مرة أخرى.') + '</p>';
+    } else if (!liveRecon.cases.length) {
+      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No reconciliation case is open. The reconciliation_cases table is empty.' : 'لا توجد حالات مطابقة مفتوحة. جدول reconciliation_cases فاضي.') + '</p>';
+    } else {
+      body = '<div class="adm-usr-2col">' + liveRecon.cases.map(function (c) {
+        var company = en ? (c.company_name_en || c.company_name_ar) : c.company_name_ar;
+        var diff = (Number(c.difference_piastres) || 0) / 100;
+        return '<div class="adm-usr-dir-card"><div class="adm-usr-kpi-top"><strong>' + AW.esc(company || (en ? 'No company on the booking' : 'مفيش شركة على الحجز')) + '</strong>' + SH.statusPill(c.status, en) + '</div>' +
+          '<div style="font-size:0.82rem;">' + AW.esc(c.kind + ' — ' + SH.formatMoney(diff, en)) + '</div>' +
+          '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Owner: ' : 'المسؤول: ') + (c.owner_name ? (en ? (c.owner_name_en || c.owner_name) : c.owner_name) : (en ? 'unassigned' : 'غير مُسند')) + ' • ' + (c.booking_id || c.payment_id || c.settlement_id || '—')) + '</div>' +
+          (c.explanation ? '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(c.explanation) + '</div>' : '') +
+          (c.status !== 'resolved' && c.status !== 'written_off' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-res-dsp="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Mark Resolved' : 'إغلاق الحالة') + '</button>' : '') +
+        '</div>';
+      }).join('') + '</div>';
+    }
 
     root.innerHTML =
       hdr('المطابقة المالية ومركز النزاعات', 'Reconciliation & Disputes Center',
-        'تتبع الفروقات بين المتوقع والمحول والمؤكد من الشركة، وإغلاق النزاعات بموافقة المشرف العام.',
-        'Expected vs transferred vs company-confirmed variances and Super Admin dispute closure.') +
-      '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Active Financial Disputes' : 'النزاعات المالية المفتوحة') + '</h2><div class="adm-usr-2col">' +
-        (st.disputes.length === 0 ? '<div style="padding:0.65rem 0.5rem;border-radius:var(--radius-sm);background:var(--color-surface-subtle);font-size:0.78rem;color:var(--color-text-muted);text-align:center;">' + AW.esc(en ? 'No financial dispute is open in the database.' : 'لا توجد نزاعات مالية مفتوحة في قاعدة البيانات.') + '</div>' : '') +
-        st.disputes.map(function (d) {
-          return '<div class="adm-usr-dir-card"><div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? d.company_en : d.company_ar) + '</strong>' + SH.statusPill(d.status, en) + '</div>' +
-            '<div style="font-size:0.82rem;">' + AW.esc((en ? d.reason_en : d.reason_ar) + ' — ' + SH.formatMoney(d.amount, en)) + '</div>' +
-            '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Owner: ' : 'المسؤول: ') + (en ? d.owner_en : d.owner_ar) + ' • ' + d.booking_id) + '</div>' +
-            (d.status !== 'resolved' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-res-dsp="' + d.id + '">' + AW.esc(en ? 'Super Admin Resolve' : 'إغلاق باعتماد المشرف العام') + '</button>' : '') +
-          '</div>';
-        }).join('') +
-      '</div></section>';
+        'حالات المطابقة المسجلة في جدول reconciliation_cases: النوع، الفرق، الشركة، المسؤول، والحالة.',
+        'The cases recorded in reconciliation_cases: kind, difference, company, owner and status.') +
+      '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Open Reconciliation Cases' : 'حالات المطابقة المفتوحة') + '</h2>' + body + '</section>';
 
     root.querySelectorAll('[data-res-dsp]').forEach(function (b) {
       b.addEventListener('click', function () {
-        D.resolveDispute(b.getAttribute('data-res-dsp'), SH.isSuperAdmin());
-        AW.showToast(en ? 'Dispute resolved.' : 'تم إغلاق النزاع المالي.');
-        renderReconciliation();
+        b.disabled = true;
+        AW.apiFetch('/api/admin/reconciliation/cases/' + encodeURIComponent(b.getAttribute('data-res-dsp')) + '/status',
+          { method: 'POST', body: JSON.stringify({ status: 'resolved', note: en ? 'Resolved from the reconciliation centre' : 'إغلاق من مركز المطابقة' }) })
+          .then(function () {
+            AW.showToast(en ? 'Case closed and audited.' : 'تم إغلاق الحالة وتوثيقها في سجل التدقيق.');
+            liveRecon.loaded = false;
+            renderReconciliation();
+          })
+          .catch(function () {
+            b.disabled = false;
+            AW.showToast(en ? 'The case could not be closed.' : 'تعذّر إغلاق الحالة.');
+          });
       });
     });
   }
@@ -76,47 +117,109 @@
     document.getElementById('p7-rep-pdf').addEventListener('click', function () { window.print(); });
   }
 
+  // The two backup cards read and write backup_runs. A manual backup writes the
+  // row and the file on disk; a restore checks the backup copy and records the
+  // integrity verdict it found.
+  var liveBackup = { loaded: false, loading: false, rows: [], storage: null, error: null };
+  function loadBackups(then) {
+    if (liveBackup.loading) return;
+    liveBackup.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/backups', { method: 'GET' }).then(function (r) {
+      liveBackup.rows = (r && r.data) || [];
+      liveBackup.storage = (r && r.storage) || null;
+      liveBackup.error = null;
+    }).catch(function () {
+      liveBackup.rows = [];
+      liveBackup.storage = null;
+      liveBackup.error = 'READ_FAILED';
+    }).then(function () {
+      liveBackup.loaded = true;
+      liveBackup.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderBackup() {
     var root = document.getElementById('pay-page-root');
     var AW = window.AdminWorkspace, D = window.AdminPaymentsData, SH = window.AdminPaymentsShell;
-    var en = AW.isEn(), st = D.getState();
-    var pct = Math.round((st.storageUsedMb / st.storageQuotaMb) * 100);
+    var en = AW.isEn();
+    if (!liveBackup.loaded && !liveBackup.loading) loadBackups(function () { renderBackup(); });
+
+    var stg = liveBackup.storage || {};
+    var dbBytes = (stg.database && stg.database.bytes) || 0;
+    var bkBytes = (stg.backups && stg.backups.bytes) || 0;
+    var diskFree = stg.disk ? stg.disk.free_bytes : null;
+    var pct = diskFree && (diskFree + dbBytes + bkBytes) ? Math.round(((dbBytes + bkBytes) / (diskFree + dbBytes + bkBytes)) * 100) : 0;
+
+    var body;
+    if (!liveBackup.loaded) {
+      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'Reading the backup log…' : 'جارٍ قراءة سجل النسخ…') + '</p>';
+    } else if (liveBackup.error) {
+      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'The backup log could not be read. Reload to try again.' : 'تعذّرت قراءة سجل النسخ. أعد تحميل الصفحة للمحاولة مرة أخرى.') + '</p>';
+    } else if (!liveBackup.rows.length) {
+      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No backup runs recorded yet. The backup_runs table is empty.' : 'مفيش عمليات نسخ مسجلة لحد الآن. جدول backup_runs فاضي.') + '</p>';
+    } else {
+      body = '<div style="display:grid;gap:0.55rem;">' + liveBackup.rows.map(function (b) {
+        var when = String(b.created_at || '').replace('T', ' ').slice(0, 16);
+        var sizeMb = b.size_bytes ? (Math.round((b.size_bytes / (1024 * 1024)) * 10) / 10) : null;
+        return '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(b.reference + ' • ' + b.kind + ' • ' + (b.trigger_source || '')) + '</strong>' + SH.statusPill(b.status === 'success' ? 'success' : (b.status === 'failed' ? 'failed' : 'pending'), en) + '</div>' +
+          '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((b.actor_name || (en ? 'system' : 'النظام')) + ' • ' + (sizeMb != null ? AW.formatNumber(sizeMb) + (en ? ' MB' : ' م.ب') : '—') + ' • ' + when + (b.integrity ? (' • ' + b.integrity) : '')) + '</div>' +
+          (b.kind === 'backup' && b.status === 'success' ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" style="align-self:flex-start;" data-rst-bkp="' + AW.esc(b.id) + '">' + AW.esc(en ? 'Verify Restore' : 'التحقق من الاستعادة') + '</button>' : '') +
+        '</div>';
+      }).join('') + '</div>';
+    }
 
     root.innerHTML =
-      hdr('مركز النسخ الاحتياطي والأرشفة والاستعادة (محاكاة)', 'Backup, Archive & Restore Simulation Center',
-        'جدولة تلقائية كل ١٢ ساعة، نسخ يدوي وقبل النشر، سجل دائم بدون حذف تلقائي، وتحذيرات السعة (٧٠٪ / ٨٥٪ / ٩٥٪).',
-        '12h auto-backup schedule, manual & pre-deploy backup, permanent archive (no auto-delete), and prototype restore simulation.') +
+      hdr('مركز النسخ الاحتياطي والأرشفة والاستعادة', 'Backup, Archive & Restore Center',
+        'نسخ يدوي وقبل النشر، سجل دائم بدون حذف تلقائي، وفحص استعادة موثّق بالتحقق من سلامة النسخة.',
+        'Manual and pre-deployment backups, a permanent archive with no auto-deletion, and a verified restore check.') +
       '<section class="sls-card">' +
-        '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? 'Storage Capacity Monitor (Warnings: 70%, 85%, 95%)' : 'مراقبة سعة التخزين (تحذيرات: ٧٠٪، ٨٥٪، ٩٥٪)') + '</strong><span class="status-pill status-pill-amber">' + AW.formatNumber(pct) + '%</span></div>' +
+        '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? 'Storage on disk' : 'التخزين على القرص') + '</strong><span class="status-pill status-pill-amber">' + AW.formatNumber(pct) + '%</span></div>' +
         '<div class="adm-pay-storage-bar"><div class="adm-pay-storage-fill' + (pct >= 70 ? ' is-warn' : '') + '" style="width:' + pct + '%;"></div></div>' +
+        '<p class="sls-card-desc" style="margin:0.5rem 0 0;">' + AW.esc(en
+          ? 'Database ' + Math.round(dbBytes / 1024) + ' KB • backups folder ' + Math.round(bkBytes / 1024) + ' KB • ' + ((stg.backups && stg.backups.count) || 0) + ' successful backups • ' + (stg.restores || 0) + ' restore checks.'
+          : 'قاعدة البيانات ' + Math.round(dbBytes / 1024) + ' ك.ب • مجلد النسخ ' + Math.round(bkBytes / 1024) + ' ك.ب • ' + AW.formatNumber((stg.backups && stg.backups.count) || 0) + ' نسخة ناجحة • ' + AW.formatNumber(stg.restores || 0) + ' فحص استعادة.') + '</p>' +
         '<div class="adm-usr-2col" style="margin-top:0.85rem;">' +
-          '<select id="bkp-scope" class="adm-usr-select"><option value="page7"' + (bkpScope === 'page7' ? ' selected' : '') + '>' + AW.esc(en ? 'Scope 1: Page 7 Only (~64 MB)' : 'النطاق ١: الصفحة السابعة فقط (~٦٤ م.ب)') + '</option><option value="financial"' + (bkpScope === 'financial' ? ' selected' : '') + '>' + AW.esc(en ? 'Scope 2: Financial Data (~185 MB)' : 'النطاق ٢: البيانات المالية (~١٨٥ م.ب)') + '</option><option value="comprehensive"' + (bkpScope === 'comprehensive' ? ' selected' : '') + '>' + AW.esc(en ? 'Scope 3: Comprehensive Miqat (~410 MB)' : 'النطاق ٣: منصة ميقات الشاملة (~٤١٠ م.ب)') + '</option></select>' +
-          '<div class="adm-acc-row-actions"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="bkp-run-man">' + AW.esc(en ? 'Run Manual Backup (Simulated)' : 'تنفيذ نسخة يدوية (محاكاة)') + '</button><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="bkp-run-pre">' + AW.esc(en ? 'Pre-Deployment Backup' : 'نسخة ما قبل التحديث') + '</button></div>' +
+          '<select id="bkp-scope" class="adm-usr-select"><option value="page7"' + (bkpScope === 'page7' ? ' selected' : '') + '>' + AW.esc(en ? 'Scope 1: Page 7 Only' : 'النطاق ١: الصفحة السابعة فقط') + '</option><option value="financial"' + (bkpScope === 'financial' ? ' selected' : '') + '>' + AW.esc(en ? 'Scope 2: Financial Data' : 'النطاق ٢: البيانات المالية') + '</option><option value="comprehensive"' + (bkpScope === 'comprehensive' ? ' selected' : '') + '>' + AW.esc(en ? 'Scope 3: Comprehensive Miqat' : 'النطاق ٣: منصة ميقات الشاملة') + '</option></select>' +
+          '<div class="adm-acc-row-actions"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="bkp-run-man">' + AW.esc(en ? 'Run Manual Backup' : 'تنفيذ نسخة يدوية') + '</button><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="bkp-run-pre">' + AW.esc(en ? 'Pre-Deployment Backup' : 'نسخة ما قبل التحديث') + '</button></div>' +
         '</div>' +
       '</section>' +
-      '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Permanent Backup Archive (No Auto-Deletion)' : 'الأرشيف الدائم للنسخ الاحتياطية (لا يُحذف تلقائياً)') + '</h2><div style="display:grid;gap:0.55rem;">' +
-        st.backups.map(function (b) {
-          return '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(b.ref + ' • ' + (en ? b.scope_en : b.scope_ar)) + '</strong>' + SH.statusPill(b.status, en) + '</div>' +
-            '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((en ? b.by_en : b.by_ar) + ' • ' + AW.formatNumber(b.size_mb) + (en ? ' MB' : ' م.ب') + ' • ' + AW.formatDateTime(b.at)) + '</div>' +
-            (b.status === 'success' ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" style="align-self:flex-start;" data-rst-bkp="' + b.id + '">' + AW.esc(en ? 'Simulate Restore (Super Admin)' : 'محاكاة الاستعادة (المشرف العام)') + '</button>' : '') +
-          '</div>';
-        }).join('') +
-      '</div></section>';
+      '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Permanent Backup Archive (No Auto-Deletion)' : 'الأرشيف الدائم للنسخ الاحتياطي (لا يُحذف تلقائياً)') + '</h2>' + body + '</section>';
 
-    document.getElementById('bkp-scope').addEventListener('change', function (e) { bkpScope = e.target.value; });
-    document.getElementById('bkp-run-man').addEventListener('click', function () { D.runBackup(bkpScope, 'manual'); AW.showToast(en ? 'Simulated manual backup archived.' : 'تم أرشفة النسخة اليدوية المحاكاة.'); renderBackup(); });
-    document.getElementById('bkp-run-pre').addEventListener('click', function () { D.runBackup('comprehensive', 'pre_deploy'); AW.showToast(en ? 'Pre-deployment backup archived.' : 'تم حفظ نسخة ما قبل التحديث.'); renderBackup(); });
+    var scopeSel = document.getElementById('bkp-scope');
+    if (scopeSel) scopeSel.addEventListener('change', function (e) { bkpScope = e.target.value; });
+    function runBackupNow(scheduled) {
+      var btn = document.getElementById(scheduled ? 'bkp-run-pre' : 'bkp-run-man');
+      if (btn) btn.disabled = true;
+      AW.apiFetch('/api/admin/backups', { method: 'POST', body: JSON.stringify({ scheduled: scheduled }) }).then(function (r) {
+        var ref = (r && r.data && r.data.reference) || '';
+        AW.showToast(en ? 'Backup ' + ref + ' written to disk.' : 'تم تنفيذ النسخة ' + ref + ' على القرص.');
+        liveBackup.loaded = false;
+        renderBackup();
+      }).catch(function () {
+        if (btn) btn.disabled = false;
+        AW.showToast(en ? 'The backup could not be written.' : 'تعذّر تنفيذ النسخة الاحتياطية.');
+      });
+    }
+    var man = document.getElementById('bkp-run-man');
+    if (man) man.addEventListener('click', function () { runBackupNow(false); });
+    var pre = document.getElementById('bkp-run-pre');
+    if (pre) pre.addEventListener('click', function () { runBackupNow(true); });
+
     root.querySelectorAll('[data-rst-bkp]').forEach(function (b) {
       b.addEventListener('click', function () {
-        var bid = b.getAttribute('data-rst-bkp');
-        SH.openModal(en ? 'Prototype Restore Simulation' : 'محاكاة استعادة نسخة احتياطية',
-          '<p class="sls-card-desc">' + AW.esc(en ? 'Prototype simulation only: does NOT restore an actual production database. Requires Super Admin confirmation.' : 'تنبيه: هذه محاكاة نموذجية فقط ولا تستعيد قاعدة بيانات فعلية. تتطلب تأكيد المشرف العام.') + '</p>',
-          '<button type="button" class="acc-btn acc-btn-secondary" id="rst-x">' + AW.esc(en ? 'Cancel' : 'إلغاء') + '</button><button type="button" class="acc-btn acc-btn-primary" id="rst-ok">' + AW.esc(en ? 'Confirm Simulated Restore' : 'تأكيد محاكاة الاستعادة') + '</button>',
-          function (dlg) {
-            dlg.querySelector('#rst-x').addEventListener('click', SH.closeModal);
-            dlg.querySelector('#rst-ok').addEventListener('click', function () { D.simulateRestore(bid, SH.isSuperAdmin()); SH.closeModal(); AW.showToast(en ? 'Restore simulation logged in audit.' : 'تم تسجيل محاكاة الاستعادة في التدقيق.'); });
-          }
-        );
+        b.disabled = true;
+        AW.apiFetch('/api/admin/backups/' + encodeURIComponent(b.getAttribute('data-rst-bkp')) + '/restore', { method: 'POST', body: JSON.stringify({}) })
+          .then(function (r) {
+            var verdict = (r && r.data && r.data.integrity) || '';
+            AW.showToast(en ? 'Restore check recorded: ' + verdict : 'تم تسجيل فحص الاستعادة: ' + verdict);
+            liveBackup.loaded = false;
+            renderBackup();
+          })
+          .catch(function (err) {
+            b.disabled = false;
+            AW.showToast(en ? 'The restore check could not run.' : 'تعذّر تشغيل فحص الاستعادة.');
+          });
       });
     });
   }

@@ -526,7 +526,6 @@
     var title = document.querySelector('.acc-notice-title');
     if (title) {
       title.removeAttribute('data-i18n');
-      title.textContent = 'بيانات حقيقية من قاعدة البيانات';
     }
     var desc = document.querySelector('.acc-notice-desc');
     if (desc) {

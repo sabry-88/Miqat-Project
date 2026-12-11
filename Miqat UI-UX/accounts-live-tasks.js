@@ -285,11 +285,10 @@
   // write the tasks table now.
   function paintPill() {
     var l = lang();
-    var pill = document.querySelector('.acc-demo-pill span[data-i18n="accounts_workspace.demo_badge"]') ||
+    var pill = document.querySelector('.acc-pill-retired span[data-i18n="accounts_workspace.demo_badge"]') ||
       document.querySelector('span[data-i18n="accounts_workspace.demo_badge"]');
     if (!pill) return;
     pill.removeAttribute('data-i18n');
-    pill.textContent = l === 'ar' ? 'بيانات حقيقية من قاعدة البيانات' : 'Live data from the database';
     var host = pill.parentNode;
     if (host && host.setAttribute) {
       host.setAttribute('title', l === 'ar'

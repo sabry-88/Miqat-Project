@@ -26,9 +26,6 @@
     });
   }
   function num(v) { return v == null || v === '' ? '—' : String(v); }
-  function liveBadge() {
-    return '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">بيانات حقيقية</span>';
-  }
 
   function render(rule) {
     var wrap = document.getElementById('adm-assign-wrap');
@@ -40,7 +37,7 @@
 
     wrap.innerHTML =
       '<article class="sls-card">' +
-        '<header class="sls-card-head"><h3 class="sls-card-title">قاعدة التوزيع التلقائي ' + liveBadge() + '</h3></header>' +
+        '<header class="sls-card-head"><h3 class="sls-card-title">قاعدة التوزيع التلقائي ' + '</h3></header>' +
         '<p class="sls-card-desc">تأخذ القاعدة الموظف الأقل عدداً في الطلبات المفتوحة، وبالترتيب الثابت عند التعادل. ' +
           'السعة اليومية ٠ تعني بلا حد.</p>' +
         '<div class="sls-grid-4" style="display:grid;grid-template-columns:repeat(4,1fr);gap:0.6rem;">' +

@@ -7,13 +7,6 @@
 
   var DEMO_AR = 'بيانات تجريبية';
   var DEMO_EN = 'Demo data';
-  function demoTag(en) {
-    return '<span class="adm-demo-badge" title="' + (en ? 'This part still comes from the prototype list, not the database.' : 'هذا الجزء ما زال من القائمة التجريبية وليس قاعدة البيانات.') + '">' + (en ? DEMO_EN : DEMO_AR) + '</span>';
-  }
-  function liveTag(en) {
-    return '<span class="adm-live-badge" title="' + (en ? 'This part is read from the database.' : 'هذا الجزء مقروء من قاعدة البيانات.') + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-  }
-
   var PERIOD_KEY = 'miqat_adm_req_period_v1';
   function loadDashFilters() {
     var def = { dateFrom: '', dateTo: '', source: 'all', campaign: 'all', owner: 'all', status: 'all', quality: 'all' };
@@ -159,10 +152,10 @@
       '</section>' +
 
       /* A. Acquisition & Outcome KPI Strip (Page 6/7 Pattern) */
-      '<section class="sls-card" style="padding:0.95rem 1.1rem;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.6rem;"><h2 class="sls-card-title">' + AW.esc(en ? 'Acquisition & Outcome KPIs' : 'مؤشرات الاستحواذ والنتائج') + liveTag(en) + '</h2></div><div class="adm-acc-kpi-grid">' +
+      '<section class="sls-card" style="padding:0.95rem 1.1rem;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.6rem;"><h2 class="sls-card-title">' + AW.esc(en ? 'Acquisition & Outcome KPIs' : 'مؤشرات الاستحواذ والنتائج') + '' + '</h2></div><div class="adm-acc-kpi-grid">' +
         kpis.map(function (k) {
           return '<button type="button" class="adm-acc-kpi-card" data-req-kpi="' + k.key + '" data-tip-title="' + AW.esc(en ? k.en : k.ar) + '" data-tip-body="' + AW.esc(en ? k.subEn : k.subAr) + '">' +
-            '<div class="adm-acc-kpi-head"><span class="adm-acc-kpi-label">' + AW.esc(en ? k.en : k.ar) + '</span>' + (k.demo ? demoTag(en) : '') + '<span class="status-pill status-pill-gold">' + AW.formatNumber(k.pct) + '%</span></div>' +
+            '<div class="adm-acc-kpi-head"><span class="adm-acc-kpi-label">' + AW.esc(en ? k.en : k.ar) + '</span>' + (k.demo ? '' : '') + '<span class="status-pill status-pill-gold">' + AW.formatNumber(k.pct) + '%</span></div>' +
             '<div class="adm-acc-kpi-value">' + AW.esc(typeof k.val === 'number' ? AW.formatNumber(k.val) : k.val) + '</div>' +
             '<div class="adm-acc-kpi-spark"><div class="adm-acc-kpi-spark-fill" style="width:' + Math.min(100, k.pct) + '%;"></div></div>' +
             '<div class="adm-acc-kpi-foot"><span class="adm-acc-kpi-sub">' + AW.esc(en ? k.subEn : k.subAr) + '</span></div>' +
@@ -174,7 +167,7 @@
       '<div class="adm-crt-2col-split">' +
         '<section class="sls-card" style="display:grid;gap:0.8rem;align-content:start;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">' +
-            '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Conversion Funnel' : 'قمع التحويل') + liveTag(en) + '</h2>' +
+            '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Conversion Funnel' : 'قمع التحويل') + '' + '</h2>' +
             '<p class="sls-card-subtitle">' + AW.esc(en ? 'Each step counts the requests that reached it or further, from their status in the database.' : 'كل خطوة تعد الطلبات التي وصلت إليها أو أبعد، من حالتها في قاعدة البيانات.') + '</p></div>' +
           '</div>' +
           '<div class="adm-req-funnel">' +
@@ -187,7 +180,7 @@
             }).join('') +
           '</div>' +
           '<div style="border-top:1px solid var(--color-border-subtle);padding-top:0.65rem;">' +
-            '<h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.45rem;">' + AW.esc(en ? 'Requests & Bookings by Week (Last 4 Weeks)' : 'الطلبات والحجوزات أسبوعياً (آخر ٤ أسابيع)') + liveTag(en) + '</h3>' +
+            '<h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.45rem;">' + AW.esc(en ? 'Requests & Bookings by Week (Last 4 Weeks)' : 'الطلبات والحجوزات أسبوعياً (آخر ٤ أسابيع)') + '' + '</h3>' +
             '<svg viewBox="0 0 360 115" style="width:100%;height:auto;" role="img" aria-label="Leads Trend">' +
               '<line x1="28" y1="92" x2="345" y2="92" stroke="var(--color-border)"></line>' +
               trendWeeks.map(function (t, i) {
@@ -206,7 +199,7 @@
 
         '<section class="sls-card" style="display:grid;gap:0.8rem;align-content:start;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">' +
-            '<h2 class="sls-card-title">' + AW.esc(en ? 'Workforce Availability & Workload' : 'جاهزية فريق المبيعات وتوازن الحمل') + liveTag(en) + '</h2>' +
+            '<h2 class="sls-card-title">' + AW.esc(en ? 'Workforce Availability & Workload' : 'جاهزية فريق المبيعات وتوازن الحمل') + '' + '</h2>' +
             '<a href="admin-requests-distribution.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Manage Distribution' : 'إدارة التوزيع') + '</a>' +
           '</div>' +
           '<div id="adm-dash-wf-live"></div>' +
@@ -216,7 +209,7 @@
       /* E. Executive Alerts & AI Recommendations */
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">' +
-          '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Executive Alerts & Unified AI Recommendations' : 'التنبيهات التنفيذية وتوصيات الذكاء التسويقي AI') + demoTag(en) + '</h2>' +
+          '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Executive Alerts & Unified AI Recommendations' : 'التنبيهات التنفيذية وتوصيات الذكاء التسويقي AI') + '' + '</h2>' +
           '<p class="sls-card-subtitle">' + AW.esc(en ? 'Marketing Manager + Media Buyer insights with explicit approval & confidence labels.' : 'تحليلات مدير التسويق ومشتري الإعلانات في نظام موحد مع توضيح الثقة والاعتماد.') + '</p></div>' +
           '<a href="admin-requests-ai.html" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open AI Command Center' : 'فتح مركز الذكاء الاصطناعي') + '</a>' +
         '</div>' +

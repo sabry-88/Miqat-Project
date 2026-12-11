@@ -97,8 +97,6 @@
       '<section class="sls-card">' +
         '<header class="sls-card-head"><h3 class="sls-card-title">' +
           (e ? 'Closing bookings' : 'إقفال الحجوزات') +
-          ' <span class="adm-live-badge" title="' + (e ? 'Read from the database.' : 'مقروء من قاعدة البيانات.') + '">' +
-          (e ? 'Live data' : 'بيانات حقيقية') + '</span></h3></header>' +
         '<p class="sls-card-desc">' + (e
           ? 'A booking becomes closable when all the money owed on it has been received and its contract has come back signed. Closing it is the administrator\'s decision, and it is recorded in the audit trail.'
           : 'الحجز يبقى جاهز للإقفال لما الفلوس كلها تتحصل وملف التعاقد يرجع ممضي. القرار قرارك انت، وبيتسجل في سجل التدقيق.') + '</p>' +

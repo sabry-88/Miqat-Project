@@ -265,11 +265,10 @@
   // so instead of leaving the page looking finished.
   function paintNote() {
     var l = (function () { try { return localStorage.getItem('miqat_lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; } })();
-    var pill = document.querySelector('.acc-demo-pill span[data-i18n="accounts_workspace.demo_badge"]') ||
+    var pill = document.querySelector('.acc-pill-retired span[data-i18n="accounts_workspace.demo_badge"]') ||
       document.querySelector('span[data-i18n="accounts_workspace.demo_badge"]');
     if (pill) {
       pill.removeAttribute('data-i18n');
-      pill.textContent = l === 'ar' ? 'بيانات حقيقية من قاعدة البيانات' : 'Live data from the database';
     }
     var host = document.querySelector('.acc-page-body') || document.querySelector('main') || document.body;
     if (!host || host.querySelector('.acc-reports-note')) return;
@@ -278,7 +277,7 @@
     note.setAttribute('role', 'note');
     note.style.cssText = 'margin-bottom:16px;display:flex;gap:10px;align-items:flex-start;';
     var badge = document.createElement('span');
-    badge.className = 'adm-demo-badge';
+    badge.className = 'adm-badge-retired';
     badge.style.cssText = 'display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;border:1px dashed #b45309;color:#b45309;background:rgba(180,83,9,.06);flex-shrink:0;margin-top:2px;';
     badge.textContent = l === 'ar' ? 'ناقص' : 'Missing';
     var text = document.createElement('span');

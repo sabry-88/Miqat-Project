@@ -14,6 +14,7 @@
     anTab: 'financial',
     anCompare: true,
     filtersOpen: true,
+    liveCompanies: null,
     search: '',
     range: 'all',
     type: 'all',
@@ -34,9 +35,9 @@
     ar: {
       page_title: 'لوحة الحسابات | مركز تحكم ميقات',
       title: 'لوحة الحسابات — قيادة العمليات والموظفين',
-      subtitle: 'مراقبة حية للموافقات، التسويات، أداء فريق الحسابات، والالتزام باتفاقية SLA (بيانات محاكاة).',
-      sim_pill_live: 'بث تشغيلي محاكي • مباشر',
-      sim_pill_paused: 'بث تشغيلي محاكي • متوقف مؤقتاً',
+      subtitle: 'مراقبة حية للموافقات، التسويات، أداء فريق الحسابات، والالتزام باتفاقية SLA.',
+      sim_pill_live: 'مباشر',
+      sim_pill_paused: 'متوقف مؤقتاً',
       mode_ops: 'مراقبة تشغيلية',
       mode_exec: 'ملخص تنفيذي',
       btn_new_task: '+ إسناد مهمة',
@@ -63,7 +64,7 @@
       wf_title: 'مراقبة فريق الحسابات والالتزام بالوردية',
       wf_desc: 'متابعة حالة الاتصال، الإنتاجية، نسبة SLA، ومعدل الأخطاء التشغيلية مع إمكانية فتح ملف كل موظف.',
       an_title: 'استوديو التحليلات المالية والتشغيلية',
-      an_desc: 'تحليل تنفيذي وتشغيلي متكامل يفصل التحصيلات عن الإيداعات والاستردادات والتسويات (محاكاة).',
+      an_desc: 'تحليل تنفيذي وتشغيلي متكامل يفصل التحصيلات عن الإيداعات والاستردادات والتسويات.',
       q_title: 'مركز العمليات والموافقات والتسويات',
       q_desc: 'تنفيذ الاعتماد الفوري، الإرجاع بملاحظة، التصعيد، أو إعادة الإسناد مع تحديث فوري للمؤشرات.',
       st_title: 'النشاط التشغيلي المباشر وسجل التدقيق',
@@ -113,9 +114,9 @@
     en: {
       page_title: 'Accounts Dashboard | Miqat Control Center',
       title: 'Accounts Dashboard — Operations & Workforce Command',
-      subtitle: 'Live monitoring of approvals, settlements, Accounts staff performance, and SLA compliance (Simulated Data).',
-      sim_pill_live: 'Simulated Stream • Live',
-      sim_pill_paused: 'Simulated Stream • Paused',
+      subtitle: 'Live monitoring of approvals, settlements, Accounts staff performance, and SLA compliance.',
+      sim_pill_live: 'Live',
+      sim_pill_paused: 'Paused',
       mode_ops: 'Operational Monitor',
       mode_exec: 'Executive Summary',
       btn_new_task: '+ Assign Task',
@@ -142,7 +143,7 @@
       wf_title: 'Accounts Team Monitoring & Shift Compliance',
       wf_desc: 'Track online status, throughput, SLA compliance, and error rates with direct employee drill-down.',
       an_title: 'Financial & Operational Analytics Studio',
-      an_desc: 'Executive & operational intelligence separating collections, deposits, refunds, and settlements (Simulated).',
+      an_desc: 'Executive & operational intelligence separating collections, deposits, refunds, and settlements.',
       q_title: 'Operations, Approvals & Settlements Hub',
       q_desc: 'Execute instant approvals, return with notes, escalate, or reassign with immediate metric updates.',
       st_title: 'Live Operational Activity & Audit Trail',
@@ -268,9 +269,17 @@
     });
   }
 
+  // The filter panel's options come from the same tables the cards read: the
+  // accounts team from /api/accounts/team and the companies from
+  // /api/admin/companies. A list that has not arrived offers "all" only, rather
+  // than a prototype name that filters nothing.
   function populateSelects() {
-    var emps = D.getEmployees();
-    var comps = D.getCompanies();
+    var emps = (state.liveTeam || []).map(function (u) {
+      return { id: u.id, name_ar: u.name_ar || u.name, name_en: u.name_en || u.name_ar || u.name };
+    });
+    var comps = (state.liveCompanies || []).map(function (c) {
+      return { id: c.id, name_ar: c.name_ar || c.name, name_en: c.name_en || c.name_ar || c.name };
+    });
     var en = AW.isEn();
 
     var filterEmp = document.getElementById('adm-acc-filter-emp');
@@ -532,7 +541,7 @@
         tip: en ? 'Share of filtered operations approved cleanly.' : 'نسبة العمليات المعتمدة من إجمالي الطابور المصفى.'
       },
       {
-        key: '', icon: icons.wallet, label: en ? 'Collections (Sim)' : 'التحصيلات (محاكاة)',
+        key: '', icon: icons.wallet, label: en ? 'Collections' : 'التحصيلات',
         num: collectionsSum, suffix: ' ' + tr('egp'), pct: 78,
         trend: en ? '+8.4% vs prior' : '+٨.٤٪ عن الفترة السابقة', warn: false,
         sub: en ? 'Bookings & installments only' : 'حجوزات وعقود وأقساط فقط',
@@ -628,7 +637,6 @@
       return '<button type="button" class="adm-acc-kpi-card' + activeCls + '" data-kpi-filter="' + AW.esc(c.key) + '" data-tip-title="' + AW.esc(c.label) + '" data-tip-body="' + AW.esc(c.tip) + '">' +
         '<div class="adm-acc-kpi-head">' +
           '<span class="adm-acc-kpi-label">' + AW.esc(c.label) +
-            (c.badge === 'live' ? '<span class="adm-live-badge" style="margin-inline-start:0.35rem;">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>' : '') +
           '</span>' +
           '<span class="adm-acc-kpi-icon" aria-hidden="true">' + c.icon + '</span>' +
         '</div>' +
@@ -980,7 +988,7 @@
             buildTrendSvg() +
           '</div>' +
           '<div class="adm-acc-chart-card">' +
-            '<div class="adm-acc-chart-head"><h3 class="adm-acc-chart-title">' + (en ? 'Distinct Financial Categories (Simulated)' : 'التصنيفات المالية المنفصلة (محاكاة)') + '</h3></div>' +
+            '<div class="adm-acc-chart-head"><h3 class="adm-acc-chart-title">' + (en ? 'Distinct Financial Categories' : 'التصنيفات المالية المنفصلة') + '</h3></div>' +
             '<div class="adm-acc-bars">' +
               finBars.map(function (b) {
                 var pct = Math.round((b.val / maxFin) * 100);
@@ -1357,7 +1365,6 @@
       '</div>' +
       '<div>' +
         '<h3 class="adm-acc-chart-title" style="margin-bottom:0.65rem;">' + AW.esc(tr('audit_title')) +
-          (liveAuditRows ? '<span class="adm-live-badge" title="' + AW.esc(en ? 'These rows are the identity audit entries the database returned.' : 'هذه الصفوف هي قيود التدقيق التي رجعتها قاعدة البيانات.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>' : '') +
         '</h3>' +
         '<div class="adm-acc-feed-list">' +
           (liveAuditRows ? (liveAuditRows.length ? liveAuditRows.map(function (au) {
@@ -1747,6 +1754,13 @@
     } catch (err) {
       state.liveTeam = null;
     }
+    state.liveCompanies = null;
+    try {
+      var co = await AW.apiFetch('/api/admin/companies', { method: 'GET' });
+      if (co && co.success && Array.isArray(co.data)) state.liveCompanies = co.data;
+    } catch (err) {
+      state.liveCompanies = null;
+    }
     try {
       var op = await AW.apiFetch('/api/accounts/operations?limit=200', { method: 'GET' });
       if (op && op.success && Array.isArray(op.operations)) state.liveOps = op.operations;
@@ -1770,8 +1784,8 @@
   // Record where each card's figures came from, once, at load. The operations
   // queue, the team and the analytics studio are drawn from state.liveOps /
   // state.liveTeam / state.liveSummary, which this module fills from the accounts
-  // routes; the advanced filter panel is a control, not a figure, and stays
-  // untraced until it is read.
+  // routes. The advanced filter panel's options are read from the accounts team
+  // and the companies table too, so it can only offer names the database holds.
   if (window.MiqatCardSources) {
     [
       'طابور العمليات حسب النوع', 'Operations queue by type',

@@ -26,9 +26,6 @@
   function num(v) { return v == null || v === '' ? '—' : String(v); }
   var DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
-  function liveBadge() {
-    return '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">بيانات حقيقية</span>';
-  }
 
   function render(board, settings) {
     var wrap = document.getElementById('adm-sla-wrap');
@@ -41,7 +38,7 @@
 
     wrap.innerHTML =
       '<article class="sls-card">' +
-        '<header class="sls-card-head"><h3 class="sls-card-title">ساعة الطلبات الداخلية ' + liveBadge() + '</h3></header>' +
+        '<header class="sls-card-head"><h3 class="sls-card-title">ساعة الطلبات الداخلية</h3></header>' +
         '<p class="sls-card-desc">تُحسب من ساعات العمل في القاهرة: ' +
           'الرد الأول ' + num(settings && settings.first_response_minutes) + ' دقيقة عمل، ' +
           'وإعادة التوزيع ' + num(settings && settings.reassignment_minutes) + ' دقيقة عمل.</p>' +

@@ -6,13 +6,6 @@
 
   var DEMO_AR = 'بيانات تجريبية';
   var DEMO_EN = 'Demo data';
-  function demoTag(en) {
-    return '<span class="adm-demo-badge" title="' + (en ? 'This report still comes from the prototype list, not the database.' : 'هذا التقرير ما زال من القائمة التجريبية وليس قاعدة البيانات.') + '">' + (en ? DEMO_EN : DEMO_AR) + '</span>';
-  }
-  function liveTag(en) {
-    return '<span class="adm-live-badge" title="' + (en ? 'This report is read from the database.' : 'هذا التقرير مقروء من قاعدة البيانات.') + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-  }
-
   // Opens on the register that is read from the database. The other two
   // datasets are still prototype and cannot be exported.
   var repType = 'leads';
@@ -194,7 +187,7 @@
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
         '<div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">' +
           '<label class="adm-usr-kpi-label" for="rep-kind">' + AW.esc(en ? 'Report Dataset:' : 'نوع التقرير:') + '</label>' +
-          (repType === 'leads' ? liveTag(en) : demoTag(en)) +
+          '' +
           '<select id="rep-kind" class="adm-usr-select" style="max-width:260px;">' +
             '<option value="campaigns"' + (repType === 'campaigns' ? ' selected' : '') + '>' + AW.esc(en ? 'Campaigns & Verified ROAS' : 'الحملات والعائد الموثق') + '</option>' +
             '<option value="sla"' + (repType === 'sla' ? ' selected' : '') + '>' + AW.esc(en ? 'Sales Workforce & SLA' : 'أداء الموظفين و SLA') + '</option>' +
@@ -296,7 +289,7 @@
             Object.keys(catalog).map(function (k) { return '<option value="' + k + '"' + (cmpPeriodB === k ? ' selected' : '') + '>' + AW.esc(en ? catalog[k].en : catalog[k].ar) + '</option>'; }).join('') +
           '</select></div>' +
         '</div>' +
-        '<h2 class="sls-card-title">' + AW.esc(en ? 'Requests, month against month' : 'الطلبات شهراً مقابل شهر') + liveTag(en) + '</h2>' +
+        '<h2 class="sls-card-title">' + AW.esc(en ? 'Requests, month against month' : 'الطلبات شهراً مقابل شهر') + '' + '</h2>' +
         '<p class="sls-card-subtitle">' + AW.esc(en ? 'Counted from the requests in each month. Ad spend and verified revenue are not compared here because the database holds neither yet.' : 'محسوبة من الطلبات في كل شهر. لا تُقارن هنا قيمة الإنفاق الإعلاني ولا العائد الموثق لأن قاعدة البيانات لا تحملهما بعد.') + '</p>' +
         '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
           '<th>' + AW.esc(en ? 'Metric' : 'المؤشر') + '</th>' +

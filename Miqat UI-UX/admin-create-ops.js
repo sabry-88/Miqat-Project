@@ -151,21 +151,10 @@
 
       /* Saved Drafts */
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
-        '<h2 class="sls-card-title">' + AW.esc(en ? 'Saved Account Drafts (' + st.drafts.length + ')' : 'المسودات المحفوظة (' + AW.formatNumber(st.drafts.length) + ')') + '</h2>' +
-        (st.drafts.length === 0
-          ? '<div class="adm-crt-inner-card" style="color:var(--color-text-muted);">' + AW.esc(en ? 'No saved drafts.' : 'لا توجد مسودات محفوظة حالياً.') + '</div>'
-          : '<div class="adm-usr-2col">' +
-              st.drafts.map(function (d) {
-                return '<div class="adm-crt-inner-card" style="display:grid;gap:0.45rem;">' +
-                  '<div style="display:flex;justify-content:space-between;align-items:center;"><strong>' + AW.esc(en ? d.title_en : d.title_ar) + '</strong>' + SH.statusPill('draft', en) + '</div>' +
-                  '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(SH.typeLabel(d.type, en) + ' • ' + AW.formatDate(d.updated_at)) + '</div>' +
-                  '<div style="display:flex;gap:0.4rem;">' +
-                    '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-drf-res="' + AW.esc(d.id) + '" data-drf-t="' + AW.esc(d.type) + '">' + AW.esc(en ? 'Resume Draft' : 'استكمال المسودة') + '</button>' +
-                    '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-drf-del="' + AW.esc(d.id) + '">' + AW.esc(en ? 'Delete' : 'حذف') + '</button>' +
-                  '</div>' +
-                '</div>';
-              }).join('') +
-            '</div>') +
+        '<h2 class="sls-card-title">' + AW.esc(en ? 'Saved Account Drafts' : 'المسودات المحفوظة') + '</h2>' +
+        '<div class="adm-crt-inner-card" style="color:var(--color-text-muted);">' + AW.esc(en
+          ? 'No drafts table exists yet, so nothing is listed here.'
+          : 'مفيش جدول بيحفظ المسودات لسه، فمفيش حاجة معروضة هنا.') + '</div>' +
       '</section>' +
 
       /* Audit Trail */

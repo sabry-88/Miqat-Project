@@ -93,9 +93,6 @@
     host.innerHTML =
       '<article class="sls-card">' +
         '<header class="sls-card-head"><h3 class="sls-card-title">' + esc(title) +
-          ' <span class="adm-live-badge" title="' +
-            esc(en() ? 'This card is read from the database.' : 'هذه البطاقة مقروءة من قاعدة البيانات.') +
-          '">' + (en() ? 'Live data' : 'بيانات حقيقية') + '</span></h3></header>' +
         (desc ? '<p class="sls-card-desc">' + esc(desc) + '</p>' : '') +
         body +
         (cols.length && rows.length

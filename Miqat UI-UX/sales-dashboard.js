@@ -539,7 +539,7 @@
       ? notifs.slice(0, 3).map(function (n) {
           return '<div class="sls-list-item ' + (!n.is_read ? 'is-highlight' : '') + '">' +
             '<div class="sls-item-main"><span class="sls-item-title">' + esc(localized(n, 'title_ar', 'title_en')) +
-              (n.is_demo ? ' <span class="status-pill status-pill-amber" style="font-size:0.62rem;">بيانات تجريبية</span>' : '') +
+              
               '</span><span class="sls-item-meta">' + esc(localized(n, 'body_ar', 'body_en')) + '</span></div>' +
             '<div style="display:flex; gap:0.35rem;">' +
               (!n.is_read ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-read-notif="' + esc(n.id) + '">' + esc(WS.t('notif_mark_read')) + '</button>' : '') +

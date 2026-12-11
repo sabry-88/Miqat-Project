@@ -359,7 +359,7 @@
     });
 
     // 3. Demo badge
-    const demoPills = document.querySelectorAll('.acc-demo-pill, #acc-demo-badge, #acc-demo-pill');
+    const demoPills = document.querySelectorAll('.acc-pill-retired');
     demoPills.forEach(d => {
       d.setAttribute('aria-label', isAr ? 'بيئة تجريبية توضيحية' : 'Demo Demonstration Environment');
     });

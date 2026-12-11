@@ -129,20 +129,22 @@
 
   function renderBonuses() {
     var root = document.getElementById('pay-page-root');
-    var AW = window.AdminWorkspace, D = window.AdminPaymentsData, SH = window.AdminPaymentsShell;
-    var en = AW.isEn(), st = D.getState();
+    var AW = window.AdminWorkspace, SH = window.AdminPaymentsShell;
+    var en = AW.isEn();
 
+    // No table holds a discretionary or performance bonus. shift_bonuses exists
+    // but it records an overtime decision against one work session (seconds and
+    // an amount), which is a different thing from this card's claim, so it is
+    // not used to fill it.
     root.innerHTML =
       hdr('مكافآت الموظفين (المبيعات والحسابات)', 'Employee Bonuses (Sales & Accounts)',
-        'نظام موحد للمكافآت التقديرية ومكافآت الأداء منفصل تماماً عن عمولات المبيعات.',
-        'Unified discretionary and performance bonuses across Sales & Accounts, strictly separate from Sales commissions.') +
-      '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Discretionary and performance bonuses (prototype list)' : 'مكافآت تقديرية وأداء (قائمة تجريبية)') + '</h2><div class="adm-usr-2col">' +
-        st.bonuses.map(function (b) {
-          return '<div class="adm-usr-dir-card"><div class="adm-usr-kpi-top"><a href="admin-payments-employee-profile.html?id=' + b.employee_id + '" style="font-weight:700;color:var(--color-link);">' + AW.esc(en ? b.employee_en : b.employee_ar) + '</a>' + SH.statusPill(b.status, en) + '</div>' +
-            '<div style="font-size:1.05rem;font-weight:800;">' + AW.esc(SH.formatMoney(b.amount, en)) + '</div>' +
-            '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((en ? b.dept_en : b.dept_ar) + ' • ' + (en ? b.type_en : b.type_ar) + ' • ' + (en ? b.reason_en : b.reason_ar)) + '</div></div>';
-        }).join('') +
-      '</div></section>';
+        'مكافآت تقديرية وأداء منفصلة عن عمولات المبيعات.',
+        'Discretionary and performance bonuses, separate from Sales commissions.') +
+      '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Discretionary and performance bonuses' : 'مكافآت تقديرية وأداء') + '</h2>' +
+        '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+          ? 'No bonus is stored yet. Nothing in the database records a discretionary or performance bonus: shift_bonuses only holds overtime decisions against a single work session, which is a different record. The card shows no amounts rather than a sample list.'
+          : 'مفيش مكافآت مخزّنة لحد الآن. مفيش جدول بيسجل مكافأة تقديرية أو أداء: جدول shift_bonuses بيحفظ قرارات الوقت الإضافي لوردية واحدة، وده سجل مختلف. الكارت مش بيعرض مبالغ بدل قائمة تجريبية.') + '</p>' +
+      '</section>';
   }
 
   function dispatch() {

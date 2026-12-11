@@ -4897,6 +4897,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(hubHtml.indexOf('٨,٧٦٠') === -1 && hubHtml.indexOf('١,٧٣٠') === -1 && hubHtml.indexOf('(١٦ شركة مرخصة)') === -1,
     'the fabricated funnel, chart and region figures are gone from the markup');
 
+  // ---------------------------------------------------------------- 35 card source record
+  area = '35 card source record';
+
+  // A card is labelled from where its numbers came from. The heading is not
+  // allowed to decide: an unknown card gets no badge and a line in the report.
+  const srcBadge = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
+  check(srcBadge.indexOf('window.MiqatCardSources') !== -1 && srcBadge.indexOf('mark: function') !== -1,
+    'the engine exposes a way for a render function to record the lists a card read');
+  check(srcBadge.indexOf('var PROVEN = {') !== -1 && srcBadge.indexOf('why:') !== -1,
+    'the traced cards are recorded with the reason they were traced');
+  check(srcBadge.indexOf('function kindFromSources') !== -1 && srcBadge.indexOf("if (db && proto) return 'mixed'") !== -1,
+    'a card that reads a live list and a prototype list is mixed, not one of the two');
+  check(srcBadge.indexOf('function noteUnlabelled') !== -1 && srcBadge.indexOf('window.MiqatCardSourceReport') !== -1,
+    'a card with no recorded source is listed in the report instead of being labelled');
+  // The srcBlanket pass used to badge every card on a page as demo. It is off.
+  const srcBlanket = srcBadge.slice(srcBadge.indexOf('function markAllPrototype'), srcBadge.indexOf('function cardsAr'));
+  check(srcBlanket.indexOf('return 0;') !== -1 && srcBlanket.indexOf('h.appendChild(badge(\'demo\'))') === -1,
+    'no pass badges a whole page as prototype any more');
+  // And the old heading register must not decide a card's kind on its own.
+  const srcMarkBody = srcBadge.slice(srcBadge.indexOf('function markCards'), srcBadge.indexOf('function markAllPrototype'));
+  check(srcMarkBody.indexOf('sourcesFor(card, t)') !== -1 && srcMarkBody.indexOf('cardKind(t)') === -1,
+    'the card loop asks the source record, not the heading words');
+
   // ---------------------------------------------------------------- 27 first run
   area = '27 first run';
 

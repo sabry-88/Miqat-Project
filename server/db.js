@@ -1777,6 +1777,20 @@ function recordSecuritySignal({ kind, companyId = null, userId = null, path = nu
   return id;
 }
 
+// Denied access is already logged by the capability guard, so it is read from
+// that table rather than recorded a second time.
+function countDeniedAccess({ days = 30, companyId = null } = {}) {
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  if (companyId) {
+    return db.prepare(`
+      SELECT COUNT(*) AS c FROM activity_events e
+        JOIN company_users cu ON cu.user_id = e.actor_user_id
+       WHERE e.action = 'capability_refused' AND e.created_at >= ? AND cu.company_id = ?
+    `).get(since, companyId).c;
+  }
+  return db.prepare(`SELECT COUNT(*) AS c FROM activity_events WHERE action = 'capability_refused' AND created_at >= ?`).get(since).c;
+}
+
 function getSecuritySignals({ days = 30, companyId = null, limit = 200 } = {}) {
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
   const rows = companyId
@@ -1785,13 +1799,37 @@ function getSecuritySignals({ days = 30, companyId = null, limit = 200 } = {}) {
   const counts = db.prepare(`SELECT kind, COUNT(*) AS c FROM security_signal_events WHERE created_at >= ? GROUP BY kind`).all(since);
   const byKind = { denied_access: 0, injection_db: 0, injection_js: 0, volume_spike: 0 };
   counts.forEach(r => { byKind[r.kind] = Number(r.c); });
-  return {
-    counts: byKind,
-    events: rows.map(r => ({
-      id: r.id, kind: r.kind, company_id: r.company_id, user_id: r.user_id,
-      path: r.path, method: r.method, detail: r.detail, ip: r.ip, created_at: r.created_at
-    }))
-  };
+  // Denied access comes from the capability guard's own log, not from a second
+  // recording, so the number matches what the audit trail holds.
+  byKind.denied_access = countDeniedAccess({ days, companyId });
+  const recorded = rows.map(r => ({
+    id: r.id, kind: r.kind, company_id: r.company_id, user_id: r.user_id,
+    path: r.path, method: r.method, detail: r.detail, ip: r.ip, created_at: r.created_at
+  }));
+  // The refused rows live in the audit trail, so the recent-events list reads
+  // them from there too; otherwise a page with denials counted would show an
+  // empty list beside a non-zero number.
+  const deniedSql = companyId
+    ? `SELECT e.id, e.actor_user_id, e.entity_id, e.description, e.created_at, cu.company_id
+         FROM activity_events e JOIN company_users cu ON cu.user_id = e.actor_user_id
+        WHERE e.action = 'capability_refused' AND e.created_at >= ? AND cu.company_id = ?
+        ORDER BY e.created_at DESC LIMIT ?`
+    : `SELECT e.id, e.actor_user_id, e.entity_id, e.description, e.created_at,
+              (SELECT cu.company_id FROM company_users cu WHERE cu.user_id = e.actor_user_id LIMIT 1) AS company_id
+         FROM activity_events e
+        WHERE e.action = 'capability_refused' AND e.created_at >= ?
+        ORDER BY e.created_at DESC LIMIT ?`;
+  const denied = companyId
+    ? db.prepare(deniedSql).all(since, companyId, limit)
+    : db.prepare(deniedSql).all(since, limit);
+  const deniedEvents = denied.map(r => ({
+    id: r.id, kind: 'denied_access', company_id: r.company_id || null, user_id: r.actor_user_id,
+    path: r.entity_id, method: null, detail: r.description, ip: null, created_at: r.created_at
+  }));
+  const events = recorded.concat(deniedEvents)
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .slice(0, limit);
+  return { counts: byKind, events };
 }
 
 
@@ -1807,6 +1845,66 @@ function getGovernanceCounts() {
     `).get().c,
     openAccessReviews: db.prepare(`SELECT COUNT(*) AS c FROM access_review_campaigns WHERE status = 'open'`).get().c
   };
+}
+
+
+// The per-company security rating, rebuilt from the recorded signals.
+//
+// Sabry defined the rating as a security rating, not a commercial one: it comes
+// from denied access attempts, suspected injection against the database or
+// against JavaScript, and request volume above a threshold in a short window.
+// The thresholds below are ours and are written here so the number on the page
+// can be explained: any injection attempt is high; three or more signals of any
+// kind is high; one or two signals is medium; nothing is low. The window is 30
+// days. No financial figure takes part in it.
+function recomputeCompanyRiskRatings({ windowDays = 30 } = {}) {
+  const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000).toISOString();
+  const companies = db.prepare('SELECT id FROM companies').all();
+  const upsert = db.prepare(`
+    INSERT INTO company_risk_ratings (company_id, window_days, denied_count, injection_db_count, injection_js_count, volume_count, rating, computed_at)
+    VALUES (?,?,?,?,?,?,?,?)
+    ON CONFLICT(company_id) DO UPDATE SET
+      window_days = excluded.window_days,
+      denied_count = excluded.denied_count,
+      injection_db_count = excluded.injection_db_count,
+      injection_js_count = excluded.injection_js_count,
+      volume_count = excluded.volume_count,
+      rating = excluded.rating,
+      computed_at = excluded.computed_at
+  `);
+  const counts = db.prepare(`
+    SELECT kind, COUNT(*) AS c FROM security_signal_events
+     WHERE company_id = ? AND created_at >= ? GROUP BY kind
+  `);
+  companies.forEach(c => {
+    const rows = counts.all(c.id, since);
+    const n = { denied_access: 0, injection_db: 0, injection_js: 0, volume_spike: 0 };
+    rows.forEach(r => { n[r.kind] = Number(r.c); });
+    n.denied_access = countDeniedAccess({ days: windowDays, companyId: c.id });
+    const total = n.denied_access + n.injection_db + n.injection_js + n.volume_spike;
+    const rating = (n.injection_db > 0 || n.injection_js > 0 || total >= 3) ? 'high' : (total > 0 ? 'medium' : 'low');
+    upsert.run(c.id, windowDays, n.denied_access, n.injection_db, n.injection_js, n.volume_spike, rating, new Date().toISOString());
+  });
+  return getCompanyRiskRatings();
+}
+
+function getCompanyRiskRatings() {
+  return db.prepare(`
+    SELECT r.*, c.name_ar, c.name_en
+      FROM company_risk_ratings r JOIN companies c ON c.id = r.company_id
+     ORDER BY CASE r.rating WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, c.name_ar
+  `).all().map(r => ({
+    company_id: r.company_id,
+    company_name_ar: r.name_ar,
+    company_name_en: r.name_en || r.name_ar,
+    window_days: Number(r.window_days),
+    denied_count: Number(r.denied_count),
+    injection_db_count: Number(r.injection_db_count),
+    injection_js_count: Number(r.injection_js_count),
+    volume_count: Number(r.volume_count),
+    rating: r.rating,
+    computed_at: r.computed_at
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -2211,7 +2309,10 @@ module.exports = {
   getSavedReports,
   recordSecuritySignal,
   getSecuritySignals,
+  countDeniedAccess,
   getGovernanceCounts,
+  recomputeCompanyRiskRatings,
+  getCompanyRiskRatings,
   salesRepo,
   contractsRepo,
   bookingsRepo,

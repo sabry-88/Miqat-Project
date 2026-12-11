@@ -4140,7 +4140,25 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/admin/workforce' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
-    return sendJson(res, 200, { success: true, data: workforceRepo.snapshot() });
+    const snap = workforceRepo.snapshot();
+    // Who is on the desk is read from the tables, but the install plants the
+    // first sales employees itself, so the card needs to know how many of the
+    // people it lists came from that seed rather than from a real hire.
+    try {
+      const marker = (db.db.prepare("SELECT value FROM app_settings WHERE key = 'demo_seeded_at'").get() || {}).value || null;
+      const countSeeded = (table) => {
+        const total = db.db.prepare('SELECT COUNT(*) AS c FROM ' + table).get().c;
+        const seeded = marker ? db.db.prepare('SELECT COUNT(*) AS c FROM ' + table + ' WHERE created_at <= ?').get(marker).c : 0;
+        return { seeded, total };
+      };
+      snap.seeded = {
+        marker,
+        salesEmployees: countSeeded('sales_employees'),
+        staffProfiles: countSeeded('staff_profiles'),
+        users: countSeeded('users')
+      };
+    } catch (_) { snap.seeded = null; }
+    return sendJson(res, 200, { success: true, data: snap });
   }
 
   // 7n. A signed contract scan, uploaded by an administrator.
@@ -4711,6 +4729,39 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, data: db.getAccountAuditLogs({ limit, action }) });
   }
 
+  // The issues card on the system-health page reads these rows. Every issue
+  // names the row it came from; when no row fails, the list is empty and the
+  // page says so instead of showing a sample problem.
+  function healthIssuesFrom(sql) {
+    const issues = [];
+    const push = (severity, id, title_ar, title_en, detail_ar, detail_en) => issues.push({ severity, id, title_ar, title_en, detail_ar, detail_en });
+    try {
+      const failedBackups = sql.prepare("SELECT reference, failure_reason, finished_at FROM backup_runs WHERE status = 'failed' ORDER BY COALESCE(finished_at, created_at) DESC LIMIT 3").all();
+      for (const b of failedBackups) {
+        push('high', b.reference, 'نسخة احتياطية فاشلة', 'Failed backup',
+          'النسخة ' + b.reference + ' فشلت: ' + (b.failure_reason || 'من غير سبب مسجل') + '.',
+          'Backup ' + b.reference + ' failed: ' + (b.failure_reason || 'no reason recorded') + '.');
+      }
+      const failedReports = sql.prepare("SELECT reference, failure_reason FROM report_runs WHERE status = 'failed' ORDER BY created_at DESC LIMIT 3").all();
+      for (const r of failedReports) {
+        push('medium', r.reference, 'تقرير فاشل', 'Failed report',
+          'التقرير ' + r.reference + ' فشل: ' + (r.failure_reason || 'من غير سبب مسجل') + '.',
+          'Report ' + r.reference + ' failed: ' + (r.failure_reason || 'no reason recorded') + '.');
+      }
+      const refused = sql.prepare("SELECT COUNT(*) AS c FROM activity_events WHERE action = 'capability_refused' AND created_at >= datetime('now', '-1 day')").get();
+      if (refused && refused.c > 0) {
+        push('medium', 'capability_refused', 'أفعال مرفوضة آخر ٢٤ ساعة', 'Refused actions in the last 24 hours',
+          refused.c + ' محاولة اترفضت بسبب صلاحية مخفية.',
+          refused.c + ' attempt(s) were refused because a capability is hidden.');
+      }
+    } catch (err) {
+      push('low', 'health_read_failed', 'قراءة التشخيص فشلت', 'Health read failed',
+        'تعذر قراءة سجلات النسخ والتقارير: ' + err.message,
+        'Could not read the backup and report logs: ' + err.message);
+    }
+    return issues;
+  }
+
   if (pathname === '/api/admin/control-center' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
@@ -4727,8 +4778,197 @@ const server = http.createServer(async (req, res) => {
           db_size_kb: dbSizeKb,
           db_integrity: (quickCheck && quickCheck.quick_check) || 'ok'
         },
+        counts: {
+          users: db.db.prepare('SELECT COUNT(*) AS c FROM users').get().c,
+          active_sessions: db.db.prepare("SELECT COUNT(*) AS c FROM sessions WHERE expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')").get().c,
+          companies: db.db.prepare('SELECT COUNT(*) AS c FROM companies').get().c,
+          requests: db.db.prepare('SELECT COUNT(*) AS c FROM requests').get().c,
+          bookings: db.db.prepare('SELECT COUNT(*) AS c FROM bookings').get().c,
+          documents: db.db.prepare('SELECT COUNT(*) AS c FROM documents').get().c
+        },
+        healthIssues: healthIssuesFrom(db.db),
         sourceMeta: { checkedAt: new Date().toISOString() }
       }));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // The control center's cards read this: one request, every list the page
+  // shows, each one a query over the tables it belongs to. A list that carries
+  // seeded demo rows says so, so the page can label it honestly.
+  if (pathname === '/api/admin/control-center/board' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const sql = db.db;
+      const hoursSince = (iso) => {
+        const t = Date.parse(iso || '');
+        if (!t) return null;
+        return Math.max(0, Math.round((Date.now() - t) / 3600000));
+      };
+      const waitLabel = (iso) => {
+        const h = hoursSince(iso);
+        if (h === null) return { ar: 'من غير وقت مسجل', en: 'No time recorded' };
+        if (h < 1) return { ar: 'أقل من ساعة', en: 'Under an hour' };
+        return { ar: 'منذ ' + h + ' ساعة', en: h + 'h ago' };
+      };
+
+      const seedMarker = (sql.prepare("SELECT value FROM app_settings WHERE key = 'demo_seeded_at'").get() || {}).value || null;
+      const isSeededRow = (iso) => !!(seedMarker && iso && String(iso) <= String(seedMarker));
+      const actionItems = [];
+      const pushItem = (o) => {
+        const w = waitLabel(o.created_at);
+        actionItems.push(Object.assign({ wait_label_ar: w.ar, wait_label_en: w.en, status: 'pending', seeded: isSeededRow(o.created_at) }, o));
+      };
+
+      for (const a of sql.prepare("SELECT id, company_id, proposed_name_ar, proposed_name_en, submitted_at FROM company_applications WHERE status IN ('pending','pending_review','submitted') ORDER BY submitted_at DESC LIMIT 10").all()) {
+        pushItem({ id: 'app:' + a.id, category: 'company_application', severity: 'high', title_ar: 'طلب انضمام شركة: ' + (a.proposed_name_ar || a.id), title_en: 'Company application: ' + (a.proposed_name_en || a.proposed_name_ar || a.id), reason_ar: 'طلب لسه مستني قرار الإدارة', reason_en: 'Waiting on an admin decision', impact_ar: 'فتح حساب شركة جديد', impact_en: 'Opens a new company account', owner_ar: 'المالك / الإدارة', owner_en: 'Owner / Admin', entity_type: 'company', entity_id: a.company_id || a.id, created_at: a.submitted_at });
+      }
+      for (const r of sql.prepare("SELECT id, reference, amount_piastres, created_at FROM refunds WHERE status = 'pending' ORDER BY created_at ASC LIMIT 10").all()) {
+        pushItem({ id: 'refund:' + r.id, category: 'approval', severity: 'high', title_ar: 'طلب استرداد ' + r.reference, title_en: 'Refund request ' + r.reference, reason_ar: 'مبلغ ' + (r.amount_piastres / 100).toFixed(2) + ' ج.م مستني قرار', reason_en: (r.amount_piastres / 100).toFixed(2) + ' EGP waiting on a decision', impact_ar: 'فلوس العميل', impact_en: 'Customer money', owner_ar: 'الحسابات', owner_en: 'Accounts', entity_type: 'refund', entity_id: r.id, created_at: r.created_at });
+      }
+      for (const r of sql.prepare("SELECT id, reference, permission_label_ar, permission_label_en, created_at FROM permission_requests WHERE status IN ('open','pending') ORDER BY created_at ASC LIMIT 10").all()) {
+        pushItem({ id: 'perm:' + r.id, category: 'approval', severity: 'medium', title_ar: 'طلب صلاحية: ' + (r.permission_label_ar || r.reference), title_en: 'Permission request: ' + (r.permission_label_en || r.reference), reason_ar: 'بانتظار قرار', reason_en: 'Waiting on a decision', impact_ar: 'صلاحيات موظف', impact_en: 'Employee permissions', owner_ar: 'الإدارة', owner_en: 'Admin', entity_type: 'request', entity_id: r.id, created_at: r.created_at });
+      }
+      for (const r of sql.prepare("SELECT id, booking_id, reason, created_at FROM booking_cancellations WHERE status = 'pending' ORDER BY created_at ASC LIMIT 10").all()) {
+        pushItem({ id: 'cancel:' + r.id, category: 'approval', severity: 'high', title_ar: 'طلب إلغاء حجز ' + r.booking_id, title_en: 'Cancellation request for booking ' + r.booking_id, reason_ar: r.reason || 'من غير سبب مسجل', reason_en: r.reason || 'No reason recorded', impact_ar: 'حجز وفلوس', impact_en: 'A booking and its money', owner_ar: 'الحسابات', owner_en: 'Accounts', entity_type: 'request', entity_id: r.id, created_at: r.created_at });
+      }
+      for (const r of sql.prepare("SELECT r.id, r.reference, s.due_at FROM request_sla s JOIN requests r ON r.id = s.request_id WHERE s.status IN ('running','paused') AND s.due_at < strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY s.due_at ASC LIMIT 10").all()) {
+        pushItem({ id: 'sla:' + r.id, category: 'overdue_request', severity: 'critical', title_ar: 'تجاوز مهلة الرد: ' + r.reference, title_en: 'Response SLA breached: ' + r.reference, reason_ar: 'المهلة خلصت والطلب لسه مفتوح', reason_en: 'The deadline passed with the request still open', impact_ar: 'عميل مستني', impact_en: 'A customer is waiting', owner_ar: 'متابعة الطلبات', owner_en: 'Request desk', entity_type: 'request', entity_id: r.id, created_at: r.due_at });
+      }
+      for (const r of sql.prepare("SELECT id, kind, created_at FROM reconciliation_cases WHERE status IN ('open','pending') ORDER BY created_at ASC LIMIT 10").all()) {
+        pushItem({ id: 'recon:' + r.id, category: 'approval', severity: 'medium', title_ar: 'حالة تسوية مفتوحة ' + r.id, title_en: 'Open reconciliation case ' + r.id, reason_ar: 'محتاجة قرار', reason_en: 'Needs a decision', impact_ar: 'مطابقة مالية', impact_en: 'Financial matching', owner_ar: 'الحسابات', owner_en: 'Accounts', entity_type: 'request', entity_id: r.id, created_at: r.created_at });
+      }
+
+      const activity = sql.prepare("SELECT a.id, a.action, a.entity_type, a.entity_id, a.actor_role, a.created_at, u.name AS actor_name FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id ORDER BY a.created_at DESC LIMIT 25").all()
+        .map((a) => ({ id: a.id, actor_ar: a.actor_name || a.actor_role || 'النظام', actor_en: a.actor_name || a.actor_role || 'System', dept_ar: a.actor_role || '', dept_en: a.actor_role || '', action_ar: a.action, action_en: a.action, severity: 'low', status: 'success', source_ar: a.entity_type || '', source_en: a.entity_type || '', timestamp: a.created_at, entity_type: a.entity_type, entity_id: a.entity_id }));
+
+      const stageMap = (s) => {
+        if (s === 'fresh_lead') return 'new';
+        if (s === 'booked_pending_contract' || s === 'booked_pending_payment' || s === 'booked') return 'booked';
+        return s || 'new';
+      };
+      const custRows = sql.prepare("SELECT c.id, c.name_ar, c.name_en, c.governorate, c.stage, c.company_name_ar, c.company_name_en, c.owner_employee_id, c.booking_completed, c.contract_signed, c.payment_confirmed, c.is_demo, c.created_at, c.updated_at, p.title_ar AS program_ar, p.title_en AS program_en FROM sales_customers c LEFT JOIN programs p ON p.id = c.program_id ORDER BY c.updated_at DESC LIMIT 200").all();
+      const customers = custRows.map((c) => ({ id: c.id, name_ar: c.name_ar, name_en: c.name_en || c.name_ar, stage: stageMap(c.stage), stage_raw: c.stage, gov: c.governorate || '', company_ar: c.company_name_ar || '', company_en: c.company_name_en || c.company_name_ar || '', employee_id: c.owner_employee_id, payment_incomplete: !c.payment_confirmed && !!c.booking_completed, program_ar: c.program_ar || '', program_en: c.program_en || c.program_ar || '', created_at: c.created_at, updated_at: c.updated_at, is_demo: !!c.is_demo }));
+
+      const companies = sql.prepare(`SELECT c.id, c.name_ar, c.name_en, c.status, c.governorate,
+          (SELECT COUNT(*) FROM programs p WHERE p.company_id = c.id) AS programs_count,
+          (SELECT COUNT(*) FROM bookings b WHERE b.company_id = c.id) AS bookings,
+          (SELECT COUNT(*) FROM contracts ct JOIN bookings b2 ON b2.id = ct.booking_id WHERE b2.company_id = c.id AND ct.status = 'signed') AS completed_contracts
+        FROM companies c ORDER BY c.created_at DESC`).all()
+        .map((c) => ({ id: c.id, name_ar: c.name_ar, name_en: c.name_en || c.name_ar, status: c.status === 'pending_review' ? 'pending_application' : (c.status || 'active'), programs_count: c.programs_count, bookings: c.bookings, completed_contracts: c.completed_contracts, conversion_pct: c.bookings ? Math.round((c.completed_contracts / c.bookings) * 1000) / 10 : 0, response_sla_min: null, city_ar: c.governorate || '', city_en: c.governorate || '' }));
+
+      const employeeRequests = sql.prepare(`SELECT r.id, r.employee_id, r.kind, r.title_ar, r.title_en, r.status, r.created_at,
+          (SELECT COUNT(*) FROM employee_requests x WHERE x.id = r.id) AS n
+        FROM employee_requests r ORDER BY r.created_at DESC LIMIT 50`).all()
+        .map((r) => ({ id: r.id, employee_id: r.employee_id, customer_id: null, company_id: null, subject_ar: r.title_ar, subject_en: r.title_en || r.title_ar, status: r.status === 'pending' ? 'unanswered' : r.status, wait_hours: hoursSince(r.created_at), created_at: r.created_at }));
+
+      // The trend series are counted from created_at on the three tables the
+      // charts name. No forecast: nothing in the schema produces one, so the
+      // series carries the actual counts only.
+      const seriesFor = (days, bucket) => {
+        const start = new Date(Date.now() - days * 86400000);
+        const iso = start.toISOString();
+        const buckets = [];
+        const keyOf = (dateIso) => {
+          const d = new Date(dateIso);
+          if (bucket === 'month') return d.toISOString().slice(0, 7);
+          if (bucket === 'week') { const t = new Date(d); t.setUTCDate(t.getUTCDate() - t.getUTCDay()); return t.toISOString().slice(0, 10); }
+          return d.toISOString().slice(0, 10);
+        };
+        const span = bucket === 'month' ? 5 : (bucket === 'week' ? 5 : 7);
+        for (let i = span - 1; i >= 0; i--) {
+          const d = new Date(Date.now());
+          if (bucket === 'month') { d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - i); }
+          else if (bucket === 'week') { d.setUTCDate(d.getUTCDate() - d.getUTCDay() - i * 7); }
+          else { d.setUTCDate(d.getUTCDate() - i); }
+          buckets.push({ key: bucket === 'month' ? d.toISOString().slice(0, 7) : d.toISOString().slice(0, 10), label: d.toISOString().slice(0, 10), customers: 0, bookings: 0, contracts: 0 });
+        }
+        const countInto = (table, field) => {
+          let rows = [];
+          try { rows = sql.prepare('SELECT ' + field + ' AS ts FROM ' + table + ' WHERE ' + field + ' >= ?').all(iso); } catch (_) { return; }
+          for (const r of rows) {
+            const k = keyOf(r.ts);
+            const b = buckets.find((x) => x.key === k);
+            if (b) b[table === 'sales_customers' ? 'customers' : (table === 'bookings' ? 'bookings' : 'contracts')] += 1;
+          }
+        };
+        countInto('sales_customers', 'created_at');
+        countInto('bookings', 'created_at');
+        countInto('contracts', 'created_at');
+        return {
+          labels_ar: buckets.map((b) => b.label),
+          labels_en: buckets.map((b) => b.label),
+          customers: buckets.map((b) => b.customers),
+          bookings: buckets.map((b) => b.bookings),
+          contracts: buckets.map((b) => b.contracts),
+          forecast_customers: buckets.map(() => null)
+        };
+      };
+
+      const govRows = sql.prepare("SELECT COALESCE(governorate,'') AS gov, COUNT(*) AS c FROM sales_customers GROUP BY COALESCE(governorate,'') ORDER BY c DESC").all();
+      const govTotal = govRows.reduce((n, g) => n + g.c, 0);
+
+      const backup = sql.prepare("SELECT reference, status, size_bytes, finished_at, started_at FROM backup_runs ORDER BY COALESCE(finished_at, created_at) DESC LIMIT 1").get() || null;
+
+      const counts = {
+        users: sql.prepare('SELECT COUNT(*) AS c FROM users').get().c,
+        active_sessions: sql.prepare("SELECT COUNT(*) AS c FROM sessions WHERE expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')").get().c,
+        companies: sql.prepare('SELECT COUNT(*) AS c FROM companies').get().c,
+        requests: sql.prepare('SELECT COUNT(*) AS c FROM requests').get().c,
+        bookings: sql.prepare('SELECT COUNT(*) AS c FROM bookings').get().c,
+        documents: sql.prepare('SELECT COUNT(*) AS c FROM documents').get().c,
+        customers: custRows.length,
+        contracts: sql.prepare('SELECT COUNT(*) AS c FROM contracts').get().c
+      };
+
+      return sendJson(res, 200, {
+        success: true,
+        generated_at: new Date().toISOString(),
+        counts,
+        actionItems,
+        activity,
+        customers,
+        companies,
+        employeeRequests,
+        governorates: govRows.map((g) => ({ gov: g.gov, customers: g.c, share_pct: govTotal ? Math.round((g.c / govTotal) * 1000) / 10 : 0 })),
+        series: { daily: seriesFor(7, 'day'), weekly: seriesFor(35, 'week'), monthly: seriesFor(150, 'month') },
+        health: { uptime_seconds: Math.round(process.uptime()), memory_mb: Math.round(process.memoryUsage().rss / (1024 * 1024)), issues: healthIssuesFrom(sql) },
+        backup: backup ? { reference: backup.reference, status: backup.status, size_bytes: backup.size_bytes, at: backup.finished_at || backup.started_at } : null,
+        demo_rows: {
+          customers: custRows.filter((c) => c.is_demo).length,
+          customers_total: custRows.length
+        },
+        // How many rows behind each card were planted by the install itself:
+        // the is_demo flag where the table has one, and the recorded seed moment
+        // everywhere else, so a card can say what its numbers really are.
+        seeded: (function () {
+          const marker = seedMarker;
+          const atOrBefore = (table, where) => {
+            try {
+              const q = 'SELECT COUNT(*) AS c FROM ' + table + (marker ? ' WHERE created_at <= ?' : '') + (where ? (marker ? ' AND ' : ' WHERE ') + where : '');
+              return marker ? sql.prepare(q).get(marker).c : 0;
+            } catch (_) { return 0; }
+          };
+          const total = (table, where) => {
+            try {
+              const q = 'SELECT COUNT(*) AS c FROM ' + table + (where ? ' WHERE ' + where : '');
+              return sql.prepare(q).get().c;
+            } catch (_) { return 0; }
+          };
+          return {
+            marker,
+            customers: { seeded: custRows.filter((c) => c.is_demo).length, total: custRows.length },
+            companies: { seeded: atOrBefore('companies'), total: total('companies') },
+            programs: { seeded: atOrBefore('programs'), total: total('programs') },
+            bookings: { seeded: atOrBefore('bookings'), total: total('bookings') },
+            contracts: { seeded: atOrBefore('contracts'), total: total('contracts') },
+            requests: { seeded: atOrBefore('requests'), total: total('requests') },
+            employeeRequests: { seeded: atOrBefore('employee_requests'), total: total('employee_requests') }
+          };
+        })()
+      });
     } catch (err) {
       return sendJson(res, 500, { success: false, error: err.message });
     }

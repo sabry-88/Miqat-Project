@@ -25,7 +25,9 @@
     streamLive: true,
     streamTimer: null,
     activeOpId: null,
-    kpiAnimatedOnce: false
+    kpiAnimatedOnce: false,
+    liveSummary: null,
+    liveError: null
   };
 
   var I18N = {
@@ -559,15 +561,72 @@
       }
     ];
 
+    // What the tables actually hold, for the tiles that have a table behind
+    // them. A tile with no table keeps its own words rather than borrowing a
+    // number from somewhere else.
+    var L = state.liveSummary;
+    if (L) {
+      var egp = tr('egp');
+      var payCount = Number(L.totalPaymentsCount || 0);
+      var verified = Number(L.verifiedCount || 0);
+      var liveRate = payCount ? Math.round((verified / payCount) * 100) : 0;
+      var settlePiastres = Number(L.settlementsPendingPiastres || 0);
+      cards[0] = Object.assign({}, cards[0], {
+        num: payCount, pct: 0, spark: false, badge: 'live',
+        trend: en ? 'From the payments table' : 'من جدول المدفوعات',
+        sub: en ? 'Payments recorded in the table' : 'مدفوعات مسجلة في الجدول',
+        tip: en ? 'Count of rows in the payments table.' : 'عدد الصفوف في جدول المدفوعات.'
+      });
+      cards[1] = Object.assign({}, cards[1], {
+        num: Number(L.pendingRequestsCount || 0), pct: 0, spark: false, badge: 'live',
+        trend: en ? 'From the requests table' : 'من جدول الطلبات',
+        sub: en ? 'Requests waiting for assignment' : 'طلبات تنتظر الإسناد',
+        tip: en ? 'Requests whose status is still waiting for assignment.' : 'الطلبات اللي حالتها لسه بانتظار الإسناد.'
+      });
+      cards[2] = Object.assign({}, cards[2], {
+        num: Number(L.slaOverdueCount || 0), pct: 0, spark: false, badge: 'live',
+        trend: en ? 'From the SLA table' : 'من جدول الـSLA',
+        sub: en ? 'Request clocks past their due time' : 'ساعات طلبات عدّت مهلتها',
+        tip: en ? 'Rows in request_sla whose due time has passed and are still running.' : 'صفوف في request_sla عدّت مهلتها ولسه شغالة.'
+      });
+      cards[3] = Object.assign({}, cards[3], {
+        num: liveRate, pct: 0, spark: false, badge: 'live',
+        trend: en ? verified + ' of ' + payCount + ' verified' : verified + ' من ' + payCount + ' مؤكدة',
+        sub: en ? 'Share of payments marked verified' : 'نسبة المدفوعات المعلّمة كمؤكدة',
+        tip: en ? 'Verified payments divided by all payments in the table.' : 'المدفوعات المؤكدة مقسومة على كل المدفوعات في الجدول.'
+      });
+      cards[5] = Object.assign({}, cards[5], {
+        label: en ? 'Refunds Queue' : 'طابور الاستردادات',
+        num: Number(L.refundedAmountEgp || 0), suffix: ' ' + egp, pct: 0, spark: false, badge: 'live',
+        trend: AW.formatNumber(Number(L.refundsCount || 0)) + (en ? ' refund rows' : ' طلب استرداد مسجل'),
+        sub: en ? 'Total value of refunds in the table' : 'إجمالي قيمة الاستردادات في الجدول',
+        tip: en ? 'Sum of the refunds table, with how many rows it holds.' : 'مجموع جدول الاستردادات، وعدد صفوفه.'
+      });
+      cards[6] = Object.assign({}, cards[6], {
+        num: Number(L.settlementsPendingCount || 0), suffix: '', pct: 0, spark: false, badge: 'live',
+        trend: AW.formatNumber(Math.round(settlePiastres / 100)) + ' ' + egp,
+        sub: en ? 'Settlements waiting for approval' : 'تسويات تنتظر الاعتماد',
+        tip: en ? 'Rows in company_settlements still pending, with their total.' : 'صفوف في company_settlements لسه معلقة، ومجموعها.'
+      });
+      cards[7] = Object.assign({}, cards[7], {
+        num: Number(L.openReconciliationCount || 0), pct: 0, spark: false, badge: 'live',
+        trend: en ? 'From reconciliation_cases' : 'من جدول المطابقة',
+        sub: en ? 'Open reconciliation cases' : 'حالات مطابقة مفتوحة',
+        tip: en ? 'Reconciliation cases whose status is still open.' : 'حالات المطابقة اللي حالتها لسه مفتوحة.'
+      });
+    }
+
     grid.innerHTML = cards.map(function (c, idx) {
       var activeCls = (c.key && state.kpiFilter === c.key) ? ' is-filtered' : '';
       return '<button type="button" class="adm-acc-kpi-card' + activeCls + '" data-kpi-filter="' + AW.esc(c.key) + '" data-tip-title="' + AW.esc(c.label) + '" data-tip-body="' + AW.esc(c.tip) + '">' +
         '<div class="adm-acc-kpi-head">' +
-          '<span class="adm-acc-kpi-label">' + AW.esc(c.label) + '</span>' +
+          '<span class="adm-acc-kpi-label">' + AW.esc(c.label) +
+            (c.badge === 'live' ? '<span class="adm-live-badge" style="margin-inline-start:0.35rem;">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>' : '') +
+          '</span>' +
           '<span class="adm-acc-kpi-icon" aria-hidden="true">' + c.icon + '</span>' +
         '</div>' +
         '<div class="adm-acc-kpi-value" data-kpi-idx="' + idx + '">' + AW.formatNumber(c.num) + AW.esc(c.suffix) + '</div>' +
-        '<div class="adm-acc-kpi-spark"><div class="adm-acc-kpi-spark-fill" style="width:' + c.pct + '%"></div></div>' +
+        (c.spark === false ? '' : '<div class="adm-acc-kpi-spark"><div class="adm-acc-kpi-spark-fill" style="width:' + c.pct + '%"></div></div>') +
         '<div class="adm-acc-kpi-foot">' +
           '<span class="adm-acc-kpi-sub">' + AW.esc(c.sub) + '</span>' +
           '<span class="adm-acc-kpi-trend' + (c.warn ? ' is-warn' : '') + '">' + AW.esc(c.trend) + '</span>' +
@@ -1434,9 +1493,21 @@
     }, 18000);
   }
 
-  AW.init().then(function () {
+  async function loadLiveSummary() {
+    try {
+      var res = await AW.apiFetch('/api/accounts/overview', { method: 'GET' });
+      if (res && res.success && res.summary) { state.liveSummary = res.summary; state.liveError = null; }
+      else { state.liveSummary = null; state.liveError = 'no summary in the response'; }
+    } catch (err) {
+      state.liveSummary = null;
+      state.liveError = (err && err.message) || 'request failed';
+    }
+  }
+
+  AW.init().then(async function () {
+    await loadLiveSummary();
     bindEvents();
     renderAll();
-    AW.onRefresh(renderAll);
+    AW.onRefresh(async function () { await loadLiveSummary(); renderAll(); });
   }).catch(function () {});
 })();

@@ -2329,6 +2329,141 @@ async function main() {
   r = await call('POST', '/api/admin/companies', { token: tok.admin, body: { name_ar: 'شركة اختبار الظهور', phone: '01099990012', password: PW } });
   check(r.s === 201 && r.j.success === true, 'once shown, the same create goes through and makes the account', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
 
+  // --- the system-health page reads the running server and the database
+  r = await call('GET', '/api/admin/control-center', { token: tok.admin });
+  check(r.s === 200 && r.j.counts && r.j.counts.users === one(db, 'SELECT COUNT(*) c FROM users').c,
+    'the health read counts the accounts the users table holds', JSON.stringify(r.j && r.j.counts));
+  check(r.j.systemHealth && r.j.systemHealth.db_integrity === 'ok' && Number(r.j.systemHealth.uptime_seconds) >= 0,
+    'the health read reports the database integrity check and the server uptime', JSON.stringify(r.j && r.j.systemHealth));
+  check(Array.isArray(r.j.healthIssues), 'the health read returns a list of recorded problems, empty or not', typeof (r.j && r.j.healthIssues));
+
+  db.prepare("INSERT INTO backup_runs (id, reference, kind, trigger_source, scope, status, failure_reason, started_at) VALUES ('bk-test-fail','BK-TEST-FAIL-1','backup','manual','full','failed','القرص ممتلئ','2026-12-11T09:00:00.000Z')").run();
+  r = await call('GET', '/api/admin/control-center', { token: tok.admin });
+  const failIssue = (r.j.healthIssues || []).find((i) => i.id === 'BK-TEST-FAIL-1');
+  check(!!failIssue && failIssue.severity === 'high' && /القرص ممتلئ/.test(failIssue.detail_ar || ''),
+    'a failed backup row becomes a high issue naming its own reference and reason', JSON.stringify(failIssue));
+  db.prepare("DELETE FROM backup_runs WHERE id = 'bk-test-fail'").run();
+  r = await call('GET', '/api/admin/control-center', { token: tok.admin });
+  check(!(r.j.healthIssues || []).some((i) => i.id === 'BK-TEST-FAIL-1'),
+    'removing the failed row removes the issue, so the list is the table and not a stored copy', JSON.stringify((r.j.healthIssues || []).map((i) => i.id)));
+
+  const healthPage = fs.readFileSync(path.join(UI, 'admin-system-health.html'), 'utf8');
+  check(healthPage.indexOf('/api/admin/control-center') !== -1 && healthPage.indexOf('AdminControlData') === -1,
+    'the system-health page reads the control-center route and no longer draws the prototype health object', 'page source');
+  check(healthPage.indexOf('data-proto-page') === -1 && healthPage.indexOf('مش متنفذة') !== -1,
+    'the page carries no all-prototype marker and says the IP card is not implemented', 'page source');
+
+  r = await call('GET', '/api/admin/control-center', { token: tok.accounts });
+  check(r.s === 403, 'the health read is refused to an accounts employee', 'HTTP ' + r.s);
+
+  // --- the control center board: every card's list, read from its own table
+  r = await call('GET', '/api/admin/control-center/board', { token: tok.admin });
+  check(r.s === 200 && r.j.success === true, 'the control-center board answers an administrator', 'HTTP ' + r.s);
+  const board = r.j;
+  check(board.counts.customers === one(db, 'SELECT COUNT(*) c FROM sales_customers').c
+    && board.customers.length === board.counts.customers,
+    'the customer list is the sales_customers table, row for row', JSON.stringify(board.counts));
+  check(board.counts.bookings === one(db, 'SELECT COUNT(*) c FROM bookings').c
+    && board.counts.contracts === one(db, 'SELECT COUNT(*) c FROM contracts').c,
+    'bookings and contracts are counted from their own tables, not from the customer list', JSON.stringify(board.counts));
+  check(board.demo_rows.customers_total === board.demo_rows.customers && board.demo_rows.customers > 0,
+    'the board says how many of those customer rows are seeded demo rows', JSON.stringify(board.demo_rows));
+
+  db.prepare("INSERT INTO permission_requests (id, reference, user_id, source, permission_label_ar, permission_label_en, permission_key, reason, status, created_at) VALUES ('pr-board-1','PR-BOARD-1',?, 'accounts', 'صلاحية اختبار','Test permission','test.key','اختبار','open','2026-12-11T10:00:00.000Z')").run(permAdminId);
+  r = await call('GET', '/api/admin/control-center/board', { token: tok.admin });
+  const pendingItem = (r.j.actionItems || []).find((a) => a.id === 'perm:pr-board-1');
+  check(!!pendingItem && pendingItem.category === 'approval' && pendingItem.status === 'pending',
+    'a pending permission request becomes an action-center item', JSON.stringify(pendingItem));
+  db.prepare("UPDATE permission_requests SET status = 'approved' WHERE id = 'pr-board-1'").run();
+  r = await call('GET', '/api/admin/control-center/board', { token: tok.admin });
+  check(!(r.j.actionItems || []).some((a) => a.id === 'perm:pr-board-1'),
+    'deciding the request removes it from the action center, because the list is the table', 'still listed');
+  db.prepare("DELETE FROM permission_requests WHERE id = 'pr-board-1'").run();
+
+  check(!!one(db, "SELECT value FROM app_settings WHERE key = 'demo_seeded_at'"),
+    'the install records the moment it planted its demo rows, so a page can tell seeded rows from real ones', 'no marker');
+
+  const boardSeeded = board.seeded || {};
+  check(boardSeeded.customers && boardSeeded.customers.seeded === boardSeeded.customers.total && boardSeeded.customers.total === board.counts.customers,
+    'the board reports how many customer rows the install planted', JSON.stringify(boardSeeded.customers));
+  const seededCompaniesBefore = boardSeeded.companies || { seeded: 0, total: 0 };
+  const newCompany = await call('POST', '/api/admin/companies', { token: tok.admin, body: { name_ar: 'شركة فحص العلامة', phone: '01099990077', password: PW } });
+  check(newCompany.s === 201, 'a company created now is created through the real route', 'HTTP ' + newCompany.s);
+  r = await call('GET', '/api/admin/control-center/board', { token: tok.admin });
+  const seededCompaniesAfter = (r.j.seeded || {}).companies || { seeded: 0, total: 0 };
+  check(seededCompaniesAfter.total === seededCompaniesBefore.total + 1 && seededCompaniesAfter.seeded === seededCompaniesBefore.seeded,
+    'a company created after the install counts as real while the planted one stays marked seeded', JSON.stringify(seededCompaniesBefore) + ' -> ' + JSON.stringify(seededCompaniesAfter));
+
+  const daily = (board.series || {}).daily || {};
+  check((daily.labels_ar || []).length === 7 && (daily.customers || []).length === 7,
+    'the daily trend series has one bucket per day for the last week', JSON.stringify((daily.labels_ar || []).length));
+  const customersLastWeek = one(db, "SELECT COUNT(*) c FROM sales_customers WHERE created_at >= ?", new Date(Date.now() - 7 * 86400000).toISOString()).c;
+  check((daily.customers || []).reduce((a, b) => a + b, 0) === customersLastWeek,
+    'the customer series adds up to the customer rows created in that window', (daily.customers || []).reduce((a, b) => a + b, 0) + ' vs ' + customersLastWeek);
+  check((daily.forecast_customers || []).every((v) => v === null),
+    'the series carries no forecast, because no table produces one', JSON.stringify(daily.forecast_customers));
+
+  const govSum = (board.governorates || []).reduce((a, g) => a + g.customers, 0);
+  check(govSum === board.counts.customers, 'the governorate split adds up to every customer row', govSum + ' vs ' + board.counts.customers);
+
+  // --- the accounts dashboard tiles read the tables that own them
+  r = await call('GET', '/api/accounts/overview', { token: tok.admin });
+  check(r.s === 200 && r.j.summary, 'the accounts overview answers with a summary', 'HTTP ' + r.s);
+  const accSum = r.j.summary || {};
+  check(accSum.slaOverdueCount === one(db, "SELECT COUNT(*) c FROM request_sla WHERE status IN ('running','paused') AND due_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')").c,
+    'the SLA tile count is the request_sla table, not a guess', JSON.stringify(accSum.slaOverdueCount));
+  check(accSum.settlementsPendingCount === one(db, "SELECT COUNT(*) c FROM company_settlements WHERE status IN ('pending','pending_approval')").c,
+    'the settlements tile count is the company_settlements table', JSON.stringify(accSum.settlementsPendingCount));
+  check(accSum.openReconciliationCount === one(db, "SELECT COUNT(*) c FROM reconciliation_cases WHERE status IN ('open','pending')").c,
+    'the anomalies tile count is the reconciliation_cases table', JSON.stringify(accSum.openReconciliationCount));
+  check(accSum.totalPaymentsCount === one(db, 'SELECT COUNT(*) c FROM payments').c
+    && accSum.verifiedCount === one(db, "SELECT COUNT(*) c FROM payments WHERE verification_status = 'verified'").c,
+    'the operations and approval-rate tiles count the payments table', JSON.stringify({ total: accSum.totalPaymentsCount, verified: accSum.verifiedCount }));
+
+  const accDashSrc = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
+  check(accDashSrc.indexOf('/api/accounts/overview') !== -1 && accDashSrc.indexOf('function loadLiveSummary') !== -1,
+    'the accounts dashboard loads its tiles from the overview route', 'page source');
+  check(accDashSrc.indexOf('spark: false') !== -1 && accDashSrc.indexOf('badge: ') !== -1,
+    'a live tile drops the decorative bar and carries its own badge', 'page source');
+  check(accDashSrc.indexOf("(محاكاة)") !== -1,
+    'the tile that is still a simulation keeps its محاكاة label rather than being relabelled as real', 'page source');
+
+  const auditCount = one(db, 'SELECT COUNT(*) c FROM audit_log').c;
+  check((board.activity || []).length === Math.min(25, auditCount),
+    'the activity feed is the audit log, newest first, capped at 25', (board.activity || []).length + ' vs ' + auditCount);
+  const newestAudit = one(db, 'SELECT action FROM audit_log ORDER BY created_at DESC LIMIT 1');
+  if (newestAudit) check((board.activity[0] || {}).action_ar === newestAudit.action, 'the newest feed row is the newest audit row', JSON.stringify((board.activity[0] || {}).action_ar));
+
+  r = await call('GET', '/api/admin/control-center/board', { token: tok.accounts });
+  check(r.s === 403, 'the board is refused to an accounts employee', 'HTTP ' + r.s);
+
+  r = await call('GET', '/api/admin/workforce', { token: tok.admin });
+  check(r.s === 200 && r.j.data && r.j.data.seeded && r.j.data.seeded.salesEmployees,
+    'the workforce read says how many of the people it lists came from the install seed', JSON.stringify(r.j.data && r.j.data.seeded));
+  const wfSeedCounts = r.j.data.seeded.salesEmployees;
+  check(wfSeedCounts.seeded >= 1 && wfSeedCounts.seeded <= wfSeedCounts.total,
+    'the seeded count is a real count of the sales_employees rows', JSON.stringify(wfSeedCounts));
+  const wfCardSrc = fs.readFileSync(path.join(UI, 'admin-workforce-live.js'), 'utf8');
+  check(wfCardSrc.indexOf('صفوف تجريبية في قاعدة البيانات') !== -1 && wfCardSrc.indexOf('data.seeded.salesEmployees') !== -1,
+    'the workforce card badges planted employees as demo rows instead of live data', 'page source');
+  const ccWorkforceSrc = fs.readFileSync(path.join(UI, 'admin-control-center.js'), 'utf8');
+  check(ccWorkforceSrc.indexOf('var workforceBadge = function') !== -1 && ccWorkforceSrc.indexOf("workforceBadge('staffProfiles'") !== -1,
+    'the accounts-desk card follows the same rule, from the staff_profiles seed count', 'page source');
+
+  const ccSrc = fs.readFileSync(path.join(UI, 'admin-control-center.js'), 'utf8');
+  check(ccSrc.indexOf('function kpiBadgeFor') !== -1 && ccSrc.indexOf('function tileBadge') !== -1,
+    'each KPI tile carries its own badge, so a seeded number is not labelled live inside a card that says demo rows', 'page source');
+  check(ccSrc.indexOf('function rowsBadge') !== -1 && ccSrc.indexOf('صفوف تجريبية في قاعدة البيانات') !== -1,
+    'a card whose rows the install planted is badged as demo rows in the database, not as live data', 'page source');
+  check(ccSrc.indexOf('buildGovernoratePanel') !== -1 && /state\.liveBoard\s*\?\s*buildGovernoratePanel/.test(ccSrc),
+    'the geo half draws the governorate counts from the board instead of the invented continent map', 'page source');
+  check(/\['customers', 'bookings', 'contracts'\]\.concat\(state\.liveBoard/.test(ccSrc),
+    'the forecast series chip is gone once the charts read the tables', 'page source');
+  check(ccSrc.indexOf('/api/admin/control-center/board') !== -1 && ccSrc.indexOf('function liveKpiValue') !== -1,
+    'the control center loads the board and counts its KPIs from it', 'page source');
+  check(/state\.liveBoard\s*\n?\s*\?\s*'<a href/.test(ccSrc) || ccSrc.indexOf("state.liveBoard\n            ? '<a href=") !== -1 || /state\.liveBoard[\s\S]{0,120}?Open the review page/.test(ccSrc),
+    'a live action-center item links to its review page instead of offering a decision button that decides nothing', 'page source');
+
   // --- the sales request path writes the same table and reads in the same queue
   const permSalesBefore = one(db, 'SELECT count(*) c FROM sales_permission_requests').c;
   r = await call('POST', '/api/sales/profile/permission-requests', { token: tok.sales, body: { permissionKey: 'export_customer_summary', permissionLabelAr: 'تصدير ملخص العملاء المعينين', permissionLabelEn: 'Export assigned customer summary', reason: 'محتاج أصدّر ملخص عملائي لمراجعة الأداء الشهري' } });
@@ -3587,7 +3722,7 @@ async function main() {
   check(ccJs.indexOf('adm-demo-badge') !== -1, 'the prototype workforce cards carry a prototype badge');
   check(ccHtml.indexOf('admin-workforce-live.js') !== -1, 'the control center loads the real workforce numbers');
   const wfSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-workforce-live.js'), 'utf8');
-  check(wfSrc.indexOf('/api/admin/workforce') !== -1 && wfSrc.indexOf('adm-live-badge') !== -1, 'the real workforce card reads the API and stamps itself live');
+  check(wfCardSrc.indexOf('/api/admin/workforce') !== -1 && wfCardSrc.indexOf('adm-live-badge') !== -1, 'the real workforce card reads the API and stamps itself live');
 
   // A prototype row in the sales feed says so, next to the live ones.
   const salesDash = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'sales-dashboard.js'), 'utf8');
@@ -4348,7 +4483,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const protoUnbadged = pageFacts.filter((p) => p.proto && !p.badge).map((p) => p.file);
   check(protoUnbadged.length === 0, 'a page marked all-prototype always loads the badge engine', protoUnbadged.join(', '));
   const protoPages = pageFacts.filter((p) => p.proto).map((p) => p.file);
-  check(protoPages.length >= 5, 'the five prototype-only pages are marked as such', protoPages.join(', '));
+  // The accounts dashboard left this list when its KPI tiles started reading the
+  // tables; it is a mixed page now and badges per card instead.
+  check(protoPages.length >= 4, 'every page that is still all prototype is marked as such', protoPages.join(', '));
   const badgeEngine = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
   check(badgeEngine.indexOf('data-proto-page') !== -1 && badgeEngine.indexOf('Every number on this page') !== -1, 'the badge engine has the all-prototype line it needs for those pages');
   // A prototype card whose heading also carries a live word gets stamped live.

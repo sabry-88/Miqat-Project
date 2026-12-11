@@ -1410,7 +1410,13 @@ function getAccountsOverview(user) {
       refundedAmountPiastres: toPiastres(refunded),
       verifiedCount: payments.filter(p => p.verification_status === 'verified').length,
       pendingRequestsCount: requests.filter(r => r.status === 'Pending Assignment').length,
-      companiesCount: companyRows.length
+      companiesCount: companyRows.length,
+      // The dashboard tiles read these three counts from the tables that own
+      // them, so a tile never shows a figure the database cannot produce.
+      slaOverdueCount: db.prepare("SELECT COUNT(*) AS c FROM request_sla WHERE status IN ('running','paused') AND due_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')").get().c,
+      settlementsPendingCount: db.prepare("SELECT COUNT(*) AS c FROM company_settlements WHERE status IN ('pending','pending_approval')").get().c,
+      settlementsPendingPiastres: db.prepare("SELECT COALESCE(SUM(amount_piastres),0) AS c FROM company_settlements WHERE status IN ('pending','pending_approval')").get().c,
+      openReconciliationCount: db.prepare("SELECT COUNT(*) AS c FROM reconciliation_cases WHERE status IN ('open','pending')").get().c
     },
     payments, refunds, requests, companies: companyRows
   };
@@ -1705,6 +1711,19 @@ function getAccountAuditLogs({ limit = 50, action = null } = {}) {
 // ---------------------------------------------------------------------------
 const salesRepo = createSalesRepository({ db, normalizePhone, hashPassword });
 
+// The demo rows this file plants at install carry no is_demo flag on every
+// table (only the sales tables have one), so the install records the moment it
+// seeded them. Anything created at or before that moment is install demo data,
+// and the pages badge it as such instead of calling it live.
+function stampDemoSeed() {
+  try {
+    const exists = db.prepare("SELECT value FROM app_settings WHERE key = 'demo_seeded_at'").get();
+    if (!exists) {
+      db.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('demo_seeded_at', ?, ?)").run(nowIso(), nowIso());
+    }
+  } catch (_) {}
+}
+
 function boot() {
   seedAdminAccount();
   seedCompanies();
@@ -1715,6 +1734,7 @@ function boot() {
   seedAccountsEmployeeTestAccount();
   seedSalesEmployeeFromEnv();
   seedCompanyNotifications();
+  stampDemoSeed();
 }
 
 boot();

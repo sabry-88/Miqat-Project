@@ -17,21 +17,6 @@
     showCustPanel: false
   };
 
-  // The lists on this page come from the API, but the install plants the first
-  // employee and the first customers, so a card says which it is showing.
-  function rowsBadge(seededInfo, whatAr, whatEn) {
-    var en = AW.isEn();
-    if (!seededInfo || !seededInfo.total) {
-      return '<span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the database; the table is empty.' : 'مقروء من قاعدة البيانات، والجدول فاضي.') + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-    }
-    if (seededInfo.seeded >= seededInfo.total) {
-      return '<span class="adm-demo-badge" title="' + AW.esc((en ? 'All ' : 'كل الـ') + seededInfo.total + ' ' + (en ? whatEn : whatAr) + (en ? ' rows were planted by the install as demo rows.' : ' صف زرعهم التنصيب كصفوف تجريبية.')) + '">' + (en ? 'Demo rows in the database' : 'صفوف تجريبية في قاعدة البيانات') + '</span>';
-    }
-    if (seededInfo.seeded > 0) {
-      return '<span class="adm-demo-badge" title="' + AW.esc(seededInfo.seeded + (en ? ' of ' : ' من ') + seededInfo.total + (en ? ' rows are install demo rows.' : ' صف صفوف تجريبية من التنصيب.')) + '">' + (en ? 'Mixed: demo and real rows' : 'مختلط: صفوف تجريبية وحقيقية') + '</span>';
-    }
-    return '<span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the database.' : 'مقروء من قاعدة البيانات.') + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-  }
 
   function render() {
     var root = document.getElementById('sls-page-root');
@@ -261,7 +246,7 @@
           '</div>' +
         '</section>' +
         '<section class="sls-card adm-sls-section">' +
-          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Sales Contribution by Partner Company' : 'مساهمة المبيعات حسب الشركة السياحية') + rowsBadge(st.seeded && st.seeded.customers, 'عميل', 'customer') + '</h2><p class="sls-card-desc">' + (en ? 'Counted from the company name on each customer row the sales API returns.' : 'محسوبة من اسم الشركة في صفوف العملاء اللي بترجعها واجهة المبيعات.') + '</p></div></div>' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Sales Contribution by Partner Company' : 'مساهمة المبيعات حسب الشركة السياحية') +  + '</h2><p class="sls-card-desc">' + (en ? 'Counted from the company name on each customer row the sales API returns.' : 'محسوبة من اسم الشركة في صفوف العملاء اللي بترجعها واجهة المبيعات.') + '</p></div></div>' +
           '<div class="adm-acc-bars">' +
             compContrib.map(function (cc) {
               return '<div class="adm-acc-bar-row"><div class="adm-acc-bar-meta"><span>' + AW.esc(en ? cc.name_en : cc.name_ar) + '</span><span>' + AW.formatNumber(cc.customers) + (en ? ' cust • ' : ' عملاء • ') + AW.formatNumber(cc.value) + '</span></div><div class="adm-acc-bar-track"><div class="adm-acc-bar-fill is-accent" style="width:' + Math.min(100, cc.customers * 28) + '%"></div></div></div>';
@@ -272,7 +257,7 @@
 
       (hidden.indexOf('live_stream') === -1 ? (
         '<section class="sls-card adm-sls-section">' +
-          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Live Employee Monitor (Click Status to Filter)' : 'المراقبة الحية لموظفي المبيعات (اضغط للتصفية)') + rowsBadge(st.seeded && st.seeded.employees, 'موظف', 'employee') + '</h2><p class="sls-card-desc">' + (en ? 'Status of each Sales account as the sales API returns it.' : 'حالة كل حساب مبيعات زي ما واجهة المبيعات بترجعها.') + '</p></div></div>' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Live Employee Monitor (Click Status to Filter)' : 'المراقبة الحية لموظفي المبيعات (اضغط للتصفية)') +  + '</h2><p class="sls-card-desc">' + (en ? 'Status of each Sales account as the sales API returns it.' : 'حالة كل حساب مبيعات زي ما واجهة المبيعات بترجعها.') + '</p></div></div>' +
           '<div class="adm-sls-status-strip">' +
             statusCounts.map(function (sc) {
               var activeCls = ui.status === sc.key ? ' is-active' : '';

@@ -333,104 +333,7 @@
     return null;
   }
 
-  // One badge for a card that reads rows, one for a card that still draws the
-  // prototype list. Every card on this page carries one or the other.
-  function liveBadge(extra) {
-    var en = AW.isEn();
-    var note = extra || (en ? 'Read from the database.' : 'مقروء من قاعدة البيانات.');
-    return '<span class="adm-live-badge" title="' + AW.esc(note) + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-  }
-  function demoBadge(note) {
-    var en = AW.isEn();
-    var text = note || (en ? 'Prototype list in the page data file, not the database.' : 'قائمة تجريبية في ملف بيانات الصفحة، مش من قاعدة البيانات.');
-    return '<span class="adm-demo-badge" title="' + AW.esc(text) + '">' + AW.esc(en ? 'Prototype data' : 'بيانات تجريبية') + '</span>';
-  }
-  // A card whose numbers come from rows the install planted is not live data,
-  // even though it is read from the database. The badge says which it is.
-  function seededBadge(count, total) {
-    var en = AW.isEn();
-    var note = en
-      ? 'All ' + total + ' rows behind this card were planted by the install as demo rows. They are stored in the database, but they are not real business data.'
-      : 'كل الـ' + total + ' صف وراء الكارت ده صفوف تجريبية زرعها التنصيب. محفوظة في قاعدة البيانات، لكنها مش بيانات عمل حقيقية.';
-    return '<span class="adm-demo-badge" title="' + AW.esc(note) + '">' + AW.esc(en ? 'Demo rows in the database' : 'صفوف تجريبية في قاعدة البيانات') + '</span>';
-  }
-  function mixedBadge(seeded, total) {
-    var en = AW.isEn();
-    var note = en
-      ? seeded + ' of the ' + total + ' rows behind this card are install demo rows; the rest are real.'
-      : seeded + ' من ' + total + ' صف وراء الكارت ده صفوف تجريبية من التنصيب، والباقي حقيقي.';
-    return '<span class="adm-demo-badge" title="' + AW.esc(note) + '">' + AW.esc(en ? 'Mixed: demo and real rows' : 'مختلط: صفوف تجريبية وحقيقية') + '</span>';
-  }
-  // Which badge a card earns, from the rows behind it.
-  function rowsState(lists) {
-    var b = state.liveBoard;
-    if (!b || !b.seeded) return { kind: 'demo', total: 0, seeded: 0 };
-    var total = 0, seeded = 0;
-    (lists || []).forEach(function (k) {
-      var s = b.seeded[k];
-      if (!s) return;
-      total += s.total; seeded += s.seeded;
-    });
-    if (total === 0) return { kind: 'live', total: 0, seeded: 0 };
-    if (seeded === 0) return { kind: 'live', total: total, seeded: 0 };
-    if (seeded >= total) return { kind: 'seeded', total: total, seeded: seeded };
-    return { kind: 'mixed', total: total, seeded: seeded };
-  }
-  function rowsBadge(lists) {
-    var s = rowsState(lists);
-    if (s.kind === 'demo') return demoBadge();
-    if (s.kind === 'live') return liveBadge(s.total ? undefined : (AW.isEn() ? 'The table behind this card is empty, so nothing here is estimated.' : 'الجدول الورا الكارت فاضي، فمفيش حاجة مقدّرة هنا.'));
-    if (s.kind === 'seeded') return seededBadge(s.seeded, s.total);
-    return mixedBadge(s.seeded, s.total);
-  }
-  // The same judgement, short enough for a KPI tile.
-  function tileBadge(lists) {
-    var en = AW.isEn();
-    var s = rowsState(lists);
-    if (s.kind === 'demo') return '<span class="adm-demo-badge">' + AW.esc(en ? 'Prototype data' : 'بيانات تجريبية') + '</span>';
-    if (s.kind === 'seeded') return '<span class="adm-demo-badge" title="' + AW.esc(en ? 'These rows were planted by the install as demo rows.' : 'الصفوف دي زرعها التنصيب كصفوف تجريبية.') + '">' + AW.esc(en ? 'Demo rows' : 'صفوف تجريبية') + '</span>';
-    if (s.kind === 'mixed') return '<span class="adm-demo-badge" title="' + AW.esc(en ? 'Some rows are install demo rows.' : 'بعض الصفوف صفوف تجريبية من التنصيب.') + '">' + AW.esc(en ? 'Mixed' : 'مختلط') + '</span>';
-    return '<span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-  }
-  var KPI_LISTS = {
-    total_customers: ['customers'], new_today: ['customers'], payment_incomplete: ['customers'],
-    total_bookings: ['bookings'], completed_contracts: ['contracts'], active_companies: ['companies']
-  };
-  // Two tiles count action-center items rather than a table, so their badge
-  // follows those items: a pending seeded application is not live data either.
-  function kpiBadgeFor(id) {
-    var en = AW.isEn();
-    if (id === 'admin_intervention' || id === 'overdue_requests') {
-      var items = (state.actionItems || []).filter(function (a) {
-        return id === 'overdue_requests' ? a.category === 'overdue_request' : true;
-      });
-      if (!items.length) return '<span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-      var seeded = items.filter(function (i) { return i.seeded; }).length;
-      if (seeded >= items.length) return '<span class="adm-demo-badge" title="' + AW.esc(en ? 'The rows behind this number were planted by the install.' : 'الصفوف اللي ورا الرقم ده زرعها التنصيب.') + '">' + AW.esc(en ? 'Demo rows' : 'صفوف تجريبية') + '</span>';
-      if (seeded > 0) return '<span class="adm-demo-badge">' + AW.esc(en ? 'Mixed' : 'مختلط') + '</span>';
-      return '<span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-    }
-    return tileBadge(KPI_LISTS[id] || []);
-  }
-  function actionItemsBadge(items) {
-    if (!state.liveBoard) return demoBadge();
-    var list = items || [];
-    if (!list.length) return liveBadge(AW.isEn() ? 'Nothing is pending; the lists behind this card are empty.' : 'مفيش حاجة معلقة؛ الجداول اللي ورا الكارت فاضية.');
-    var seeded = list.filter(function (i) { return i.seeded; }).length;
-    if (seeded === 0) return liveBadge();
-    if (seeded >= list.length) return seededBadge(seeded, list.length);
-    return mixedBadge(seeded, list.length);
-  }
 
-  function seededNote() {
-    var b = state.liveBoard;
-    if (!b || !b.demo_rows || !b.demo_rows.customers_total) return null;
-    if (b.demo_rows.customers === 0) return null;
-    var en = AW.isEn();
-    return en
-      ? 'Every one of the ' + b.demo_rows.customers_total + ' customers in the database is a seeded demo row.'
-      : 'كل الـ' + b.demo_rows.customers_total + ' عميل في قاعدة البيانات صفوف تجريبية مزروعة.';
-  }
 
   function renderActionCenter(fd) {
     var en = AW.isEn();
@@ -458,7 +361,7 @@
       '<div class="sls-card adm-action-center-card">' +
       '<header class="sls-card-head">' +
       '<div>' +
-      '<h2 class="sls-card-title">' + AW.esc(en ? 'Action Center — Immediate Owner Attention' : 'مركز الإجراءات — مهام تتطلب انتباه الإدارة') + (state.liveBoard ? actionItemsBadge(state.actionItems) : demoBadge()) + '</h2>' +
+      '<h2 class="sls-card-title">' + AW.esc(en ? 'Action Center — Immediate Owner Attention' : 'مركز الإجراءات — مهام تتطلب انتباه الإدارة') + '</h2>' +
       '<p class="sls-card-desc">' + AW.esc(en ? 'Pending approvals, company applications, SLA breaches, and security alerts.' : 'الاعتمادات المعلقة، طلبات الشركات الجديدة، تجاوزات SLA، والتنبيهات الأمنية.') + '</p>' +
       '</div>' +
       '<div class="sls-period-pills">' +
@@ -569,7 +472,7 @@
         '<div class="sls-card">' +
         '<header class="sls-card-head">' +
         '<div>' +
-        '<h2 class="sls-card-title">' + AW.esc(en ? 'Executive Operational KPIs' : 'مؤشرات الأداء التشغيلية') + (state.liveBoard ? rowsBadge(['customers', 'bookings', 'contracts', 'companies']) : demoBadge()) + '</h2>' +
+        '<h2 class="sls-card-title">' + AW.esc(en ? 'Executive Operational KPIs' : 'مؤشرات الأداء التشغيلية') + '</h2>' +
         '<p class="sls-card-desc">' + AW.esc(en ? 'Operational counts and system health only (no monetary/financial totals).' : 'مؤشرات تشغيلية وحالة النظام فقط (دون أي أرصدة أو مبالغ مالية).') + '</p>' +
         '</div>' +
         '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="adm-open-kpilib-btn">' + AW.esc(en ? 'KPI Library' : 'مكتبة المؤشرات') + '</button>' +
@@ -584,13 +487,7 @@
           // beside a real number.
           if (kpiLive === null && state.liveBoard) kpiLive = true;
           var showDelta = !state.liveBoard;
-          var kpiBadge = state.liveBoard
-            ? kpiBadgeFor(k.id)
-            : (kpiLive === true
-              ? '<span class="adm-live-badge" title="هذا الرقم مقروء من قاعدة البيانات.">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>'
-              : (kpiLive === false
-                ? '<span class="adm-demo-badge" title="هذا الرقم من البيانات التجريبية وليس من قاعدة البيانات.">' + (en ? 'Prototype data' : 'بيانات تجريبية') + '</span>'
-                : ''));
+          var kpiBadge = '';
           var isHealth = k.group === 'health';
           var deltaText = en ? k.delta_en : k.delta_ar;
           return '<a href="' + AW.esc(drillUrl(k.drill, k.id)) + '" class="adm-kpi-tile ' + (isHealth ? 'is-health-kpi' : 'is-business-kpi') + '">' +
@@ -621,49 +518,6 @@
     // Widgets paint after the page's badge pass has already run, so a section
     // that is still prototype would sit unlabelled beside live cards. Stamp the
     // prototype sections here, once their markup exists.
-    var LIVE_SECTIONS = { 'sec-workforce': true, 'sec-sla': true };
-    // Cards this page fills from the database itself. They get their own badge
-    // when their read lands, so this pass must not stamp them as prototype. A
-    // card that only holds a link carries no numbers and gets no badge at all.
-    var LIVE_CARDS = [
-      { ready: function () { return !!state.ccLoaded; },
-        words: ['الرؤى الذكية', 'Smart Insights', 'الإنجازات والتطورات', 'Milestones',
-                'أهم الرؤى وصحة النظام', 'Top Insights'] },
-      { ready: function () { return !!(state.liveWorkforce && state.liveWorkforce.__ok); },
-        words: ['مراقبة المبيعات', 'Sales & Call Center'] }
-    ];
-    var NO_DATA_CARDS = ['مساعد العمليات الذكي', 'AI Operations Assistant'];
-    function stampPrototypeSections() {
-      var en = AW.isEn();
-      var sections = document.querySelectorAll('.adm-widget-section');
-      for (var i = 0; i < sections.length; i++) {
-        var sec = sections[i];
-        if (LIVE_SECTIONS[sec.id]) continue;
-        var cards = sec.querySelectorAll('article, .sls-card');
-        for (var c = 0; c < cards.length; c++) {
-          var card = cards[c];
-          // An item inside a card is not a card: only the outermost box gets the
-          // badge, and never when the card it belongs to already carries one.
-          var owner = card.closest ? card.closest('.sls-card') : null;
-          if (owner && owner !== card) continue;
-          if (card.querySelector('.adm-demo-badge, .adm-live-badge')) continue;
-          var badge = document.createElement('span');
-          badge.className = 'adm-demo-badge';
-          badge.setAttribute('title', en ? 'This part still shows the prototype list, not the database.' : 'هذا الجزء ما زال يعرض بيانات تجريبية وليس قاعدة البيانات.');
-          badge.textContent = en ? 'Prototype data' : 'بيانات تجريبية';
-          var head = card.querySelector('h2, h3, h4');
-          var headText = head ? head.textContent : '';
-          var skip = false;
-          NO_DATA_CARDS.forEach(function (w) { if (headText.indexOf(w) !== -1) skip = true; });
-          LIVE_CARDS.forEach(function (rule) {
-            if (!rule.ready()) return;
-            rule.words.forEach(function (w) { if (headText.indexOf(w) !== -1) skip = true; });
-          });
-          if (skip) continue;
-          if (head) head.appendChild(badge); else card.insertBefore(badge, card.firstChild);
-        }
-      }
-    }
 
     function renderWorkforce(fd) {
       var en = AW.isEn();
@@ -695,12 +549,12 @@
       }) : null;
       var wfSeeded = (state.liveWorkforce && state.liveWorkforce.seeded) || null;
       var workforceBadge = function (key, hasRows) {
-        if (!hasRows) return '<span class="adm-demo-badge" title="هذا الجزء ما زال يعرض بيانات تجريبية وليس قاعدة البيانات.">' + (en ? 'Prototype data' : 'بيانات تجريبية') + '</span>';
+        if (!hasRows) return '';
         var s = wfSeeded && wfSeeded[key];
-        if (!s || !s.total) return '<span class="adm-live-badge" title="مقروء من قاعدة البيانات، والجدول فاضي.">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-        if (s.seeded >= s.total) return '<span class="adm-demo-badge" title="' + AW.esc((en ? 'All ' : 'كل ') + s.total + (en ? ' rows behind this card were planted by the install as demo rows.' : ' صف وراء الكارت ده زرعهم التنصيب كصفوف تجريبية.')) + '">' + (en ? 'Demo rows in the database' : 'صفوف تجريبية في قاعدة البيانات') + '</span>';
-        if (s.seeded > 0) return '<span class="adm-demo-badge" title="' + AW.esc((en ? s.seeded + ' of ' + s.total + ' rows are install demo rows.' : s.seeded + ' من ' + s.total + ' صف صفوف تجريبية من التنصيب.')) + '">' + (en ? 'Mixed: demo and real rows' : 'مختلط: صفوف تجريبية وحقيقية') + '</span>';
-        return '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
+        if (!s || !s.total) return '';
+        if (s.seeded >= s.total) return '';
+        if (s.seeded > 0) return '';
+        return '';
       };
       var lwOk = !!(state.liveWorkforce && state.liveWorkforce.__ok);
       var salesBadge = workforceBadge('salesEmployees', !!live || lwOk);
@@ -865,7 +719,7 @@
         '<div class="sls-card adm-lifecycle-card">' +
           '<header class="sls-card-head">' +
             '<div>' +
-              '<h2 class="sls-card-title">' + AW.esc(en ? 'A. Customer Intelligence & Lifecycle Pipeline' : 'أ. ذكاء العملاء ومسار دورة حياة العميل') + (state.liveBoard ? rowsBadge(['customers']) : demoBadge()) + '</h2>' +
+              '<h2 class="sls-card-title">' + AW.esc(en ? 'A. Customer Intelligence & Lifecycle Pipeline' : 'أ. ذكاء العملاء ومسار دورة حياة العميل') + '</h2>' +
               '<p class="sls-card-desc">' + AW.esc(en ? 'Interactive stage pipeline, conversion velocity, and operational Payment Incomplete tracking (no monetary totals).' : 'مسار تفاعلي لمراحل العميل ومعدلات التحويل وحالة «غير مكتمل السداد» التشغيلية دون مبالغ مالية.') + '</p>' +
             '</div>' +
             '<div class="sls-prog-badges">' +
@@ -918,7 +772,7 @@
         '</div>' +
         '<div class="sls-grid-2">' +
           '<article class="sls-card">' +
-            '<header class="sls-card-head"><h2 class="sls-card-title">' + AW.esc(en ? 'B. Companies Intelligence' : 'ب. ذكاء الشركات الشريكة') + (state.liveBoard ? rowsBadge(['companies']) : demoBadge()) + '</h2></header>' +
+            '<header class="sls-card-head"><h2 class="sls-card-title">' + AW.esc(en ? 'B. Companies Intelligence' : 'ب. ذكاء الشركات الشريكة') + '</h2></header>' +
             '<div class="sls-list">' +
               D.COMPANIES.map(function (c) {
                 var stCls = c.status === 'active' ? 'status-pill-navy' : (c.status === 'pending_application' ? 'status-pill-amber' : 'status-pill-slate');
@@ -938,7 +792,7 @@
           '</article>' +
           '<article class="sls-card">' +
             '<header class="sls-card-head">' +
-              '<h2 class="sls-card-title">' + AW.esc(en ? 'C. Employee-to-Company Requests' : 'ج. طلبات الموظفين للشركات') + (state.liveBoard ? rowsBadge(['employeeRequests']) : demoBadge()) + '</h2>' +
+              '<h2 class="sls-card-title">' + AW.esc(en ? 'C. Employee-to-Company Requests' : 'ج. طلبات الموظفين للشركات') + '</h2>' +
               (reqs.length ? '<span class="status-pill status-pill-blue">' + AW.esc((en ? 'Avg Wait: ' : 'متوسط الانتظار: ') + AW.formatNumber(avgWait) + unitHr) + '</span>' : '') +
             '</header>' +
             '<div class="sls-list">' +
@@ -972,7 +826,7 @@
     var total = rows.reduce(function (n, r) { return n + r.customers; }, 0);
     return '<div class="sls-sub-card" style="margin-top:1rem;">' +
       '<header class="sls-card-head"><div>' +
-      '<h3 class="sls-card-title">' + AW.esc(en ? 'Customers by governorate' : 'العملاء حسب المحافظة') + (state.liveBoard ? rowsBadge(['customers']) : demoBadge()) + '</h3>' +
+      '<h3 class="sls-card-title">' + AW.esc(en ? 'Customers by governorate' : 'العملاء حسب المحافظة') + '</h3>' +
       '<p class="sls-card-desc">' + AW.esc(en ? 'Counted from the governorate column on the customer rows.' : 'محسوبة من عمود المحافظة في صفوف العملاء.') + '</p>' +
       '</div></header>' +
       (rows.length
@@ -1133,7 +987,7 @@
 
             var mainPanelHtml = '';
             var tabNote = function (textAr, textEn) {
-              return '<div class="sls-notice-banner" style="margin-bottom:0.75rem;">' + demoBadge(en ? textEn : textAr) + ' ' +
+              return '<div class="sls-notice-banner" style="margin-bottom:0.75rem;">' + ' ' +
                 AW.esc(en ? textEn : textAr) + '</div>';
             };
             if (state.analyticsTab === 'workforce_perf') {
@@ -1250,7 +1104,7 @@
               '<div class="sls-card adm-analytics-studio">' +
               '<header class="sls-card-head">' +
               '<div>' +
-              '<h2 class="sls-card-title">' + AW.esc(en ? 'Analytics Studio — Trends, Performance & Geo Distribution' : 'استوديو التحليلات — الاتجاهات والأداء والتوزيع الجغرافي') + (state.liveBoard ? mixedBadge(2, 4) : demoBadge()) + '</h2>' +
+              '<h2 class="sls-card-title">' + AW.esc(en ? 'Analytics Studio — Trends, Performance & Geo Distribution' : 'استوديو التحليلات — الاتجاهات والأداء والتوزيع الجغرافي') + '</h2>' +
               '<p class="sls-card-desc">' + AW.esc(en
                 ? 'Growth and funnel read the tables. Sales/accounts performance and the companies target are still prototype: no table holds them. There is no forecast series, because nothing in the schema produces one.'
                 : 'النمو وقمع التحويل مقروءين من الجداول. أداء المبيعات والحسابات وهدف الشركات لسه تجريبيين: مفيش جدول بيحملهم. ومفيش سلسلة توقع، لأن مفيش حاجة في قاعدة البيانات بتطلع توقع.') + '</p>' +
@@ -1297,7 +1151,7 @@
                 '<div class="sls-card">' +
                 '<header class="sls-card-head">' +
                 '<div>' +
-                '<h2 class="sls-card-title">' + AW.esc(en ? 'Activity Log' : 'سجل النشاط') + (state.liveBoard ? liveBadge() : demoBadge()) + '</h2>' +
+                '<h2 class="sls-card-title">' + AW.esc(en ? 'Activity Log' : 'سجل النشاط') + '</h2>' +
                 '<p class="sls-card-desc">' + AW.esc(en ? 'Showing ' + shown.length + ' of ' + filtered.length + ' recorded operational events.' : 'عرض ' + AW.formatNumber(shown.length) + ' من أصل ' + AW.formatNumber(filtered.length) + ' حدث تشغيلي مسجل.') + '</p>' +
                 '</div>' +
                 '<div class="sls-period-pills">' +
@@ -1366,7 +1220,7 @@
                 '<div class="sls-card">' +
                 '<header class="sls-card-head">' +
                 '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Smart Insights (Top 3 by Impact & Urgency)' : 'الرؤى الذكية (أهم ٣ مؤشرات حسب الأثر والإلحاح)') +
-                  (state.ccLoaded ? '<span class="adm-live-badge" title="' + AW.esc(en ? 'Each insight is a count from its own table.' : 'كل رؤية عدد محسوب من جدولها.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>' : '') + '</h2></div>' +
+                  (state.ccLoaded ? '' : '') + '</h2></div>' +
                 '<span class="status-pill status-pill-blue">' + AW.esc(en ? 'Rule-based, read from the database' : 'قواعد ثابتة على بيانات قاعدة البيانات') + '</span>' +
                 '</header>' +
                 '<div class="sls-cards-grid">' +
@@ -1430,7 +1284,7 @@
                 '</article>' +
                 '<article class="sls-card">' +
                 '<header class="sls-card-head">' +
-                '<div><h2 class="sls-card-title">' + AW.esc(en ? 'System Health & Backup' : 'صحة النظام والنسخ الاحتياطي') + (state.liveBoard ? liveBadge() : demoBadge()) + '</h2></div>' +
+                '<div><h2 class="sls-card-title">' + AW.esc(en ? 'System Health & Backup' : 'صحة النظام والنسخ الاحتياطي') + '</h2></div>' +
                 '<div class="sls-prog-badges">' +
                 '<a href="admin-system-health.html" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'System Health Details' : 'تفاصيل صحة النظام') + '</a>' +
                 '<a href="admin-transactions.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Backup & Records' : 'السجلات والنسخ') + '</a>' +
@@ -1456,7 +1310,7 @@
                 '<header class="sls-card-head">' +
                 '<div>' +
                 '<h2 class="sls-card-title">' + AW.esc(en ? 'Milestones & Operational Achievements' : 'الإنجازات والتطورات التشغيلية') +
-                  (state.ccLoaded ? '<span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the activity trail.' : 'مقروءة من سجل النشاط.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>' : '') + '</h2>' +
+                  (state.ccLoaded ? '' : '') + '</h2>' +
                 '<p class="sls-card-desc">' + AW.esc(en ? 'Positive team momentum, customer growth, and SLA speed improvements.' : 'نمو العملاء، إنجازات فرق المبيعات والحسابات، وتحسن سرعة الاستجابة.') + '</p>' +
                 '</div>' +
                 '<span class="status-pill status-pill-amber">' + AW.esc(state.ccLoaded ? (en ? 'Read from the activity trail' : 'مقروءة من سجل النشاط') : (en ? 'Celebrated Progress' : 'تقدم ملموس')) + '</span>' +
@@ -1590,7 +1444,7 @@
                 '<header class="sls-card-head">' +
                 '<div>' +
                 '<h2 class="sls-card-title">' + AW.esc(en ? 'Executive View — Compact Owner Summary' : 'العرض التنفيذي — ملخص المالك السريع') +
-                  '<span class="adm-live-badge" title="' + AW.esc(en ? 'These numbers are the live feed figures.' : 'هذه الأرقام من بيانات اللوحة المقروءة من قاعدة البيانات.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
+                  '</h2>' +
                 '<p class="sls-card-desc">' + AW.esc(en ? 'Dedicated executive arrangement preserving your active filters and date range.' : 'ترتيب تنفيذي مخصص يحافظ على الفلاتر والمدى الزمني النشط.') + '</p>' +
                 '</div>' +
                 '</header>' +
@@ -1605,15 +1459,15 @@
                 '</div>' +
                 '<div class="sls-grid-2">' +
                 '<article class="sls-card"><h3 class="sls-card-title">' + AW.esc(en ? 'Top Action Items' : 'أهم المهام العاجلة') +
-                  '<span class="adm-live-badge" title="' + AW.esc(en ? 'Built from the live feed items waiting on someone.' : 'مبنية من عناصر اللوحة الحقيقية التي تنتظر إجراء.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h3>' +
+                  '</h3>' +
                 '<div class="sls-list">' + fd.actionItems.slice(0, 3).map(function (a) {
                   return '<div class="sls-list-item"><div class="sls-item-main"><strong>' + AW.esc(en ? a.title_en : a.title_ar) + '</strong><span class="sls-item-meta">' + AW.esc(en ? a.wait_label_en : a.wait_label_ar) + '</span></div><a href="' + AW.esc(drillUrl(a.entity_type, a.entity_id)) + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Review' : 'مراجعة') + '</a></div>';
                 }).join('') + '</div>' +
                 '</article>' +
                 '<article class="sls-card"><h3 class="sls-card-title">' + AW.esc(en ? 'Top Insights & Health' : 'أهم الرؤى وصحة النظام') +
                   (state.ccLoaded
-                    ? '<span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the database: the insights are counted from their tables and the database round trip is timed.' : 'مقروءة من قاعدة البيانات: الرؤى محسوبة من جداولها وزمن استجابة قاعدة البيانات مقيس.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>'
-                    : '<span class="adm-demo-badge">' + AW.esc(en ? 'Loading' : 'جارٍ التحميل') + '</span>') + '</h3>' +
+                    ? ''
+                    : '') + '</h3>' +
                 '<div class="sls-list">' +
                   (state.ccLoaded ? (function () {
                     var ins = (state.cc && state.cc.insights) || [];
@@ -2161,8 +2015,7 @@
                 if (wj && wj.data) state.liveWorkforce = Object.assign({}, wj.data, { __ok: true });
               } catch (_) { state.liveWorkforce = null; }
               renderAll();
-              stampPrototypeSections();
-              setupScrollspy();
+                      setupScrollspy();
               setupDragAndDrop();
               setupDataModeTimer();
 
@@ -2337,7 +2190,7 @@
                   }
 
                   var rankBtn = closestEl(e.target, '[data-rank-metric]');
-                  if (rankBtn) { state.salesRankingMetric = rankBtn.getAttribute('data-rank-metric'); renderWorkforce(getFilteredData()); stampPrototypeSections(); return; }
+                  if (rankBtn) { state.salesRankingMetric = rankBtn.getAttribute('data-rank-metric'); renderWorkforce(getFilteredData()); return; }
 
                   var evFilter = closestEl(e.target, '[data-ev-filter]');
                   if (evFilter) { state.activityFilter = evFilter.getAttribute('data-ev-filter'); renderActivityFeed(); return; }

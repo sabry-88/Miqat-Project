@@ -8,12 +8,6 @@
   // so a live row cannot be read as if that number were real.
   var DEMO_AR = 'بيانات تجريبية';
   var DEMO_EN = 'Demo data';
-  function demoTag(en) {
-    return '<span class="adm-demo-badge" title="' + (en ? 'This field is not in the database yet.' : 'هذا الحقل غير موجود في قاعدة البيانات بعد.') + '">' + (en ? DEMO_EN : DEMO_AR) + '</span>';
-  }
-  function liveTag(en) {
-    return '<span class="adm-live-badge" title="' + (en ? 'This part is read from the database.' : 'هذا الجزء مقروء من قاعدة البيانات.') + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-  }
   function dashOr(v, fn) { return (v === null || v === undefined || v === '') ? '—' : fn(v); }
 
   var viewMode = 'table'; // 'table' | 'cards' | 'kanban'
@@ -35,7 +29,7 @@
 
     root.innerHTML =
       '<div class="sls-card adm-usr-header">' +
-        '<div><h1 class="acc-page-title">' + AW.esc(en ? 'Leads Workspace (' + rows.length + ')' : 'مساحة العملاء المحتملين (' + AW.formatNumber(rows.length) + ')') + ' ' + liveTag(en) + '</h1>' +
+        '<div><h1 class="acc-page-title">' + AW.esc(en ? 'Leads Workspace (' + rows.length + ')' : 'مساحة العملاء المحتملين (' + AW.formatNumber(rows.length) + ')') + ' ' + '' + '</h1>' +
         '<p class="acc-page-subtitle">' + AW.esc(en ? 'Switch between Table, Cards, and Kanban views without losing active filters or search.' : 'التبديل بين العرض الجدولي والبطاقات ولوحة كانبان مع الحفاظ على التصفية والبحث.') + '</p></div>' +
         '<div class="adm-usr-header-actions">' +
           '<button type="button" class="acc-btn ' + (viewMode === 'table' ? 'acc-btn-primary' : 'acc-btn-secondary') + ' acc-btn-sm" data-lv="table">' + AW.esc(en ? 'Table' : 'جدول') + '</button>' +
@@ -72,8 +66,8 @@
                 '<td>' + AW.esc(D.getSourceLabel(l.source, en)) + '<div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(l.campaign_id) + '</div></td>' +
                 '<td>' + AW.esc(en ? l.program_en : l.program_ar) + '</td>' +
                 '<td>' + SH.statusPill(l.status, en) + (l.quality ? ' ' + SH.statusPill(l.quality, en) : '') + '</td>' +
-                '<td><div>' + AW.esc(empName(l.owner_id, en)) + '</div>' + (l.sla_overdue ? '<span class="status-pill status-pill-gold">' + AW.esc(en ? 'SLA Overdue' : 'متأخر SLA') + '</span>' : (l.sla_working_mins == null ? '— ' + demoTag(en) : '<span style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(AW.formatNumber(l.sla_working_mins) + (en ? 'm' : ' د')) + '</span>')) + '</td>' +
-                '<td style="font-variant-numeric:tabular-nums;">' + (l.potential_value == null ? '— ' + demoTag(en) : AW.esc(SH.formatMoney(l.potential_value, en))) + '</td>' +
+                '<td><div>' + AW.esc(empName(l.owner_id, en)) + '</div>' + (l.sla_overdue ? '<span class="status-pill status-pill-gold">' + AW.esc(en ? 'SLA Overdue' : 'متأخر SLA') + '</span>' : (l.sla_working_mins == null ? '— ' + '' : '<span style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(AW.formatNumber(l.sla_working_mins) + (en ? 'm' : ' د')) + '</span>')) + '</td>' +
+                '<td style="font-variant-numeric:tabular-nums;">' + (l.potential_value == null ? '— ' + '' : AW.esc(SH.formatMoney(l.potential_value, en))) + '</td>' +
                 '<td><a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-requests-profile.html?id=' + encodeURIComponent(l.id) + '">' + AW.esc(en ? 'Profile' : 'بروفايل') + '</a></td>' +
               '</tr>';
             }).join('')) +
@@ -91,7 +85,7 @@
               return '<div class="adm-req-lead-card' + (isSel ? ' is-selected' : '') + '" data-card-sel="' + AW.esc(l.id) + '">' +
                 '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;"><strong>' + AW.esc(en ? l.name_en : l.name_ar) + '</strong>' + (l.quality ? SH.statusPill(l.quality, en) : '') + '</div>' +
                 '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(D.getSourceLabel(l.source, en) + ' • ' + l.phone) + '</div>' +
-                '<div style="font-size:0.8rem;">' + AW.esc((en ? l.program_en : l.program_ar) + ' — ' + (l.potential_value == null ? '—' : SH.formatMoney(l.potential_value, en))) + (l.potential_value == null ? demoTag(en) : '') + '</div>' +
+                '<div style="font-size:0.8rem;">' + AW.esc((en ? l.program_en : l.program_ar) + ' — ' + (l.potential_value == null ? '—' : SH.formatMoney(l.potential_value, en))) + (l.potential_value == null ? '' : '') + '</div>' +
                 '<div style="display:flex;justify-content:space-between;align-items:center;padding-top:0.4rem;border-top:1px solid var(--color-border-subtle);">' +
                   SH.statusPill(l.status, en) +
                   '<a class="acc-btn acc-btn-primary acc-btn-sm" href="admin-requests-profile.html?id=' + encodeURIComponent(l.id) + '">' + AW.esc(en ? 'Profile' : 'بروفايل') + '</a>' +
@@ -301,7 +295,7 @@
       /* 2 & 3: Customer Journey Funnel + Employee Follow-up Performance */
       '<div class="adm-crt-2col-split">' +
         '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Customer Journey Conversion Funnel' : 'قمع تحويل رحلة العميل') + demoTag(en) + '</h2>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Customer Journey Conversion Funnel' : 'قمع تحويل رحلة العميل') + '' + '</h2>' +
           '<div class="adm-req-funnel">' +
             funnel.map(function (f) {
               return '<div class="adm-req-funnel-row" data-tip-title="' + AW.esc(en ? f.en : f.ar) + '" data-tip-body="' + AW.esc((en ? 'Drop-off: ' : 'التسرب: ') + f.drop + '%') + '">' +
@@ -314,7 +308,7 @@
         '</section>' +
 
         '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Employee Follow-Up & Conversion Analytics' : 'أداء متابعة الموظفين وتحليلات التحويل') + demoTag(en) + '</h2>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Employee Follow-Up & Conversion Analytics' : 'أداء متابعة الموظفين وتحليلات التحويل') + '' + '</h2>' +
           '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
             '<th>' + AW.esc(en ? 'Owner' : 'المسؤول') + '</th>' +
             '<th>' + AW.esc(en ? 'Active / Overdue' : 'النشط / المتأخر') + '</th>' +

@@ -51,8 +51,6 @@
     card.innerHTML =
       '<div class="adm-usr-kpi-top">' +
         '<h2 class="sls-card-title">' + AW.esc(en() ? 'Notices from real events' : 'التنبيهات من الأحداث الفعلية') +
-          '<span class="adm-live-badge" title="' + AW.esc(en() ? 'These notices are read from the notifications table.' : 'هذه التنبيهات مقروءة من جدول التنبيهات في قاعدة البيانات.') + '">' +
-          AW.esc(en() ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
         '<div style="display:flex;gap:0.4rem;">' +
           '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="adm-notif-toggle">' + AW.esc(en() ? 'Show / hide' : 'إظهار / إخفاء') + '</button>' +
           '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="adm-notif-readall">' + AW.esc(en() ? 'Mark all read' : 'تعليم الكل كمقروء') + '</button>' +

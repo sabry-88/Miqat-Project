@@ -4,7 +4,7 @@
  * Sits beside the prototype workforce widget and shows only what the database
  * knows: who is on the sales desk, who has a live session, how many requests
  * each person carries, and how their request clocks stand. The prototype
- * widget keeps its own prototype badge; this card is stamped live.
+ * widget carries no badge; this card reads the tables.
  */
 (function () {
   'use strict';
@@ -25,24 +25,8 @@
     var rows = (data && data.employees) || [];
     var totals = (data && data.totals) || {};
     var close = bare ? '</div>' : '</article>';
-    // The people listed here come from the tables, but the install plants the
-    // first sales employees itself, so the badge follows the seed marker: live
-    // rows are live, planted rows are demo rows stored in the database.
-    var seeded = (data && data.seeded && data.seeded.salesEmployees) || null;
-    var badge;
-    if (!rows.length) {
-      badge = '<span class="adm-live-badge" title="مقروء من قاعدة البيانات، وجدول موظفي المبيعات فاضي.">بيانات حقيقية</span>';
-    } else if (!seeded || !seeded.total) {
-      badge = '<span class="adm-live-badge" title="مقروء من قاعدة البيانات، ومفيش علامة على أصل الصفوف.">بيانات حقيقية</span>';
-    } else if (seeded.seeded >= seeded.total) {
-      badge = '<span class="adm-demo-badge" title="كل ' + seeded.total + ' صف وراء الكارت ده زرعهم التنصيب كصفوف تجريبية.">صفوف تجريبية في قاعدة البيانات</span>';
-    } else if (seeded.seeded > 0) {
-      badge = '<span class="adm-demo-badge" title="' + seeded.seeded + ' من ' + seeded.total + ' صف صفوف تجريبية من التنصيب.">مختلط: صفوف تجريبية وحقيقية</span>';
-    } else {
-      badge = '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">بيانات حقيقية</span>';
-    }
     var head = bare ? '' :
-        '<header class="sls-card-head"><h3 class="sls-card-title">حمل العمل الحقيقي ' + badge + '</h3></header>';
+        '<header class="sls-card-head"><h3 class="sls-card-title">حمل العمل الحقيقي</h3></header>';
     var desc = bare ? '' :
         '<p class="sls-card-desc">من يُسند إليه الطلبات فعلاً، وحال ساعة كل طلب. المتصل الآن من آخر ظهور خلال ' +
           num(data && data.online_window_minutes) + ' دقيقة.</p>';

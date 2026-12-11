@@ -6,12 +6,6 @@
 
   var DEMO_AR = 'بيانات تجريبية';
   var DEMO_EN = 'Demo data';
-  function demoTag(en) {
-    return '<span class="adm-demo-badge" title="' + (en ? 'This part still comes from the prototype list, not the database.' : 'هذا الجزء ما زال من القائمة التجريبية وليس قاعدة البيانات.') + '">' + (en ? DEMO_EN : DEMO_AR) + '</span>';
-  }
-  function liveTag(en) {
-    return '<span class="adm-live-badge" title="' + (en ? 'This part is read from the database.' : 'هذا الجزء مقروء من قاعدة البيانات.') + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-  }
   function dashOr(v, fn) { return (v === null || v === undefined || v === '') ? '—' : fn(v); }
 
   // The employees the rule may choose from, read from the database once per page.
@@ -77,8 +71,6 @@
       el.innerHTML =
         '<section class="sls-card" style="display:grid;gap:0.9rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Who is working today' : 'من يعمل اليوم وعلى أي شيفت') +
-            ' <span class="adm-live-badge" title="' + AW.esc(en ? 'Read from sales_work_sessions.' : 'مقروء من جدول شيفتات العمل.') + '">' +
-            AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           '<p class="sls-card-desc">' + AW.esc(en
             ? AW.formatNumber(sum.sessions || 0) + ' shift(s) started today: ' + AW.formatNumber(sum.morning || 0) + ' morning, ' + AW.formatNumber(sum.evening || 0) + ' evening, ' + AW.formatNumber(sum.running || 0) + ' still running. Each counts six continuous hours from its start, with no break subtracted; nothing closes at six hours, time past it is overtime (' + hm(sum.overtime_seconds || 0) + ' today).'
             : AW.formatNumber(sum.sessions || 0) + ' شيفت بدأ اليوم: ' + AW.formatNumber(sum.morning || 0) + ' صباحي و' + AW.formatNumber(sum.evening || 0) + ' مسائي، و' + AW.formatNumber(sum.running || 0) + ' ما زال جارياً. كل شيفت ست ساعات متواصلة من بدايته دون خصم استراحة، ومفيش شيفت بيتقفل عند الست ساعات: اللي بعدها بيتحسب وقتاً إضافياً (' + hm(sum.overtime_seconds || 0) + ' النهاردة).') + '</p>' +
@@ -302,7 +294,7 @@
       /* Unassigned & Overdue Queues */
       '<div class="adm-crt-2col-split">' +
         '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Unassigned Queue (' + unassigned.length + ')' : 'طابور الطلبات غير الموزعة (' + AW.formatNumber(unassigned.length) + ')') + liveTag(en) + '</h2>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Unassigned Queue (' + unassigned.length + ')' : 'طابور الطلبات غير الموزعة (' + AW.formatNumber(unassigned.length) + ')') + '' + '</h2>' +
           (unassigned.length === 0 ? '<div class="adm-crt-inner-card" style="color:var(--color-text-muted);">' + AW.esc(en ? 'All leads assigned.' : 'جميع الطلبات موزعة حالياً.') + '</div>' :
           unassigned.map(function (l) {
             return '<div class="adm-crt-inner-card" style="display:grid;gap:0.45rem;">' +
@@ -326,7 +318,7 @@
         '</section>' +
 
         '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Overdue 2h SLA Queue (' + overdue.length + ')' : 'الطلبات المتجاوزة لمهلة ساعتين عمل (' + AW.formatNumber(overdue.length) + ')') + liveTag(en) + '</h2>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Overdue 2h SLA Queue (' + overdue.length + ')' : 'الطلبات المتجاوزة لمهلة ساعتين عمل (' + AW.formatNumber(overdue.length) + ')') + '' + '</h2>' +
           (overdue.length === 0 ? '<div class="adm-crt-inner-card" style="color:var(--color-text-muted);">' + AW.esc(en ? 'No overdue leads.' : 'لا توجد طلبات متأخرة حالياً.') + '</div>' :
           overdue.map(function (l) {
             return '<div class="adm-crt-inner-card" style="display:grid;gap:0.45rem;">' +
@@ -346,7 +338,7 @@
 
       /* Workforce Table */
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
-        '<h2 class="sls-card-title">' + AW.esc(en ? 'Sales Workforce Availability & Capacity' : 'حالة فريق المبيعات والسعة التشغيلية') + demoTag(en) + '</h2>' +
+        '<h2 class="sls-card-title">' + AW.esc(en ? 'Sales Workforce Availability & Capacity' : 'حالة فريق المبيعات والسعة التشغيلية') + '' + '</h2>' +
         '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
           '<th>' + AW.esc(en ? 'Employee' : 'الموظف') + '</th>' +
           '<th>' + AW.esc(en ? 'Availability' : 'الحالة') + '</th>' +
@@ -441,7 +433,6 @@
       el.innerHTML =
         '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Campaigns in the database' : 'الحملات في قاعدة البيانات') +
-            ' <span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           (campaigns.length
             ? '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
                 '<th>' + AW.esc(en ? 'Campaign' : 'الحملة') + '</th>' +
@@ -464,7 +455,6 @@
         '</section>' +
         '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Channels in the database' : 'قنوات الاستحواذ في قاعدة البيانات') +
-            ' <span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
             '<th>' + AW.esc(en ? 'Channel' : 'القناة') + '</th>' +
             '<th>' + AW.esc(en ? 'Code' : 'الرمز') + '</th>' +
@@ -503,7 +493,7 @@
       '</div>' +
 
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
-        '<h2 class="sls-card-title">' + AW.esc(en ? 'Campaigns, Budget Lifecycle & Verified Outcomes' : 'الحملات ودورة الميزانية والنتائج الموثقة') + demoTag(en) + '</h2>' +
+        '<h2 class="sls-card-title">' + AW.esc(en ? 'Campaigns, Budget Lifecycle & Verified Outcomes' : 'الحملات ودورة الميزانية والنتائج الموثقة') + '' + '</h2>' +
         '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
           '<th>' + AW.esc(en ? 'Campaign & Platform' : 'الحملة والمنصة') + '</th>' +
           '<th>' + AW.esc(en ? 'Budget (Approved / Spent)' : 'الميزانية (المعتمدة / المنفق)') + '</th>' +
@@ -539,8 +529,6 @@
       el.innerHTML =
         '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Follow-up tasks in the database' : 'مهام المتابعة في قاعدة البيانات') +
-            ' <span class="adm-live-badge" title="' + AW.esc(en ? 'Read from crm_followups.' : 'مقروءة من جدول مهام المتابعة.') + '">' +
-            AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           '<p class="sls-card-desc">' + AW.esc(en
             ? AW.formatNumber(sum.open) + ' open, ' + AW.formatNumber(sum.overdue) + ' overdue, ' + AW.formatNumber(sum.completed) + ' completed. Overdue means still pending past its due time.'
             : AW.formatNumber(sum.open) + ' مفتوحة، ' + AW.formatNumber(sum.overdue) + ' متأخرة، ' + AW.formatNumber(sum.completed) + ' مكتملة. المتأخرة هي التي ما زالت مجدولة بعد وقت استحقاقها.') + '</p>' +
@@ -609,8 +597,6 @@
       el.innerHTML =
         '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Overdue instalments' : 'الأقساط المتأخرة') +
-            ' <span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the payment schedule.' : 'مقروءة من جدول الدفعات.') + '">' +
-            AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           '<p class="sls-card-desc">' + AW.esc(en
             ? AW.formatNumber(sum.count) + ' instalment(s) past their date, ' + money(sum.total_due_piastres) + ' still owed across ' + AW.formatNumber(sum.customers) + ' customer(s).'
             : AW.formatNumber(sum.count) + ' قسط متأخر عن تاريخه، والمتبقي ' + money(sum.total_due_piastres) + ' على ' + AW.formatNumber(sum.customers) + ' عميل.') + '</p>' +
@@ -690,7 +676,7 @@
       '<div id="adm-instalments-live"></div>' +
       '<div class="adm-crt-2col-split">' +
         '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Notification Center (' + st.notifications.length + ')' : 'مركز الإشعارات (' + AW.formatNumber(st.notifications.length) + ')') + demoTag(en) + '</h2>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Notification Center (' + st.notifications.length + ')' : 'مركز الإشعارات (' + AW.formatNumber(st.notifications.length) + ')') + '' + '</h2>' +
           st.notifications.map(function (n) {
             return '<div class="adm-crt-inner-card" style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">' +
               '<div><strong style="font-size:0.82rem;">' + AW.esc(en ? n.en : n.ar) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(AW.formatDateTime(n.ts)) + '</div></div>' +
@@ -699,7 +685,7 @@
           }).join('') +
         '</section>' +
         '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Follow-Up Tasks (' + st.tasks.length + ')' : 'مهام المتابعة المجدولة (' + AW.formatNumber(st.tasks.length) + ')') + demoTag(en) + '</h2>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Follow-Up Tasks (' + st.tasks.length + ')' : 'مهام المتابعة المجدولة (' + AW.formatNumber(st.tasks.length) + ')') + '' + '</h2>' +
           st.tasks.map(function (t) {
             return '<div class="adm-crt-inner-card" style="display:grid;gap:0.35rem;">' +
               '<div style="display:flex;justify-content:space-between;"><strong>' + AW.esc(en ? t.title_en : t.title_ar) + '</strong>' + SH.statusPill(t.status === 'overdue' ? 'attention_needed' : 'active', en) + '</div>' +
@@ -731,7 +717,7 @@
       '</div>' +
 
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
-        '<h2 class="sls-card-title">' + AW.esc(en ? 'Platform Integrations Status' : 'حالة تكامل المنصات والقنوات') + demoTag(en) + '</h2>' +
+        '<h2 class="sls-card-title">' + AW.esc(en ? 'Platform Integrations Status' : 'حالة تكامل المنصات والقنوات') + '' + '</h2>' +
         '<div class="adm-usr-2col">' +
           st.integrations.map(function (i) {
             return '<div class="adm-crt-inner-card" style="display:grid;gap:0.35rem;">' +
@@ -744,7 +730,7 @@
 
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Historical Data Import & Reconciliation' : 'استيراد ومطابقة البيانات التاريخية (Q10)') + demoTag(en) + '</h2>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Historical Data Import & Reconciliation' : 'استيراد ومطابقة البيانات التاريخية (Q10)') + '' + '</h2>' +
           '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="int-sim-imp">' + AW.esc(en ? 'Simulate Historical Reconciliation' : 'محاكاة مطابقة ملف تاريخي') + '</button>' +
         '</div>' +
         '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +

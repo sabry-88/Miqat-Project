@@ -40,12 +40,6 @@
   function AW() { return window.AdminWorkspace; }
   function SH() { return window.AdminRequestsShell; }
 
-  function liveTag(en) {
-    return '<span class="adm-live-badge" title="' +
-      (en ? 'This list is read from the database.' : 'هذه القائمة مقروءة من قاعدة البيانات.') + '">' +
-      (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-  }
-
   var STATUS_LABELS = {
     open: { ar: 'بانتظار المراجعة', en: 'Awaiting review', cls: 'status-pill-gold' },
     approved: { ar: 'معتمد', en: 'Approved', cls: 'status-pill-navy' },
@@ -329,7 +323,7 @@
 
     root.innerHTML =
       '<div class="sls-card adm-usr-header">' +
-        '<div><h1 class="acc-page-title">' + AW().esc(en ? 'Permission Requests' : 'طلبات الصلاحيات') + ' ' + liveTag(en) + '</h1>' +
+        '<div><h1 class="acc-page-title">' + AW().esc(en ? 'Permission Requests' : 'طلبات الصلاحيات') + ' ' + '' + '</h1>' +
         '<p class="acc-page-subtitle">' + AW().esc(en
           ? 'Requests employees filed from their own page or from the sales workspace. Approving records the decision and grants that permission to the person who asked, on top of their role; the grant can be revoked from the same row.'
           : 'طلبات قدّمها الموظفون من صفحتهم أو من مساحة المبيعات. الاعتماد بيسجّل القرار وبيمنح الصلاحية لنفس الموظف فوق صلاحيات دوره، وينفع تسحبها من نفس الصف.') + '</p></div>' +

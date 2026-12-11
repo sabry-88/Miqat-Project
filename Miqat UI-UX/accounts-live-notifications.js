@@ -91,12 +91,11 @@
 
   function paintPill() {
     var l = lang();
-    var pill = document.querySelector('.acc-demo-pill span[data-i18n="accounts_workspace.demo_badge"]');
+    var pill = document.querySelector('.acc-pill-retired span[data-i18n="accounts_workspace.demo_badge"]');
     if (pill) {
       pill.removeAttribute('data-i18n');
-      pill.textContent = l === 'ar' ? 'بيانات حقيقية وجزء تجريبي' : 'Live data and a prototype part';
     }
-    var host = document.querySelector('.acc-demo-pill');
+    var host = document.querySelector('.acc-pill-retired');
     if (host) {
       host.setAttribute('aria-label', l === 'ar' ? 'بيانات حقيقية وجزء تجريبي' : 'Live data and a prototype part');
       host.setAttribute('title', l === 'ar'
@@ -110,9 +109,9 @@
   function badgePriorityPanel() {
     var l = lang();
     var urgent = document.querySelector('[data-i18n="accounts_workspace.ntf_overview_urgent_notif"]');
-    if (urgent && !urgent.querySelector('.adm-demo-badge')) {
+    if (urgent && !urgent.querySelector('.adm-badge-retired')) {
       var b = document.createElement('span');
-      b.className = 'adm-demo-badge';
+      b.className = 'adm-badge-retired';
       b.style.cssText = 'display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;' +
         'margin-inline-start:6px;border:1px dashed #b45309;color:#b45309;background:rgba(180,83,9,.06);';
       b.title = l === 'ar' ? 'هذه البطاقة من القائمة التجريبية.' : 'This panel comes from the prototype list.';
@@ -137,9 +136,9 @@
       var label = document.querySelector('[data-i18n="' + key + '"]');
       if (!label) return;
       var host = label.closest('.ntf-kpi-card') || label.parentNode;
-      if (!host || host.querySelector('.adm-demo-badge')) return;
+      if (!host || host.querySelector('.adm-badge-retired')) return;
       var badge = document.createElement('span');
-      badge.className = 'adm-demo-badge';
+      badge.className = 'adm-badge-retired';
       badge.style.cssText = 'display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;' +
         'margin-inline-start:6px;border:1px dashed #b45309;color:#b45309;background:rgba(180,83,9,.06);';
       badge.title = l === 'ar' ? 'هذا الرقم من القائمة التجريبية، لا من قاعدة البيانات.' : 'This number comes from the prototype list, not the database.';

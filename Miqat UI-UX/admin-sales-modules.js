@@ -46,12 +46,31 @@
   }
 
   /* -------------------- 1. SALES COMMAND CENTER -------------------- */
+  // The cases the command centre shows come from company_cases. Nothing on this
+  // card is page data: an empty table shows an empty state, not a prototype list.
+  var liveCmd = { loaded: false, loading: false, cases: [], assignees: [], error: null };
+  function loadCommandCases(then) {
+    if (liveCmd.loading) return;
+    liveCmd.loading = true;
+    var q = (localState.cmdSeverity && localState.cmdSeverity !== 'all') ? ('?severity=' + encodeURIComponent(localState.cmdSeverity)) : '';
+    AW.apiFetch('/api/admin/sales-command/cases' + q, { method: 'GET' }).then(function (r) {
+      liveCmd.cases = (r && r.cases) || [];
+      liveCmd.assignees = (r && r.assignees) || [];
+      liveCmd.error = null;
+    }).catch(function () {
+      liveCmd.cases = [];
+      liveCmd.error = 'READ_FAILED';
+    }).then(function () {
+      liveCmd.loaded = true;
+      liveCmd.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderCommandCenter(root) {
     var en = AW.isEn();
-    var cases = D.getCases().filter(function (c) {
-      return localState.cmdSeverity === 'all' || c.severity === localState.cmdSeverity;
-    });
-    var emps = D.getEmployees();
+    var cases = liveCmd.cases;
+    if (!liveCmd.loaded && !liveCmd.loading) loadCommandCases(function () { render(); });
 
     root.innerHTML =
       headerCard(
@@ -65,52 +84,92 @@
           '<div><h2 class="sls-card-title">' + (en ? 'Active Operational Cases' : 'الحالات التشغيلية المفتوحة') + '</h2></div>' +
           '<select id="cmd-sev-filter" class="acc-filter-select" style="width:auto;">' +
             '<option value="all"' + (localState.cmdSeverity === 'all' ? ' selected' : '') + '>' + (en ? 'All Severities' : 'كل مستويات الخطورة') + '</option>' +
-            '<option value="critical"' + (localState.cmdSeverity === 'critical' ? ' selected' : '') + '>' + (en ? 'Critical' : 'حرج') + '</option>' +
             '<option value="high"' + (localState.cmdSeverity === 'high' ? ' selected' : '') + '>' + (en ? 'High' : 'عالي') + '</option>' +
             '<option value="medium"' + (localState.cmdSeverity === 'medium' ? ' selected' : '') + '>' + (en ? 'Medium' : 'متوسط') + '</option>' +
+            '<option value="low"' + (localState.cmdSeverity === 'low' ? ' selected' : '') + '>' + (en ? 'Low' : 'منخفض') + '</option>' +
           '</select>' +
         '</div>' +
         '<div class="adm-acc-feed-list" style="max-height:none;">' +
-          cases.map(function (c) {
-            var emp = D.getEmployee(c.employee_id);
-            return '<div class="adm-acc-feed-item">' +
-              '<div class="adm-acc-feed-top">' +
-                '<div class="adm-acc-row-actions">' + SH.statusPill(c.severity, en) + SH.statusPill(c.status, en) + '</div>' +
-                '<span>' + AW.esc(c.id) + ' • ' + AW.formatNumber(c.wait_hours) + (en ? 'h' : 'س') + '</span>' +
-              '</div>' +
-              '<strong>' + AW.esc(en ? c.title_en : c.title_ar) + '</strong>' +
-              '<p class="sls-card-desc">' + (en ? 'Impact: ' : 'الأثر: ') + AW.esc(en ? c.impact_en : c.impact_ar) + ' • ' + (en ? 'Employee: ' : 'الموظف: ') + (emp ? '<a class="adm-acc-link" href="admin-sales-employee-360.html?id=' + encodeURIComponent(emp.id) + '">' + AW.esc(en ? emp.name_en : emp.name_ar) + '</a>' : '—') + '</p>' +
-              '<p class="adm-acc-kpi-sub">' + AW.esc(en ? c.notes_en : c.notes_ar) + '</p>' +
-              '<div class="adm-acc-row-actions" style="margin-top:0.4rem;">' +
-                '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-case-act="resolve" data-case-id="' + c.id + '">' + (en ? 'Mark Resolved' : 'اعتماد الحل') + '</button>' +
-                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-case-act="escalate" data-case-id="' + c.id + '">' + (en ? 'Escalate' : 'تصعيد') + '</button>' +
-                '<select class="acc-filter-select" style="width:auto;" data-case-reassign="' + c.id + '">' +
-                  '<option value="">' + (en ? 'Reassign to...' : 'إعادة إسناد إلى...') + '</option>' +
-                  emps.filter(function (e) { return e.employment_status === 'active'; }).map(function (e) {
-                    return '<option value="' + e.id + '">' + AW.esc(en ? e.name_en : e.name_ar) + '</option>';
-                  }).join('') +
-                '</select>' +
-              '</div>' +
-            '</div>';
-          }).join('') +
+          (!liveCmd.loaded
+            ? '<p class="sls-card-desc" style="margin:0;">' + (en ? 'Reading open cases from the database…' : 'جارٍ قراءة الحالات المفتوحة من قاعدة البيانات…') + '</p>'
+            : (liveCmd.error
+              ? '<p class="sls-card-desc" style="margin:0;">' + (en ? 'The cases could not be read from the database. Reload to try again.' : 'تعذّرت قراءة الحالات من قاعدة البيانات. أعد تحميل الصفحة للمحاولة مرة أخرى.') + '</p>'
+              : (cases.length
+                ? cases.map(function (c) {
+                    var sevPill = SH.statusPill(c.severity === 'high' ? 'critical' : (c.severity === 'medium' ? 'medium' : 'low'), en);
+                    return '<div class="adm-acc-feed-item" data-case-row="' + AW.esc(c.id) + '">' +
+                      '<div class="adm-acc-feed-top">' +
+                        '<div class="adm-acc-row-actions">' + sevPill + SH.statusPill(c.status, en) + '</div>' +
+                        '<span>' + AW.esc(String(c.opened_at || '').slice(0, 10)) + '</span>' +
+                      '</div>' +
+                      '<strong>' + AW.esc(en ? (c.title_en || c.title_ar) : c.title_ar) + '</strong>' +
+                      '<p class="sls-card-desc">' + (en ? 'Company: ' : 'الشركة: ') + AW.esc(en ? (c.company_name_en || c.company_name_ar) : c.company_name_ar) + ' • ' + AW.esc(c.kind || '') +
+                        ' • ' + (en ? 'Owner: ' : 'المسؤول: ') + (c.assigned_to_user_id ? AW.esc(en ? (c.assignee_name_en || c.assignee_name) : c.assignee_name) : (en ? 'unassigned' : 'غير مُسند')) + '</p>' +
+                      '<div class="adm-acc-row-actions" style="margin-top:0.4rem;">' +
+                        '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-case-resolve="' + AW.esc(c.id) + '">' + (en ? 'Mark Resolved' : 'اعتماد الحل') + '</button>' +
+                        '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-case-escalate="' + AW.esc(c.id) + '">' + (en ? 'Escalate' : 'تصعيد') + '</button>' +
+                        '<select class="acc-filter-select" style="width:auto;" data-case-assign="' + AW.esc(c.id) + '">' +
+                          '<option value="">' + (en ? 'Reassign to...' : 'إعادة إسناد إلى...') + '</option>' +
+                          liveCmd.assignees.map(function (u) {
+                            return '<option value="' + AW.esc(u.id) + '"' + (u.id === c.assigned_to_user_id ? ' selected' : '') + '>' + AW.esc(en ? (u.name_en || u.name) : u.name) + '</option>';
+                          }).join('') +
+                        '</select>' +
+                      '</div>' +
+                    '</div>';
+                  }).join('')
+                : '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No open cases. The company_cases table has nothing in the open or in-progress state.' : 'لا توجد حالات مفتوحة. جدول company_cases لا يحتوي على أي صف مفتوح أو قيد التنفيذ.') + '</p>'))) +
         '</div>' +
       '</section>';
 
     var sev = document.getElementById('cmd-sev-filter');
-    if (sev) sev.addEventListener('change', function () { localState.cmdSeverity = sev.value; render(); });
-    root.querySelectorAll('[data-case-act]').forEach(function (btn) {
+    if (sev) sev.addEventListener('change', function () { localState.cmdSeverity = sev.value; liveCmd.loaded = false; render(); });
+    root.querySelectorAll('[data-case-escalate]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        D.actOnCase(btn.getAttribute('data-case-id'), btn.getAttribute('data-case-act'), en ? 'Executed from Command Center' : 'تم التنفيذ من مركز القيادة');
-        AW.showToast(en ? 'Case updated & audited.' : 'تم تحديث الحالة وتوثيقها في التدقيق.');
-        render();
+        btn.disabled = true;
+        AW.apiFetch('/api/admin/company-cases/' + encodeURIComponent(btn.getAttribute('data-case-escalate')) + '/escalate',
+          { method: 'POST', body: JSON.stringify({ note: en ? 'Escalated from Command Center' : 'تصعيد من مركز القيادة' }) })
+          .then(function () {
+            AW.showToast(en ? 'Case escalated to high severity and audited.' : 'تم تصعيد الحالة إلى خطورة عالية وتوثيقها.');
+            liveCmd.loaded = false;
+            render();
+          })
+          .catch(function () {
+            btn.disabled = false;
+            AW.showToast(en ? 'The case could not be escalated.' : 'تعذّر تصعيد الحالة.');
+          });
       });
     });
-    root.querySelectorAll('[data-case-reassign]').forEach(function (sel) {
+    root.querySelectorAll('[data-case-assign]').forEach(function (sel) {
       sel.addEventListener('change', function () {
         if (!sel.value) return;
-        D.actOnCase(sel.getAttribute('data-case-reassign'), 'reassign', en ? 'Reassigned by Admin' : 'إعادة إسناد إدارية', sel.value);
-        AW.showToast(en ? 'Case reassigned & audited.' : 'تمت إعادة الإسناد وتوثيقها.');
-        render();
+        sel.disabled = true;
+        AW.apiFetch('/api/admin/company-cases/' + encodeURIComponent(sel.getAttribute('data-case-assign')) + '/assign',
+          { method: 'POST', body: JSON.stringify({ user_id: sel.value, note: en ? 'Reassigned from Command Center' : 'إعادة إسناد من مركز القيادة' }) })
+          .then(function () {
+            AW.showToast(en ? 'Case reassigned and audited.' : 'تمت إعادة الإسناد وتوثيقه.');
+            liveCmd.loaded = false;
+            render();
+          })
+          .catch(function () {
+            sel.disabled = false;
+            AW.showToast(en ? 'The case could not be reassigned.' : 'تعذّرت إعادة إسناد الحالة.');
+          });
+      });
+    });
+    root.querySelectorAll('[data-case-resolve]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        btn.disabled = true;
+        AW.apiFetch('/api/admin/company-cases/' + encodeURIComponent(btn.getAttribute('data-case-resolve')) + '/status',
+          { method: 'POST', body: JSON.stringify({ status: 'resolved', note: en ? 'Resolved from Command Center' : 'اعتماد الحل من مركز القيادة' }) })
+          .then(function () {
+            AW.showToast(en ? 'Case resolved and audited.' : 'تم اعتماد الحل وتوثيقه في سجل التدقيق.');
+            liveCmd.loaded = false;
+            render();
+          })
+          .catch(function () {
+            btn.disabled = false;
+            AW.showToast(en ? 'The case could not be updated.' : 'تعذّر تحديث الحالة.');
+          });
       });
     });
   }
@@ -496,12 +555,9 @@
       ) +
       '<section class="sls-card">' +
         '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Active Monthly Targets (Editable with Audit History)' : 'الأهداف الشهرية النشطة (تعديل موثق بسجل التدقيق)') + '</h2></div></div>' +
-        '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Employee' : 'الموظف') + '</th><th>' + (en ? 'Sales' : 'المحقق') + '</th><th>' + (en ? 'Target' : 'الهدف') + '</th><th>' + (en ? 'Update Target' : 'تعديل الهدف') + '</th></tr></thead><tbody>' +
-          emps.slice(0, 5).map(function (e) {
-            return '<tr><td>' + AW.esc(en ? e.name_en : e.name_ar) + '</td><td class="adm-acc-num">' + AW.formatNumber(e.sales_volume) + '</td><td class="adm-acc-num">' + AW.formatNumber(e.monthly_target) + ' (' + AW.formatNumber(e.target_pct) + '%)</td>' +
-              '<td><div class="adm-acc-row-actions"><input type="number" class="adm-nl-input" style="max-width:130px;" id="tgt-inp-' + e.id + '" value="' + e.monthly_target + '" step="10000"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-save-tgt="' + e.id + '">' + (en ? 'Save' : 'حفظ') + '</button></div></td></tr>';
-          }).join('') +
-        '</tbody></table></div>' +
+        '<p class="sls-card-desc" style="margin:0;">' + (en
+          ? 'No monthly target is stored anywhere yet. sales_employees has no target column and no targets table exists, so this card shows no figures rather than sample targets.'
+          : 'مفيش هدف شهري مخزّن في أي مكان لحد الآن. جدول sales_employees مالوش عمود هدف ومفيش جدول أهداف، فالكارت مش بيعرض أرقام بدل أهداف تجريبية.') + '</p>' +
       '</section>' +
       '<section class="sls-card">' +
         '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Commission Calculation Ledger & Lifecycle' : 'سجل احتساب العمولات ودورة الاعتماد') + '</h2></div></div>' +
@@ -526,23 +582,11 @@
       '</section>' +
       '<section class="sls-card">' +
         '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Evaluation Weights & Incentives' : 'أوزان التقييم ونظام الحوافز') + '</h2></div></div>' +
-        '<div class="adm-det-kv-grid">' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Quantitative Results Weight' : 'وزن النتائج الكمية') + '</span><strong>' + st.config.evalWeights.quantitative + '%</strong></div>' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Communication Quality Weight' : 'وزن جودة التواصل') + '</span><strong>' + st.config.evalWeights.quality + '%</strong></div>' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Commitment & Attendance' : 'وزن الالتزام والحضور') + '</span><strong>' + st.config.evalWeights.commitment + '%</strong></div>' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Collaboration & Dev Plan' : 'وزن التعاون وخطة التطوير') + '</span><strong>' + st.config.evalWeights.collaboration + '%</strong></div>' +
-        '</div>' +
+        '<p class="sls-card-desc" style="margin:0;">' + (en
+          ? 'No evaluation weights are stored yet. No table holds them, so the four weights are not shown rather than printed from the page.'
+          : 'مفيش أوزان تقييم مخزّنة لحد الآن. مفيش جدول بيحفظها، فالأوزان الأربعة مش معروضة بدل ما تتطبع من الصفحة.') + '</p>' +
       '</section>';
 
-    root.querySelectorAll('[data-save-tgt]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var eid = btn.getAttribute('data-save-tgt');
-        var val = document.getElementById('tgt-inp-' + eid).value;
-        D.updateEmployeeTarget(eid, val, en ? 'Mid-period Admin adjustment' : 'تعديل إداري خلال الفترة');
-        AW.showToast(en ? 'Target updated & logged.' : 'تم تعديل الهدف وتوثيقه.');
-        renderCompensationPage(root);
-      });
-    });
     root.querySelectorAll('[data-com-stage]').forEach(function (sel) {
       sel.addEventListener('change', function () {
         D.updateCommissionStage(sel.getAttribute('data-com-stage'), sel.value, '');
@@ -574,7 +618,6 @@
           }).join('') + '</ul>' +
         '</section>' +
         '<section class="sls-card">' +
-          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Employee Requests Queue' : 'طلبات الموظفين (إجازات / ورديات / اعتراضات)') + '<span class="adm-live-badge" title="' + (en ? 'Read from the employee_requests table.' : 'مقروءة من جدول طلبات الموظفين.') + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>' + '</h2></div></div>' +
           '<div class="adm-acc-feed-list">' + (reqs.length ? reqs.map(function (r) {
             var emp = D.getEmployee(r.employee_id);
             var empName = r.employee_name_ar
@@ -597,11 +640,62 @@
   }
 
   /* -------------------- 7. GOVERNANCE, AUDIT & CONFIGURATION -------------------- */
+  // The document half of the data-quality card reads the documents table. The
+  // expiry half has no column behind it, so it says so instead of listing rows.
+  var liveDocs = { loaded: false, loading: false, rows: [], summary: null, error: null };
+  function loadDocuments(then) {
+    if (liveDocs.loading) return;
+    liveDocs.loading = true;
+    AW.apiFetch('/api/admin/companies/documents', { method: 'GET' }).then(function (r) {
+      liveDocs.rows = (r && r.data) || [];
+      liveDocs.summary = (r && r.summary) || null;
+      liveDocs.error = null;
+    }).catch(function () {
+      liveDocs.rows = [];
+      liveDocs.summary = null;
+      liveDocs.error = 'READ_FAILED';
+    }).then(function () {
+      liveDocs.loaded = true;
+      liveDocs.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderGovernancePage(root) {
     var en = AW.isEn();
     var audit = D.getAuditLog();
-    var emps = D.getEmployees();
-    var missingDocs = emps.filter(function (e) { return e.docs.some(function (d) { return d.status !== 'valid'; }); });
+    if (!liveDocs.loaded && !liveDocs.loading) loadDocuments(function () { renderGovernancePage(root); });
+
+    var docsBody;
+    if (!liveDocs.loaded) {
+      docsBody = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'Reading the documents table…' : 'جارٍ قراءة جدول المستندات…') + '</p>';
+    } else if (liveDocs.error) {
+      docsBody = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'The documents could not be read. Reload to try again.' : 'تعذّرت قراءة المستندات. أعد تحميل الصفحة للمحاولة مرة أخرى.') + '</p>';
+    } else if (liveDocs.rows.length) {
+      docsBody = '<p class="sls-card-desc" style="margin:0 0 0.5rem;">' + (en
+        ? liveDocs.rows.length + ' documents, ' + ((liveDocs.summary && liveDocs.summary.pending) || 0) + ' waiting for review.'
+        : AW.formatNumber(liveDocs.rows.length) + ' مستند، منها ' + AW.formatNumber((liveDocs.summary && liveDocs.summary.pending) || 0) + ' بانتظار المراجعة.') + '</p>' +
+        '<div class="adm-acc-feed-list">' + liveDocs.rows.slice(0, 12).map(function (d) {
+          var owner = d.owner_type === 'internal_request' ? (en ? 'Miqat' : 'ميقات') : (en ? (d.company_name_en || d.company_name_ar || d.owner_id) : (d.company_name_ar || d.owner_id));
+          var uploader = d.uploader_name
+            ? ((en ? 'Uploaded by ' : 'رفعه ') + (en ? (d.uploader_name_en || d.uploader_name) : d.uploader_name))
+            : (en ? 'Uploader not recorded' : 'المرفوع بواسطة غير مسجل');
+          return '<div class="adm-acc-feed-item">' +
+            '<div class="adm-acc-feed-top"><span>' + AW.esc(owner) + '</span>' + SH.statusPill(d.review_status === 'pending' ? 'pending' : 'approved', en) + '</div>' +
+            '<strong>' + AW.esc(d.kind) + '</strong>' +
+            '<p class="sls-card-desc">' + AW.esc(uploader + ' • ' + AW.formatDateTime(d.created_at)) + '</p>' +
+          '</div>';
+        }).join('') + '</div>';
+    } else {
+      docsBody = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No documents yet. The documents table is empty.' : 'لا توجد مستندات بعد. جدول documents فاضي.') + '</p>';
+    }
+    var docsCard = '<section class="sls-card">' +
+      '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Data Quality & Document Expiry Alerts' : 'جودة البيانات وتنبيهات انتهاء المستندات') + '</h2></div></div>' +
+      docsBody +
+      '<p class="sls-card-desc" style="margin:0.6rem 0 0;">' + (en
+        ? 'Expiry alerts: no document carries an expiry date, because the documents table has no expiry column. Nothing is shown rather than a guessed date.'
+        : 'تنبيهات الانتهاء: مفيش مستند عليه تاريخ انتهاء، لأن جدول documents مالوش عمود انتهاء. مش معروض أي تنبيه بدل تاريخ مخمّن.') + '</p>' +
+    '</section>';
 
     root.innerHTML =
       headerCard(
@@ -617,12 +711,7 @@
             return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top"><span>' + AW.esc(en ? a.actor_en : a.actor_ar) + '</span><span>' + AW.esc(AW.formatDateTime(a.time_iso)) + '</span></div><strong>' + AW.esc(en ? a.action_en : a.action_ar) + '</strong>' + (a.note ? '<p class="sls-card-desc">' + AW.esc(a.note) + '</p>' : '') + '</div>';
           }).join('') + '</div>' +
         '</section>' +
-        '<section class="sls-card">' +
-          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Data Quality & Document Expiry Alerts' : 'جودة البيانات وتنبيهات انتهاء المستندات') + '</h2></div></div>' +
-          '<ul class="adm-det-checklist">' + missingDocs.map(function (e) {
-            return '<li><a class="adm-acc-link" href="admin-sales-employee-360.html?id=' + e.id + '">' + AW.esc(en ? e.name_en : e.name_ar) + '</a>' + SH.statusPill('expiring_soon', en) + '</li>';
-          }).join('') + '</ul>' +
-        '</section>' +
+        docsCard +
       '</div>';
   }
 

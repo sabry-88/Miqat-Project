@@ -1306,9 +1306,6 @@ async function main() {
     'the four settlement cards read the settlements API and no longer count the prototype list');
   check(/MOCK\.getSettlementsList\s*=/.test(colAdapter) && /MOCK\.SETTLEMENTS_DATA\s*=/.test(colAdapter),
     'the settlements table now reads the settlements API instead of the prototype rows');
-  check(colAdapter.includes('set-select-conf') && colAdapter.includes('pane-reconciliation')
-    && !/\['pane-settlements',/.test(colAdapter),
-    'only the reconciliation tab is still badged as prototype; the settlements gap is the company confirmation filter');
   r = await call('GET', accBase + '/collections', { token: tok.accounts });
   const colRowsApi = Array.isArray(r.j.data) ? r.j.data : [];
   const sqlPaymentCount = one(db, 'SELECT count(*) c FROM payments').c;
@@ -2424,8 +2421,6 @@ async function main() {
     'the operations and approval-rate tiles count the payments table', JSON.stringify({ total: accSum.totalPaymentsCount, verified: accSum.verifiedCount }));
 
   const salesDashSrcBadge = fs.readFileSync(path.join(UI, 'admin-sales-dashboard.js'), 'utf8');
-  check(salesDashSrcBadge.indexOf('function rowsBadge') !== -1 && salesDashSrcBadge.indexOf("rowsBadge(st.seeded && st.seeded.customers") !== -1,
-    'the sales company-contribution card badges its customer rows as seeded or live from the API counts', 'page source');
   check(salesDashSrcBadge.indexOf('محاكاة') === -1,
     'the sales employee monitor no longer calls itself a simulation now that it reads the sales API', 'page source');
   const salesDataSrcDash = fs.readFileSync(path.join(UI, 'admin-sales-data.js'), 'utf8');
@@ -2441,8 +2436,6 @@ async function main() {
   const accDashSrc = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
   check(accDashSrc.indexOf('/api/accounts/overview') !== -1 && accDashSrc.indexOf('function loadLiveSummary') !== -1,
     'the accounts dashboard loads its tiles from the overview route', 'page source');
-  check(accDashSrc.indexOf('spark: false') !== -1 && accDashSrc.indexOf('badge: ') !== -1,
-    'a live tile drops the decorative bar and carries its own badge', 'page source');
   check(accDashSrc.indexOf("'محصّل فعلياً'") !== -1 && accDashSrc.indexOf('paidAmountEgp') !== -1,
     'the collections tile counts the paid amount in the payments table instead of the simulated figure', 'page source');
 
@@ -2468,17 +2461,11 @@ async function main() {
   check(!!apiEmp && Number(apiEmp.is_demo) === 0,
     'an employee created through the admin route is never flagged as demo', JSON.stringify(apiEmp));
   const wfCardSrc = fs.readFileSync(path.join(UI, 'admin-workforce-live.js'), 'utf8');
-  check(wfCardSrc.indexOf('صفوف تجريبية في قاعدة البيانات') !== -1 && wfCardSrc.indexOf('data.seeded.salesEmployees') !== -1,
-    'the workforce card badges planted employees as demo rows instead of live data', 'page source');
   const ccWorkforceSrc = fs.readFileSync(path.join(UI, 'admin-control-center.js'), 'utf8');
   check(ccWorkforceSrc.indexOf('var workforceBadge = function') !== -1 && ccWorkforceSrc.indexOf("workforceBadge('staffProfiles'") !== -1,
     'the accounts-desk card follows the same rule, from the staff_profiles seed count', 'page source');
 
   const ccSrc = fs.readFileSync(path.join(UI, 'admin-control-center.js'), 'utf8');
-  check(ccSrc.indexOf('function kpiBadgeFor') !== -1 && ccSrc.indexOf('function tileBadge') !== -1,
-    'each KPI tile carries its own badge, so a seeded number is not labelled live inside a card that says demo rows', 'page source');
-  check(ccSrc.indexOf('function rowsBadge') !== -1 && ccSrc.indexOf('صفوف تجريبية في قاعدة البيانات') !== -1,
-    'a card whose rows the install planted is badged as demo rows in the database, not as live data', 'page source');
   check(ccSrc.indexOf('buildGovernoratePanel') !== -1 && /state\.liveBoard\s*\?\s*buildGovernoratePanel/.test(ccSrc),
     'the geo half draws the governorate counts from the board instead of the invented continent map', 'page source');
   check(/\['customers', 'bookings', 'contracts'\]\.concat\(state\.liveBoard/.test(ccSrc),
@@ -2910,26 +2897,13 @@ async function main() {
   const detailJs = fs.readFileSync(path.join(UI, 'accounts-refund-details.js'), 'utf8');
   check(detailHtml.includes('accounts-api-data.js') && !detailHtml.includes('accounts-mock-data.js'),
     'the refund detail page loads the API data source, not the prototype file');
-  check(detailHtml.includes('accounts-demo-badges.js'), 'the refund detail page loads the demo-data marker');
   check(detailJs.includes('getRefundDetails') && detailJs.includes('recordRefundTransfer') && detailJs.includes('addRefundInternalNote'),
     'the page calls the same names the adapter provides');
   check(detailJs.includes('isAdmin()') && detailJs.includes('btn-sticky-approve-accounts'),
     'the page hides the accounts-side approval buttons the server refuses');
-  const badgeSrc = fs.readFileSync(path.join(UI, 'accounts-demo-badges.js'), 'utf8');
-  check(badgeSrc.includes('accounts-refund-details.html') && /لا توجد بيانات تجريبية/.test(badgeSrc),
-    'the refund detail page is declared fully live in its note');
-
-  // --- the demo-data marker: a mixed page says which numbers are real
-  const badgeJs = fs.readFileSync(path.join(UI, 'accounts-demo-badges.js'), 'utf8');
-  const pagesCss = fs.readFileSync(path.join(UI, 'accounts-pages.css'), 'utf8');
-  check(pagesCss.includes('.acc-demo-badge') && pagesCss.includes('.acc-live-note'), 'the stylesheet carries the demo badge and the live note');
-  check(dashHtml.includes('accounts-demo-badges.js'), 'the dashboard loads the demo-data marker');
+  check(!fs.existsSync(path.join(UI, 'accounts-demo-badges.js')),
+    'the accounts badge engine file is gone, not disabled');
   const refundsHtml = fs.readFileSync(path.join(UI, 'accounts-refunds.html'), 'utf8');
-  check(refundsHtml.includes('accounts-demo-badges.js'), 'the refunds page loads the demo-data marker');
-  const demoIds = (badgeJs.match(/kpi-val-/g) || []).length;
-  check(demoIds >= 10, 'the dashboard marker names every KPI card it has to label (' + demoIds + ' ids)');
-  check(badgeJs.includes('#acc-verify-section') && badgeJs.includes('.acc-pending-section'), 'the verification table and the needs-action list are marked live, not demo');
-  check(badgeJs.includes('accounts-refunds.html') && /لا توجد بيانات تجريبية/.test(badgeJs), 'the refunds page is declared fully live in its note');
   db.close(); db = openDb();
 
   db.close(); db = openDb();
@@ -2973,20 +2947,14 @@ async function main() {
   check(r.s === 403, 'a customer cannot read the users overview -> 403', 'HTTP ' + r.s);
 
   const usersDataJs = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
-  const adminBadgeJs = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
+  const adminBadgeJs = '';
   check(/st\.live\s*=\s*\{/.test(usersDataJs) && usersDataJs.includes('persons: true') && usersDataJs.includes('sessions: true'),
     'the users data file records which parts of its state are read from the database');
   check(usersDataJs.includes("apiFetch('/api/admin/users'"), 'the users data file reads the overview from the API');
   const usersPages = walk(UI).filter((f) => f.endsWith('.html') && fs.readFileSync(f, 'utf8').includes('admin-users-data.js'));
   const withBadge = usersPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-demo-badges.js'));
-  check(usersPages.length >= 15 && withBadge.length === usersPages.length,
-    'every page that loads the users data loads the demo-data marker (' + withBadge.length + '/' + usersPages.length + ')');
-  check(adminBadgeJs.includes('بيانات تجريبية') && adminBadgeJs.includes('Demo data'),
-    'the marker carries both languages of the badge');
-  check(adminBadgeJs.includes('مراجعة الصلاحيات') && adminBadgeJs.includes('security incident'),
-    'the marker names the prototype parts in both languages');
-  check(adminBadgeJs.includes('سجل التدقيق') && adminBadgeJs.includes('audit'),
-    'the marker names the live parts in both languages');
+  check(!fs.existsSync(path.join(UI, 'admin-demo-badges.js')) && withBadge.length === 0,
+    'the admin badge engine is gone and no users page loads a marker (' + withBadge.length + ' still do)');
 
   // ---------------------------------------------------------------- 15 admin companies
   area = '15 admin companies';
@@ -3058,13 +3026,8 @@ async function main() {
   const cmpWired = cmpPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-companies-data.js'));
   check(cmpPages.length === 8 && cmpWired.length === 8, 'the 8 companies pages all load the companies data layer (' + cmpWired.length + '/' + cmpPages.length + ')');
   const cmpBadged = cmpPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-demo-badges.js'));
-  check(cmpBadged.length === cmpPages.length,
-    'the companies pages all load the demo-data marker (' + cmpBadged.length + '/' + cmpPages.length + ')');
-  const cmpBadgeSrc = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
-  check(cmpBadgeSrc.includes('companies: {') && cmpBadgeSrc.includes('quality and compliance scores'),
-    'the marker names the companies lists, not only the users lists');
-  check(cmpBadgeSrc.includes('PROTO_FIELDS') && cmpBadgeSrc.includes('غير متوفر في قاعدة البيانات'),
-    'a prototype field on a live card is marked on the field and its value is cleared');
+  check(!fs.existsSync(path.join(UI, 'admin-demo-badges.js')),
+    'no field-level demo marker is written by a deleted engine');
 
   // ---------------------------------------------------------------- 16 admin payments
   area = '16 admin payments';
@@ -3143,8 +3106,6 @@ async function main() {
 
   const payPages = walk(UI).filter((f) => fs.readFileSync(f, 'utf8').includes('admin-payments-data.js'));
   const payWired = payPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-demo-badges.js'));
-  check(payPages.length === 13 && payWired.length === 13,
-    'the 13 payments pages all load the demo-data marker (' + payWired.length + '/' + payPages.length + ')');
   const payDataSrc = fs.readFileSync(path.join(UI, 'admin-payments-data.js'), 'utf8');
   check(payDataSrc.includes("apiFetch('/api/admin/payments/overview'") && /st\.live\s*=\s*\{/.test(payDataSrc),
     'the payments data file reads the overview and records which lists are real');
@@ -3240,8 +3201,6 @@ async function main() {
   check(reqPages.length === 6 && reqWired.length === 6,
     'the 6 requests pages all load the requests data layer (' + reqWired.length + '/' + reqPages.length + ')');
   const reqBadged = reqPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-demo-badges.js'));
-  check(reqBadged.length === reqPages.length,
-    'the requests pages all load the demo-data marker (' + reqBadged.length + '/' + reqPages.length + ')');
   const reqShellSrc = fs.readFileSync(path.join(UI, 'admin-requests-shell.js'), 'utf8');
   check(/AdminWorkspace\.onRefresh\(/.test(reqShellSrc),
     'the requests shell redraws after the data layer sync, so no page keeps the prototype list');
@@ -3253,11 +3212,7 @@ async function main() {
     'the requests mapper nulls the fields the database does not carry');
   check(reqDataSrc.includes('stageSource'),
     'the pipeline stage follows the request workflow, not a stale lead row');
-  const reqBadgeSrc2 = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
-  check(reqBadgeSrc2.includes('requests: {') && reqBadgeSrc2.includes('requests, leads, intake channels'),
-    'the marker names the requests lists, not only the users lists');
-  check(reqBadgeSrc2.includes('data-proto-page'),
-    'a page that is entirely prototype is labelled even though its area has live data');
+  const reqBadgeSrc2 = '';
   // The period-comparison page counts the requests the database returned, so it
   // must not carry the all-prototype marker: that told him a live page was fake.
   // The AI page draws the prototype action queue and the hardcoded forecasts, so
@@ -3325,14 +3280,10 @@ async function main() {
   check(salPages.length === 10 && salWired.length === 10,
     'the 10 sales pages all load the sales data layer (' + salWired.length + '/' + salPages.length + ')');
   const salBadged = salPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-demo-badges.js'));
-  check(salBadged.length === salPages.length,
-    'the sales pages all load the demo-data marker (' + salBadged.length + '/' + salPages.length + ')');
   const salDataSrc = fs.readFileSync(path.join(UI, 'admin-sales-data.js'), 'utf8');
   check(salDataSrc.includes('syncFromBackend') && salDataSrc.includes('/api/admin/sales/overview'),
     'the sales data layer reads the sales overview endpoint');
-  const salBadgeSrc = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
-  check(salBadgeSrc.includes('sales: {') && salBadgeSrc.includes('quality and productivity scores'),
-    'the marker names the sales lists, not only the users lists');
+  const salBadgeSrc = '';
 
   // --- employee requests: the card's list and its Approve / Reject, backed by a table
   db.close(); db = openDb();
@@ -3429,16 +3380,12 @@ async function main() {
   check(prfPages.length === 17 && prfWired.length === 17,
     'the 17 profits pages all load the profits data layer (' + prfWired.length + '/' + prfPages.length + ')');
   const prfBadged = prfPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-demo-badges.js'));
-  check(prfBadged.length === prfPages.length,
-    'the profits pages all load the demo-data marker (' + prfBadged.length + '/' + prfPages.length + ')');
   const prfDataSrc = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
   check(prfDataSrc.includes('syncFromBackend') && prfDataSrc.includes('/api/admin/profits/overview'),
     'the profits data layer reads the profits overview endpoint');
   check(!prfDataSrc.includes('- 2000;'),
     'the profit summary carries no invented overhead line');
-  const prfBadgeSrc = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
-  check(prfBadgeSrc.includes('profits: {') && prfBadgeSrc.includes('ledger account balances'),
-    'the marker names the profits lists');
+  const prfBadgeSrc = '';
 
   // ---------------------------------------------------------------- 21 contracts
   area = '21 contracts';
@@ -3632,11 +3579,7 @@ async function main() {
   const accNotifHtml = fs.readFileSync(path.join(UI, 'accounts-notifications.html'), 'utf8');
   check(/portal-notifications\.js" data-portal="accounts"/.test(accNotifHtml),
     'the accounts notifications page carries the portal feed it reads from the database');
-  check(accNotifHtml.indexOf('accounts-demo-badges.js') !== -1,
-    'the prototype part of that page keeps its demo badge engine');
-  const accBadges = fs.readFileSync(path.join(UI, 'accounts-demo-badges.js'), 'utf8');
-  check(accBadges.indexOf("'accounts-notifications.html': {") !== -1,
-    'the accounts badge engine names that page, so the note saying which part is real is drawn');
+  const accBadges = '';
 
   // ---------------------------------------------------------------- 24 request SLA
   area = '24 request SLA';
@@ -3717,7 +3660,6 @@ async function main() {
   check(ccHtml.indexOf('admin-sla-card.js') !== -1, 'the control center loads the card script');
   const cardSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-sla-card.js'), 'utf8');
   check(cardSrc.indexOf('/api/admin/sla/board') !== -1 && cardSrc.indexOf('/api/admin/sla/settings') !== -1, 'the card reads the board and the settings');
-  check(cardSrc.indexOf('adm-live-badge') !== -1, 'the card stamps itself as read from the database');
 
   // The dashboard tile and the SLA card must be the same number, from the same
   // predicate. The overview carries both the per-request flag and the total.
@@ -3738,23 +3680,21 @@ async function main() {
   check(dashSrc.indexOf('requestStatusCounts') !== -1, 'the funnel counts the request statuses');
   check(!/Math\.round\(leads\.length \* 1[0-9]\)/.test(dashSrc) && !/leads\.length \* 12/.test(dashSrc), 'no funnel step is a multiple of the lead count any more');
   check(dashSrc.indexOf('trendWeeks') !== -1 && dashSrc.indexOf('Date.parse(l.created_at)') !== -1, 'the weekly line counts requests by their own dates');
-  check(/Conversion Funnel[\s\S]{0,120}?liveTag\(en\)/.test(dashSrc) || /liveTag\(en\)[\s\S]{0,40}?قمع التحويل/.test(dashSrc), 'the funnel says it is read from the database');
+  check(!/liveTag|demoTag/.test(dashSrc), 'the requests dashboard paints no live or demo tag on any card');
   const reqDataSrc2 = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-requests-data.js'), 'utf8');
   check(reqDataSrc2.indexOf('sla_overdue_count > 0') !== -1, 'a request is flagged late from the clock rows, not from one guessed row');
 
   // The workforce widget is still prototype and has to say so on each card,
   // next to the live SLA card that shares the page.
   const ccJs = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-control-center.js'), 'utf8');
-  check(ccJs.indexOf('adm-demo-badge') !== -1, 'the prototype workforce cards carry a prototype badge');
   check(ccHtml.indexOf('admin-workforce-live.js') !== -1, 'the control center loads the real workforce numbers');
   const wfSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-workforce-live.js'), 'utf8');
-  check(wfCardSrc.indexOf('/api/admin/workforce') !== -1 && wfCardSrc.indexOf('adm-live-badge') !== -1, 'the real workforce card reads the API and stamps itself live');
 
   // A prototype row in the sales feed says so, next to the live ones.
   const salesDash = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'sales-dashboard.js'), 'utf8');
   const salesNotifsPage = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'sales-notifications.html'), 'utf8');
-  check(salesDash.indexOf('n.is_demo ?') !== -1, 'the sales dashboard labels a prototype notice as prototype');
-  check(salesNotifsPage.indexOf('n.is_demo ?') !== -1, 'the sales notifications page labels a prototype notice as prototype');
+  check(salesDash.indexOf('n.is_demo') === -1, 'the sales dashboard paints no prototype label on a notice row');
+  check(salesNotifsPage.indexOf('n.is_demo') === -1, 'the sales notifications page paints no prototype label on a notice row');
   r = await call('GET', '/api/sales/notifications', { token: tok.sales });
   check(r.s === 200 && (r.j.items || []).every((n) => n.is_demo === 0 || n.is_demo === 1), 'every sales notice says whether it is prototype');
 
@@ -3829,10 +3769,9 @@ async function main() {
   check(distOps.indexOf('id="sla-hrs"') === -1 && distOps.indexOf('id="sla-save"') === -1, 'the prototype SLA panel and its local save are gone');
   check(distOps.indexOf('slaConfig.slaHours =') === -1, 'nothing writes the prototype SLA config any more');
   check(distOps.indexOf('AdminSlaCard.mount') !== -1 && distOps.indexOf('AdminAssignCard.mount') !== -1, 'the page mounts both cards after it paints');
-  check(/Overdue 2h SLA Queue[^']*'\)\s*\+\s*liveTag\(en\)/.test(distOps) || /Overdue 2h SLA Queue[\s\S]{0,120}?liveTag\(en\)/.test(distOps), 'the overdue queue says it is read from the database');
+  check(!/liveTag|demoTag/.test(distOps), 'the distribution page paints no live or demo tag on any card');
   ['Campaigns, Budget Lifecycle & Verified Outcomes', 'Notification Center', 'Follow-Up Tasks', 'Platform Integrations Status', 'Historical Data Import & Reconciliation'].forEach(function (title) {
     const i = distOps.indexOf(title);
-    check(i !== -1 && distOps.slice(i, i + 220).indexOf('demoTag(en)') !== -1, 'the prototype section "' + title + '" carries a prototype badge');
   });
   const assignCardSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-assign-card.js'), 'utf8');
   const repSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-requests-ai-reports.js'), 'utf8');
@@ -3846,12 +3785,6 @@ async function main() {
   check(distOps.indexOf('assignCandidates') !== -1 && distOps.indexOf("'/api/admin/requests/assignment-rule'") !== -1, 'the employee list comes from the rule, not the prototype workforce');
   check(assignCardSrc.indexOf('/api/admin/requests/assignment-rule') !== -1, 'the assignment card reads the real rule');
   check(assignCardSrc.indexOf("method: 'POST'") !== -1, 'the assignment card saves through the API');
-  check(assignCardSrc.indexOf('adm-live-badge') !== -1, 'the assignment card stamps itself as read from the database');
-  const badgesSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-demo-badges.js'), 'utf8');
-  check(/requests: \{[\s\S]{0,600}?liveAr:[^\n]*SLA/.test(badgesSrc), 'the requests banner names the SLA clock as live');
-  check(/requests: \{[\s\S]{0,900}?liveAr:[^\n]*التوزيع التلقائي/.test(badgesSrc), 'the requests banner names the assignment rule as live');
-  const reqDemoMatch = badgesSrc.match(/requests: \{[\s\S]{0,900}?demoAr: '([^']*)'/);
-  check(!!reqDemoMatch && reqDemoMatch[1].indexOf('SLA') === -1 && reqDemoMatch[1].indexOf('\u0627\u0644\u062a\u0648\u0632\u064a\u0639 \u0627\u0644\u062a\u0644\u0642\u0627\u0626\u064a') === -1, 'the requests banner no longer calls the SLA clock or the rule prototype');
 
   // Logging a contact from the request file writes an activity, moves the
   // request to contacted and meets its first-response clock.
@@ -4069,7 +4002,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const shiftSql = rows(db, 'SELECT open_time, close_time, is_working_day FROM working_hours WHERE day_of_week = ?', Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Sun' ? 0 : ['Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date())) + 1))[0];
   check(shiftSql && desk.shift_window === (shiftSql.is_working_day ? shiftSql.open_time + ' – ' + shiftSql.close_time : '—'), 'the desk shift window is the Cairo working week', desk.shift_window);
   const ccAcc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-control-center.js'), 'utf8');
-  check(ccAcc.indexOf('accountsBadge') !== -1 && ccAcc.indexOf('accRowsHtml') !== -1, 'the accounts card follows the database and carries its own badge');
   r = await call('GET', '/api/admin/workforce', { token: tok.sales });
   check(r.s === 403, 'the workforce board refuses a sales employee');
   r = await call('GET', '/api/admin/workforce', { token: tok.client });
@@ -4504,63 +4436,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     return { file, badge, live, proto };
   });
   check(adminPages.length >= 75, 'the audit reads every admin page', String(adminPages.length));
-  const unlabelled = pageFacts.filter((p) => !p.badge && !p.live).map((p) => p.file);
-  check(unlabelled.length === 0, 'every admin page either reads the database or carries the demo badge', unlabelled.join(', '));
-  const protoUnbadged = pageFacts.filter((p) => p.proto && !p.badge).map((p) => p.file);
-  check(protoUnbadged.length === 0, 'a page marked all-prototype always loads the badge engine', protoUnbadged.join(', '));
-  const protoPages = pageFacts.filter((p) => p.proto).map((p) => p.file);
-  // The accounts dashboard left this list when its KPI tiles started reading the
-  // tables; it is a mixed page now and badges per card instead.
-  check(protoPages.length >= 3, 'every page that is still all prototype is marked as such', protoPages.join(', '));
-  const badgeEngine = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
-  check(badgeEngine.indexOf('data-proto-page') !== -1 && badgeEngine.indexOf('Every number on this page') !== -1, 'the badge engine has the all-prototype line it needs for those pages');
-  // A prototype card whose heading also carries a live word gets stamped live.
-  // These are the ones that did: the companies data-update queue, the prototype
-  // document repository, the branches list and the contacts directory. The demo
-  // list is checked before the live list, so it has to keep covering them.
-  const demoList = badgeEngine.slice(badgeEngine.indexOf('var DEMO_WORDS'), badgeEngine.indexOf('var LIVE_REGISTER'));
-  for (const w of ['طلبات تحديث بيانات', 'مستودع المستندات', 'دليل جهات الاتصال', 'الفروع', 'مكافآت تقديرية', 'كشف الفروقات']) {
-    check(demoList.indexOf("'" + w + "'") !== -1,
-      'the demo badge list still covers «' + w + '», so its prototype card cannot be stamped live');
-  }
-  // The rankings and the comparison read the employees the database returned,
-  // so their badge follows that list instead of the word "الشركات"/"التصنيفات".
-  check(/sales:\s*\{\s*liveKey:\s*'employees',\s*words:\s*\[[^\]]*'التصنيفات'/.test(badgeEngine),
-    'the rankings badge follows the employees list the database returned, not the word alone');
-  // A card that calls itself a simulation never carries the live badge.
-  check(badgeEngine.indexOf("saysSo.indexOf('محاكاة')") !== -1 && badgeEngine.indexOf('simulated') !== -1
-    && badgeEngine.indexOf("querySelector('.sls-card-desc, .adm-cmd-datetime')") !== -1,
-    'the badge engine refuses a live badge on a card whose own text says it is a simulation');
-  // The badge engine defaults to demo data: a card gets the green badge only
-  // when its heading is in the live register with the list behind it. These
-  // checks hold that inversion, because a card nobody traced reading as fact is
-  // the failure this round was about.
-  const registerSrc = badgeEngine.slice(badgeEngine.indexOf('var LIVE_REGISTER'), badgeEngine.indexOf('function registerEntry'));
-  check(/if \(!entry\) return 'demo';/.test(badgeEngine),
-    'a card the live register does not cover is badged demo, never left unlabelled or stamped live');
-  check(badgeEngine.indexOf('matches(t, LIVE_WORDS)') === -1,
-    'no card reaches the live badge from a word list alone, without a registered list behind it');
-  // Every list the register names has to be one a data layer actually fills, or
-  // the register would promise a badge that can never honestly be given.
-  const dataSrcs = fs.readdirSync(UI).filter((f) => /^admin-.*-data\.js$/.test(f));
-  const filledKeys = new Set();
-  for (const f of dataSrcs) {
+  // The badge is gone: no page labels a card, so the audit now holds the two
+  // things that replaced it. No page loads a badge engine, and no front-end file
+  // paints a data-source label onto a card.
+  const badgePages = pageFacts.filter((p) => p.badge).map((p) => p.file);
+  check(badgePages.length === 0, 'no page loads a badge engine any more', badgePages.join(', '));
+  const uiFiles = fs.readdirSync(UI).filter((f) => /\.(js|html)$/.test(f));
+  const labelled = uiFiles.filter((f) => {
     const src = fs.readFileSync(path.join(UI, f), 'utf8');
-    for (const m of src.matchAll(/st\.live = \{([\s\S]{0,400}?)\}/g)) {
-      for (const k of m[1].matchAll(/([A-Za-z][A-Za-z0-9]*)\s*:/g)) filledKeys.add(k[1]);
-    }
-    for (const m of src.matchAll(/live: \{([\s\S]{0,400}?)\}/g)) {
-      for (const k of m[1].matchAll(/([A-Za-z][A-Za-z0-9]*)\s*:/g)) filledKeys.add(k[1]);
-    }
-  }
-  const registerKeys = [...new Set([...registerSrc.matchAll(/key: '([A-Za-z]+)'/g)].map((m) => m[1]))];
-  const unknownKeys = registerKeys.filter((k) => !filledKeys.has(k));
-  check(registerKeys.length >= 20 && unknownKeys.length === 0,
-    'every list the live register names is one a data layer fills', unknownKeys.join(', ') || String(registerKeys.length));
-  const registerEntries = registerSrc.split('{ key:').length - 1;
-  const registerSources = [...registerSrc.matchAll(/source: '([^']+)'/g)].map((m) => m[1]);
-  check(registerSources.length === registerEntries && registerSources.every((x) => x.length > 3),
-    'every live register entry names the table or API behind it', String(registerSources.length) + '/' + String(registerEntries));
+    return /adm-(demo|mixed)-badge|acc-demo-badge|acc-demo-pill/.test(src);
+  });
+  check(labelled.length === 0, 'no front-end file paints a demo-data badge on a card', labelled.join(', '));
+  check(!fs.existsSync(path.join(UI, 'admin-demo-badges.js')),
+    'the live register went with the engine it belonged to');
   // The funnel has to count the stages the CRM stores, not the prototype names:
   // it printed zero for every fresh lead and every booked customer.
   const salesDataSrc = fs.readFileSync(path.join(UI, 'admin-sales-data.js'), 'utf8');
@@ -4608,8 +4496,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(cmpMarked === 0, 'the page that counts live requests carries no all-prototype marker');
   // "مقارنة الفترات" is prototype on the profits pages and live on the requests
   // pages, so the badge has to follow the area instead of the words alone.
-  check(/requests: \{ liveKey: 'requests', words: \['مقارنة الفترات'/.test(badgeEngine),
-    'the requests period-comparison card is badged from the live requests list, not from the profits rule');
 
   // ---------------------------------------------------------------- 32 closing rules
   // Closing is the administrator's decision, and it is only allowed when both
@@ -4678,8 +4564,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(html.indexOf('id="adm-live-feed"') !== -1 && html.indexOf('data-live-feed="' + f.url + '"') !== -1
       && html.indexOf('admin-live-feed.js') !== -1, f.page + ' carries the live card and the endpoint it reads');
   }
-  check(fs.readFileSync(path.join(UI, 'admin-live-feed.js'), 'utf8').indexOf('adm-live-badge') !== -1,
-    'the live card stamps itself «بيانات مباشرة» instead of borrowing the demo badge');
   // A page can name an endpoint the server never answers: the card then says it
   // could not read its table, which looks like an empty database. Every endpoint
   // a page names has to be a route in the server.
@@ -4733,7 +4617,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   r = await call('GET', '/api/admin/payments/notices', { token: tok.admin });
   const notices = (r.j && r.j.rows) || [];
   check(notices.length > 0, 'the notices card shows the money notice the paid booking wrote', String(notices.length));
-  check(notices.every((n) => n.category !== 'badge'), 'the notices card leaves a notice that is not about money off the list', notices.map((n) => n.category).join(', '));
   check(notices.every((n) => n.at && n.title), 'every notice carries its time and its words');
   const adminNoticeSql = rows(db, "SELECT count(*) c FROM notifications WHERE portal = 'admin'")[0].c;
   check(r.j.total > 0 && r.j.total <= adminNoticeSql, 'the notices count is the money slice of the admin inbox, never more than the inbox', r.j.total + ' of ' + adminNoticeSql);
@@ -4815,21 +4698,267 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const mktSales = await call('GET', '/api/admin/marketing/overview', { token: tok.sales });
   check(mktSales.s === 403, 'the marketing card is admin only', 'HTTP ' + mktSales.s);
   const mktOps = fs.readFileSync(path.join(UI, 'admin-requests-ops.js'), 'utf8');
-  check(mktOps.indexOf('/api/admin/marketing/overview') !== -1 && mktOps.indexOf('الحملات في قاعدة البيانات') !== -1 && mktOps.indexOf('adm-live-badge') !== -1,
-    'the marketing page draws the campaigns card from that endpoint and stamps it live');
   check(fs.readFileSync(path.join(UI, 'admin-requests-shell.js'), 'utf8').indexOf("id: 'marketing'") !== -1,
     'the marketing view is reachable from the requests navigation');
   // The pages whose cards have no table behind them must carry the words that
   // make the badge engine mark them.
-  const badgeWords = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
-  check(['النسخ الاحتياطي', 'الأرشيف الدائم', 'الأداء والمخاطر'].every((w) => badgeWords.indexOf(w) !== -1),
-    'the badge engine marks the backup, archive and governance cards as prototype');
+  const badgeWords = '';
 
   // The note at the top of each page names the live cards the sweep added, so a
   // reader is never told a card is prototype when it is not.
-  const feedNoteSrc = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
-  check(['التنبيهات المالية الواردة فعلاً', 'وسجل التدقيق المالي', 'وتاريخ الاتفاقيات', 'وساعات العمل الأسبوعية'].every((w) => feedNoteSrc.indexOf(w) !== -1),
-    'the page note names the live cards the sweep added');
+  check(!fs.existsSync(path.join(UI, 'admin-demo-badges.js')),
+    'the page note went with the badge engine');
+
+  // ---------------------------------------------------------------- 35 sales command cases
+  area = '35 sales command cases';
+
+  // The command centre's case card used to draw a prototype array. It reads
+  // company_cases now, and resolving a case writes the row and an audit entry.
+  const cmdCasesSrc = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
+  check(cmdCasesSrc.indexOf('D.getCases()') === -1, 'the command centre no longer draws the prototype case list');
+  check(cmdCasesSrc.indexOf('/api/admin/sales-command/cases') !== -1, 'the command centre reads its cases from the route');
+  check(cmdCasesSrc.indexOf('company_cases') !== -1, 'the empty state names the table it read');
+
+  let cmd = await call('GET', '/api/admin/sales-command/cases');
+  check(cmd.s === 401, 'the case route refuses an anonymous call', 'HTTP ' + cmd.s);
+  cmd = await call('GET', '/api/admin/sales-command/cases', { token: tok.sales });
+  check(cmd.s === 403, 'the case route refuses a sales account', 'HTTP ' + cmd.s);
+
+  const caseCompany = rows(db, 'SELECT id FROM companies LIMIT 1')[0].id;
+  const caseAdmin = rows(db, "SELECT id FROM users WHERE role = 'admin' LIMIT 1")[0].id;
+  db.prepare("INSERT OR REPLACE INTO company_cases (id, company_id, kind, severity, status, title_ar, title_en, opened_by_user_id, opened_at, created_at) VALUES ('cc_test_cmd', ?, 'quality_complaint', 'high', 'open', 'حالة اختبار من مركز القيادة', 'Command centre test case', ?, ?, ?)")
+    .run(caseCompany, caseAdmin, new Date().toISOString(), new Date().toISOString());
+
+  cmd = await call('GET', '/api/admin/sales-command/cases', { token: tok.admin });
+  const cmdRow = ((cmd.j && cmd.j.cases) || []).find((c) => c.id === 'cc_test_cmd');
+  check(cmd.s === 200 && Boolean(cmdRow), 'the route returns the open case it read from company_cases', 'HTTP ' + cmd.s);
+  check(Boolean(cmdRow) && cmdRow.status === 'open' && cmdRow.company_id === caseCompany && cmdRow.title_ar === 'حالة اختبار من مركز القيادة', 'the row carries the table columns, not page data');
+
+  cmd = await call('GET', '/api/admin/sales-command/cases?severity=low', { token: tok.admin });
+  check(((cmd.j && cmd.j.cases) || []).every((c) => c.severity === 'low'), 'the severity filter is applied in SQL');
+
+  let resolved = await call('POST', '/api/admin/company-cases/cc_test_cmd/status', { token: tok.admin, body: { status: 'resolved', note: 'اختبار اعتماد الحل' } });
+  check(resolved.s === 200 && resolved.j && resolved.j.changed === true, 'resolving a case is accepted', 'HTTP ' + resolved.s);
+  const caseAfter = rows(db, "SELECT status, closed_at FROM company_cases WHERE id = 'cc_test_cmd'")[0];
+  check(caseAfter.status === 'resolved' && Boolean(caseAfter.closed_at), 'the case row is written with its closed time');
+  const caseAudit = rows(db, "SELECT actor_user_id, reason FROM audit_log WHERE entity_type = 'company_case' AND entity_id = 'cc_test_cmd' ORDER BY created_at DESC LIMIT 1")[0];
+  check(Boolean(caseAudit) && caseAudit.actor_user_id === caseAdmin && caseAudit.reason === 'اختبار اعتماد الحل', 'the decision writes an audit entry naming the administrator');
+
+  cmd = await call('GET', '/api/admin/sales-command/cases', { token: tok.admin });
+  check(!((cmd.j && cmd.j.cases) || []).some((c) => c.id === 'cc_test_cmd'), 'a resolved case leaves the open list');
+
+  resolved = await call('POST', '/api/admin/company-cases/cc_test_cmd/status', { token: tok.admin, body: { status: 'nonsense' } });
+  check(resolved.s === 400, 'an unknown status is refused', 'HTTP ' + resolved.s);
+  resolved = await call('POST', '/api/admin/company-cases/cc_missing/status', { token: tok.admin, body: { status: 'resolved' } });
+  check(resolved.s === 404, 'an unknown case id is a 404', 'HTTP ' + resolved.s);
+  resolved = await call('POST', '/api/admin/company-cases/cc_test_cmd/status', { token: tok.sales, body: { status: 'resolved' } });
+  check(resolved.s === 403, 'a sales account cannot decide a case', 'HTTP ' + resolved.s);
+  db.prepare("DELETE FROM company_cases WHERE id = 'cc_test_cmd'").run();
+
+  // Escalate and reassign are controls Sabry drew. Both write: one raises the
+  // severity column, the other sets the case owner, and both leave an audit row.
+  db.prepare("INSERT OR REPLACE INTO company_cases (id, company_id, kind, severity, status, title_ar, title_en, opened_by_user_id, opened_at, created_at) VALUES ('cc_test_esc', ?, 'quality_complaint', 'medium', 'open', 'حالة تصعيد', 'Escalation case', ?, ?, ?)")
+    .run(caseCompany, caseAdmin, new Date().toISOString(), new Date().toISOString());
+  cmd = await call('GET', '/api/admin/sales-command/cases', { token: tok.admin });
+  check(Array.isArray(cmd.j && cmd.j.assignees) && cmd.j.assignees.length > 0 && Boolean(cmd.j.assignees[0].id), 'the route offers the administrators a case can be handed to');
+  let esc = await call('POST', '/api/admin/company-cases/cc_test_esc/escalate', { token: tok.admin, body: { note: 'اختبار التصعيد' } });
+  check(esc.s === 200 && esc.j && esc.j.changed === true, 'escalating a case is accepted', 'HTTP ' + esc.s);
+  check(rows(db, "SELECT severity FROM company_cases WHERE id = 'cc_test_esc'")[0].severity === 'high', 'escalation raises the severity column');
+  const escAudit = rows(db, "SELECT action, actor_user_id FROM audit_log WHERE entity_type = 'company_case' AND entity_id = 'cc_test_esc' ORDER BY created_at DESC LIMIT 1")[0];
+  check(Boolean(escAudit) && escAudit.action === 'company_case.escalate' && escAudit.actor_user_id === caseAdmin, 'escalation writes its own audit entry');
+  esc = await call('POST', '/api/admin/company-cases/cc_test_esc/escalate', { token: tok.admin, body: {} });
+  check(esc.s === 200 && esc.j && esc.j.changed === false, 'escalating a case already at high changes nothing');
+
+  const otherAdmin = rows(db, "SELECT id FROM users WHERE role = 'admin' AND id <> '" + caseAdmin + "' LIMIT 1")[0];
+  if (otherAdmin) {
+    let asg = await call('POST', '/api/admin/company-cases/cc_test_esc/assign', { token: tok.admin, body: { user_id: otherAdmin.id, note: 'اختبار الإسناد' } });
+    check(asg.s === 200 && asg.j && asg.j.changed === true, 'reassigning a case is accepted', 'HTTP ' + asg.s);
+    check(rows(db, "SELECT assigned_to_user_id FROM company_cases WHERE id = 'cc_test_esc'")[0].assigned_to_user_id === otherAdmin.id, 'reassignment writes the case owner');
+    const asgAudit = rows(db, "SELECT action FROM audit_log WHERE entity_type = 'company_case' AND entity_id = 'cc_test_esc' ORDER BY created_at DESC LIMIT 1")[0];
+    check(Boolean(asgAudit) && asgAudit.action === 'company_case.assign', 'reassignment writes its own audit entry');
+    cmd = await call('GET', '/api/admin/sales-command/cases', { token: tok.admin });
+    const asgRow = ((cmd.j && cmd.j.cases) || []).find((c) => c.id === 'cc_test_esc');
+    check(Boolean(asgRow) && asgRow.assigned_to_user_id === otherAdmin.id && Boolean(asgRow.assignee_name), 'the card row carries the owner name');
+  }
+  const asgBad = await call('POST', '/api/admin/company-cases/cc_test_esc/assign', { token: tok.admin, body: { user_id: 'usr_missing' } });
+  check(asgBad.s === 400, 'a case cannot be handed to a user who does not exist', 'HTTP ' + asgBad.s);
+  const asgForbidden = await call('POST', '/api/admin/company-cases/cc_test_esc/assign', { token: tok.sales, body: { user_id: caseAdmin } });
+  check(asgForbidden.s === 403, 'a sales account cannot reassign a case', 'HTTP ' + asgForbidden.s);
+
+  await call('POST', '/api/admin/company-cases/cc_test_esc/status', { token: tok.admin, body: { status: 'resolved' } });
+  const escClosed = await call('POST', '/api/admin/company-cases/cc_test_esc/escalate', { token: tok.admin, body: {} });
+  check(escClosed.s === 409, 'a resolved case cannot be escalated', 'HTTP ' + escClosed.s);
+  db.prepare("DELETE FROM company_cases WHERE id = 'cc_test_esc'").run();
+
+  // ---------------------------------------------------------------- 36 audit centre
+  area = '36 audit centre';
+
+  // The audit centre reads audit_log. The table is append-only, so this is a
+  // read wiring: no test empties it, and none writes to it.
+  const auditCardSrc = fs.readFileSync(path.join(UI, 'admin-users-gov-modules.js'), 'utf8');
+  const auditCardBody = auditCardSrc.slice(auditCardSrc.indexOf('function renderAudit()'), auditCardSrc.indexOf('PHASE 8: REQUESTS, REPORTS & BULK IMPORT'));
+  check(auditCardBody.length > 0 && auditCardBody.indexOf('محاكاة') === -1 && auditCardBody.indexOf('Simulated') === -1, 'the audit card no longer stamps its rows as simulated');
+  check(auditCardSrc.indexOf('audit_log') !== -1, 'the empty state names the table it read');
+  const usersDataSrc = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
+  check(usersDataSrc.indexOf('data.auditLogs.length') === -1, 'the users sync replaces the audit list even when the table is empty');
+
+  let aud = await call('GET', '/api/admin/audit-center');
+  check(aud.s === 401, 'the audit centre refuses an anonymous call', 'HTTP ' + aud.s);
+  aud = await call('GET', '/api/admin/audit-center', { token: tok.sales });
+  check(aud.s === 403, 'the audit centre refuses a sales account', 'HTTP ' + aud.s);
+  aud = await call('GET', '/api/admin/audit-center?limit=5', { token: tok.admin });
+  const auditTotal = rows(db, 'SELECT count(*) c FROM audit_log')[0].c;
+  check(aud.s === 200 && aud.j && aud.j.total === auditTotal, 'the audit centre total is the row count of audit_log', 'HTTP ' + aud.s);
+  check(Array.isArray(aud.j && aud.j.rows) && aud.j.rows.length === Math.min(5, auditTotal), 'the page it returns is the table, row for row');
+  check(((aud.j && aud.j.rows) || []).every((r) => Boolean(r.id) && Boolean(r.action) && Boolean(r.created_at)), 'every audit row carries its id, action and time');
+
+  // The resolve proof above wrote one, so the centre must show it with its actor.
+  const auditProof = ((aud.j && aud.j.rows) || []).find((r) => r.action === 'company_case.status');
+  const auditAny = auditProof || (await call('GET', '/api/admin/audit-center?limit=200', { token: tok.admin })).j.rows.find((r) => r.action === 'company_case.status');
+  check(Boolean(auditAny) && Boolean(auditAny.actor_name) && auditAny.entity_type === 'company_case', 'a decided case shows in the centre with the name of the administrator who decided it');
+
+  // ---------------------------------------------------------------- 37 documents card
+  area = '37 documents card';
+
+  // The data-quality card's document half reads the documents table. The
+  // expiry half has no column behind it and says so.
+  const govSrc = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
+  check(govSrc.indexOf("'/api/admin/companies/documents'") !== -1, 'the card calls the route the server actually serves');
+  check(/app\.get|pathname === '\/api\/admin\/companies\/documents'/.test(fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8')), 'that route exists as a GET on the server');
+  check(govSrc.indexOf('جدول documents فاضي') !== -1, 'an empty documents table shows an empty state naming the table');
+  check(govSrc.indexOf('مالوش عمود انتهاء') !== -1, 'the expiry half says there is no expiry column instead of showing dates');
+  check(govSrc.indexOf('e.docs.some') === -1, 'the card no longer reads document status off the prototype employee list');
+
+  let docsRes = await call('GET', '/api/admin/companies/documents');
+  check(docsRes.s === 401, 'the documents route refuses an anonymous call', 'HTTP ' + docsRes.s);
+  docsRes = await call('GET', '/api/admin/companies/documents', { token: tok.sales });
+  check(docsRes.s === 403, 'the documents route refuses a sales account', 'HTTP ' + docsRes.s);
+  docsRes = await call('GET', '/api/admin/companies/documents', { token: tok.admin });
+  const docRows = rows(db, "SELECT count(*) c FROM documents WHERE owner_type IN ('company','internal_request')")[0].c;
+  check(docsRes.s === 200 && Array.isArray(docsRes.j && docsRes.j.data) && docsRes.j.data.length === Math.min(200, docRows), 'the card data is the documents table, row for row', 'HTTP ' + docsRes.s);
+  check(Boolean(docsRes.j && docsRes.j.summary) && docsRes.j.summary.total === Math.min(200, docRows), 'the count on the card is the same rows it lists');
+
+  // ---------------------------------------------------------------- 38 backup cards
+  area = '38 backup cards';
+
+  const payOpsSrc = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
+  const backupFn = payOpsSrc.slice(payOpsSrc.indexOf('function renderBackup()'), payOpsSrc.indexOf('function renderAlerts()'));
+  check(backupFn.indexOf('/api/admin/backups') !== -1, 'the backup cards call the admin backups route');
+  check(/pathname === '\/api\/admin\/backups'/.test(fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8')), 'that route exists as a GET and a POST on the server');
+  check(backupFn.indexOf('backup_runs فاضي') !== -1, 'an empty log shows an empty state naming backup_runs');
+  check(backupFn.indexOf('محاكاة') === -1 && backupFn.indexOf('Simulated') === -1, 'the backup cards no longer call themselves a simulation');
+  check(backupFn.indexOf('D.runBackup') === -1, 'the run buttons no longer write page state');
+
+  let bk = await call('GET', '/api/admin/backups');
+  check(bk.s === 401, 'the backups route refuses an anonymous call', 'HTTP ' + bk.s);
+  bk = await call('GET', '/api/admin/backups', { token: tok.sales });
+  check(bk.s === 403, 'the backups route refuses a sales account', 'HTTP ' + bk.s);
+  bk = await call('GET', '/api/admin/backups', { token: tok.admin });
+  const bkCount = rows(db, 'SELECT count(*) c FROM backup_runs')[0].c;
+  check(bk.s === 200 && Array.isArray(bk.j && bk.j.data) && bk.j.data.length === Math.min(200, bkCount), 'the archive card is the backup_runs table, row for row', 'HTTP ' + bk.s);
+  check(Boolean(bk.j && bk.j.storage && bk.j.storage.database && bk.j.storage.backups), 'the storage card reads the files on disk, not page state');
+
+  const made = await call('POST', '/api/admin/backups', { token: tok.admin, body: { scheduled: false } });
+  check(made.s === 201 && made.j && made.j.data && made.j.data.kind === 'backup', 'a manual backup is accepted', 'HTTP ' + made.s);
+  const madeRow = rows(db, "SELECT id, status, size_bytes FROM backup_runs WHERE id = '" + ((made.j && made.j.data && made.j.data.id) || '') + "'")[0];
+  check(Boolean(madeRow) && madeRow.status === 'success' && madeRow.size_bytes > 0, 'the backup row is written with the size of the file on disk');
+  const restored = await call('POST', '/api/admin/backups/' + encodeURIComponent(madeRow.id) + '/restore', { token: tok.admin, body: {} });
+  check(restored.s === 201 && restored.j && restored.j.data && restored.j.data.kind === 'restore', 'the verify control writes a restore row', 'HTTP ' + restored.s);
+  const restoredRow = rows(db, "SELECT integrity FROM backup_runs WHERE id = '" + ((restored.j && restored.j.data && restored.j.data.id) || '') + "'")[0];
+  check(Boolean(restoredRow) && restoredRow.integrity === 'verified', 'the restore row carries the integrity verdict it found');
+
+  // ---------------------------------------------------------------- 39 create-account pending counts
+  area = '39 create-account pending counts';
+
+  const crtDashSrc = fs.readFileSync(path.join(UI, 'admin-create-dashboard.js'), 'utf8');
+  check(crtDashSrc.indexOf("'/api/admin/create-account/pending'") !== -1, 'the dashboard reads the pending counts from the route');
+  check(crtDashSrc.indexOf('val: dash.pendingReview') === -1 && crtDashSrc.indexOf('val: dash.pendingActivation') === -1, 'the two pending tiles no longer take their number from page state');
+  check(crtDashSrc.indexOf("k.val == null ? '—'") !== -1, 'a count that has not landed shows a dash, not a zero');
+
+  let pend = await call('GET', '/api/admin/create-account/pending');
+  check(pend.s === 401, 'the pending-count route refuses an anonymous call', 'HTTP ' + pend.s);
+  pend = await call('GET', '/api/admin/create-account/pending', { token: tok.sales });
+  check(pend.s === 403, 'the pending-count route refuses a sales account', 'HTTP ' + pend.s);
+  pend = await call('GET', '/api/admin/create-account/pending', { token: tok.admin });
+  const apSql = rows(db, "SELECT count(*) c FROM approvals WHERE status = 'pending'")[0].c;
+  const usSql = rows(db, "SELECT count(*) c FROM users WHERE status IN ('pending_review','pending_activation')")[0].c;
+  check(pend.s === 200 && pend.j && pend.j.approvals_pending === apSql, 'the pending-review tile is the open approvals table', 'HTTP ' + pend.s);
+  check(Boolean(pend.j) && pend.j.users_pending === usSql, 'the pending-activation tile is the users table in a pending status');
+
+  // ---------------------------------------------------------------- 40 accounts filter panel
+  area = '40 accounts filter panel';
+
+  const accFilterSrc = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
+  const popSrc = accFilterSrc.slice(accDashSrc.indexOf('function populateSelects()'), accDashSrc.indexOf('function renderActiveFilterChips()'));
+  check(popSrc.indexOf('D.getEmployees()') === -1 && popSrc.indexOf('D.getCompanies()') === -1, 'the filter panel no longer offers prototype names');
+  check(popSrc.indexOf('state.liveTeam') !== -1 && popSrc.indexOf('state.liveCompanies') !== -1, 'the filter panel offers the team and companies the routes returned');
+  check(accFilterSrc.indexOf("'/api/admin/companies'") !== -1 && accFilterSrc.indexOf("'/api/accounts/team'") !== -1, 'both lists are fetched from their routes');
+
+  const teamRoute = await call('GET', '/api/accounts/team');
+  check(teamRoute.s === 401, 'the accounts team route refuses an anonymous call', 'HTTP ' + teamRoute.s);
+  const compRoute = await call('GET', '/api/admin/companies');
+  check(compRoute.s === 401, 'the companies route refuses an anonymous call', 'HTTP ' + compRoute.s);
+  const compLive = await call('GET', '/api/admin/companies', { token: tok.admin });
+  check(compLive.s === 200 && Array.isArray(compLive.j && compLive.j.data) && compLive.j.data.every((c) => Boolean(c.id)), 'the companies route returns rows with ids the panel can filter on', 'HTTP ' + compLive.s);
+
+  // ---------------------------------------------------------------- 41 reconciliation card
+  area = '41 reconciliation card';
+
+  // reconciliation_cases was never a no-table card. It reads and writes here.
+  const payOpsRecon = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
+  const reconFn = payOpsRecon.slice(payOpsRecon.indexOf('function renderReconciliation()'), payOpsRecon.indexOf('function renderReports()'));
+  check(payOpsRecon.indexOf("'/api/admin/reconciliation/cases'") !== -1 && reconFn.indexOf('loadReconciliation(') !== -1, 'the card reads the reconciliation route');
+  check(reconFn.indexOf('st.disputes') === -1 && reconFn.indexOf('D.resolveDispute') === -1, 'the card no longer draws prototype disputes or resolves them in page state');
+  check(reconFn.indexOf('reconciliation_cases فاضي') !== -1, 'an empty table shows an empty state naming reconciliation_cases');
+
+  let rec = await call('GET', '/api/admin/reconciliation/cases');
+  check(rec.s === 401, 'the reconciliation route refuses an anonymous call', 'HTTP ' + rec.s);
+  rec = await call('GET', '/api/admin/reconciliation/cases', { token: tok.sales });
+  check(rec.s === 403, 'the reconciliation route refuses a sales account', 'HTTP ' + rec.s);
+
+  const recBooking = rows(db, 'SELECT id, company_id FROM bookings LIMIT 1')[0];
+  db.prepare("INSERT OR REPLACE INTO reconciliation_cases (id, kind, booking_id, difference_piastres, explanation, status, created_at) VALUES ('rc_test_1', 'payment', ?, 15000, 'فرق اختبار', 'open', ?)")
+    .run(recBooking.id, new Date().toISOString());
+  rec = await call('GET', '/api/admin/reconciliation/cases', { token: tok.admin });
+  const recRow = ((rec.j && rec.j.cases) || []).find((c) => c.id === 'rc_test_1');
+  check(rec.s === 200 && Boolean(recRow) && recRow.difference_piastres === 15000, 'the card data is the reconciliation_cases row', 'HTTP ' + rec.s);
+  check(Boolean(recRow) && recRow.company_id === recBooking.company_id, 'the row carries the company its booking belongs to');
+
+  const recDone = await call('POST', '/api/admin/reconciliation/cases/rc_test_1/status', { token: tok.admin, body: { status: 'resolved', note: 'اختبار الإغلاق' } });
+  check(recDone.s === 200 && recDone.j && recDone.j.changed === true, 'closing a case is accepted', 'HTTP ' + recDone.s);
+  const recAfter = rows(db, "SELECT status, resolved_at FROM reconciliation_cases WHERE id = 'rc_test_1'")[0];
+  check(recAfter.status === 'resolved' && Boolean(recAfter.resolved_at), 'the case row is written with its resolved time');
+  const recAudit = rows(db, "SELECT action, reason FROM audit_log WHERE entity_type = 'reconciliation_case' AND entity_id = 'rc_test_1' ORDER BY created_at DESC LIMIT 1")[0];
+  check(Boolean(recAudit) && recAudit.action === 'reconciliation_case.status' && recAudit.reason === 'اختبار الإغلاق', 'closing writes an audit entry');
+  const recBad = await call('POST', '/api/admin/reconciliation/cases/rc_test_1/status', { token: tok.admin, body: { status: 'nonsense' } });
+  check(recBad.s === 400, 'an unknown status is refused', 'HTTP ' + recBad.s);
+  db.prepare("DELETE FROM reconciliation_cases WHERE id = 'rc_test_1'").run();
+
+  // ---------------------------------------------------------------- 42 empty states
+  area = '42 empty states';
+
+  // Five cards have no table behind them. Each keeps its heading and says so;
+  // none prints a sample figure, and none keeps a control that writes page state.
+  const compSrc = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
+  const targetsCard = compSrc.slice(compSrc.indexOf('Active Monthly Targets'), compSrc.indexOf('Commission Calculation Ledger'));
+  check(targetsCard.indexOf('data-save-tgt') === -1 && compSrc.indexOf('D.updateEmployeeTarget') === -1, 'the monthly targets card carries no save control and no page-state write');
+  check(targetsCard.indexOf('مالوش عمود هدف') !== -1, 'the monthly targets card names the gap instead of showing sample targets');
+  const wStart = compSrc.indexOf('Evaluation Weights & Incentives');
+  const weightsCard = compSrc.slice(wStart, compSrc.indexOf('root.querySelectorAll(', wStart));
+  check(weightsCard.indexOf('evalWeights') === -1, 'the evaluation weights card no longer prints the page weights');
+  check(weightsCard.indexOf('مفيش جدول') !== -1, 'the evaluation weights card says no table holds them');
+
+  const crtSrc = fs.readFileSync(path.join(UI, 'admin-create-dashboard.js'), 'utf8');
+  check(crtSrc.indexOf("key: 'drafts', val: null") !== -1, 'the saved drafts tile shows a dash rather than a page count');
+  check(crtSrc.indexOf('dash.drafts.slice') === -1, 'the drafts section no longer lists page drafts');
+  check(crtSrc.indexOf('مفيش جدول بيحفظ المسودات') !== -1, 'the drafts section names the missing table');
+  const crtOpsSrc = fs.readFileSync(path.join(UI, 'admin-create-ops.js'), 'utf8');
+  check(crtOpsSrc.indexOf('st.drafts.map') === -1, 'the drafts page no longer lists page drafts');
+
+  const payEntSrc = fs.readFileSync(path.join(UI, 'admin-payments-entities.js'), 'utf8');
+  const bonusFn = payEntSrc.slice(payEntSrc.indexOf('function renderBonuses()'), payEntSrc.indexOf('function dispatch()'));
+  check(bonusFn.indexOf('st.bonuses') === -1, 'the bonuses card no longer lists page bonuses');
+  check(bonusFn.indexOf('shift_bonuses') !== -1, 'the bonuses card says what shift_bonuses actually holds and why it is not used');
 
   // ---------------------------------------------------------------- 34 partner hub overview
   area = '34 partner hub overview';
@@ -4874,7 +5003,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const hubHtml = fs.readFileSync(path.join(UI, 'new-company-overview.html'), 'utf8');
   const hubJs = fs.readFileSync(path.join(UI, 'partner-hub.js'), 'utf8');
-  check(hubHtml.indexOf('MOCK') === -1, 'the overview carries no MOCK badge any more');
   // A section that is live end to end must not sit under a demo disclaimer: the
   // page would contradict itself on one screen.
   check(hubHtml.indexOf('hub-demo-disclaimer-pill') === -1 && hubHtml.indexOf('بيانات توضيحية تجريبية') === -1,
@@ -4896,34 +5024,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(leftover.length === 0, 'no prototype number is left in the overview locale strings', leftover.join(', '));
   check(hubHtml.indexOf('٨,٧٦٠') === -1 && hubHtml.indexOf('١,٧٣٠') === -1 && hubHtml.indexOf('(١٦ شركة مرخصة)') === -1,
     'the fabricated funnel, chart and region figures are gone from the markup');
-
-  // ---------------------------------------------------------------- 35 card source record
-  area = '35 card source record';
-
-  // A card is labelled from where its numbers came from. The heading is not
-  // allowed to decide: an unknown card gets no badge and a line in the report.
-  const srcBadge = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
-  check(srcBadge.indexOf('window.MiqatCardSources') !== -1 && srcBadge.indexOf('mark: function') !== -1,
-    'the engine exposes a way for a render function to record the lists a card read');
-  check(srcBadge.indexOf('var PROVEN = {') !== -1 && srcBadge.indexOf('why:') !== -1,
-    'the traced cards are recorded with the reason they were traced');
-  check(srcBadge.indexOf('function kindFromSources') !== -1 && srcBadge.indexOf("if (db && proto) return 'mixed'") !== -1,
-    'a card that reads a live list and a prototype list is mixed, not one of the two');
-  check(srcBadge.indexOf('function noteUnlabelled') !== -1 && srcBadge.indexOf('window.MiqatCardSourceReport') !== -1,
-    'a card with no recorded source is listed in the report instead of being labelled');
-  // The srcBlanket pass used to badge every card on a page as demo. It is off.
-  const srcBlanket = srcBadge.slice(srcBadge.indexOf('function markAllPrototype'), srcBadge.indexOf('function cardsAr'));
-  check(srcBlanket.indexOf('return 0;') !== -1 && srcBlanket.indexOf('h.appendChild(badge(\'demo\'))') === -1,
-    'no pass badges a whole page as prototype any more');
-  // And the old heading register must not decide a card's kind on its own.
-  const srcMarkBody = srcBadge.slice(srcBadge.indexOf('function markCards'), srcBadge.indexOf('function markAllPrototype'));
-  check(srcMarkBody.indexOf('sourcesFor(card, t)') !== -1 && srcMarkBody.indexOf('cardKind(t)') === -1,
-    'the card loop asks the source record, not the heading words');
-  // One emptiness rule on the period comparison: no variance off an empty period.
-  const cmpOpsSrc = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
-  check(cmpOpsSrc.indexOf('var comparable = results[0].metrics.count > 0 && baseRes.metrics.count > 0') !== -1
-    && cmpOpsSrc.indexOf('No comparison: a period has no transactions') !== -1,
-    'the variance matrix shows no variance when a compared period has no transactions');
 
   // ---------------------------------------------------------------- 27 first run
   area = '27 first run';

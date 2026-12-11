@@ -240,6 +240,7 @@
     var root = document.getElementById('usr-page-root');
     var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
     var en = AW.isEn(), st = D.getState();
+    var logs = st.auditLogs || [];
 
     root.innerHTML =
       renderHeader('مركز النشاط وسجلات التدقيق', 'Activity & Immutable Audit Center',
@@ -247,20 +248,23 @@
         'Protected audit records showing actor, action, target identity, result, and approval status.',
         '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="aud-exp">' + AW.esc(en ? 'Export Audit CSV' : 'تصدير سجل التدقيق') + '</button>') +
       '<section class="sls-card"><div style="display:flex;flex-direction:column;gap:0.55rem;">' +
-        st.auditLogs.map(function (a) {
-          return '<div class="adm-usr-feed-item">' +
-            '<div class="adm-usr-kpi-top"><strong>' + AW.esc(a.id + ' • ' + (en ? a.actor_en : a.actor_ar)) + '</strong>' +
-              '<div class="adm-acc-row-actions"><span class="status-pill status-pill-slate">' + AW.esc(en ? 'Simulated' : 'محاكاة') + '</span><span class="status-pill status-pill-navy">' + AW.esc(en ? a.approval_en : a.approval_ar) + '</span></div></div>' +
-            '<div style="font-size:0.83rem;margin:0.25rem 0;">' + AW.esc(en ? a.action_en : a.action_ar) + '</div>' +
-            '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(a.target + ' • ' + AW.formatDateTime(a.at)) + '</div>' +
-          '</div>';
-        }).join('') +
+        (logs.length
+          ? logs.map(function (a) {
+              return '<div class="adm-usr-feed-item">' +
+                '<div class="adm-usr-kpi-top"><strong>' + AW.esc(a.id + ' • ' + (en ? a.actor_en : a.actor_ar)) + '</strong>' +
+                  '<div class="adm-acc-row-actions"><span class="status-pill status-pill-navy">' + AW.esc(a.actor_role || (en ? 'System' : 'النظام')) + '</span></div></div>' +
+                '<div style="font-size:0.83rem;margin:0.25rem 0;">' + AW.esc(en ? a.action_en : a.action_ar) + '</div>' +
+                '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc((a.entity_type || '—') + ' • ' + (a.entity_id || a.target || '—') + ' • ' + AW.formatDateTime(a.at)) + '</div>' +
+                (a.reason ? '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(a.reason) + '</div>' : '') +
+              '</div>';
+            }).join('')
+          : '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No audit records yet. The audit_log table is empty.' : 'لا توجد سجلات تدقيق بعد. جدول audit_log فاضي.') + '</p>') +
       '</div></section>';
 
     var exp = document.getElementById('aud-exp');
     if (exp) exp.addEventListener('click', function () {
-      SH.downloadCsv('miqat-users-audit.csv', [['ID', 'Actor', 'Action', 'Target', 'Result', 'Time']].concat(
-        st.auditLogs.map(function (a) { return [a.id, en ? a.actor_en : a.actor_ar, en ? a.action_en : a.action_ar, a.target, a.result, a.at]; })
+      SH.downloadCsv('miqat-users-audit.csv', [['ID', 'Actor', 'Role', 'Action', 'Entity', 'Entity id', 'Reason', 'Time']].concat(
+        logs.map(function (a) { return [a.id, en ? a.actor_en : a.actor_ar, a.actor_role || '', en ? a.action_en : a.action_ar, a.entity_type || '', a.entity_id || a.target || '', a.reason || '', a.at]; })
       ));
       AW.showToast(en ? 'Audit CSV exported.' : 'تم تصدير سجل التدقيق.');
     });

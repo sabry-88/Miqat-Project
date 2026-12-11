@@ -98,6 +98,13 @@ function ensureColumns() {
       console.log('[database] ' + t + '.is_demo added');
     }
   }
+  // company_cases.assigned_to_user_id: the administrator a case is assigned to.
+  // The command centre's reassign control writes it. A case with no owner reads
+  // as unassigned rather than showing a made-up name.
+  if (tableExists('company_cases') && !columnExists('company_cases', 'assigned_to_user_id')) {
+    db.exec('ALTER TABLE company_cases ADD COLUMN assigned_to_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;');
+    console.log('[database] company_cases.assigned_to_user_id added');
+  }
   if (tableExists('companies') && !columnExists('companies', 'max_installments')) {
     db.exec('ALTER TABLE companies ADD COLUMN max_installments INTEGER NOT NULL DEFAULT 3;');
     console.log('[database] companies.max_installments added');

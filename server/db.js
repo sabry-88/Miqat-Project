@@ -769,6 +769,32 @@ function createRequest({ customerId, customerName, customerPhone, customerEmail,
   return getRequestById(request.id);
 }
 
+// One company row, for the control center's drill-down. NULL when the id is not
+// a company in the database, so the page can say that instead of showing a
+// different company's numbers.
+function getCompanyById(id) {
+  if (!id) return null;
+  const row = db.prepare(`SELECT id, name_ar, name_en, license_number, license_expires_on,
+                                 commercial_registry, responsible_person, phone, email, whatsapp,
+                                 governorate, address, status, partnership_level,
+                                 default_deposit_percent, max_installments, created_at, updated_at
+                            FROM companies WHERE id = ?`).get(String(id));
+  if (!row) return null;
+  return {
+    ...row,
+    active_programs: db.prepare("SELECT COUNT(*) AS c FROM programs WHERE company_id = ? AND status = 'active'").get(row.id).c,
+    bookings: db.prepare('SELECT COUNT(*) AS c FROM bookings WHERE company_id = ?').get(row.id).c
+  };
+}
+
+// Customers per governorate, counted from the person rows. The drill-down's geo
+// tile shows this instead of a prototype list.
+function getCustomersByGovernorate() {
+  return db.prepare(`SELECT COALESCE(NULLIF(TRIM(governorate), ''), 'غير محدد') AS governorate,
+                            COUNT(*) AS customers
+                       FROM persons GROUP BY 1 ORDER BY customers DESC, governorate`).all();
+}
+
 function getRequestById(id) {
   if (!id) return null;
   return shapeRequest(crm.getRequest(id));
@@ -2653,11 +2679,90 @@ function adminReviewCompanyApplication(targetUserId, decision, notes = '', admin
 }
 
 function getAccountAuditLogs({ limit = 50, action = null } = {}) {
-  return identity.listAudit({ limit, action }).map(a => ({
-    id: a.id, actor_user_id: a.actor_user_id, actor_role: a.actor_role, target_user_id: a.entity_id,
-    action: a.action, status: 'success', created_at: a.created_at,
+  return getAuditCenterLogs({ limit, action }).rows.map(a => ({
+    id: a.id, actor_user_id: a.actor_user_id, actor_role: a.actor_role,
+    actor_name: a.actor_name, actor_name_en: a.actor_name_en,
+    target_user_id: a.entity_id, action: a.action,
+    entity_type: a.entity_type, entity_id: a.entity_id,
+    status: 'success', created_at: a.created_at, reason: a.reason || null,
     details: a.reason ? { text: a.reason } : null
   }));
+}
+
+// The reconciliation card: every case in reconciliation_cases with the company
+// it belongs to and the administrator who owns it. Closing one writes the row
+// and an audit entry in the same transaction.
+function getReconciliationCases({ status = null, limit = 100 } = {}) {
+  const params = [];
+  let where = 'WHERE 1=1';
+  if (status && ['open', 'investigating', 'resolved', 'written_off'].includes(status)) { where += ' AND rc.status = ?'; params.push(status); }
+  params.push(Math.min(200, Math.max(1, Number(limit) || 100)));
+  return db.prepare(`
+    SELECT rc.id, rc.kind, rc.booking_id, rc.payment_id, rc.settlement_id,
+           rc.difference_piastres, rc.explanation, rc.status, rc.resolved_at, rc.created_at,
+           rc.owner_user_id, u.name AS owner_name, u.name_en AS owner_name_en,
+           b.company_id, c.name_ar AS company_name_ar, c.name_en AS company_name_en
+      FROM reconciliation_cases rc
+      LEFT JOIN bookings b ON b.id = rc.booking_id
+      LEFT JOIN companies c ON c.id = b.company_id
+      LEFT JOIN users u ON u.id = rc.owner_user_id
+      ${where}
+     ORDER BY CASE rc.status WHEN 'open' THEN 0 WHEN 'investigating' THEN 1 ELSE 2 END, rc.created_at DESC
+     LIMIT ?
+  `).all(...params);
+}
+
+function setReconciliationStatus({ id, status, actorUserId = null, note = null }) {
+  const before = db.prepare('SELECT * FROM reconciliation_cases WHERE id = ?').get(id);
+  if (!before) return { error: 'CASE_NOT_FOUND' };
+  if (!['open', 'investigating', 'resolved', 'written_off'].includes(status)) return { error: 'INVALID_STATUS' };
+  if (before.status === status) return { changed: false };
+  const now = nowIso();
+  database.tx(() => {
+    db.prepare('UPDATE reconciliation_cases SET status = ?, resolved_at = ? WHERE id = ?')
+      .run(status, status === 'resolved' || status === 'written_off' ? now : null, id);
+    db.prepare(`
+      INSERT INTO audit_log (id, actor_user_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+      VALUES (?, ?, 'reconciliation_case.status', 'reconciliation_case', ?, ?, ?, ?, ?)
+    `).run(database.newId('aud'), actorUserId, id,
+      JSON.stringify({ status: before.status }),
+      JSON.stringify({ status }),
+      note || 'تحديث حالة حالة مطابقة من مركز المطابقة',
+      now);
+  });
+  return { changed: true };
+}
+
+// The two pending counts on the create-account dashboard. One is the open
+// approval requests in the approvals table; the other is the accounts the users
+// table holds in a pending state. Neither is counted from page state.
+function getCreateAccountPending() {
+  const approvalsPending = db.prepare("SELECT COUNT(*) AS c FROM approvals WHERE status = 'pending'").get().c;
+  const usersPending = db.prepare("SELECT COUNT(*) AS c FROM users WHERE status IN ('pending_review','pending_activation')").get().c;
+  const usersPendingActivation = db.prepare("SELECT COUNT(*) AS c FROM users WHERE status = 'pending_activation'").get().c;
+  const usersPendingReview = db.prepare("SELECT COUNT(*) AS c FROM users WHERE status = 'pending_review'").get().c;
+  return { approvals_pending: approvalsPending, users_pending: usersPending, users_pending_activation: usersPendingActivation, users_pending_review: usersPendingReview };
+}
+
+// The audit centre: every row in audit_log with the name of the administrator
+// who made the decision. The table is append-only, so this is a read and
+// nothing here writes to it.
+function getAuditCenterLogs({ limit = 100, action = null } = {}) {
+  const params = [];
+  let where = 'WHERE 1=1';
+  if (action) { where += ' AND a.action = ?'; params.push(action); }
+  const cap = Math.min(500, Math.max(1, Number(limit) || 100));
+  params.push(cap);
+  const rowsOut = db.prepare(`
+    SELECT a.id, a.actor_user_id, a.actor_role, u.name AS actor_name, u.name_en AS actor_name_en,
+           a.action, a.entity_type, a.entity_id, a.reason, a.created_at
+      FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id
+      ${where}
+     ORDER BY a.created_at DESC
+     LIMIT ?
+  `).all(...params);
+  const total = db.prepare('SELECT COUNT(*) AS c FROM audit_log').get().c;
+  return { rows: rowsOut, total };
 }
 
 // ---------------------------------------------------------------------------
@@ -2750,6 +2855,8 @@ module.exports = {
   getProgramById,
   createRequest,
   getRequestById,
+  getCompanyById,
+  getCustomersByGovernorate,
   getAllRequests,
   updateRequestStatus,
   recordWhatsAppDispatched,
@@ -2788,6 +2895,10 @@ module.exports = {
   adminResetUserPassword,
   adminReviewCompanyApplication,
   getAccountAuditLogs,
+  getAuditCenterLogs,
+  getCreateAccountPending,
+  getReconciliationCases,
+  setReconciliationStatus,
   getAccountsTeam,
   getAccountsOperations,
   createAccountsOperation,

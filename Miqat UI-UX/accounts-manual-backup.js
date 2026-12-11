@@ -584,7 +584,7 @@
     // copies the database. It reads live now.
     (function paintPill() {
       const isAr = getIsArabic();
-      const pill = document.querySelector('.acc-demo-pill span[data-i18n="accounts_workspace.demo_badge"]') ||
+      const pill = document.querySelector('.acc-pill-retired span[data-i18n="accounts_workspace.demo_badge"]') ||
         document.querySelector('span[data-i18n="accounts_workspace.demo_badge"]');
       if (!pill) return;
       pill.removeAttribute('data-i18n');

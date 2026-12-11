@@ -33,12 +33,34 @@
     return n;
   }
 
+  // The two pending counts are read from approvals and users. Until they land
+  // the tiles show a dash rather than a number from page state.
+  var livePending = { loaded: false, loading: false, approvals: null, users: null, error: null };
+  function loadPendingCounts(then) {
+    if (livePending.loading) return;
+    livePending.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/create-account/pending', { method: 'GET' }).then(function (r) {
+      livePending.approvals = r ? r.approvals_pending : null;
+      livePending.users = r ? r.users_pending : null;
+      livePending.error = null;
+    }).catch(function () {
+      livePending.approvals = null;
+      livePending.users = null;
+      livePending.error = 'READ_FAILED';
+    }).then(function () {
+      livePending.loaded = true;
+      livePending.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function render() {
     var root = document.getElementById('crt-page-root');
     var AW = window.AdminWorkspace, D = window.AdminCreateData, SH = window.AdminCreateShell;
     if (!root || !AW || !D || !SH) return;
 
     var en = AW.isEn();
+    if (!livePending.loaded && !livePending.loading) loadPendingCounts(function () { render(); });
     var dash = D.computeDashboard(filters);
     var uSt = window.AdminUsersData ? window.AdminUsersData.getState() : { departments: [], companies: [] };
     var totalBase = Math.max(1, dash.totalAll);
@@ -52,9 +74,9 @@
     var kpis = [
       { key: 'all', val: dash.totalFiltered, ar: 'إجمالي الحسابات', en: 'Total Accounts', subAr: 'من أصل ' + AW.formatNumber(dash.totalAll), subEn: 'of ' + dash.totalAll + ' total', pct: Math.round((dash.totalFiltered / totalBase) * 100), icon: 'users', action: function () { filters.status = 'all'; filters.type = 'all'; activeKpiKey = 'all'; render(); } },
       { key: 'active', val: dash.active, ar: 'حسابات نشطة', en: 'Active Accounts', subAr: AW.formatNumber(Math.round((dash.active / Math.max(1, dash.totalFiltered)) * 100)) + '٪ من المصفى', subEn: Math.round((dash.active / Math.max(1, dash.totalFiltered)) * 100) + '% of filtered', pct: Math.round((dash.active / Math.max(1, dash.totalFiltered)) * 100), icon: 'check', action: function () { filters.status = filters.status === 'active' ? 'all' : 'active'; activeKpiKey = filters.status === 'active' ? 'active' : 'all'; render(); } },
-      { key: 'pending_review', val: dash.pendingReview, demo: true, ar: 'بانتظار المراجعة', en: 'Pending Review', subAr: 'طلبات اعتماد مفتوحة', subEn: 'Open approval requests', pct: Math.min(100, dash.pendingReview * 20), icon: 'clock', action: function () { SH.navigate('ops'); } },
-      { key: 'pending_activation', val: dash.pendingActivation, ar: 'بانتظار التفعيل', en: 'Pending Activation', subAr: AW.formatNumber(dash.expiringInvitations) + ' دعوة قريبة الانتهاء', subEn: dash.expiringInvitations + ' expiring invites', pct: Math.min(100, dash.pendingActivation * 25), icon: 'mail', action: function () { filters.status = filters.status === 'pending_activation' ? 'all' : 'pending_activation'; activeKpiKey = filters.status === 'pending_activation' ? 'pending_activation' : 'all'; render(); } },
-      { key: 'drafts', val: dash.draftsCount, demo: true, ar: 'مسودات محفوظة', en: 'Saved Drafts', subAr: 'قابلة للاستكمال الفوري', subEn: 'Ready to resume', pct: Math.min(100, dash.draftsCount * 25), icon: 'file', action: function () { SH.navigate('audit'); } },
+      { key: 'pending_review', val: livePending.approvals, ar: 'بانتظار المراجعة', en: 'Pending Review', subAr: 'طلبات اعتماد مفتوحة في جدول approvals', subEn: 'Open approval requests in the approvals table', pct: livePending.approvals == null ? 0 : Math.min(100, livePending.approvals * 20), icon: 'clock', action: function () { SH.navigate('ops'); } },
+      { key: 'pending_activation', val: livePending.users, ar: 'بانتظار التفعيل', en: 'Pending Activation', subAr: 'حسابات في جدول users بحالة معلقة', subEn: 'Accounts in the users table with a pending status', pct: livePending.users == null ? 0 : Math.min(100, livePending.users * 25), icon: 'mail', action: function () { filters.status = filters.status === 'pending_activation' ? 'all' : 'pending_activation'; activeKpiKey = filters.status === 'pending_activation' ? 'pending_activation' : 'all'; render(); } },
+      { key: 'drafts', val: null, ar: 'مسودات محفوظة', en: 'Saved Drafts', subAr: 'مفيش جدول بيحفظ المسودات لسه', subEn: 'No drafts table exists yet', pct: 0, icon: 'file', action: function () { SH.navigate('audit'); } },
       { key: 'suspended_restricted', val: dash.suspendedRestricted, ar: 'موقوفة / مقيدة', en: 'Suspended / Restricted', subAr: 'تتطلب مراجعة حوكمة', subEn: 'Needs governance review', pct: Math.round((dash.suspendedRestricted / Math.max(1, dash.totalFiltered)) * 100), icon: 'shield', action: function () { filters.status = filters.status === 'suspended_restricted' ? 'all' : 'suspended_restricted'; activeKpiKey = filters.status === 'suspended_restricted' ? 'suspended_restricted' : 'all'; render(); } }
     ];
 
@@ -131,10 +153,9 @@
           return '<button type="button" class="adm-acc-kpi-card' + actCls + '" data-crt-kpi="' + k.key + '" data-tip-title="' + AW.esc(en ? k.en : k.ar) + '" data-tip-body="' + AW.esc(en ? k.subEn : k.subAr) + '">' +
             '<div class="adm-acc-kpi-head">' +
               '<span class="adm-acc-kpi-label">' + AW.esc(en ? k.en : k.ar) +
-                (k.demo ? '<span class="adm-demo-badge" title="' + AW.esc(en ? 'This count comes from the prototype approvals and drafts lists, not the database.' : 'هذا العدد من قوائم الاعتمادات والمسودات التجريبية، وليس من قاعدة البيانات.') + '">' + AW.esc(en ? 'Demo data' : 'بيانات تجريبية') + '</span>' : '') + '</span>' +
               '<span class="adm-crt-kpi-icon">' + kpiSvg(k.icon) + '</span>' +
             '</div>' +
-            '<div class="adm-acc-kpi-value">' + AW.formatNumber(k.val) + '</div>' +
+            '<div class="adm-acc-kpi-value">' + (k.val == null ? '—' : AW.formatNumber(k.val)) + '</div>' +
             '<div class="adm-acc-kpi-spark"><div class="adm-acc-kpi-spark-fill" style="width:' + k.pct + '%;"></div></div>' +
             '<div class="adm-acc-kpi-foot"><span class="adm-acc-kpi-sub">' + AW.esc(en ? k.subEn : k.subAr) + '</span></div>' +
           '</button>';
@@ -169,7 +190,6 @@
       '<section class="adm-crt-analytics-grid">' +
         '<div class="sls-card" style="display:grid;gap:0.65rem;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;"><h2 class="sls-card-title">' + AW.esc(en ? 'Accounts by Type' : 'توزيع الحسابات حسب النوع') +
-          '<span class="adm-live-badge" title="' + AW.esc(en ? 'Counted from the accounts the database returned.' : 'معدود من الحسابات التي رجعتها قاعدة البيانات.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2><span style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Click to filter' : 'انقر للتصفية') + '</span></div>' +
           '<div class="adm-acc-donut-layout">' +
             '<svg width="112" height="112" viewBox="0 0 112 112" role="img" aria-label="Account Distribution">' +
               '<circle cx="56" cy="56" r="' + rDon + '" fill="none" stroke="var(--color-surface-secondary)" stroke-width="14"></circle>' +
@@ -190,7 +210,6 @@
 
         '<div class="sls-card" style="display:grid;gap:0.65rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Activation & Governance Status' : 'تقدم التفعيل وحالة الحوكمة') +
-            '<span class="adm-live-badge" title="' + AW.esc(en ? 'The activation counts are read from the accounts the database returned.' : 'أعداد التفعيل مقروءة من الحسابات التي رجعتها قاعدة البيانات.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           [
             { ar: 'نشط ومفعّل', en: 'Active & Activated', v: dash.active, col: 'var(--color-primary)' },
             { ar: 'بانتظار التفعيل', en: 'Pending Activation', v: dash.pendingActivation, col: 'var(--color-accent)' },
@@ -202,7 +221,6 @@
             var p = Math.round((bar.v / Math.max(1, dash.totalFiltered)) * 100);
             return '<div style="display:grid;gap:0.25rem;">' +
               '<div style="display:flex;justify-content:space-between;font-size:0.78rem;"><span>' + AW.esc(en ? bar.en : bar.ar) +
-                (bar.demo ? '<span class="adm-demo-badge" title="' + AW.esc(en ? 'This count comes from the prototype approvals list, not the database.' : 'هذا العدد من قائمة الموافقات التجريبية وليس من قاعدة البيانات.') + '">' + AW.esc(en ? 'Demo data' : 'بيانات تجريبية') + '</span>' : '') +
               '</span><strong>' + AW.formatNumber(bar.v) + ' (' + AW.formatNumber(p) + '%)</strong></div>' +
               '<div style="height:6px;border-radius:99px;background:var(--color-surface-secondary);overflow:hidden;"><div style="height:100%;width:' + Math.min(100, p) + '%;background:' + bar.col + ';"></div></div>' +
             '</div>';
@@ -211,7 +229,6 @@
 
         '<div class="sls-card" style="display:grid;gap:0.55rem;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;"><h2 class="sls-card-title">' + AW.esc(en ? 'Account Creation Trend' : 'اتجاه إنشاء الحسابات') +
-            '<span class="adm-live-badge" title="' + AW.esc(en ? 'Counted from the accounts the database returned, grouped by their created_at month.' : 'معدود من الحسابات التي رجعتها قاعدة البيانات، مجمّعة على شهر الإنشاء.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2><span style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Last 4 Months' : 'آخر ٤ أشهر') + '</span></div>' +
           '<svg viewBox="0 0 320 120" style="width:100%;height:auto;" role="img" aria-label="Account Creation Trend">' +
             '<line x1="28" y1="96" x2="306" y2="96" stroke="var(--color-border)"></line>' +
             '<text x="24" y="22" text-anchor="end" font-size="8.5" fill="var(--color-text-muted)">' + AW.formatNumber(maxTrend) + '</text>' +
@@ -286,13 +303,10 @@
               '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(en ? a.reason_en : a.reason_ar) + '</div>' +
             '</div>';
           }).join('') +
-          '<div style="font-size:0.78rem;font-weight:700;color:var(--color-text-muted);padding-top:0.25rem;">' + AW.esc(en ? 'Saved Drafts (' + dash.drafts.length + ')' : 'المسودات المحفوظة (' + AW.formatNumber(dash.drafts.length) + ')') + '</div>' +
-          dash.drafts.slice(0, 2).map(function (d) {
-            return '<div class="adm-crt-inner-card" style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">' +
-              '<div><strong style="font-size:0.82rem;">' + AW.esc(en ? d.title_en : d.title_ar) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(AW.formatDate(d.updated_at)) + '</div></div>' +
-              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-crt-resume="' + AW.esc(d.id) + '" data-crt-rtype="' + AW.esc(d.type) + '">' + AW.esc(en ? 'Resume' : 'استكمال') + '</button>' +
-            '</div>';
-          }).join('') +
+          '<div style="font-size:0.78rem;font-weight:700;color:var(--color-text-muted);padding-top:0.25rem;">' + AW.esc(en ? 'Saved Drafts' : 'المسودات المحفوظة') + '</div>' +
+          '<div class="adm-crt-inner-card" style="color:var(--color-text-muted);">' + AW.esc(en
+            ? 'No drafts table exists yet, so no saved draft is shown.'
+            : 'مفيش جدول بيحفظ المسودات لسه، فمفيش مسودات محفوظة معروضة.') + '</div>' +
         '</section>' +
       '</div>';
 

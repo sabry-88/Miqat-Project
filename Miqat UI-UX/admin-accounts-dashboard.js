@@ -14,6 +14,7 @@
     anTab: 'financial',
     anCompare: true,
     filtersOpen: true,
+    liveCompanies: null,
     search: '',
     range: 'all',
     type: 'all',
@@ -268,9 +269,17 @@
     });
   }
 
+  // The filter panel's options come from the same tables the cards read: the
+  // accounts team from /api/accounts/team and the companies from
+  // /api/admin/companies. A list that has not arrived offers "all" only, rather
+  // than a prototype name that filters nothing.
   function populateSelects() {
-    var emps = D.getEmployees();
-    var comps = D.getCompanies();
+    var emps = (state.liveTeam || []).map(function (u) {
+      return { id: u.id, name_ar: u.name_ar || u.name, name_en: u.name_en || u.name_ar || u.name };
+    });
+    var comps = (state.liveCompanies || []).map(function (c) {
+      return { id: c.id, name_ar: c.name_ar || c.name, name_en: c.name_en || c.name_ar || c.name };
+    });
     var en = AW.isEn();
 
     var filterEmp = document.getElementById('adm-acc-filter-emp');
@@ -628,7 +637,6 @@
       return '<button type="button" class="adm-acc-kpi-card' + activeCls + '" data-kpi-filter="' + AW.esc(c.key) + '" data-tip-title="' + AW.esc(c.label) + '" data-tip-body="' + AW.esc(c.tip) + '">' +
         '<div class="adm-acc-kpi-head">' +
           '<span class="adm-acc-kpi-label">' + AW.esc(c.label) +
-            (c.badge === 'live' ? '<span class="adm-live-badge" style="margin-inline-start:0.35rem;">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>' : '') +
           '</span>' +
           '<span class="adm-acc-kpi-icon" aria-hidden="true">' + c.icon + '</span>' +
         '</div>' +
@@ -1357,7 +1365,6 @@
       '</div>' +
       '<div>' +
         '<h3 class="adm-acc-chart-title" style="margin-bottom:0.65rem;">' + AW.esc(tr('audit_title')) +
-          (liveAuditRows ? '<span class="adm-live-badge" title="' + AW.esc(en ? 'These rows are the identity audit entries the database returned.' : 'هذه الصفوف هي قيود التدقيق التي رجعتها قاعدة البيانات.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>' : '') +
         '</h3>' +
         '<div class="adm-acc-feed-list">' +
           (liveAuditRows ? (liveAuditRows.length ? liveAuditRows.map(function (au) {
@@ -1747,6 +1754,13 @@
     } catch (err) {
       state.liveTeam = null;
     }
+    state.liveCompanies = null;
+    try {
+      var co = await AW.apiFetch('/api/admin/companies', { method: 'GET' });
+      if (co && co.success && Array.isArray(co.data)) state.liveCompanies = co.data;
+    } catch (err) {
+      state.liveCompanies = null;
+    }
     try {
       var op = await AW.apiFetch('/api/accounts/operations?limit=200', { method: 'GET' });
       if (op && op.success && Array.isArray(op.operations)) state.liveOps = op.operations;
@@ -1770,8 +1784,8 @@
   // Record where each card's figures came from, once, at load. The operations
   // queue, the team and the analytics studio are drawn from state.liveOps /
   // state.liveTeam / state.liveSummary, which this module fills from the accounts
-  // routes; the advanced filter panel is a control, not a figure, and stays
-  // untraced until it is read.
+  // routes. The advanced filter panel's options are read from the accounts team
+  // and the companies table too, so it can only offer names the database holds.
   if (window.MiqatCardSources) {
     [
       'طابور العمليات حسب النوع', 'Operations queue by type',

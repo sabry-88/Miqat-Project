@@ -3108,6 +3108,76 @@ const server = http.createServer(async (req, res) => {
     } catch (err) { return sendJson(res, 500, { success: false, error: 'SEARCH_FAILED', message: err.message }); }
   }
 
+  if (pathname === '/api/admin/sales-command/cases' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const companyCasesRepo = require('./repos/companyCasesRepo');
+      const severity = searchParams.get('severity') || null;
+      return sendJson(res, 200, {
+        success: true,
+        cases: companyCasesRepo.listOpenCases({ severity }),
+        assignees: companyCasesRepo.listAssignableAdmins()
+      });
+    } catch (err) { return sendJson(res, 500, { success: false, error: 'CASES_READ_FAILED', message: err.message }); }
+  }
+
+  const caseEscalateRoute = pathname.match(/^\/api\/admin\/company-cases\/([^/]+)\/escalate$/);
+  if (caseEscalateRoute && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const companyCasesRepo = require('./repos/companyCasesRepo');
+      const body = await parseJsonBody(req);
+      const out = companyCasesRepo.escalate({
+        id: decodeURIComponent(caseEscalateRoute[1]),
+        actorUserId: adminUser.id,
+        note: body.note ? String(body.note).slice(0, 500) : null
+      });
+      if (out.error === 'CASE_NOT_FOUND') return sendJson(res, 404, { success: false, error: 'CASE_NOT_FOUND' });
+      if (out.error === 'CASE_CLOSED') return sendJson(res, 409, { success: false, error: 'CASE_CLOSED' });
+      return sendJson(res, 200, { success: true, case: out.case, changed: out.changed });
+    } catch (err) { return sendJson(res, 400, { success: false, error: 'CASE_ESCALATE_FAILED', message: err.message }); }
+  }
+
+  const caseAssignRoute = pathname.match(/^\/api\/admin\/company-cases\/([^/]+)\/assign$/);
+  if (caseAssignRoute && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const companyCasesRepo = require('./repos/companyCasesRepo');
+      const body = await parseJsonBody(req);
+      const out = companyCasesRepo.assign({
+        id: decodeURIComponent(caseAssignRoute[1]),
+        userId: String(body.user_id || ''),
+        actorUserId: adminUser.id,
+        note: body.note ? String(body.note).slice(0, 500) : null
+      });
+      if (out.error === 'CASE_NOT_FOUND') return sendJson(res, 404, { success: false, error: 'CASE_NOT_FOUND' });
+      if (out.error === 'UNKNOWN_ASSIGNEE') return sendJson(res, 400, { success: false, error: 'UNKNOWN_ASSIGNEE' });
+      return sendJson(res, 200, { success: true, case: out.case, changed: out.changed });
+    } catch (err) { return sendJson(res, 400, { success: false, error: 'CASE_ASSIGN_FAILED', message: err.message }); }
+  }
+
+  const caseStatusRoute = pathname.match(/^\/api\/admin\/company-cases\/([^/]+)\/status$/);
+  if (caseStatusRoute && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const companyCasesRepo = require('./repos/companyCasesRepo');
+      const body = await parseJsonBody(req);
+      const out = companyCasesRepo.setStatus({
+        id: decodeURIComponent(caseStatusRoute[1]),
+        status: String(body.status || ''),
+        actorUserId: adminUser.id,
+        note: body.note ? String(body.note).slice(0, 500) : null
+      });
+      if (out.error === 'CASE_NOT_FOUND') return sendJson(res, 404, { success: false, error: 'CASE_NOT_FOUND' });
+      if (out.error === 'INVALID_STATUS') return sendJson(res, 400, { success: false, error: 'INVALID_STATUS' });
+      return sendJson(res, 200, { success: true, case: out.case, changed: out.changed });
+    } catch (err) { return sendJson(res, 400, { success: false, error: 'CASE_STATUS_FAILED', message: err.message }); }
+  }
+
   if (pathname === '/api/admin/companies/governance' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
@@ -4660,6 +4730,38 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // The control center's drill-down reads one record by id: a company, a person
+  // (employee or customer), or a request. A missing id answers 404 so the page
+  // says the record is not in the database instead of showing another row.
+  const recordDetailMatch = pathname.match(/^\/api\/admin\/records\/(company|person|request|geo)\/([^/]+)$/);
+  if (recordDetailMatch && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const kind = recordDetailMatch[1];
+    const id = decodeURIComponent(recordDetailMatch[2]);
+    try {
+      if (kind === 'company') {
+        const row = db.getCompanyById(id);
+        if (!row) return sendJson(res, 404, { success: false, error: 'NOT_FOUND', message: 'No company row with this id' });
+        return sendJson(res, 200, { success: true, kind: 'company', record: row });
+      }
+      if (kind === 'person') {
+        const row = db.getUserById(id);
+        if (!row) return sendJson(res, 404, { success: false, error: 'NOT_FOUND', message: 'No user row with this id' });
+        return sendJson(res, 200, { success: true, kind: 'person', record: row });
+      }
+      if (kind === 'request') {
+        const row = db.getRequestById(id);
+        if (!row) return sendJson(res, 404, { success: false, error: 'NOT_FOUND', message: 'No request row with this id' });
+        return sendJson(res, 200, { success: true, kind: 'request', record: row });
+      }
+      const rows = db.getCustomersByGovernorate();
+      return sendJson(res, 200, { success: true, kind: 'geo', rows, total: rows.reduce((a, r) => a + r.customers, 0) });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'RECORD_DETAIL_FAILED', message: err.message });
+    }
+  }
+
   if (pathname === '/api/admin/users' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
@@ -5035,6 +5137,80 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       return sendJson(res, err.message === 'COMPANY_NOT_FOUND' ? 404 : 400, { success: false, error: err.message });
     }
+  }
+
+  // The two backup cards on the payments backup page. They read and write
+  // backup_runs through the same repository the accounts portal uses, so a
+  // backup taken from either place is the same row and the same file.
+  if (pathname === '/api/admin/reconciliation/cases' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, { success: true, cases: db.getReconciliationCases({ status: searchParams.get('status') || null }) });
+    } catch (err) { return sendJson(res, 500, { success: false, error: 'RECONCILIATION_READ_FAILED', message: err.message }); }
+  }
+
+  const reconStatus = pathname.match(/^\/api\/admin\/reconciliation\/cases\/([^/]+)\/status$/);
+  if (reconStatus && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const out = db.setReconciliationStatus({
+        id: decodeURIComponent(reconStatus[1]),
+        status: String(body.status || ''),
+        actorUserId: adminUser.id,
+        note: body.note ? String(body.note).slice(0, 500) : null
+      });
+      if (out.error === 'CASE_NOT_FOUND') return sendJson(res, 404, { success: false, error: 'CASE_NOT_FOUND' });
+      if (out.error === 'INVALID_STATUS') return sendJson(res, 400, { success: false, error: 'INVALID_STATUS' });
+      return sendJson(res, 200, { success: true, changed: out.changed });
+    } catch (err) { return sendJson(res, 400, { success: false, error: 'RECONCILIATION_STATUS_FAILED', message: err.message }); }
+  }
+
+  if (pathname === '/api/admin/create-account/pending' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { return sendJson(res, 200, { success: true, ...db.getCreateAccountPending() }); }
+    catch (err) { return sendJson(res, 500, { success: false, error: 'PENDING_COUNTS_FAILED', message: err.message }); }
+  }
+
+  if (pathname === '/api/admin/backups' && (req.method === 'GET' || req.method === 'POST')) {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const reportsRepo = require('./reportsRepo');
+      if (req.method === 'GET') {
+        return sendJson(res, 200, {
+          success: true,
+          data: reportsRepo.listBackups({ kind: searchParams.get('kind') || 'all' }),
+          storage: reportsRepo.storagePanel()
+        });
+      }
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: reportsRepo.runBackup(adminUser, body || {}) });
+    } catch (err) { return sendJson(res, err.status || 500, { success: false, error: err.code || 'BACKUP_FAILED', message: err.message }); }
+  }
+
+  const adminBackupRestore = pathname.match(/^\/api\/admin\/backups\/([^/]+)\/restore$/);
+  if (adminBackupRestore && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const reportsRepo = require('./reportsRepo');
+      return sendJson(res, 201, { success: true, data: reportsRepo.runRestore(adminUser, decodeURIComponent(adminBackupRestore[1])) });
+    } catch (err) { return sendJson(res, err.status || 500, { success: false, error: err.code || 'RESTORE_FAILED', message: err.message }); }
+  }
+
+  if (pathname === '/api/admin/audit-center' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const limit = parseInt(searchParams.get('limit') || '100', 10);
+      const action = searchParams.get('action') || null;
+      const out = db.getAuditCenterLogs({ limit, action });
+      return sendJson(res, 200, { success: true, rows: out.rows, total: out.total });
+    } catch (err) { return sendJson(res, 500, { success: false, error: 'AUDIT_CENTER_FAILED', message: err.message }); }
   }
 
   if (pathname === '/api/admin/audit-logs' && req.method === 'GET') {

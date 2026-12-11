@@ -109,10 +109,6 @@
     var root = document.getElementById('prf-page-root');
     if (!root || !window.AdminWorkspace || !window.AdminProfitsData || !window.AdminProfitsShell) return;
     var AW = window.AdminWorkspace, D = window.AdminProfitsData, SH = window.AdminProfitsShell;
-  function liveBadge(noteAr, noteEn) {
-    var en = AW.isEn();
-    return '<span class="adm-live-badge" title="' + AW.esc(en ? (noteEn || 'Read from the database.') : (noteAr || 'مقروء من قاعدة البيانات.')) + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
-  }
 
     var en = AW.isEn(), st = D.getState(), prefs = D.getDashboardPrefs();
     var sum = D.computeFilteredSummary(filters);
@@ -314,7 +310,7 @@
           '<article class="adm-prf-chart-card" id="prf-chart-area-card">' +
             '<div class="adm-prf-chart-top">' +
               '<div>' +
-                '<h2 class="adm-acc-chart-title">' + AW.esc(en ? 'Financial Performance Trend' : 'اتجاه الأداء المالي') + liveBadge('محسوب شهر بشهر من صفوف الإيرادات والمصروفات والعمولات اللي رجعت من الواجهة.', 'Counted per month from the revenue, expense and commission rows the API returned.') + '</h2>' +
+                '<h2 class="adm-acc-chart-title">' + AW.esc(en ? 'Financial Performance Trend' : 'اتجاه الأداء المالي') +  + '</h2>' +
                 '<p class="sls-card-desc" style="margin:0.2rem 0 0;">' + AW.esc(en ? am.desc_en : am.desc_ar) + '</p>' +
               '</div>' +
               '<select id="ca-metric" class="adm-usr-select" aria-label="Area Metric">' +

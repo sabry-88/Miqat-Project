@@ -218,9 +218,9 @@
   function paintPill() {
     var l = lang();
     var word = l === 'ar' ? 'بيانات حقيقية' : 'Live data';
-    var pill = document.querySelector('.acc-demo-pill span[data-i18n="accounts_workspace.demo_badge"]');
+    var pill = document.querySelector('.acc-pill-retired span[data-i18n="accounts_workspace.demo_badge"]');
     if (pill) { pill.removeAttribute('data-i18n'); pill.textContent = word; }
-    var host = document.querySelector('.acc-demo-pill');
+    var host = document.querySelector('.acc-pill-retired');
     if (host) {
       host.setAttribute('aria-label', word);
       host.setAttribute('title', l === 'ar'

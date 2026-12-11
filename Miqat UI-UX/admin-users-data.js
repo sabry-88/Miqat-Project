@@ -498,15 +498,21 @@
       st.persons = livePersons;
       st.accounts = liveAccounts;
       if (liveCompanies.length) st.companies = liveCompanies;
-      if (Array.isArray(data.auditLogs) && data.auditLogs.length) {
+      // audit_log is the source. An empty table means an empty list, never the
+      // three sample rows the page file carries.
+      if (Array.isArray(data.auditLogs)) {
         st.auditLogs = data.auditLogs.map(function (l) {
           return {
             id: l.id,
-            actor_ar: l.actor_role || 'النظام',
-            actor_en: l.actor_role || 'System',
+            actor_ar: l.actor_name || l.actor_role || 'النظام',
+            actor_en: l.actor_name_en || l.actor_name || l.actor_role || 'System',
+            actor_role: l.actor_role || null,
             action_ar: l.action,
             action_en: l.action,
-            target: l.target_user_id || '—',
+            entity_type: l.entity_type || null,
+            entity_id: l.entity_id || null,
+            reason: l.reason || null,
+            target: l.entity_id || l.target_user_id || '—',
             result: l.status || 'success',
             approval_ar: l.status === 'success' ? 'معتمد' : l.status,
             approval_en: l.status === 'success' ? 'Approved' : l.status,

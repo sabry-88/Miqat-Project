@@ -795,6 +795,10 @@
   function renderGovernance(root) {
     var en = AW.isEn();
     var st = D.getState();
+    if (!liveGov.loaded && !liveGov.loading) {
+      loadGovLive(function () { if (window.location.pathname.indexOf('admin-companies-governance') !== -1) renderGovernance(root); });
+    }
+    if (!liveQuality.loaded) loadQualityLive();
     if (!liveRisk.loaded && !liveRisk.loading) {
       loadRiskLive(function () { if (window.location.pathname.indexOf('admin-companies-governance') !== -1) renderGovernance(root); });
     }
@@ -813,10 +817,10 @@
     var body = '';
     if (ui.govTab === 'performance') {
       body = '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Company' : 'الشركة') + '</th><th>' + (en ? 'Quality' : 'الجودة') + '</th><th>' + (en ? 'Compliance' : 'الامتثال') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th></tr></thead><tbody>' +
-        st.companies.map(function (c) {
-          return '<tr><td>' + AW.esc(en ? c.name_en : c.name_ar) + '</td><td class="adm-acc-num">' + qualityCell(c, en) + '</td>' +
+        (liveGov.companies.length ? liveGov.companies.map(function (c) {
+          return '<tr><td>' + AW.esc(en ? (c.name_en || c.name_ar) : c.name_ar) + '</td><td class="adm-acc-num">' + qualityCell(c, en) + '</td>' +
             '<td class="adm-acc-kpi-sub">' + AW.esc(en ? 'nothing records it' : 'مفيش حاجة بتسجّله') + '</td><td>' + SH.statusPill(c.status, en) + '</td></tr>';
-        }).join('') +
+        }).join('') : '<tr><td colspan="4" class="sls-card-desc">' + (en ? 'No companies on file.' : 'مفيش شركات مسجلة.') + '</td></tr>') +
       '</tbody></table></div>';
     } else if (ui.govTab === 'risk') {
       var counts = (liveRisk.signals && liveRisk.signals.counts) || {};
@@ -855,29 +859,33 @@
             }).join('') + '</div>'
           : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No security signal has been recorded in the last 30 days.' : 'مفيش إشارات أمنية مسجلة في آخر ٣٠ يوم.') + '</p>');
     } else if (ui.govTab === 'cases') {
-      body = '<div class="adm-acc-feed-list">' + st.cases.map(function (c) {
-        return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.status, en) + '<span>' + AW.esc(c.id) + '</span></div><strong>' + AW.esc(en ? c.title_en : c.title_ar) + '</strong><p class="sls-card-desc">' + AW.esc(en ? c.capa_en : c.capa_ar) + '</p></div>';
-      }).join('') + '</div>';
+      body = '<p class="sls-card-desc" style="margin:0 0 0.75rem;">' + AW.esc(en
+        ? 'Cases are read from the company_cases table. A corrective action plan (CAPA) is not recorded anywhere yet, so none is shown.'
+        : 'الحالات مقروءة من جدول company_cases. خطة الإجراء التصحيحي (CAPA) مش مسجلة في أي مكان لسه، فمفيش حاجة معروضة.') + '</p>' +
+        (liveGov.cases.length ? '<div class="adm-acc-feed-list">' + liveGov.cases.map(function (c) {
+          return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.severity, en) + SH.statusPill(c.status, en) + '<span>' + AW.esc(en ? (c.company_name_en || c.company_id) : c.company_name_ar) + '</span></div><strong>' + AW.esc(en ? (c.title_en || c.title_ar) : c.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(AW.formatDate(c.opened_at) + ' • ' + c.kind) + '</div></div>';
+        }).join('') + '</div>' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No cases are open or recorded.' : 'مفيش حالات مفتوحة أو مسجلة.') + '</p>');
     } else if (ui.govTab === 'tasks') {
-      var tasks = D.getExt ? D.getExt().tasks : [];
-      body = '<ul class="adm-det-checklist">' + tasks.map(function (t) {
-        return '<li><div><strong>' + AW.esc(en ? t.title_en : t.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((en ? t.owner_en : t.owner_ar) + ' • ' + t.due) + '</div></div><div class="adm-acc-row-actions">' + SH.statusPill(t.status, en) + (t.status !== 'completed' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-done-task="' + t.id + '">' + (en ? 'Complete' : 'إتمام') + '</button>' : '') + '</div></li>';
-      }).join('') + '</ul>';
+      var tasks = liveGov.tasks || [];
+      body = tasks.length ? '<ul class="adm-det-checklist">' + tasks.map(function (t) {
+        return '<li><div><strong>' + AW.esc(t.title) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((t.assignee_name || (en ? 'Unassigned' : 'غير مسندة')) + ' • ' + AW.formatDate(t.due_at || t.created_at)) + '</div></div><div class="adm-acc-row-actions">' + SH.statusPill(t.status, en) + '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-done-task="' + AW.esc(t.id) + '">' + (en ? 'Complete' : 'إتمام') + '</button></div></li>';
+      }).join('') + '</ul>' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No open tasks in the tasks table.' : 'مفيش مهام مفتوحة في جدول المهام.') + '</p>';
     } else if (ui.govTab === 'approvals') {
-      var pendApps = st.applications.filter(function (a) { return a.stage === 'pending_decision'; });
-      body = '<ul class="adm-det-checklist">' + pendApps.map(function (a) {
-        return '<li><span>' + AW.esc(en ? a.company_name_en : a.company_name_ar) + '</span><a class="acc-btn acc-btn-primary acc-btn-sm" href="admin-companies-applications.html">' + (en ? 'Review' : 'مراجعة') + '</a></li>';
-      }).join('') + '</ul>';
+      var approvals = liveGov.approvals || [];
+      body = approvals.length ? '<ul class="adm-det-checklist">' + approvals.map(function (a) {
+        return '<li><div><strong>' + AW.esc(a.target_type + ' • ' + (a.target_id || '')) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((a.note || '') + ' • ' + AW.formatDateTime(a.created_at) + (a.requested_by_name ? ' • ' + a.requested_by_name : '')) + '</div></div><div class="adm-acc-row-actions">' + SH.statusPill(a.status, en) + '</div></li>';
+      }).join('') + '</ul>' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No approvals recorded. Approving or rejecting an approval here is not wired yet; the decisions happen on the page that owns each request.' : 'مفيش موافقات مسجلة. اعتماد أو رفض الموافقة من هنا لسه مش موصول؛ القرار بيتاخد في الصفحة اللي بتخص الطلب.') + '</p>';
     } else if (ui.govTab === 'audit') {
-      body = '<div class="adm-acc-feed-list">' + st.auditLog.map(function (a) {
-        return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top"><span>' + AW.esc(en ? a.actor_en : a.actor_ar) + '</span><span>' + AW.esc(AW.formatDateTime(a.time_iso)) + '</span></div><strong>' + AW.esc(en ? a.action_en : a.action_ar) + '</strong></div>';
-      }).join('') + '</div>';
+      var acts = liveGov.activity || [];
+      body = acts.length ? '<div class="adm-acc-feed-list">' + acts.map(function (a) {
+        return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top"><span>' + AW.esc(a.actor_name || (en ? 'System' : 'النظام')) + '</span><span>' + AW.esc(AW.formatDateTime(a.created_at)) + '</span></div><strong>' + AW.esc(a.description || a.action) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((a.entity_type || '') + (a.entity_id ? ' • ' + a.entity_id : '')) + '</div></div>';
+      }).join('') + '</div>' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No activity recorded yet.' : 'مفيش نشاط مسجل لسه.') + '</p>';
     } else if (ui.govTab === 'reports') {
       body = '<p class="sls-card-desc" style="margin-bottom:0.85rem;">' + (en ? 'Export permission-aware Companies & Programs CSV report.' : 'تصدير تقرير الشركات والبرامج بصيغة CSV متوافقة مع العربية.') + '</p>' +
         '<button type="button" id="cmp-export-csv" class="acc-btn acc-btn-primary acc-btn-sm">' + (en ? 'Export Companies CSV' : 'تصدير تقرير الشركات CSV') + '</button>';
     } else {
       var gq = ui.govSearch || '';
-      var hits = D.globalSearch ? D.globalSearch(gq) : [];
+      var hits = liveGov.hits || [];
       body = '<div class="adm-acc-search-box" style="margin-bottom:0.85rem;">' +
           '<span class="adm-acc-search-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></span>' +
           '<input type="search" id="gov-global-search" class="adm-nl-input" value="' + AW.esc(gq) + '" placeholder="' + (en ? 'Global search across companies, applications, contracts, programs...' : 'بحث شامل في الشركات والطلبات والعقود والبرامج...') + '">' +
@@ -891,8 +899,8 @@
           '<div class="adm-det-kv"><span>' + (en ? 'Company documents on file' : 'مستندات الشركات المسجلة') + '</span><strong id="gov-docs-value">' + (en ? 'Loading...' : 'جارٍ التحميل...') + '</strong><div class="adm-acc-kpi-sub" id="gov-docs-note">' + (en ? 'Read from the documents table, with how many are awaiting review.' : 'مقروءة من جدول المستندات، ومعاها عدد المستندات اللي مستنية مراجعة.') + '</div></div>' +
         '</div>' +
         '<p class="sls-card-desc" style="margin:0.85rem 0 0;">' + AW.esc(en
-          ? 'The counters above are read from the database. The search results list still comes from the prototype lists, and is marked as such.'
-          : 'الأرقام اللي فوق مقروءة من قاعدة البيانات. أما نتائج البحث نفسها فما زالت من القوائم التجريبية، ومكتوب عليها كده.') + '</p>';
+          ? 'Search matches companies, applications, contract numbers and program titles that exist in the database.'
+          : 'البحث بيطابق الشركات وطلبات الانضمام وأرقام العقود وأسماء البرامج الموجودة في قاعدة البيانات.') + '</p>';
     }
 
     root.innerHTML =
@@ -905,8 +913,8 @@
       '<section class="sls-card">' +
         '<h2 class="sls-card-title" style="margin-bottom:0.6rem;">' + AW.esc(en ? 'Performance, risk and governance cards' : 'الأداء والمخاطر والحوكمة') + '</h2>' +
         '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + AW.esc(en
-          ? 'The Risk tab is read from the security signal tables: the per-company rating and the platform-wide counts. The other tabs (quality and compliance, cases and CAPA, tasks, approvals, audit, reports, global search) still draw prototype lists and stay marked as such.'
-          : 'تبويب «المخاطر والقيود» مقروء من جداول إشارات الأمن: تقييم لكل شركة وأعداد على مستوى المنصة. أما باقي التبويبات (الأداء والجودة، والتواصل والحالات، والمهام، والموافقات، والتدقيق، والتقارير، والبحث الشامل) فما زالت قوائم تجريبية ومكتوب عليها كده.') + '</p>' +
+          ? 'Every tab is read from the database: the risk rating and the security signals, the quality scores, the cases, the tasks, the approvals, the activity trail, the report export and the global search. Where a value has no table behind it - a compliance score, a corrective action plan - the tab says so instead of showing a figure.'
+          : 'كل تبويب مقروء من قاعدة البيانات: التقييم الأمني وإشارات الأمن، ودرجات الجودة، والحالات، والمهام، والموافقات، وسجل النشاط، وتصدير التقرير، والبحث الشامل. وأي قيمة مفيش جدول وراها — زي درجة الامتثال وخطة الإجراء التصحيحي — التبويب بيقول كده بدل ما يعرض رقم.') + '</p>' +
         '<div class="adm-acc-tabs">' +
           tabs.map(function (t) { return '<button type="button" class="adm-acc-tab' + (ui.govTab === t.id ? ' is-active' : '') + '" data-gov-tab="' + t.id + '">' + AW.esc(en ? t.en : t.ar) + '</button>'; }).join('') +
         '</div>' +
@@ -960,13 +968,47 @@
         })
         .catch(function () { rcBtn.disabled = false; AW.showToast(en ? 'Could not compute the ratings.' : 'تعذر حساب التقييم.'); });
     });
-    root.querySelectorAll('[data-done-task]').forEach(function (b) { b.addEventListener('click', function () { D.completeTask(b.getAttribute('data-done-task')); AW.showToast(en ? 'Task completed.' : 'تم إتمام المهمة.'); renderGovernance(root); }); });
+    root.querySelectorAll('[data-done-task]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-done-task');
+        b.disabled = true;
+        AW.apiFetch('/api/admin/admin-tasks/' + encodeURIComponent(id) + '/complete', { method: 'POST' })
+          .then(function () {
+            AW.showToast(en ? 'Task completed.' : 'تم إتمام المهمة.');
+            liveGov.loaded = false;
+            loadGovLive(function () { renderGovernance(root); });
+          })
+          .catch(function (err) {
+            b.disabled = false;
+            AW.showToast((err && err.message) || (en ? 'Could not complete the task.' : 'تعذر إتمام المهمة.'));
+          });
+      });
+    });
     var gsInp = document.getElementById('gov-global-search');
-    if (gsInp) gsInp.addEventListener('input', function (e) { ui.govSearch = e.target.value; renderGovernance(root); });
+    if (gsInp) {
+      // The box searches the database: the term goes to the route and the hits
+      // come back as rows that exist. Typing redraws the results only, so the
+      // box keeps focus.
+      var searchTimer = null;
+      gsInp.addEventListener('input', function (e) {
+        ui.govSearch = e.target.value;
+        var term = ui.govSearch.trim();
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(function () {
+          if (!term) { liveGov.hits = []; renderGovernance(root); return; }
+          AW.apiFetch('/api/admin/companies/search?q=' + encodeURIComponent(term), { method: 'GET' })
+            .then(function (r) { liveGov.hits = (r && (r.hits || (r.data && r.data.hits))) || []; })
+            .catch(function () { liveGov.hits = []; })
+            .then(function () { renderGovernance(root); });
+        }, 300);
+      });
+    }
     var expBtn = document.getElementById('cmp-export-csv');
     if (expBtn) expBtn.addEventListener('click', function () {
-      var csv = '\uFEFFID,Name_AR,Name_EN,License,Quality,Status\n' + st.companies.map(function (c) {
-        return [c.id, c.name_ar, c.name_en, c.license_no, c.quality_score, c.status].join(',');
+      var rows = (liveGov.companies || []);
+      var q = function (v) { var t = (v == null ? '' : String(v)); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+      var csv = '\uFEFFID,Name_AR,Name_EN,License,Quality,Status\n' + rows.map(function (c) {
+        return [c.id, c.name_ar, c.name_en, c.license_number || '', (c.score_pct == null ? '' : c.score_pct), c.status].map(q).join(',');
       }).join('\n');
       var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       var a = document.createElement('a');
@@ -994,6 +1036,30 @@
   // company with no row prints "not recorded"; the risk level has no table at
   // all, so it says so instead of showing a coloured pill.
   // The per-company security rating and the platform-wide indicators.
+  // The governance page's other tabs: companies with their quality score, every
+  // case, the approvals and the activity trail, plus the open admin tasks.
+  var liveGov = { loaded: false, loading: false, companies: [], cases: [], approvals: [], activity: [], tasks: [] };
+  function loadGovLive(then) {
+    if (liveGov.loading) return;
+    liveGov.loading = true;
+    var p1 = AW.apiFetch('/api/admin/companies/governance', { method: 'GET' }).then(function (r) {
+      var d = (r && r.data) || r || {};
+      liveGov.companies = d.companies || [];
+      liveGov.cases = d.cases || [];
+      liveGov.approvals = d.approvals || [];
+      liveGov.activity = d.activity || [];
+    }).catch(function () {});
+    var p2 = AW.apiFetch('/api/admin/admin-tasks', { method: 'GET' }).then(function (r) {
+      liveGov.tasks = (r && (r.tasks || (r.data && r.data.tasks))) || [];
+    }).catch(function () { liveGov.tasks = []; });
+    Promise.all([p1, p2]).then(function () {
+      liveGov.loaded = true;
+      liveGov.loading = false;
+      window.MiqatCompaniesGovLive = true;
+      if (typeof then === 'function') then();
+    });
+  }
+
   var liveRisk = { loaded: false, loading: false, ratings: null, signals: null };
   function loadRiskLive(then) {
     if (liveRisk.loading) return;

@@ -1982,6 +1982,71 @@ function getCompaniesDashboard({ months = 6 } = {}) {
   };
 }
 
+// The governance page's four read-only lists: the companies with their quality
+// score, every case, the approvals, and the activity trail. Nothing here is
+// computed: a tab with no rows shows its empty state.
+function getCompaniesGovernance({ activityLimit = 100 } = {}) {
+  return {
+    companies: db.prepare(`
+      SELECT c.id, c.name_ar, c.name_en, c.status, q.score_pct, q.measured_at
+        FROM companies c
+        LEFT JOIN (SELECT qq.company_id, qq.score_pct, qq.measured_at
+                     FROM company_quality_scores qq
+                     JOIN (SELECT company_id, MAX(measured_at) AS m FROM company_quality_scores GROUP BY company_id) x
+                       ON x.company_id = qq.company_id AND x.m = qq.measured_at) q
+          ON q.company_id = c.id
+       ORDER BY c.name_ar`).all(),
+    cases: db.prepare(`
+      SELECT cc.id, cc.company_id, cc.kind, cc.severity, cc.status, cc.title_ar, cc.title_en,
+             cc.opened_at, cc.closed_at, c.name_ar AS company_name_ar, c.name_en AS company_name_en
+        FROM company_cases cc JOIN companies c ON c.id = cc.company_id
+       ORDER BY CASE cc.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END, cc.opened_at DESC
+       LIMIT 100`).all(),
+    approvals: db.prepare(`
+      SELECT a.id, a.target_type, a.target_id, a.status, a.note, a.created_at, a.decided_at,
+             u.name AS requested_by_name
+        FROM approvals a LEFT JOIN users u ON u.id = a.requested_by_user_id
+       ORDER BY CASE a.status WHEN 'pending' THEN 0 ELSE 1 END, a.created_at DESC LIMIT 100`).all(),
+    activity: db.prepare(`
+      SELECT e.id, e.action, e.description, e.created_at, e.entity_type, e.entity_id, u.name AS actor_name
+        FROM activity_events e LEFT JOIN users u ON u.id = e.actor_user_id
+       ORDER BY e.created_at DESC LIMIT ?`).all(activityLimit)
+  };
+}
+
+// The governance page's global search: one term matched against company names,
+// licence numbers, applications, contract numbers and program titles. Only rows
+// that exist come back.
+function searchCompanies(term, { limit = 25 } = {}) {
+  const q = String(term || '').trim();
+  if (!q) return [];
+  const like = '%' + q + '%';
+  const out = [];
+  db.prepare(`SELECT id, name_ar, name_en, license_number FROM companies
+               WHERE name_ar LIKE ? OR name_en LIKE ? OR license_number LIKE ? LIMIT ?`)
+    .all(like, like, like, limit).forEach(r => out.push({
+      kind: 'company', id: r.id, title_ar: r.name_ar, title_en: r.name_en || r.name_ar,
+      href: 'admin-company-profile.html?id=' + encodeURIComponent(r.id)
+    }));
+  db.prepare(`SELECT id, proposed_name_ar, proposed_name_en, status FROM company_applications
+               WHERE proposed_name_ar LIKE ? OR proposed_name_en LIKE ? OR license_number LIKE ? LIMIT ?`)
+    .all(like, like, like, limit).forEach(r => out.push({
+      kind: 'application', id: r.id, title_ar: r.proposed_name_ar, title_en: r.proposed_name_en || r.proposed_name_ar,
+      href: 'admin-companies-applications.html'
+    }));
+  db.prepare(`SELECT id, contract_number, status FROM contracts WHERE contract_number LIKE ? LIMIT ?`)
+    .all(like, limit).forEach(r => out.push({
+      kind: 'contract', id: r.id, title_ar: r.contract_number, title_en: r.contract_number,
+      href: 'admin-companies-contracts.html'
+    }));
+  db.prepare(`SELECT id, title_ar, title_en FROM programs WHERE title_ar LIKE ? OR title_en LIKE ? LIMIT ?`)
+    .all(like, like, limit).forEach(r => out.push({
+      kind: 'program', id: r.id, title_ar: r.title_ar, title_en: r.title_en || r.title_ar,
+      href: 'admin-companies-programs.html'
+    }));
+  return out.slice(0, limit);
+}
+
 // Approving or rejecting a company's request to change a field on its file. The
 // request row keeps the decision, and the change is written to the company row
 // itself so the file matches what was approved.
@@ -2502,6 +2567,8 @@ module.exports = {
   getCompaniesDashboard,
   getCompanyBranchesDocs,
   decideCompanyDataUpdateRequest,
+  getCompaniesGovernance,
+  searchCompanies,
   salesRepo,
   contractsRepo,
   bookingsRepo,

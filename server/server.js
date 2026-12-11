@@ -3084,6 +3084,36 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (pathname === '/api/admin/companies/search' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const term = searchParams.get('q') || '';
+      return sendJson(res, 200, { success: true, hits: db.searchCompanies(term, {}) });
+    } catch (err) { return sendJson(res, 500, { success: false, error: 'SEARCH_FAILED', message: err.message }); }
+  }
+
+  if (pathname === '/api/admin/companies/governance' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const limit = parseInt(searchParams.get('activity_limit') || '100', 10);
+      return sendJson(res, 200, { success: true, ...db.getCompaniesGovernance({ activityLimit: Math.min(500, Math.max(1, limit)) }) });
+    } catch (err) { return sendJson(res, 500, { success: false, error: 'GOVERNANCE_READ_FAILED', message: err.message }); }
+  }
+
+  const adminTaskComplete = pathname.match(/^\/api\/admin\/admin-tasks\/([^/]+)\/complete$/);
+  if (adminTaskComplete && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const opsRepo = require('./repos/opsRepo');
+      const task = opsRepo.updateTaskStatus(decodeURIComponent(adminTaskComplete[1]), 'completed', { actorUserId: adminUser.id });
+      if (!task) return sendJson(res, 404, { success: false, error: 'TASK_NOT_FOUND' });
+      return sendJson(res, 200, { success: true, task });
+    } catch (err) { return sendJson(res, 400, { success: false, error: err.message }); }
+  }
+
   if (pathname === '/api/admin/companies/branches-docs' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

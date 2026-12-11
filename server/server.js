@@ -2972,6 +2972,34 @@ const server = http.createServer(async (req, res) => {
     } catch (err) { return accountsFailure(res, err); }
   }
 
+  // The accounts team card and the operations queue read these two routes.
+  // Every figure comes from staff_shift_windows, staff_task_timings or
+  // accounts_operations; a metric with no rows behind it comes back null.
+  if (pathname === '/api/accounts/team' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    return sendJson(res, 200, { success: true, team: db.getAccountsTeam() });
+  }
+
+  if (pathname === '/api/accounts/operations' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const status = searchParams.get('status') || null;
+    const limit = parseInt(searchParams.get('limit') || '100', 10);
+    return sendJson(res, 200, { success: true, operations: db.getAccountsOperations({ status, limit }) });
+  }
+
+  if (pathname === '/api/accounts/operations' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, operation: db.createAccountsOperation(body || {}, adminUser) });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.code || err.message });
+    }
+  }
+
   if (pathname === '/api/accounts/overview' && req.method === 'GET') {
     const user = requireAccountsContext(req, res);
     if (!user) return;

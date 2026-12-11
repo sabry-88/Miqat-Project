@@ -107,8 +107,8 @@
         return '<section class="sls-card" style="margin-bottom:1rem;">' +
           '<div class="adm-acc-row-actions" style="justify-content:space-between;margin-bottom:0.75rem;">' +
             '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Executive & Operational KPIs' : 'مؤشرات الأداء التنفيذية والتشغيلية') + '</h2>' +
-            '<p class="sls-card-desc">' + AW.esc(en ? 'Click any KPI to open the matching filtered workspace. The counts are read from the database; the change percentages and the sparklines beside them are demo data.' : 'انقر على أي مؤشر للانتقال إلى مساحة العمل المصفاة. الأعداد مقروءة من قاعدة البيانات، أما نسب التغير والخطوط المصغرة جانبها فبيانات تجريبية.') + '</p></div>' +
-            '<span class="status-pill status-pill-navy">' + AW.esc(en ? '10 Live Metrics' : '١٠ مؤشرات متصلة') + '</span>' +
+            '<p class="sls-card-desc">' + AW.esc(en ? 'Click any KPI to open the matching filtered workspace. Every count here is read from the database; the change percentages and sparklines that used to sit beside them were invented and have been removed.' : 'انقر على أي مؤشر للانتقال إلى مساحة العمل المصفاة. كل عدد هنا مقروء من قاعدة البيانات، ونسب التغير والخطوط المصغرة اللي كانت جانبه كانت مخترعة واتشالت.') + '</p></div>' +
+            '<span class="status-pill status-pill-navy">' + AW.esc(en ? 'Live counts' : 'أعداد من قاعدة البيانات') + '</span>' +
           '</div>' +
           '<div class="adm-usr-kpi-grid">' +
             kpiDefs.map(function (kp) {
@@ -116,13 +116,12 @@
               return '<div class="adm-usr-kpi-card" role="button" tabindex="0" data-kpi-href="' + kp.href + '">' +
                 '<div class="adm-usr-kpi-top">' +
                   '<span class="adm-usr-kpi-icon">' + iconSvg(kp.icon) + '</span>' +
-                  '<span class="status-pill ' + (pinned ? 'status-pill-amber' : 'status-pill-slate') + '">' + AW.esc(en ? kp.delta_en : kp.delta_ar) + '</span>' +
+                  (pinned ? '<span class="status-pill status-pill-amber">' + AW.esc(en ? 'Pinned' : 'مثبت') + '</span>' : '') +
                 '</div>' +
                 '<div class="adm-usr-kpi-val">' + AW.formatNumber(kp.val) + '</div>' +
                 '<div class="adm-usr-kpi-label">' + AW.esc(en ? kp.en : kp.ar) + '</div>' +
                 '<div class="adm-usr-kpi-top" style="margin-top:auto;">' +
                   '<span class="adm-usr-kpi-sub">' + AW.esc(en ? kp.sub_en : kp.sub_ar) + '</span>' +
-                  '<span style="color:var(--color-link);">' + sparklineSvg(kp.spark) + '</span>' +
                 '</div>' +
               '</div>';
             }).join('') +
@@ -134,11 +133,8 @@
         return '<section class="sls-card" style="margin-bottom:1rem;">' +
           '<div class="adm-acc-row-actions" style="justify-content:space-between;margin-bottom:0.75rem;">' +
             '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Identity, Access & Security Analytics' : 'تحليلات الهويات والصلاحيات والأمن') + '</h2>' +
-            '<p class="sls-card-desc">' + AW.esc(en ? 'Interactive distributions connected to mock state — click bars to drill down.' : 'توزيعات تفاعلية متصلة بمحرك البيانات — انقر على أي شريط للاستعراض.') + '</p></div>' +
-            '<div class="adm-acc-row-actions">' +
-              '<button type="button" class="acc-btn acc-btn-sm ' + (chartPeriod === '30d' ? 'acc-btn-primary' : 'acc-btn-secondary') + '" data-period="30d">' + AW.esc(en ? '30 Days' : '٣٠ يوماً') + '</button>' +
-              '<button type="button" class="acc-btn acc-btn-sm ' + (chartPeriod === '90d' ? 'acc-btn-primary' : 'acc-btn-secondary') + '" data-period="90d">' + AW.esc(en ? '90 Days' : '٩٠ يوماً') + '</button>' +
-            '</div>' +
+            '<p class="sls-card-desc">' + AW.esc(en ? 'Distributions counted from the accounts the database returned; click a bar to open the filtered workspace. The department, risk-score, permission-level and login-trend charts that used to sit here were prototype series with no table behind them and have been removed.' : 'توزيعات معدودة من الحسابات اللي رجعت من قاعدة البيانات، واضغط أي شريط تفتح مساحة العمل المصفاة. رسوم الأقسام ودرجات المخاطر ومستويات الصلاحيات واتجاه الدخول اللي كانت هنا كانت سلاسل تجريبية بدون جدول واتشالت.') + '</p></div>' +
+          '</div>' +
           '</div>' +
           '<div class="adm-usr-3col" style="margin-bottom:0.85rem;">' +
             barChart('المستخدمون حسب النوع', 'Users by Type', [
@@ -153,36 +149,9 @@
               { ar: 'بانتظار التفعيل', en: 'Pending Activation', count: k.pending_activation, href: 'admin-users-directory.html?status=pending_activation' },
               { ar: 'بدون حساب دخول', en: 'No Login Account', count: k.inactive_accounts, href: 'admin-users-customers.html' }
             ]) +
-            barChart('المستخدمون حسب الإدارة', 'Users by Department', st.departments.slice(0, 4).map(function (d) {
-              return { ar: d.name_ar, en: d.name_en, count: acc.filter(function (a) { return a.department_id === d.id || (a.secondary_departments || []).indexOf(d.id) >= 0; }).length, href: 'admin-users-employees.html' };
-            })) +
-          '</div>' +
-          '<div class="adm-usr-2col" style="margin-bottom:0.85rem;">' +
-            '<div class="adm-usr-chart-box">' +
-              '<h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.45rem;">' + AW.esc(en ? 'Login Activity & New Accounts Trend' : 'اتجاه نشاط الدخول والحسابات الجديدة') + '</h3>' +
-              '<svg viewBox="0 0 ' + svgW + ' ' + svgH + '" style="width:100%;height:auto;display:block;" role="img" aria-label="Login Activity Trend">' +
-                '<polyline fill="none" stroke="var(--color-accent)" stroke-width="2.5" points="' + polyPts.map(function (pt) { return pt.x + ',' + pt.y; }).join(' ') + '"></polyline>' +
-                polyPts.map(function (pt) {
-                  return '<g data-tip="' + AW.esc((en ? pt.p.m_en : pt.p.m_ar) + ': ' + pt.p.logins + ' / +' + pt.p.newAcc) + '">' +
-                    '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="4.5" fill="var(--color-primary)" stroke="var(--color-surface)" stroke-width="1.5"></circle>' +
-                    '<text x="' + pt.x + '" y="' + (svgH - 4) + '" text-anchor="middle" font-size="10" fill="var(--color-text-muted)">' + AW.esc(en ? pt.p.m_en : pt.p.m_ar) + '</text>' +
-                  '</g>';
-                }).join('') +
-              '</svg>' +
-            '</div>' +
-            barChart('توزيع المخاطر الأمنية والشركات', 'Security Risk & Company Distribution', [
-              { ar: 'مخاطر منخفضة', en: 'Low Risk', count: acc.filter(function (a) { return a.risk === 'low'; }).length, href: 'admin-users-security.html' },
-              { ar: 'مخاطر متوسطة', en: 'Medium Risk', count: acc.filter(function (a) { return a.risk === 'medium'; }).length, href: 'admin-users-security.html' },
-              { ar: 'مخاطر عالية', en: 'High Risk', count: acc.filter(function (a) { return a.risk === 'high'; }).length, href: 'admin-users-security.html' },
-              { ar: 'حسابات مرتبطة بشركات', en: 'Company-Linked Accounts', count: acc.filter(function (a) { return !!a.company_id; }).length, href: 'admin-users-companies-reps.html' }
-            ]) +
+
           '</div>' +
           '<div class="adm-usr-2col">' +
-            barChart('توزيع مستويات الصلاحيات', 'Permission Level Distribution', [
-              { ar: 'وصول كامل / تنفيذي', en: 'Full / High Admin', count: acc.filter(function (a) { return a.access_level === 'full' || a.access_level === 'high'; }).length, href: 'admin-users-roles.html' },
-              { ar: 'مالي / تشغيلي', en: 'Financial / Elevated', count: acc.filter(function (a) { return a.access_level === 'financial' || a.access_level === 'elevated' || a.access_level === 'read_audit'; }).length, href: 'admin-users-roles.html' },
-              { ar: 'شركات وفروع', en: 'Company / Branch', count: acc.filter(function (a) { return a.access_level === 'company' || a.access_level === 'branch'; }).length, href: 'admin-users-companies-reps.html' }
-            ]) +
             barChart('الشركات حسب عدد الممثلين', 'Users by Company', st.companies.map(function (c) {
               return { ar: c.name_ar, en: c.name_en, count: acc.filter(function (a) { return a.company_id === c.id; }).length, href: 'admin-users-companies-reps.html' };
             })) +

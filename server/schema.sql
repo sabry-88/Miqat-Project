@@ -1729,3 +1729,53 @@ CREATE TABLE IF NOT EXISTS employee_requests (
   updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_employee_requests_queue ON employee_requests(status, created_at);
+
+-- Scheduled shift windows per employee. One row per employee per weekday; an
+-- employee with no row has no scheduled window and the team card says so.
+CREATE TABLE IF NOT EXISTS staff_shift_windows (
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  weekday    INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+  start_time TEXT NOT NULL,
+  end_time   TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (user_id, weekday)
+);
+CREATE INDEX IF NOT EXISTS idx_shift_windows_user ON staff_shift_windows(user_id, weekday);
+
+-- The accounts operations queue: collections, refunds, settlements,
+-- reconciliations and adjustments waiting for an accounts employee.
+CREATE TABLE IF NOT EXISTS accounts_operations (
+  id              TEXT PRIMARY KEY,
+  reference       TEXT NOT NULL UNIQUE,
+  kind            TEXT NOT NULL CHECK (kind IN ('collection','refund','settlement','reconciliation','adjustment')),
+  title_ar        TEXT NOT NULL,
+  title_en        TEXT,
+  customer_name   TEXT,
+  company_id      TEXT REFERENCES companies(id) ON DELETE SET NULL,
+  amount_piastres INTEGER NOT NULL DEFAULT 0,
+  status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','in_progress','approved','rejected','completed')),
+  assigned_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  sla_due_at      TEXT,
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_accounts_ops_queue ON accounts_operations(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_accounts_ops_assignee ON accounts_operations(assigned_user_id, status);
+
+-- One row per finished piece of work, which is what the per-employee execution
+-- timings on the accounts team card are averaged from.
+CREATE TABLE IF NOT EXISTS staff_task_timings (
+  id               TEXT PRIMARY KEY,
+  user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  operation_id     TEXT REFERENCES accounts_operations(id) ON DELETE SET NULL,
+  operation_kind   TEXT NOT NULL,
+  started_at       TEXT NOT NULL,
+  finished_at      TEXT,
+  duration_seconds INTEGER,
+  sla_due_at       TEXT,
+  outcome          TEXT CHECK (outcome IN ('completed','rejected','error')),
+  created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_task_timings_user ON staff_task_timings(user_id, finished_at);

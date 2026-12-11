@@ -1422,6 +1422,112 @@ function getAccountsOverview(user) {
   };
 }
 
+
+// ---------------------------------------------------------------------------
+// Accounts team and the operations queue
+//
+// Everything here is counted from staff_shift_windows, staff_task_timings and
+// accounts_operations. A number the tables cannot produce is null, not zero and
+// not an estimate, so the card can say "not recorded" instead of showing a
+// figure that looks measured.
+// ---------------------------------------------------------------------------
+function getAccountsTeam() {
+  const staff = db.prepare(`
+    SELECT u.id, u.name AS name_ar, u.name_en, u.role,
+           sp.employee_code, sp.status AS staff_status,
+           (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?) AS live_sessions,
+           (SELECT group_concat(w.start_time || '–' || w.end_time, ', ')
+              FROM staff_shift_windows w
+             WHERE w.user_id = u.id AND w.weekday = CAST(strftime('%w', 'now') AS INTEGER)) AS today_shift,
+           (SELECT COUNT(*) FROM staff_shift_windows w WHERE w.user_id = u.id) AS shift_rows,
+           (SELECT COUNT(*) FROM staff_task_timings t
+             WHERE t.user_id = u.id AND t.finished_at IS NOT NULL
+               AND date(t.finished_at) = date('now')) AS completed_today,
+           (SELECT COUNT(*) FROM staff_task_timings t WHERE t.user_id = u.id AND t.finished_at IS NOT NULL) AS timings_total,
+           (SELECT CAST(AVG(t.duration_seconds) / 60 AS INTEGER) FROM staff_task_timings t
+             WHERE t.user_id = u.id AND t.finished_at IS NOT NULL AND t.duration_seconds IS NOT NULL) AS avg_exec_min,
+           (SELECT COUNT(*) FROM staff_task_timings t
+             WHERE t.user_id = u.id AND t.finished_at IS NOT NULL AND t.sla_due_at IS NOT NULL) AS sla_rows,
+           (SELECT COUNT(*) FROM staff_task_timings t
+             WHERE t.user_id = u.id AND t.finished_at IS NOT NULL AND t.sla_due_at IS NOT NULL
+               AND t.finished_at <= t.sla_due_at) AS sla_within,
+           (SELECT COUNT(*) FROM staff_task_timings t
+             WHERE t.user_id = u.id AND t.finished_at IS NOT NULL AND t.outcome = 'error') AS error_rows,
+           (SELECT COUNT(*) FROM accounts_operations o
+             WHERE o.assigned_user_id = u.id AND o.status IN ('pending','in_progress')) AS active_tasks
+      FROM users u
+      LEFT JOIN staff_profiles sp ON sp.user_id = u.id
+     WHERE u.role IN ('accounts_employee','accountant','admin','sales_employee','sales_agent')
+     ORDER BY u.name
+  `).all(Date.now());
+
+  return staff.map(r => ({
+    id: r.id,
+    name_ar: r.name_ar,
+    name_en: r.name_en || r.name_ar,
+    role: r.role,
+    employee_code: r.employee_code || null,
+    // Online means a session that has not expired, not a flag someone set.
+    online: Number(r.live_sessions) > 0,
+    live_sessions: Number(r.live_sessions),
+    shift_window: r.today_shift || null,
+    shift_rows: Number(r.shift_rows),
+    completed_today: Number(r.completed_today),
+    timings_total: Number(r.timings_total),
+    avg_exec_min: r.avg_exec_min === null ? null : Number(r.avg_exec_min),
+    sla_compliance_pct: Number(r.sla_rows) > 0 ? Math.round((Number(r.sla_within) / Number(r.sla_rows)) * 100) : null,
+    error_rate_pct: Number(r.timings_total) > 0 ? Math.round((Number(r.error_rows) / Number(r.timings_total)) * 100) : null,
+    active_tasks: Number(r.active_tasks)
+  }));
+}
+
+function getAccountsOperations({ status = null, limit = 100 } = {}) {
+  const rows = status
+    ? db.prepare(`SELECT * FROM accounts_operations WHERE status = ? ORDER BY created_at DESC LIMIT ?`).all(status, limit)
+    : db.prepare(`SELECT * FROM accounts_operations ORDER BY created_at DESC LIMIT ?`).all(limit);
+  return rows.map(r => {
+    const company = r.company_id
+      ? db.prepare('SELECT name_ar, name_en FROM companies WHERE id = ?').get(r.company_id)
+      : null;
+    return {
+      id: r.id, reference: r.reference, kind: r.kind,
+      title_ar: r.title_ar, title_en: r.title_en || r.title_ar,
+      customer_name: r.customer_name || null,
+      company_name_ar: company ? company.name_ar : null,
+      company_name_en: company ? company.name_en : null,
+      amount_piastres: Number(r.amount_piastres) || 0,
+      status: r.status,
+      assigned_user_id: r.assigned_user_id || null,
+      sla_due_at: r.sla_due_at || null,
+      created_at: r.created_at
+    };
+  });
+}
+
+function createAccountsOperation(payload = {}, adminUser = null) {
+  const id = 'op_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex');
+  const count = db.prepare('SELECT COUNT(*) AS c FROM accounts_operations').get().c + 1;
+  const reference = 'OPS-' + String(count).padStart(5, '0');
+  const kind = ['collection', 'refund', 'settlement', 'reconciliation', 'adjustment'].includes(payload.kind) ? payload.kind : 'adjustment';
+  db.prepare(`INSERT INTO accounts_operations
+    (id, reference, kind, title_ar, title_en, customer_name, company_id, amount_piastres, status, assigned_user_id, sla_due_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+    id, reference, kind,
+    String(payload.title_ar || 'عملية جديدة').trim(),
+    payload.title_en ? String(payload.title_en).trim() : null,
+    payload.customer_name ? String(payload.customer_name).trim() : null,
+    payload.company_id || null,
+    Number(payload.amount_piastres) || 0,
+    ['pending', 'in_progress', 'approved', 'rejected', 'completed'].includes(payload.status) ? payload.status : 'pending',
+    payload.assigned_user_id || null,
+    payload.sla_due_at || null
+  );
+  if (adminUser && adminUser.id) {
+    recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role || 'admin', targetUserId: null, action: 'ACCOUNTS_OPERATION_CREATED', reason: reference });
+  }
+  return getAccountsOperations({ limit: 1 })[0];
+}
+
 // ---------------------------------------------------------------------------
 // account creation used by the public sign-up pages
 // ---------------------------------------------------------------------------
@@ -1805,6 +1911,9 @@ module.exports = {
   adminResetUserPassword,
   adminReviewCompanyApplication,
   getAccountAuditLogs,
+  getAccountsTeam,
+  getAccountsOperations,
+  createAccountsOperation,
   salesRepo,
   contractsRepo,
   bookingsRepo,

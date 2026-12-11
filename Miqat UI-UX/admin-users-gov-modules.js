@@ -116,21 +116,21 @@
 
     root.innerHTML =
       renderHeader('مركز الأمن والجلسات والوصول الطارئ', 'Security, Sessions & Emergency Access Center',
-        'مراقبة الجلسات والأجهزة ومراجعات الصلاحيات الدورية، مع تنبيه واضح بأن بيانات التحقق الثنائي والأمن محاكاة توضيحية.',
-        'Sessions, trusted devices, access review campaigns, and Break-Glass workflow (Simulated prototype data).',
+        'الجلسات الحية مقروءة من جدول sessions. أما حملات مراجعة الصلاحيات وسجل الوصول الطارئ فبيانات تجريبية لأن مفيش جداول بتسجلهم.',
+        'Live sessions are read from the sessions table. Access review campaigns and the break-glass log are prototype data: no table records them.',
         '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="sec-bg-btn">' + AW.esc(en ? 'Break-Glass Emergency Access' : 'تفعيل الوصول الطارئ') + '</button>') +
       '<section class="sls-card" style="margin-bottom:0.9rem;">' +
-        '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Active & Suspicious Sessions (Simulated)' : 'الجلسات النشطة والمشبوهة (محاكاة)') + '</h2>' +
-        '<div class="adm-usr-3col">' +
-          st.sessions.map(function (s) {
-            return '<div class="adm-usr-dir-card">' +
-              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(s.account_id) + '</strong>' + SH.statusPill(s.status, en) + '</div>' +
-              '<div style="font-size:0.78rem;">' + AW.esc(s.device) + '</div>' +
-              '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(s.ip + ' • ' + (en ? s.location_en : s.location_ar)) + '</div>' +
-              (s.status !== 'revoked' ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-rev-ses="' + s.id + '">' + AW.esc(en ? 'Revoke Session' : 'إنهاء الجلسة') + '</button>' : '') +
-            '</div>';
-          }).join('') +
-        '</div>' +
+        '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? ('Active Sessions (' + st.sessions.length + ')') : ('الجلسات النشطة (' + AW.formatNumber(st.sessions.length) + ')')) + '</h2>' +
+        '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + AW.esc(en ? 'Read from the sessions table: the account, the device and the address of each live session. Ending a session from here needs a server route that does not exist yet, so this list is read-only.' : 'مقروءة من جدول sessions: الحساب والجهاز وعنوان كل جلسة حية. إنهاء جلسة من هنا محتاج مسار في الخادم لسه مش موجود، فالقائمة للعرض فقط.') + '</p>' +
+        (st.sessions.length
+          ? '<div class="adm-usr-3col">' + st.sessions.map(function (s) {
+              return '<div class="adm-usr-dir-card">' +
+                '<div class="adm-usr-kpi-top"><strong>' + AW.esc(s.account_name || s.account_id) + '</strong>' + SH.statusPill(s.status, en) + '</div>' +
+                '<div style="font-size:0.78rem;">' + AW.esc(s.device) + '</div>' +
+                '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(s.ip + (s.last_seen_at ? ' • ' + AW.formatDateTime(s.last_seen_at) : '')) + '</div>' +
+              '</div>';
+            }).join('') + '</div>'
+          : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'The sessions table holds no live session right now.' : 'جدول sessions مفيهوش جلسة حية دلوقتي.') + '</p>') +
       '</section>' +
       '<div class="adm-usr-2col">' +
         '<section class="sls-card">' +
@@ -153,13 +153,6 @@
         '</section>' +
       '</div>';
 
-    root.querySelectorAll('[data-rev-ses]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        D.revokeSession(b.getAttribute('data-rev-ses'));
-        AW.showToast(en ? 'Session revoked.' : 'تم إنهاء الجلسة.');
-        renderSecurity();
-      });
-    });
 
     var bgBtn = document.getElementById('sec-bg-btn');
     if (bgBtn) bgBtn.addEventListener('click', function () {

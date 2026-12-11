@@ -84,7 +84,7 @@
     var activeCmps = st.companies.filter(function (c) { return c.status === 'active'; }).length;
     var suspendedCmps = st.companies.filter(function (c) { return c.status === 'suspended' || c.risk_level === 'high'; }).length;
     var pendingApps = st.applications.filter(function (a) { return a.stage !== 'approved' && a.stage !== 'rejected'; }).length;
-    var activeContracts = st.contracts.filter(function (c) { return c.status === 'active'; }).length;
+    var activeContracts = st.contracts.filter(function (c) { return c.status === 'active' || c.status === 'near_renewal'; }).length;
     var renewalContracts = st.contracts.filter(function (c) { return c.status === 'near_renewal'; }).length;
     var activePrograms = st.programs.filter(function (p) { return p.status === 'active'; }).length;
     var activeTrips = st.trips.filter(function (t) { return t.status === 'active' || t.status === 'upcoming'; }).length;
@@ -223,7 +223,7 @@
           '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'C. Contract & Renewal Monitoring' : 'ج. مراقبة العقود والتجديدات') + '</h2></div><a href="admin-companies-contracts.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + (en ? 'Contracts Register' : 'سجل العقود') + '</a></div>' +
           '<div class="adm-acc-feed-list">' +
             st.contracts.map(function (c) {
-              return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.status, en) + '<span>' + AW.esc(c.end_date) + '</span></div><strong>' + AW.esc(en ? c.title_en : c.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.id + ' • ' + c.version) + '</div></div>';
+              return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.status, en) + '<span>' + AW.esc(AW.formatDate(c.end_date)) + '</span></div><strong>' + AW.esc(en ? c.title_en : c.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.id + ' • ' + c.version) + '</div></div>';
             }).join('') +
           '</div>' +
         '</section>' +
@@ -234,7 +234,7 @@
               var prg = st.programs.find(function (p) { return p.id === t.program_id; });
               var pct = Math.round((t.reserved_seats / t.total_capacity) * 100);
               return '<div class="adm-acc-bar-row adm-cmp-card-hover" style="padding:0.45rem;border-radius:8px;cursor:pointer;" data-inspect-trip="' + t.id + '">' +
-                '<div class="adm-acc-bar-meta"><span>' + AW.esc(prg ? (en ? prg.title_en : prg.title_ar) : t.id) + ' (' + AW.esc(t.departure_date) + ')</span><span>' + AW.formatNumber(t.reserved_seats) + '/' + AW.formatNumber(t.total_capacity) + ' (' + AW.formatNumber(pct) + '%)</span></div>' +
+                '<div class="adm-acc-bar-meta"><span>' + AW.esc(prg ? (en ? prg.title_en : prg.title_ar) : t.id) + ' (' + AW.esc(AW.formatDate(t.departure_date)) + ')</span><span>' + AW.formatNumber(t.reserved_seats) + '/' + AW.formatNumber(t.total_capacity) + ' (' + AW.formatNumber(pct) + '%)</span></div>' +
                 '<div class="adm-acc-bar-track"><div class="adm-acc-bar-fill" style="width:' + pct + '%"></div></div>' +
               '</div>';
             }).join('') +
@@ -323,8 +323,8 @@
         SH.openDrawer(
           (en ? 'Trip Quick Inspection: ' : 'معاينة سريعة للرحلة: ') + trp.id,
           '<div class="adm-det-kv-grid">' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Program' : 'البرنامج') + '</span><strong>' + AW.esc(prg ? (en ? prg.title_en : prg.title_ar) : '--') + '</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Departure' : 'المغادرة') + '</span><strong>' + AW.esc(trp.departure_date) + '</strong></div>' +
+            '<div class="adm-det-kv"><span>' + (en ? 'Program' : 'البرنامج') + '</span><strong>' + AW.esc(prg ? (en ? prg.title_en : prg.title_ar) : '—') + '</strong></div>' +
+            '<div class="adm-det-kv"><span>' + (en ? 'Departure' : 'المغادرة') + '</span><strong>' + AW.esc(AW.formatDate(trp.departure_date)) + '</strong></div>' +
             '<div class="adm-det-kv"><span>' + (en ? 'Reserved / Total' : 'المحجوز / الإجمالي') + '</span><strong>' + AW.formatNumber(trp.reserved_seats) + ' / ' + AW.formatNumber(trp.total_capacity) + '</strong></div>' +
             '<div class="adm-det-kv"><span>' + (en ? 'Waitlist' : 'قائمة الانتظار') + '</span><strong>' + AW.formatNumber(trp.waitlist_count) + '</strong></div>' +
           '</div>' +

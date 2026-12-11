@@ -78,6 +78,12 @@
     <main class="acc-main-content" id="main-content" role="main">
       <nav class="adm-cmp-hybrid-nav" id="adm-pay-hybrid-nav" aria-label="Payment Records & Backup Navigation"></nav>
       <div id="pay-page-root"></div>
+      <div id="adm-live-feed"
+           data-live-feed="/api/admin/payments/notices"
+           data-live-feed-title="التنبيهات المالية الواردة فعلاً"
+           data-live-feed-title-en="Money notices that actually arrived"
+           data-live-feed-desc="التنبيهات التي وصلت فعلاً إلى بوابة الإدارة عن دفعة أو مرتجع أو تسوية أو عقد أو حجز جاهز للإقفال، من جدول التنبيهات، والأحدث أولاً. القائمة التجريبية في البطاقة المجاورة ما زالت تجريبية."
+           data-live-feed-desc-en="The notices the admin portal actually received about a payment, a refund, a settlement, a contract or a booking ready to close, read from the notifications table, newest first. The prototype list on the neighbouring card is still prototype."></div>
     </main>
   </div>
 
@@ -97,9 +103,12 @@
     <form method="dialog" class="adm-dialog-actions"><button type="submit" value="cancel" class="acc-btn acc-btn-secondary" autofocus data-i18n="admin_cc.btn_cancel">إلغاء</button><button type="submit" value="confirm" class="acc-btn acc-btn-primary" data-i18n="admin_cc.btn_logout">تسجيل الخروج</button></form>
   </dialog>
 
+  <script src="./ui-visibility.js"></script>
   <script src="./admin-workspace.js"></script>
   <script src="./admin-payments-data.js"></script>
+  <script src="./admin-demo-badges.js"></script>
   <script src="./admin-payments-shell.js"></script>
   <script src="./admin-payments-ops.js"></script>
+  <script src="./admin-live-feed.js"></script>
 </body>
 </html>

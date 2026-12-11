@@ -91,23 +91,29 @@ CREATE TABLE roles (
 -- A login account. Person != login: one person can own several logins
 -- (e.g. a customer who is also a company representative). person_id is NULL
 -- only for shared company mailboxes that have no named human behind them.
+-- name, name_en and governorate are a cached copy of the person row, kept because
+-- the login screen and the older code paths read them straight from users.
+-- persons stays the source of truth for who the human is.
 CREATE TABLE users (
   id                   TEXT PRIMARY KEY,
-  person_id            TEXT REFERENCES persons(id) ON DELETE RESTRICT,
-  role_id              TEXT NOT NULL REFERENCES roles(id) ON DELETE RESTRICT,
+  person_id            TEXT REFERENCES persons(id) ON DELETE SET NULL,
+  name                 TEXT NOT NULL,
+  name_en              TEXT,
   phone                TEXT NOT NULL UNIQUE,
   email                TEXT,
+  governorate          TEXT,
+  role                 TEXT NOT NULL REFERENCES roles(id) ON DELETE RESTRICT,
+  status               TEXT NOT NULL DEFAULT 'active'
+                       CHECK (status IN ('active','pending_review','restricted','suspended','disabled','blocked','rejected')),
   password_salt        TEXT NOT NULL,
   password_hash        TEXT NOT NULL,
-  status               TEXT NOT NULL DEFAULT 'active'
-                       CHECK (status IN ('active','suspended','disabled')),
   must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0,1)),
   last_login_at        TEXT,
   created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
-CREATE INDEX idx_users_role   ON users(role_id);
+CREATE INDEX idx_users_role   ON users(role);
 CREATE INDEX idx_users_person ON users(person_id);
 
 -- Login sessions. expires_at is a Unix epoch in seconds (INTEGER).
@@ -174,6 +180,14 @@ CREATE TABLE companies (
   address             TEXT,
   status              TEXT NOT NULL DEFAULT 'active'
                       CHECK (status IN ('active','suspended','restricted','inactive')),
+  -- Booking deposit for this company: 30% unless the agreement says otherwise.
+  default_deposit_percent INTEGER NOT NULL DEFAULT 30
+                      CHECK (default_deposit_percent BETWEEN 0 AND 100),
+  -- How many installments the balance may be split into when a customer picks
+  -- the "deposit + installments" plan. The company decides this number.
+  max_installments   INTEGER NOT NULL DEFAULT 3
+                     CHECK (max_installments BETWEEN 1 AND 12),
+  partnership_level   TEXT NOT NULL DEFAULT 'standard',
   created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
@@ -241,10 +255,47 @@ CREATE TABLE documents (
   mime_type          TEXT,
   byte_size          INTEGER,
   uploaded_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  -- A company's upload waits for the administrator. The administrator's own
+  -- uploads are approved when they land, because he is the one who approves.
+  review_status      TEXT NOT NULL DEFAULT 'approved'
+                     CHECK (review_status IN ('pending','approved')),
+  reviewed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at        TEXT,
   created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
 CREATE INDEX idx_documents_owner ON documents(owner_type, owner_id);
+
+-- A bonus the administrator decides on the overtime hours of one shift.
+-- Not payroll: a sales person has no salary here, only commission on the
+-- customers who book and close. This table records the decision, nothing else.
+CREATE TABLE shift_bonuses (
+  id                 TEXT PRIMARY KEY,
+  work_session_id    TEXT NOT NULL REFERENCES sales_work_sessions(id) ON DELETE CASCADE,
+  employee_id        TEXT NOT NULL REFERENCES sales_employees(id) ON DELETE CASCADE,
+  overtime_seconds   INTEGER NOT NULL CHECK (overtime_seconds > 0),
+  amount_piastres    INTEGER NOT NULL CHECK (amount_piastres > 0),
+  note               TEXT,
+  decided_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX idx_shift_bonuses_session ON shift_bonuses(work_session_id);
+
+-- A second shift in the same day is refused unless the administrator has
+-- approved this employee for this day.
+CREATE TABLE shift_exceptions (
+  id                 TEXT PRIMARY KEY,
+  employee_id        TEXT NOT NULL REFERENCES sales_employees(id) ON DELETE CASCADE,
+  work_date          TEXT NOT NULL,
+  reason             TEXT,
+  granted_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  granted_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  revoked_at         TEXT,
+  revoked_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL
+) STRICT;
+
+CREATE INDEX idx_shift_exceptions_day ON shift_exceptions(employee_id, work_date);
 
 -- ============================================================================
 --  SECTION 3 - AGREEMENTS AND COMMISSION RULES (decision 1 and decision 2)
@@ -268,6 +319,7 @@ CREATE TABLE agreements (
   trip_id            TEXT REFERENCES trips(id) ON DELETE RESTRICT,
   offer_id           TEXT REFERENCES offers(id) ON DELETE RESTRICT,
   title              TEXT NOT NULL,
+  contract_number    TEXT,
   status             TEXT NOT NULL DEFAULT 'draft'
                      CHECK (status IN ('draft','active','expired','terminated')),
   effective_from     TEXT NOT NULL,
@@ -345,6 +397,11 @@ CREATE TABLE programs (
   distance_to_haram_m INTEGER,
   transport          TEXT,
   includes_json      TEXT NOT NULL DEFAULT '[]',
+  image_url          TEXT,
+  badge_ar           TEXT,
+  badge_en           TEXT,
+  sort_order         INTEGER NOT NULL DEFAULT 0,
+  details_json       TEXT NOT NULL DEFAULT '{}',
   status             TEXT NOT NULL DEFAULT 'draft'
                      CHECK (status IN ('draft','active','archived')),
   created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
@@ -467,6 +524,9 @@ CREATE TABLE requests (
   travelers_count    INTEGER NOT NULL DEFAULT 1 CHECK (travelers_count >= 1),
   preferred_departure TEXT,
   notes              TEXT,
+  whatsapp_status    TEXT NOT NULL DEFAULT 'ready_to_send'
+                     CHECK (whatsapp_status IN ('ready_to_send','link_opened','sent','failed')),
+  whatsapp_recipient TEXT,
   status             TEXT NOT NULL DEFAULT 'new'
                      CHECK (status IN ('new','assigned','contacted','qualified','opportunity',
                                        'booking_in_progress','booked','completed','lost','cancelled')),
@@ -684,6 +744,9 @@ CREATE TABLE contracts (
   status          TEXT NOT NULL DEFAULT 'draft'
                   CHECK (status IN ('draft','sent','signed','cancelled')),
   signed_at       TEXT,
+  -- Both ways are allowed (decision 6): an uploaded signed scan, or an
+  -- electronic signature inside the app.
+  signature_method TEXT CHECK (signature_method IN ('scanned_upload','electronic')),
   document_path   TEXT,
   terms_json      TEXT,                     -- the terms as printed on this contract
   created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
@@ -798,6 +861,12 @@ CREATE TABLE payments (
                                         'refunded','partially_refunded')),
   external_reference  TEXT,                 -- gateway transaction id
   idempotency_key     TEXT UNIQUE,
+  -- The gateway fee is charged to the customer on top of the amount (decision 7).
+  fee_charged_to      TEXT NOT NULL DEFAULT 'customer'
+                      CHECK (fee_charged_to IN ('customer','miqat')),
+  verification_status TEXT NOT NULL DEFAULT 'pending_review'
+                      CHECK (verification_status IN ('pending_review','verified','flagged')),
+  verification_notes  TEXT,
   received_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   verified_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   verified_at         TEXT,
@@ -832,6 +901,9 @@ CREATE TABLE refunds (
   payment_id           TEXT NOT NULL REFERENCES payments(id) ON DELETE RESTRICT,
   amount_piastres      INTEGER NOT NULL CHECK (amount_piastres > 0),
   currency             TEXT NOT NULL DEFAULT 'EGP',
+  -- Full is the normal path. Partial exists for amounts a bank cannot return in
+  -- one transfer. Both need admin approval (decision 3).
+  refund_type          TEXT NOT NULL DEFAULT 'full' CHECK (refund_type IN ('full','partial')),
   reason               TEXT NOT NULL,
   status               TEXT NOT NULL DEFAULT 'requested'
                        CHECK (status IN ('requested','approved','rejected','paid')),
@@ -839,7 +911,58 @@ CREATE TABLE refunds (
   approved_by_user_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
   approved_at          TEXT,
   executed_at          TEXT,
+  -- "we sent it" and "they got it" are two different facts.
+  transferred_at       TEXT,
+  transfer_reference   TEXT,
+  customer_confirmed_at TEXT,
+  -- a scheduled chase: when, and who it is waiting on.
+  reminder_due_at      TEXT,
+  reminder_waiting_on  TEXT,
+  -- A wire can bounce. "the bank refused it" is its own fact, kept apart from
+  -- the approval that sent it: failed_at + failure_reason, cleared on a retry.
+  failed_at            TEXT,
+  failure_reason       TEXT,
   created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+-- Internal notes on a refund: append-only, who wrote it and when.
+CREATE TABLE IF NOT EXISTS refund_notes (
+  id             TEXT PRIMARY KEY,
+  refund_id      TEXT NOT NULL REFERENCES refunds(id) ON DELETE CASCADE,
+  author_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  body           TEXT NOT NULL,
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+-- Changing the amount a customer is owed is a money move, so it goes through
+-- the admin approval path and the previous amount stays on the row.
+CREATE TABLE IF NOT EXISTS refund_adjustments (
+  id                       TEXT PRIMARY KEY,
+  refund_id                TEXT NOT NULL REFERENCES refunds(id) ON DELETE CASCADE,
+  previous_amount_piastres INTEGER NOT NULL CHECK (previous_amount_piastres > 0),
+  new_amount_piastres      INTEGER NOT NULL CHECK (new_amount_piastres > 0),
+  reason                   TEXT NOT NULL,
+  status                   TEXT NOT NULL DEFAULT 'pending'
+                           CHECK (status IN ('pending','approved','rejected','superseded')),
+  requested_by_user_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
+  approved_by_user_id      TEXT REFERENCES users(id) ON DELETE SET NULL,
+  approval_id              TEXT REFERENCES approvals(id) ON DELETE SET NULL,
+  created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  decided_at               TEXT
+) STRICT;
+
+-- A dispute is a state on the refund: while one is open the refund cannot be
+-- approved.
+CREATE TABLE IF NOT EXISTS refund_disputes (
+  id                  TEXT PRIMARY KEY,
+  refund_id           TEXT NOT NULL REFERENCES refunds(id) ON DELETE CASCADE,
+  reason              TEXT NOT NULL,
+  status              TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
+  resolution          TEXT,
+  opened_by_user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  resolved_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  opened_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  resolved_at         TEXT
 ) STRICT;
 
 CREATE INDEX idx_refunds_status ON refunds(status, created_at);
@@ -894,8 +1017,12 @@ CREATE TABLE company_settlements (
   miqat_commission_piastres INTEGER NOT NULL CHECK (miqat_commission_piastres >= 0),
   amount_piastres         INTEGER NOT NULL CHECK (amount_piastres >= 0),
   currency                TEXT NOT NULL DEFAULT 'EGP',
+  -- The ladder the screen shows: eligible (مؤهلة للمراجعة) sits after a
+  -- settlement is prepared and before admin approval, returned (معادة للتعديل)
+  -- is the bounce back to the preparer. Neither changes the four cards, which
+  -- count prepared / approved / executed / confirmed only.
   status                  TEXT NOT NULL DEFAULT 'prepared'
-                          CHECK (status IN ('prepared','approved','executed','confirmed','cancelled')),
+                          CHECK (status IN ('eligible','prepared','returned','approved','executed','confirmed','cancelled')),
   prepared_by_user_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
   approved_by_user_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
   executed_at             TEXT,
@@ -909,6 +1036,75 @@ CREATE TABLE company_settlements (
 
 CREATE INDEX idx_settlements_company ON company_settlements(company_id, status);
 CREATE INDEX idx_settlements_booking ON company_settlements(booking_id);
+
+-- ============================================================================
+--  SECTION 8b - REPORTS AND BACKUPS
+--  Both are records of something that really ran. A report row is written when
+--  a report file was produced and its size counted on disk; a backup row is
+--  written when a copy of the database was made and hashed. Nothing here is
+--  seeded: an empty table means nothing has run yet.
+-- ============================================================================
+
+CREATE TABLE report_templates (
+  id                 TEXT PRIMARY KEY,
+  reference          TEXT NOT NULL UNIQUE,
+  kind               TEXT NOT NULL,
+  title_ar           TEXT NOT NULL,
+  title_en           TEXT,
+  frequency          TEXT NOT NULL CHECK (frequency IN ('daily','weekly','monthly')),
+  recipients         TEXT NOT NULL,
+  format             TEXT NOT NULL DEFAULT 'xlsx',
+  status             TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused')),
+  next_run_at        TEXT,
+  created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE TABLE report_runs (
+  id                 TEXT PRIMARY KEY,
+  reference          TEXT NOT NULL UNIQUE,
+  kind               TEXT NOT NULL,
+  title_ar           TEXT NOT NULL,
+  title_en           TEXT,
+  period_from        TEXT,
+  period_to          TEXT,
+  scope              TEXT NOT NULL DEFAULT 'internal',
+  row_count          INTEGER NOT NULL DEFAULT 0 CHECK (row_count >= 0),
+  size_bytes         INTEGER NOT NULL DEFAULT 0 CHECK (size_bytes >= 0),
+  format             TEXT NOT NULL DEFAULT 'xlsx',
+  file_path          TEXT,
+  status             TEXT NOT NULL DEFAULT 'ready' CHECK (status IN ('ready','failed')),
+  failure_reason     TEXT,
+  template_id        TEXT REFERENCES report_templates(id) ON DELETE SET NULL,
+  generated_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX idx_report_runs_kind ON report_runs(kind, created_at);
+
+CREATE TABLE backup_runs (
+  id                 TEXT PRIMARY KEY,
+  reference          TEXT NOT NULL UNIQUE,
+  kind               TEXT NOT NULL CHECK (kind IN ('backup','restore')),
+  trigger_source     TEXT NOT NULL DEFAULT 'manual' CHECK (trigger_source IN ('manual','scheduled')),
+  scope              TEXT NOT NULL DEFAULT 'full',
+  file_path          TEXT,
+  size_bytes         INTEGER NOT NULL DEFAULT 0 CHECK (size_bytes >= 0),
+  sha256             TEXT,
+  integrity          TEXT NOT NULL DEFAULT 'pending' CHECK (integrity IN ('verified','mismatch','pending')),
+  status             TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running','success','failed')),
+  failure_reason     TEXT,
+  restored_from_id   TEXT REFERENCES backup_runs(id) ON DELETE SET NULL,
+  live_swap          INTEGER NOT NULL DEFAULT 0 CHECK (live_swap IN (0,1)),
+  note               TEXT,
+  started_at         TEXT NOT NULL,
+  finished_at        TEXT,
+  duration_ms        INTEGER,
+  actor_user_id      TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX idx_backup_runs_kind ON backup_runs(kind, created_at);
 
 CREATE TABLE expenses (
   id                  TEXT PRIMARY KEY,
@@ -1145,6 +1341,7 @@ CREATE TABLE tasks (
                      CHECK (status IN ('new','pending','in_progress','waiting_information',
                                        'waiting_approval','completed','cancelled','reopened')),
   due_at             TEXT,
+  notes              TEXT,
   completed_at       TEXT,
   created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
@@ -1165,6 +1362,38 @@ CREATE TABLE task_status_history (
 ) STRICT;
 
 -- The chronological "what happened" feed used by every dashboard.
+-- What one person must not see in the interface: a whole page, or one element
+-- inside a page. Everything is visible by default; a row here is the exception.
+-- Un-hiding clears shown_at and keeps the row as history.
+CREATE TABLE hidden_ui_items (
+  id                TEXT PRIMARY KEY,
+  user_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind              TEXT NOT NULL CHECK (kind IN ('page','element')),
+  -- A page route ('/admin-daily-requests.html') or an element selector
+  -- ('#perm-source', '[data-perm-approve]').
+  target            TEXT NOT NULL,
+  -- For an element, the page it lives on; NULL for a page.
+  page_route        TEXT,
+  reason            TEXT,
+  -- The server-side capability this hidden thing denies. NULL means the hiding
+  -- is display only. A capability is what the route checks, so hiding a button
+  -- and refusing the action behind it are the same decision recorded once.
+  capability        TEXT,
+  -- A row-level denial names the row it covers (for example one request id);
+  -- NULL or '*' means the capability is denied outright.
+  capability_scope  TEXT,
+  hidden_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  hidden_at         TEXT NOT NULL,
+  shown_by_user_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  shown_at          TEXT
+) STRICT;
+
+CREATE INDEX idx_hidden_ui_user ON hidden_ui_items(user_id, kind);
+-- One active row per thing per person; the history rows keep their own ids.
+CREATE UNIQUE INDEX idx_hidden_ui_active
+  ON hidden_ui_items(user_id, kind, target, COALESCE(page_route,''))
+  WHERE shown_at IS NULL;
+
 CREATE TABLE activity_events (
   id            TEXT PRIMARY KEY,
   actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
@@ -1176,6 +1405,116 @@ CREATE TABLE activity_events (
 ) STRICT;
 
 CREATE INDEX idx_activity_entity ON activity_events(entity_type, entity_id, created_at);
+
+-- ============================================================================
+--  SECTION 10B - STAFF PROFILES AND COMPANY NOTIFICATIONS
+-- ============================================================================
+
+-- The employee details a portal shows next to a login: employee code,
+-- department and job title. The login itself stays in users.
+-- A permission an employee asks the administration to grant. The employee's
+-- role permissions live in roles.permissions_json; this is the request to widen
+-- them, kept with its reason and the decision made on it.
+CREATE TABLE permission_requests (
+  id             TEXT PRIMARY KEY,
+  reference      TEXT NOT NULL UNIQUE,
+  user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  -- Which workspace the employee filed it from. The administration reads both
+  -- in one queue; the source only says where it came from.
+  source         TEXT NOT NULL DEFAULT 'accounts'
+                 CHECK (source IN ('accounts','sales')),
+  -- The sales employee row when the request came from the sales workspace.
+  sales_employee_id TEXT,
+  -- The wording the requesting screen uses for the permission, when it has one.
+  permission_label_ar TEXT,
+  permission_label_en TEXT,
+  permission_key TEXT NOT NULL,
+  reason         TEXT NOT NULL,
+  status         TEXT NOT NULL DEFAULT 'open'
+                 CHECK (status IN ('open','approved','rejected')),
+  decided_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  decided_at     TEXT,
+  -- What the administrator wrote when deciding: the rejection reason, or a note
+  -- on an approval. NULL while the request is still open.
+  decision_note  TEXT,
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX idx_permission_requests_user ON permission_requests(user_id, created_at);
+
+-- A permission granted to one employee on top of their role. Approving a
+-- permission request writes one of these; revoking it stamps revoked_at and
+-- leaves the record in place. The effective permission set is the role's
+-- roles.permissions_json plus this employee's active grants.
+CREATE TABLE employee_permission_grants (
+  id                 TEXT PRIMARY KEY,
+  user_id            TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  permission_key     TEXT NOT NULL,
+  request_id         TEXT REFERENCES permission_requests(id) ON DELETE SET NULL,
+  granted_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  granted_at         TEXT NOT NULL,
+  revoked_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  revoked_at         TEXT,
+  revoke_note        TEXT,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX idx_permission_grants_user ON employee_permission_grants(user_id, permission_key);
+CREATE UNIQUE INDEX idx_permission_grants_active
+  ON employee_permission_grants(user_id, permission_key) WHERE revoked_at IS NULL;
+
+CREATE TABLE staff_profiles (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  employee_code   TEXT NOT NULL UNIQUE,
+  department_ar   TEXT,
+  department_en   TEXT,
+  role_title_ar   TEXT,
+  role_title_en   TEXT,
+  whatsapp        TEXT,
+  status          TEXT NOT NULL DEFAULT 'active'
+                  CHECK (status IN ('active','suspended','inactive')),
+  -- The desk's own availability flag, set from the program-changes page.
+  presence        TEXT NOT NULL DEFAULT 'offline',
+  -- Per-employee settings saved from the workspace: notification preferences and
+  -- display preferences, as JSON. NULL means the employee never saved any.
+  notification_prefs TEXT,
+  display_prefs      TEXT,
+  -- The employee's own new-login alert switch: 1 on, 0 off, NULL never saved.
+  -- Kept apart from notification_prefs so the notification settings page and
+  -- this switch never overwrite each other.
+  security_alerts    INTEGER CHECK (security_alerts IN (0,1))
+                  CHECK (presence IN ('online_available','online_busy','offline')),
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+-- What the platform tells a company: a new booking, a reported payment, a
+-- program change. Addressed to the company, so every company user sees it.
+CREATE TABLE company_notifications (
+  id                 TEXT PRIMARY KEY,
+  company_id         TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  type               TEXT NOT NULL,
+  title_ar           TEXT NOT NULL,
+  title_en           TEXT,
+  message_ar         TEXT NOT NULL,
+  message_en         TEXT,
+  unread             INTEGER NOT NULL DEFAULT 1 CHECK (unread IN (0,1)),
+  booking_id         TEXT REFERENCES bookings(id) ON DELETE SET NULL,
+  booking_reference  TEXT,
+  customer_name_ar   TEXT,
+  customer_name_en   TEXT,
+  program_title_ar   TEXT,
+  program_title_en   TEXT,
+  amount_piastres    INTEGER,
+  currency           TEXT NOT NULL DEFAULT 'EGP',
+  admin_notice_json  TEXT,
+  action_url         TEXT,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX idx_company_notifications ON company_notifications(company_id, unread, created_at);
 
 -- ============================================================================
 --  SECTION 11 - TRIGGERS (the rules SQLite enforces by itself)
@@ -1247,6 +1586,12 @@ END;
 
 CREATE TRIGGER trg_audit_no_update
 BEFORE UPDATE ON audit_log
+WHEN NEW.id <> OLD.id
+  OR NEW.action <> OLD.action
+  OR IFNULL(NEW.entity_id, '') <> IFNULL(OLD.entity_id, '')
+  OR IFNULL(NEW.reason, '') <> IFNULL(OLD.reason, '')
+  OR NEW.created_at <> OLD.created_at
+  OR NOT (OLD.actor_user_id IS NOT NULL AND NEW.actor_user_id IS NULL)
 BEGIN
   SELECT RAISE(ABORT, 'audit_log is append-only');
 END;
@@ -1304,12 +1649,21 @@ JOIN bookings b ON b.id = a.booking_id;
 -- ============================================================================
 
 INSERT OR IGNORE INTO app_settings (key, value, description) VALUES
+  ('shift_morning_window',          '06:00-18:00',  'The morning shift window as HH:MM-HH:MM. Everything outside it is evening. Empty = the rule is not active.'),
   ('timezone',                     'Africa/Cairo', 'Official business time zone (decision 10)'),
   ('currency',                     'EGP',          'Only currency in use for now (decision 7)'),
   ('workday_hours',                '6',            'Working day length, no breaks (decision 10)'),
   ('internal_request_sla_minutes', '120',          '2 working hours for internal requests (decision 10)'),
   ('reassignment_hours',           '12',           'Clock hours before a lead can be reassigned'),
-  ('deposit_percent',              '30',           'Default deposit percentage; confirm per company');
+  ('deposit_percent',              '30',           'Default deposit percentage; confirm per company'),
+  ('gateway_fee_bps.card',          '250',          'Card gateway fee in basis points (100 = 1%); paid by the customer on top'),
+  ('gateway_fee_bps.instapay',      '100',          'InstaPay gateway fee in basis points; paid by the customer on top'),
+  ('gateway_fee_bps.vodafone_cash', '100',          'Vodafone Cash gateway fee in basis points; paid by the customer on top'),
+  ('gateway_fee_bps.wallet',        '150',          'Digital wallet gateway fee in basis points; paid by the customer on top'),
+  ('gateway_fee_bps.bank_transfer', '0',            'Bank transfer fee in basis points; paid by the customer on top'),
+  ('gateway_fee_bps.cash',          '0',            'Cash at the office fee in basis points; paid by the customer on top'),
+  ('partial_refund_min_piastres',   '1000000',      'A partial refund is only allowed when the customer paid at least this much, in piastres (1000000 = 10,000 EGP)'),
+  ('max_travelers_per_booking',     '10',           'Most travelers one booking may carry; the checkout dropdown is built from this');
 
 INSERT OR IGNORE INTO ledger_accounts (code, name_ar, name_en, kind) VALUES
   ('cash_miqat',               'النقدية لدى ميقات',         'Cash at Miqat',               'asset'),
@@ -1337,10 +1691,13 @@ INSERT OR IGNORE INTO channels (id, code, name_ar, name_en, kind) VALUES
 INSERT OR IGNORE INTO roles (id, title_ar, title_en, workspace, permissions_json) VALUES
   ('customer',          'عميل المنصة',        'Customer',          'customer', '["programs:read","requests:create","bookings:read_own","payments:create","account:read_own"]'),
   ('company',           'شركة سياحة معتمدة',  'Partner Company',   'company',  '["company:programs","company:trips","company:offers","company:bookings","company:settlements","company:profile"]'),
-  ('company_applicant', 'شركة تحت التقديم',   'Company Applicant', 'company',  '["company:apply","company:profile"]'),
-  ('sales',             'موظف مبيعات',        'Sales Employee',    'sales',    '["sales:leads","sales:customers","sales:bookings","sales:followups"]'),
+  ('partner_company',   'شركة سياحة شريكة',   'Partner Company',   'company',  '["company:programs","company:trips","company:offers","company:bookings","company:settlements","company:profile"]'),
+  ('new_company',       'شركة تحت التقديم',   'Company Applicant', 'company',  '["company:apply","company:profile"]'),
+  ('sales_employee',    'موظف مبيعات',        'Sales Employee',    'sales',    '["sales:leads","sales:customers","sales:bookings","sales:followups"]'),
+  ('sales_agent',       'وكيل مبيعات',        'Sales Agent',       'sales',    '["sales:leads","sales:customers","sales:bookings","sales:followups"]'),
   ('sales_admin',       'مدير مبيعات',        'Sales Admin',       'sales',    '["sales:leads","sales:customers","sales:bookings","sales:followups","sales:reassign","sales:reports"]'),
-  ('accounts',          'موظف حسابات',        'Accounts Employee', 'accounts', '["accounts:payments","accounts:refunds","accounts:settlements","accounts:payroll","accounts:reports"]'),
+  ('accounts_employee', 'موظف حسابات',        'Accounts Employee', 'accounts', '["accounts:payments","accounts:refunds","accounts:settlements","accounts:payroll","accounts:reports"]'),
+  ('accountant',        'محاسب مالي',         'Accountant',        'accounts', '["accounts:payments","accounts:refunds","accounts:settlements","accounts:payroll","accounts:reports"]'),
   ('admin',             'مدير النظام',        'Admin',             'admin',    '["admin:core"]'),
   ('super_admin',       'مدير النظام الأعلى', 'Super Admin',       'admin',    '["admin:*","accounts:create","permissions:manage","approvals:final"]');
 
@@ -1352,3 +1709,23 @@ INSERT OR IGNORE INTO working_hours (id, day_of_week, is_working_day, open_time,
   ('wh_4', 4, 1, '09:00', '15:00'),
   ('wh_5', 5, 1, '09:00', '15:00'),
   ('wh_6', 6, 1, '09:00', '15:00');
+
+-- Employee requests: the queue the admin sales workspace shows
+-- (leave, shift swap, commission objection, data update). The front end shows a
+-- list with Approve / Reject and nothing else, so that is all this table and its
+-- routes carry. Who may approve, and how many days a leave may run, are not
+-- decided yet and are deliberately not encoded here.
+CREATE TABLE IF NOT EXISTS employee_requests (
+  id                 TEXT PRIMARY KEY,
+  employee_id        TEXT NOT NULL REFERENCES sales_employees(id) ON DELETE RESTRICT,
+  kind               TEXT NOT NULL CHECK (kind IN ('leave','shift_swap','commission_objection','data_update')),
+  title_ar           TEXT NOT NULL,
+  title_en           TEXT,
+  status             TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  decided_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  decided_at         TEXT,
+  decision_note      TEXT,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_employee_requests_queue ON employee_requests(status, created_at);

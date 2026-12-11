@@ -979,10 +979,10 @@
             '<td><a class="adm-acc-link" href="admin-accounts-details.html?entity=operation&id=' + encodeURIComponent(op.id) + '">' + AW.esc(op.ref) + '</a><div class="adm-acc-kpi-sub">' + AW.esc(en ? op.title_en : op.title_ar) + '</div></td>' +
             '<td>' + AW.esc(typeLabel(op.type)) + '</td>' +
             '<td>' +
-              (cust ? '<a class="adm-acc-link" href="admin-accounts-details.html?entity=customer&id=' + encodeURIComponent(cust.id) + '">' + AW.esc(en ? cust.name_en : cust.name_ar) + '</a>' : '--') +
-              '<div class="adm-acc-kpi-sub">' + (comp ? '<a class="adm-acc-link" href="admin-accounts-details.html?entity=company&id=' + encodeURIComponent(comp.id) + '">' + AW.esc(en ? comp.name_en : comp.name_ar) + '</a>' : '--') + '</div>' +
+              (cust ? '<a class="adm-acc-link" href="admin-accounts-details.html?entity=customer&id=' + encodeURIComponent(cust.id) + '">' + AW.esc(en ? cust.name_en : cust.name_ar) + '</a>' : '—') +
+              '<div class="adm-acc-kpi-sub">' + (comp ? '<a class="adm-acc-link" href="admin-accounts-details.html?entity=company&id=' + encodeURIComponent(comp.id) + '">' + AW.esc(en ? comp.name_en : comp.name_ar) + '</a>' : '—') + '</div>' +
             '</td>' +
-            '<td>' + (emp ? '<a class="adm-acc-link" href="admin-accounts-details.html?entity=employee&id=' + encodeURIComponent(emp.id) + '">' + AW.esc(en ? emp.name_en : emp.name_ar) + '</a>' : '--') + '</td>' +
+            '<td>' + (emp ? '<a class="adm-acc-link" href="admin-accounts-details.html?entity=employee&id=' + encodeURIComponent(emp.id) + '">' + AW.esc(en ? emp.name_en : emp.name_ar) + '</a>' : '—') + '</td>' +
             '<td class="adm-acc-num">' + AW.formatNumber(op.amount) + ' ' + tr('egp') + '</td>' +
             '<td><span class="status-pill ' + st.cls + '">' + AW.esc(st.label) + '</span></td>' +
             '<td class="adm-acc-num">' + AW.esc(slaText) + '</td>' +

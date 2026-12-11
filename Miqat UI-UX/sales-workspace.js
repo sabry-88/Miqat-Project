@@ -9,9 +9,13 @@
   var STORAGE_TOKEN = 'miqat_token';
   var STORAGE_USER = 'miqat_user';
 
-  var API_BASE_URL = (typeof window !== 'undefined' && window.location && window.location.port === '4173')
-    ? ''
-    : 'http://127.0.0.1:4173';
+  var API_BASE_URL = (function () {
+    // Same origin whenever the app serves the page, whatever port it
+    // listens on. Only a page opened from disk needs the local address.
+    if (typeof window === 'undefined' || !window.location) return 'http://127.0.0.1:4173';
+    if (window.location.protocol === 'file:') return 'http://127.0.0.1:4173';
+    return '';
+  })();
 
   var currentLang = localStorage.getItem(STORAGE_LANG) || 'ar';
   var currentTheme = localStorage.getItem(STORAGE_THEME) || 'light';
@@ -164,9 +168,10 @@
         '<span class="status-pill status-pill-slate" id="sls-work-status-pill" data-i18n="sales_crm.status_not_started">لم تبدأ الوردية</span>' +
       '</div>' +
       '<select id="sls-shift-select" class="acc-filter-select" aria-label="Shift Type">' +
-        '<option value="full" data-i18n="sales_crm.shift_full">وردية كاملة (٨ ساعات)</option>' +
-        '<option value="half" data-i18n="sales_crm.shift_half">نصف وردية (٤ ساعات)</option>' +
+        '<option value="morning" data-i18n="sales_crm.shift_morning">شيفت صباحي (٦ ساعات متواصلة)</option>' +
+        '<option value="evening" data-i18n="sales_crm.shift_evening">شيفت مسائي (٦ ساعات متواصلة)</option>' +
       '</select>' +
+      '<div class="sls-item-meta" id="sls-shift-msg" role="status"></div>' +
       '<div class="sls-timer-readout" id="sls-work-timer"><bdi dir="ltr">00:00:00</bdi></div>' +
       '<progress class="sls-progress" id="sls-work-progress" value="0" max="100" aria-label="Shift Progress"></progress>' +
       '<div class="sls-item-meta" id="sls-breaks-info"></div>' +
@@ -270,7 +275,8 @@
       timerEl.textContent = '00:00:00';
       progEl.value = 0;
       progEl.max = 100;
-      breaksEl.textContent = t('breaks_remaining') + ': ' + formatNumber(shiftSel.value === 'half' ? 2 : 4);
+      // The shift has no break: six continuous hours, nothing subtracted.
+      breaksEl.textContent = '';
       breakAlert.hidden = true;
 
       shiftSel.disabled = false;
@@ -289,7 +295,7 @@
     progEl.value = workSession.progressPct;
     progEl.max = 100;
     var remWork = formatDuration(Math.max(0, workSession.target_seconds - workSession.liveWorkedSeconds));
-    breaksEl.textContent = t('lbl_work_remaining') + ': ' + remWork + ' (' + formatNumber(workSession.progressPct) + '%) • ' + t('breaks_remaining') + ': ' + formatNumber(workSession.remainingBreaks) + ' / ' + formatNumber(workSession.maxBreaks);
+    breaksEl.textContent = t('lbl_work_remaining') + ': ' + remWork + ' (' + formatNumber(workSession.progressPct) + '%)';
 
     var welcomeTimer = document.getElementById('sls-welcome-timer');
     if (welcomeTimer) {
@@ -306,8 +312,8 @@
       btnStart.hidden = true;
       btnOffline.hidden = false;
       btnResume.hidden = true;
-      btnBreakStart.hidden = false;
-      btnBreakStart.disabled = workSession.remainingBreaks <= 0;
+      // No break in this shift model, so the button is never offered.
+      btnBreakStart.hidden = true;
       btnBreakEnd.hidden = true;
       btnEmerg.hidden = false;
       btnEmerg.disabled = !workSession.canEmergencyStop;
@@ -409,12 +415,24 @@
     };
 
     bindAction('sls-btn-start-work', async function () {
-      var res = await apiFetch('/api/sales/work-session/start', {
-        method: 'POST',
-        body: JSON.stringify({ shiftType: shiftSel ? shiftSel.value : 'full' })
-      });
-      setWorkSession(res.workSession);
-      refreshCallbacks.forEach(function (cb) { try { cb(); } catch (_) {} });
+      var msg = document.getElementById('sls-shift-msg');
+      if (msg) msg.textContent = '';
+      try {
+        var res = await apiFetch('/api/sales/work-session/start', {
+          method: 'POST',
+          body: JSON.stringify({ shiftType: shiftSel ? shiftSel.value : 'morning' })
+        });
+        setWorkSession(res.workSession);
+        refreshCallbacks.forEach(function (cb) { try { cb(); } catch (_) {} });
+      } catch (err) {
+        // The platform refuses a shift that breaks a rule; say why, on the page.
+        var reasons = {
+          SHIFT_ALREADY_STARTED_TODAY: 'مسموش تبدأ شيفت تاني في نفس اليوم من غير موافقة الأدمن. اطلب استثناء لليوم ده.',
+          SHIFT_KIND_TIME_MISMATCH: 'نوع الشيفت مش مطابق للوقت الحالي من اليوم. اختر النوع الصح.',
+          AUTH_REQUIRED: 'انتهت الجلسة. سجّل الدخول من جديد.'
+        };
+        if (msg) msg.textContent = reasons[err && err.message] || ('لم يبدأ الشيفت: ' + (err && err.message ? err.message : ''));
+      }
     });
 
     bindAction('sls-btn-go-offline', async function () {

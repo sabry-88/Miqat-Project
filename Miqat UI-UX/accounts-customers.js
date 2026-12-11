@@ -69,6 +69,12 @@
   function getBookingStatusBadge(status) {
     const lang = getLang();
     switch (status) {
+      case 'none':
+        return {
+          label: lang === 'ar' ? 'لا يوجد حجز' : 'No booking',
+          cssClass: 'status-pill-neutral'
+        };
+
       case 'confirmed':
         return {
           label: lang === 'ar' ? t('accounts_workspace.status_bkg_confirmed', 'مؤكد') : 'Confirmed',
@@ -102,6 +108,12 @@
   function getContractStatusBadge(status) {
     const lang = getLang();
     switch (status) {
+      case 'none':
+        return {
+          label: lang === 'ar' ? 'لا يوجد' : 'None',
+          cssClass: 'status-pill-neutral'
+        };
+
       case 'active':
         return {
           label: lang === 'ar' ? t('accounts_workspace.status_ctr_active', 'عقد سارٍ') : 'Active Contract',
@@ -128,6 +140,12 @@
   function getPaymentStatusBadge(status) {
     const lang = getLang();
     switch (status) {
+      case 'none':
+        return {
+          label: lang === 'ar' ? 'لا يوجد' : 'None',
+          cssClass: 'status-pill-neutral'
+        };
+
       case 'paid_full':
         return {
           label: lang === 'ar' ? t('accounts_workspace.status_pay_full', 'مسدد بالكامل') : 'Paid in Full',
@@ -385,7 +403,7 @@
                      '<button type="button" class="acc-cust-name-btn" onclick="window.AccountsCustomers.handleProfileClick(\'' + c.id + '\')" aria-label="' + t('accounts_workspace.btn_view_profile_aria', 'عرض الملف الشامل للعميل') + ' ' + name + '">' +
                        name +
                      '</button>' +
-                     '<span class="acc-code-pill">' + formatNum(c.id, lang) + '</span>' +
+                     '<span class="acc-code-pill" dir="ltr">' + String(c.id) + '</span>' +
                    '</div>' +
                  '</div>' +
                '</td>' +

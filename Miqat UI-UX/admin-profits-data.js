@@ -131,7 +131,9 @@
     var accountsFixed = st.accountsStaff.reduce(function (s, a) { return s + a.fixed_salary; }, 0);
     var bonuses = st.accountsStaff.reduce(function (s, a) { return s + (a.bonus || 0); }, 0);
     var cashLiquidity = st.financialAccounts.reduce(function (s, f) { return s + f.balance; }, 0);
-    var netProfit = earnedMiqat - approvedExpenses - salesCommTotal - accountsFixed - bonuses - 2000;
+    // No invented overhead line: the prototype subtracted a flat 2,000 here,
+    // which made a real total wrong by a number nobody could trace.
+    var netProfit = earnedMiqat - approvedExpenses - salesCommTotal - accountsFixed - bonuses;
 
     return {
       totalSigned: totalSigned,
@@ -419,8 +421,311 @@
     return { ok: true };
   }
 
+  // ------------------------------------------------------------------
+  // The profits area as the database holds it. Every list below is mapped
+  // from /api/admin/profits/overview; a value the tables do not carry stays
+  // null so the page can show a dash instead of a fabricated number.
+  // ------------------------------------------------------------------
+  function txt(v, fallback) { return (v === null || v === undefined || v === '') ? (fallback || '—') : v; }
+  function num(v) { return (v === null || v === undefined || v === '') ? null : Number(v); }
+  function d(iso) { return iso ? String(iso).slice(0, 10) : null; }
+
+  function mapProfits(data) {
+    var revenues = (data.revenues || []).map(function (r) {
+      return {
+        id: r.id,
+        booking_id: r.booking_id,
+        booking_reference: txt(r.booking_reference),
+        customer_ar: txt(r.customer_name),
+        customer_en: txt(r.customer_name),
+        company_ar: txt(r.company_ar),
+        company_en: txt(r.company_en),
+        program_ar: txt(r.program_ar),
+        program_en: txt(r.program_en),
+        employee_ar: txt(r.employee_ar),
+        employee_en: txt(r.employee_en),
+        method: txt(r.method),
+        account_id: null,
+        amount: num(r.amount),
+        received_at: r.paid_at || r.created_at || null,
+        status: r.verification_status === 'verified' ? 'verified' : 'pending',
+        proof: txt(r.reference)
+      };
+    });
+
+    var contracts = (data.contracts || []).map(function (c) {
+      var collected = num(c.collected) || 0;
+      var commission = num(c.miqat_commission) || 0;
+      return {
+        id: c.id,
+        contract_number: txt(c.contract_number),
+        booking_id: c.booking_id,
+        booking_reference: txt(c.booking_reference),
+        customer_ar: txt(c.customer_name),
+        customer_en: txt(c.customer_name),
+        company_ar: txt(c.company_ar),
+        company_en: txt(c.company_en),
+        program_ar: txt(c.program_ar),
+        program_en: txt(c.program_en),
+        employee_ar: txt(c.employee_ar),
+        employee_en: txt(c.employee_en),
+        signed_value: num(c.signed_value),
+        collected_amount: collected,
+        miqat_commission: commission,
+        miqat_commission_received: c.status === 'executed' || c.status === 'completed',
+        company_dues: (num(c.signed_value) || 0) - commission,
+        company_transferred: 0,
+        sales_commission: null,
+        expenses: null,
+        refunds: num(c.refunded) || 0,
+        adjustments: 0,
+        execution_status: c.booking_status === 'completed' ? 'completed' : 'confirmed',
+        closure_status: c.status === 'signed' || c.status === 'executed' ? 'closed' : 'open',
+        signed_at: d(c.signed_at)
+      };
+    });
+
+    var commissions = (data.commissions || []).map(function (c) {
+      return {
+        id: c.id,
+        booking_id: c.booking_id,
+        booking_reference: txt(c.booking_reference),
+        employee_ar: txt(c.employee_ar),
+        employee_en: txt(c.employee_en),
+        miqat_comm: num(c.miqat_commission),
+        sales_comm: num(c.amount),
+        booking_completed: Boolean(c.booking_completed_at),
+        miqat_commission_received: Boolean(c.miqat_commission_received_at),
+        company_balance_transferred: Boolean(c.company_transfer_completed_at),
+        state: txt(c.status),
+        basis_ar: 'محتسبة من جدول مستحقات العمولات',
+        basis_en: 'From the sales commission accrual row',
+        rule_version: null
+      };
+    });
+
+    var payouts = (data.payouts || []).map(function (p) {
+      return {
+        id: p.id,
+        employee_ar: txt(p.employee_ar),
+        employee_en: txt(p.employee_en),
+        dept_ar: 'المبيعات',
+        dept_en: 'Sales',
+        type: 'sales_commission',
+        ref_id: txt(p.id),
+        amount: num(p.total),
+        remaining: p.status === 'paid' ? 0 : num(p.total),
+        method: null,
+        account_id: null,
+        prepared_by: null,
+        approved_by: null,
+        status: p.status === 'paid' ? 'paid' : 'awaiting_approval',
+        date: d(p.paid_at || p.created_at),
+        proof: txt(p.period_start) + ' → ' + txt(p.period_end)
+      };
+    });
+
+    var accountsStaff = (data.accounts_staff || []).map(function (r) {
+      var month = r.period_year && r.period_month
+        ? String(r.period_year) + '-' + String(r.period_month).padStart(2, '0') : null;
+      return {
+        id: r.id,
+        name_ar: txt(r.user_name),
+        name_en: txt(r.user_name),
+        month: month,
+        fixed_salary: num(r.salary),
+        commission: 0,
+        bonus: num(r.bonus) || 0,
+        method: null,
+        status: r.status === 'paid' ? 'paid' : 'pending',
+        paid_at: d(r.paid_at),
+        proof: null
+      };
+    });
+
+    var settlements = (data.settlements || []).map(function (s) {
+      var done = s.status === 'executed' || s.status === 'completed';
+      return {
+        id: s.id,
+        reference: txt(s.reference),
+        company_ar: txt(s.company_ar),
+        company_en: txt(s.company_en),
+        customer_ar: txt(s.customer_name),
+        customer_en: txt(s.customer_name),
+        booking_id: s.booking_id,
+        booking_reference: txt(s.booking_reference),
+        program_ar: txt(s.program_ar),
+        program_en: txt(s.program_en),
+        miqat_emp_ar: null,
+        miqat_emp_en: null,
+        company_rep_ar: null,
+        company_rep_en: null,
+        expected_amount: num(s.amount),
+        transferred_amount: done ? num(s.amount) : 0,
+        company_confirmed_amount: done ? num(s.amount) : 0,
+        account_id: null,
+        method: null,
+        prepared_by: null,
+        reviewed_by: null,
+        approved_by: null,
+        status: done ? 'completed' : 'awaiting_approval',
+        date: d(s.executed_at || s.created_at),
+        proof: txt(s.bank_reference)
+      };
+    });
+
+    var refunds = (data.refunds || []).map(function (r) {
+      var done = r.status === 'executed' || r.status === 'transferred';
+      return {
+        id: r.id,
+        reference: txt(r.reference),
+        customer_ar: txt(r.customer_name),
+        customer_en: txt(r.customer_name),
+        booking_id: r.booking_id,
+        booking_reference: txt(r.booking_reference),
+        company_ar: txt(r.company_ar),
+        company_en: txt(r.company_en),
+        employee_ar: null,
+        employee_en: null,
+        paid_original: null,
+        prev_refunds: null,
+        requested_amount: num(r.amount),
+        reason_code: txt(r.refund_type),
+        reason_ar: txt(r.reason),
+        reason_en: txt(r.reason),
+        responsibility: null,
+        evidence_ar: null,
+        evidence_en: null,
+        status: done ? 'approved' : (r.status === 'approved' ? 'approved' : 'pending'),
+        db_status: txt(r.status),
+        profit_impact: done ? -(num(r.amount) || 0) : 0,
+        proof: null
+      };
+    });
+
+    var expenses = (data.expenses || []).map(function (e) {
+      var approved = e.status === 'approved' || e.status === 'paid';
+      return {
+        id: e.id,
+        category_ar: txt(e.category),
+        category_en: txt(e.category),
+        amount: num(e.amount),
+        date: d(e.spent_on),
+        dept_ar: null,
+        dept_en: null,
+        employee_ar: txt(e.paid_by_name),
+        employee_en: txt(e.paid_by_name),
+        contract_id: null,
+        reason_ar: txt(e.description),
+        reason_en: txt(e.description),
+        status: approved ? 'approved' : 'pending',
+        db_status: txt(e.status),
+        payment_state: e.status === 'paid' ? 'paid' : 'pending',
+        approved_by: null,
+        proof: null
+      };
+    });
+
+    var financialAccounts = (data.financial_accounts || []).map(function (a) {
+      return {
+        id: a.code,
+        name_ar: txt(a.name_ar),
+        name_en: txt(a.name_en),
+        type: txt(a.kind),
+        balance: num(a.balance),
+        currency: 'EGP'
+      };
+    });
+
+    var ruleVersions = (data.rule_versions || []).map(function (r) {
+      return {
+        id: r.id,
+        name_ar: txt(r.agreement_title),
+        name_en: txt(r.agreement_title),
+        scope_ar: txt(r.company_ar),
+        scope_en: txt(r.company_en),
+        miqat_pct: r.rate_bp === null || r.rate_bp === undefined ? null : Number(r.rate_bp) / 100,
+        sales_pct: null,
+        effective_from: d(r.effective_from),
+        effective_to: d(r.effective_to),
+        status: r.effective_to ? 'archived' : 'active'
+      };
+    });
+
+    var kindLabel = {
+      booking: { ar: 'فرق مطابقة حجز', en: 'Booking reconciliation' },
+      payment: { ar: 'فرق مطابقة دفعة', en: 'Payment reconciliation' },
+      transfer: { ar: 'فرق تحويل شركة', en: 'Company transfer difference' },
+      refund: { ar: 'فرق مطابقة استرداد', en: 'Refund reconciliation' },
+      expense: { ar: 'فرق مطابقة مصروف', en: 'Expense reconciliation' },
+      payroll: { ar: 'فرق مطابقة رواتب', en: 'Payroll reconciliation' }
+    };
+    var reconStatus = { open: 'discrepancy', investigating: 'pending', resolved: 'resolved', written_off: 'resolved' };
+    var reconciliations = (data.reconciliation_cases || []).map(function (r) {
+      var lbl = kindLabel[r.kind] || { ar: txt(r.kind), en: txt(r.kind) };
+      var ref = r.booking_id || r.payment_id || r.settlement_id || null;
+      return {
+        id: r.id,
+        type_ar: lbl.ar,
+        type_en: lbl.en,
+        records: txt(ref),
+        expected: null,
+        actual: null,
+        diff: num(r.difference),
+        owner_ar: txt(r.owner_name),
+        owner_en: txt(r.owner_name),
+        reason_ar: txt(r.explanation),
+        reason_en: txt(r.explanation),
+        status: reconStatus[r.status] || txt(r.status),
+        db_status: txt(r.status),
+        resolved_at: r.resolved_at || null,
+        created_at: r.created_at || null
+      };
+    });
+
+    return {
+      revenues: revenues,
+      reconciliations: reconciliations,
+      contracts: contracts,
+      commissions: commissions,
+      payouts: payouts,
+      accountsStaff: accountsStaff,
+      settlements: settlements,
+      refunds: refunds,
+      expenses: expenses,
+      financialAccounts: financialAccounts,
+      ruleVersions: ruleVersions,
+      totals: data.totals || {},
+      live: {
+        revenues: true, contracts: true, commissions: true, payouts: true,
+        accountsStaff: true, settlements: true, refunds: true, expenses: true,
+        financialAccounts: true, ruleVersions: true, reconciliations: true
+      }
+    };
+  }
+
+  async function syncFromBackend() {
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return false;
+    try {
+      var data = await window.AdminWorkspace.apiFetch('/api/admin/profits/overview', { method: 'GET' });
+      if (!data || !data.success) return false;
+      var st = load();
+      var mapped = mapProfits(data);
+      Object.keys(mapped).forEach(function (k) { st[k] = mapped[k]; });
+      st.lastUpdated = data.generated_at || new Date().toISOString();
+      save(st);
+      if (window.AdminWorkspace.refresh) window.AdminWorkspace.refresh();
+      return true;
+    } catch (err) {
+      console.warn('[AdminProfitsData] syncFromBackend fallback:', err && err.message);
+      return false;
+    }
+  }
+
   window.AdminProfitsData = {
     getState: load,
+    syncFromBackend: syncFromBackend,
+    mapProfits: mapProfits,
     resetState: function () { var d = clone(DEFAULT_DATA); save(d); return d; },
     isCommissionPayoutEligible: isCommissionPayoutEligible,
     computeSummary: computeSummary,
@@ -435,4 +740,8 @@
     resolveReconciliation: resolveReconciliation,
     createRuleVersion: createRuleVersion
   };
+  // Read the database as soon as the page is ready; the shell redraws on refresh.
+  function bootSync() { try { syncFromBackend(); } catch (_) {} }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootSync);
+  else bootSync();
 })();

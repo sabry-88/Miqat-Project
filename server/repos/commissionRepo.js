@@ -1,0 +1,175 @@
+/**
+ * COMMISSION REPOSITORY - what a sales employee earns per booking, and the
+ * three-condition ladder that decides when it can be paid.
+ */
+const { db, nowIso, newId } = require('../database');
+
+function addTerm({ id = null, employeeUserId, amountPiastres, currency = 'EGP', effectiveFrom,
+                   effectiveTo = null, note = null, createdByUserId = null }) {
+  const tid = id || newId('sct');
+  db.prepare(`
+    INSERT INTO sales_commission_terms (id, employee_user_id, amount_piastres, currency, effective_from,
+                                        effective_to, note, created_by_user_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(tid, employeeUserId, amountPiastres, currency, effectiveFrom, effectiveTo, note, createdByUserId, nowIso());
+  return db.prepare('SELECT * FROM sales_commission_terms WHERE id = ?').get(tid);
+}
+
+function getTermForEmployeeAt(employeeUserId, isoDate = null) {
+  const day = String(isoDate || nowIso()).slice(0, 10);
+  return db.prepare(`
+    SELECT * FROM sales_commission_terms
+    WHERE employee_user_id = ? AND effective_from <= ?
+      AND (effective_to IS NULL OR effective_to >= ?)
+    ORDER BY effective_from DESC LIMIT 1
+  `).get(employeeUserId, day, day) || null;
+}
+
+function listTerms(employeeUserId) {
+  return db.prepare('SELECT * FROM sales_commission_terms WHERE employee_user_id = ? ORDER BY effective_from DESC')
+    .all(employeeUserId);
+}
+
+function createAccrual({ bookingId, salesUserId, termId = null, amountPiastres }) {
+  const existing = db.prepare('SELECT * FROM sales_commission_accruals WHERE booking_id = ? AND sales_user_id = ?')
+    .get(bookingId, salesUserId);
+  if (existing) return existing;
+  const id = newId('acc');
+  db.prepare(`
+    INSERT INTO sales_commission_accruals (id, booking_id, sales_user_id, term_id, amount_piastres, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'pending_booking_completion', ?, ?)
+  `).run(id, bookingId, salesUserId, termId, amountPiastres, nowIso(), nowIso());
+  return getAccrual(id);
+}
+
+function getAccrual(id) {
+  return db.prepare('SELECT * FROM sales_commission_accruals WHERE id = ?').get(id) || null;
+}
+
+function getAccrualForBooking(bookingId) {
+  return db.prepare('SELECT * FROM sales_commission_accruals WHERE booking_id = ?').get(bookingId) || null;
+}
+
+function listAccruals({ salesUserId = null, status = null } = {}) {
+  let sql = 'SELECT * FROM sales_commission_accruals WHERE 1=1';
+  const params = [];
+  if (salesUserId) { sql += ' AND sales_user_id = ?'; params.push(salesUserId); }
+  if (status && status !== 'all') { sql += ' AND status = ?'; params.push(status); }
+  sql += ' ORDER BY created_at DESC';
+  return db.prepare(sql).all(...params);
+}
+
+/**
+ * Recompute the ladder from real records. The three conditions are:
+ *   1. the booking is completed
+ *   2. Miqat has received its own commission (the ledger says so)
+ *   3. the balance has been transferred to the company (settlement executed)
+ */
+function refreshAccrual(bookingId) {
+  const accrual = getAccrualForBooking(bookingId);
+  if (!accrual) return null;
+  const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+  const settlement = db.prepare(`
+    SELECT * FROM company_settlements WHERE booking_id = ? AND status IN ('executed','confirmed')
+    ORDER BY created_at DESC LIMIT 1
+  `).get(bookingId);
+  const commissionReceived = db.prepare(`
+    SELECT COUNT(*) AS c FROM ledger_entries
+    WHERE booking_id = ? AND account_code = 'miqat_commission_income' AND direction = 'credit'
+  `).get(bookingId).c > 0;
+
+  const bookingCompletedAt = booking && booking.completed_at ? booking.completed_at : null;
+  const commissionAt = commissionReceived ? nowIso() : null;
+  const transferAt = settlement && settlement.executed_at ? settlement.executed_at : null;
+
+  let status = 'pending_booking_completion';
+  if (bookingCompletedAt) status = 'pending_miqat_commission';
+  if (bookingCompletedAt && commissionAt) status = 'pending_company_transfer';
+  if (bookingCompletedAt && commissionAt && transferAt) status = 'eligible';
+
+  db.prepare(`
+    UPDATE sales_commission_accruals
+    SET status = ?, booking_completed_at = ?, miqat_commission_received_at = ?,
+        company_transfer_completed_at = ?, eligible_at = CASE WHEN ? = 'eligible' THEN COALESCE(eligible_at, ?) ELSE eligible_at END,
+        updated_at = ?
+    WHERE id = ?
+  `).run(status, bookingCompletedAt, commissionAt, transferAt, status, nowIso(), nowIso(), accrual.id);
+  return getAccrual(accrual.id);
+}
+
+function setAccrualStatus(id, status, { approvedByUserId = null, paidAt = null } = {}) {
+  db.prepare(`
+    UPDATE sales_commission_accruals
+    SET status = ?, approved_by_user_id = COALESCE(?, approved_by_user_id),
+        approved_at = CASE WHEN ? = 'approved' THEN COALESCE(approved_at, ?) ELSE approved_at END,
+        paid_at = COALESCE(?, paid_at), updated_at = ?
+    WHERE id = ?
+  `).run(status, approvedByUserId, status, nowIso(), paidAt, nowIso(), id);
+  return getAccrual(id);
+}
+
+function createPayout({ employeeUserId, periodStart, periodEnd }) {
+  const id = newId('cpo');
+  db.prepare(`
+    INSERT INTO commission_payouts (id, employee_user_id, period_start, period_end, total_piastres, status, created_at)
+    VALUES (?, ?, ?, ?, 0, 'draft', ?)
+  `).run(id, employeeUserId, periodStart, periodEnd, nowIso());
+  return db.prepare('SELECT * FROM commission_payouts WHERE id = ?').get(id);
+}
+
+function addPayoutItem({ payoutId, accrualId, amountPiastres }) {
+  db.prepare('INSERT INTO commission_payout_items (id, payout_id, accrual_id, amount_piastres) VALUES (?, ?, ?, ?)')
+    .run(newId('cpi'), payoutId, accrualId, amountPiastres);
+  db.prepare('UPDATE commission_payouts SET total_piastres = total_piastres + ? WHERE id = ?').run(amountPiastres, payoutId);
+}
+
+function listPayouts(employeeUserId = null) {
+  if (employeeUserId) return db.prepare('SELECT * FROM commission_payouts WHERE employee_user_id = ? ORDER BY created_at DESC').all(employeeUserId);
+  return db.prepare('SELECT * FROM commission_payouts ORDER BY created_at DESC').all();
+}
+
+// --- salaries --------------------------------------------------------------
+function setSalary({ userId, monthlySalaryPiastres, effectiveFrom, effectiveTo = null, createdByUserId = null }) {
+  const id = newId('slr');
+  db.prepare(`
+    INSERT INTO employee_compensation (id, user_id, monthly_salary_piastres, effective_from, effective_to, created_by_user_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(id, userId, monthlySalaryPiastres, effectiveFrom, effectiveTo, createdByUserId, nowIso());
+  return db.prepare('SELECT * FROM employee_compensation WHERE id = ?').get(id);
+}
+
+function getSalaryAt(userId, isoDate = null) {
+  const day = String(isoDate || nowIso()).slice(0, 10);
+  return db.prepare(`
+    SELECT * FROM employee_compensation WHERE user_id = ? AND effective_from <= ?
+      AND (effective_to IS NULL OR effective_to >= ?) ORDER BY effective_from DESC LIMIT 1
+  `).get(userId, day, day) || null;
+}
+
+function createPayroll({ userId, year, month, salaryPiastres, bonusPiastres = 0, deductionsPiastres = 0 }) {
+  const id = newId('prl');
+  const net = salaryPiastres + bonusPiastres - deductionsPiastres;
+  db.prepare(`
+    INSERT INTO payroll_records (id, user_id, period_year, period_month, salary_piastres, bonus_piastres,
+                                 deductions_piastres, net_piastres, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)
+  `).run(id, userId, year, month, salaryPiastres, bonusPiastres, deductionsPiastres, net, nowIso());
+  return db.prepare('SELECT * FROM payroll_records WHERE id = ?').get(id);
+}
+
+function listPayroll({ userId = null, year = null, month = null } = {}) {
+  let sql = 'SELECT * FROM payroll_records WHERE 1=1';
+  const params = [];
+  if (userId) { sql += ' AND user_id = ?'; params.push(userId); }
+  if (year) { sql += ' AND period_year = ?'; params.push(year); }
+  if (month) { sql += ' AND period_month = ?'; params.push(month); }
+  sql += ' ORDER BY period_year DESC, period_month DESC';
+  return db.prepare(sql).all(...params);
+}
+
+module.exports = {
+  addTerm, getTermForEmployeeAt, listTerms,
+  createAccrual, getAccrual, getAccrualForBooking, listAccruals, refreshAccrual, setAccrualStatus,
+  createPayout, addPayoutItem, listPayouts,
+  setSalary, getSalaryAt, createPayroll, listPayroll
+};

@@ -17,14 +17,11 @@
   const STORAGE_THEME = 'miqat_theme';
 
   const API_BASE_URL = (function () {
-    if (typeof window !== 'undefined' && window.location) {
-      if (window.location.port === '4173') {
-        return '';
-      }
-      const host = window.location.hostname || '127.0.0.1';
-      return `http://${host}:4173`;
-    }
-    return 'http://127.0.0.1:4173';
+    // Same origin whenever the app serves the page, whatever port it
+    // listens on. Only a page opened from disk needs the local address.
+    if (typeof window === 'undefined' || !window.location) return 'http://127.0.0.1:4173';
+    if (window.location.protocol === 'file:') return 'http://127.0.0.1:4173';
+    return '';
   })();
 
   // Centralized Authenticated Fetch Helper
@@ -425,12 +422,17 @@
     return category;
   }
 
-  function updateTravelerSelectOptions(selectEl, selectedCount, lang = 'ar') {
+  // The ceiling comes from the server (app_settings.max_travelers_per_booking),
+  // never from a number written in this file.
+  let maxTravelersPerBooking = 0;
+
+  function updateTravelerSelectOptions(selectEl, selectedCount, lang = 'ar', maxCount = null) {
     if (!selectEl) return;
     const isAr = lang === 'ar';
-    const currentVal = parseInt(selectedCount || selectEl.value || 1, 10);
+    const ceiling = Math.max(1, parseInt(maxCount || maxTravelersPerBooking || 10, 10));
+    const currentVal = Math.min(parseInt(selectedCount || selectEl.value || 1, 10) || 1, ceiling);
     selectEl.innerHTML = '';
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= ceiling; i++) {
       const opt = document.createElement('option');
       opt.value = String(i);
       if (isAr) {
@@ -464,10 +466,16 @@
     if (isNaN(currentTravelers) || currentTravelers < 1 || currentTravelers > 5) {
       currentTravelers = 1;
     }
-    let currentPaymentPlan = params.get('plan') || 'deposit_30';
-    if (currentPaymentPlan !== 'full' && currentPaymentPlan !== 'deposit_30') {
-      currentPaymentPlan = 'deposit_30';
-    }
+    // Three plans: pay in full, deposit + balance, deposit + monthly installments.
+    const PLAN_ALIASES = {
+      full: 'full', pay_full: 'full', full_payment: 'full',
+      deposit_30: 'deposit_balance', deposit: 'deposit_balance', deposit_balance: 'deposit_balance',
+      installments: 'deposit_installments', installment: 'deposit_installments',
+      deposit_installments: 'deposit_installments'
+    };
+    let currentPaymentPlan = PLAN_ALIASES[params.get('plan') || 'deposit_balance'] || 'deposit_balance';
+    let selectedInstallments = parseInt(params.get('installments') || '0', 10) || 0;
+    let selectedGatewayMethod = params.get('method') || 'card';
     const requestId = params.get('requestId') || null;
 
     // View Containers
@@ -501,6 +509,22 @@
     const planDepositRemainVal = document.getElementById('planDepositRemainVal');
     const planFullDueVal = document.getElementById('planFullDueVal');
     const planFullRemainVal = document.getElementById('planFullRemainVal');
+    const planOptionInstallmentsCard = document.getElementById('planOptionInstallmentsCard');
+    const planInstallmentsSelect = document.getElementById('planInstallmentsSelect');
+    const planInstallmentsDueVal = document.getElementById('planInstallmentsDueVal');
+    const planInstallmentsEachVal = document.getElementById('planInstallmentsEachVal');
+    const planInstallmentsRemainVal = document.getElementById('planInstallmentsRemainVal');
+    const planInstallmentsHint = document.getElementById('planInstallmentsHint');
+    const prepTravelersHint = document.getElementById('prepTravelersHint');
+    const planDepositCardTitle = planOptionDepositCard ? planOptionDepositCard.querySelector('.plan-title') : null;
+    const planDepositCardBadge = planOptionDepositCard ? planOptionDepositCard.querySelector('.plan-badge') : null;
+    const planDepositCardDesc = planOptionDepositCard ? planOptionDepositCard.querySelector('.plan-desc') : null;
+    const prepGatewayMethod = document.getElementById('prepGatewayMethod');
+    const prepSummaryGatewayFee = document.getElementById('prepSummaryGatewayFee');
+    const prepSummaryTotalCharged = document.getElementById('prepSummaryTotalCharged');
+    const checkoutMethodLabel = document.getElementById('checkoutMethodLabel');
+    const checkoutGatewayFee = document.getElementById('checkoutGatewayFee');
+    const checkoutTotalCharged = document.getElementById('checkoutTotalCharged');
     const prepSummaryPackageTotal = document.getElementById('prepSummaryPackageTotal');
     const prepSummaryPlanName = document.getElementById('prepSummaryPlanName');
     const prepSummaryPayableNow = document.getElementById('prepSummaryPayableNow');
@@ -619,7 +643,7 @@
         let actionBtnHtml = '';
 
         if (isEligible) {
-          const numPrice = p.id === 'umrah_economy' ? 33000 : (p.id === 'umrah_premium' ? 62000 : 0);
+          const numPrice = Number(p.price_piastres != null ? p.price_piastres / 100 : (p.price != null ? p.price : NaN));
           priceHtml = `
             <div class="program-card-price-block">
               <span class="program-select-price-val">${formatMoney(numPrice, 'EGP', currentLang)}</span>
@@ -754,9 +778,12 @@
         prepFeaturesList.innerHTML = features.map(f => `<li>${localizeFeature(f, currentLang)}</li>`).join('');
       }
 
-      const numPrice = selectedProgram.id === 'umrah_economy' ? 33000 : (selectedProgram.id === 'umrah_premium' ? 62000 : 0);
+      // The price is the program's active offer in the database. No price list lives in this file.
+      const numPrice = Number(selectedProgram.price_piastres != null
+        ? selectedProgram.price_piastres / 100
+        : (selectedProgram.price != null ? selectedProgram.price : NaN));
       if (prepUnitPriceVal) {
-        prepUnitPriceVal.textContent = formatMoney(numPrice, 'EGP', currentLang);
+        prepUnitPriceVal.textContent = Number.isFinite(numPrice) ? formatMoney(numPrice, 'EGP', currentLang) : '—';
       }
 
       if (prepTravelersSelect) {
@@ -768,35 +795,143 @@
       }
     }
 
+    let lastDepositPercent = 30;
+
+    function planLabel(plan, isAr) {
+      if (plan === 'full') return isAr ? 'سداد كامل المبلغ (١٠٠٪)' : '100% Full Payment';
+      if (plan === 'deposit_installments') {
+        return isAr
+          ? `دفعة مقدمة (${lastDepositPercent}٪) + أقساط`
+          : `${lastDepositPercent}% Deposit + Installments`;
+      }
+      return isAr
+        ? `دفعة مقدمة (${lastDepositPercent}٪) والباقي لاحقاً`
+        : `${lastDepositPercent}% Deposit + Balance`;
+    }
+
+    const METHOD_LABELS = {
+      card: 'بطاقة بنكية', instapay: 'إنستاباي', vodafone_cash: 'فودافون كاش',
+      wallet: 'محفظة إلكترونية', bank_transfer: 'تحويل بنكي', cash: 'نقداً بمقر ميقات'
+    };
+
     async function updateBookingPreparationCalculations() {
       if (!selectedProgram) return;
       const isAr = currentLang === 'ar';
 
       try {
-        const res = await apiFetch(`/api/payments/preview?programId=${encodeURIComponent(selectedProgram.id)}&travelers=${selectedTravelers}&paymentOption=${selectedPaymentPlan}`);
-        const result = await res.json();
+        // The client portal preview reads the company's own deposit percentage,
+        // its installment ceiling and the gateway fee for the chosen method.
+        let res = await apiFetch('/api/client/bookings/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            programId: selectedProgram.id,
+            travelersCount: selectedTravelers,
+            planType: selectedPaymentPlan,
+            method: selectedGatewayMethod,
+            installmentsCount: selectedInstallments || null
+          })
+        });
+        let result = await res.json();
+        let data = result.success ? result.data : null;
 
-        if (result.success && result.data) {
-          verifiedPreviewData = result.data;
-          const { packageTotal, depositAmount, remainingAmount, totalAmount } = result.data;
+        if (!data) {
+          // Not a customer session (or the client endpoint is unavailable): the
+          // legacy preview still gives the package and deposit numbers.
+          res = await apiFetch(`/api/payments/preview?programId=${encodeURIComponent(selectedProgram.id)}&travelers=${selectedTravelers}&paymentOption=${selectedPaymentPlan}&method=${encodeURIComponent(selectedGatewayMethod)}`);
+          result = await res.json();
+          if (!result.success || !result.data) return;
+          data = result.data;
+        }
+        verifiedPreviewData = data;
 
-          if (planDepositDueVal) planDepositDueVal.textContent = formatMoney(depositAmount, 'EGP', currentLang);
-          if (planDepositRemainVal) planDepositRemainVal.textContent = formatMoney(remainingAmount, 'EGP', currentLang);
-          if (planFullDueVal) planFullDueVal.textContent = formatMoney(packageTotal, 'EGP', currentLang);
-          if (planFullRemainVal) planFullRemainVal.textContent = formatMoney(0, 'EGP', currentLang);
+        const packageTotal = data.booking_value_egp != null ? data.booking_value_egp : data.packageTotal;
+        const depositAmount = data.plan ? data.plan.deposit_egp : data.depositAmount;
+        const remainingAmount = data.plan ? (data.plan.balance_piastres / 100) : data.remainingAmount;
+        const payableNow = data.payable_now_egp != null ? data.payable_now_egp : data.totalAmount;
+        const fee = data.gateway_fee || data.gatewayFee || null;
+        const feeAmount = fee ? fee.fee_piastres / 100 : 0;
+        const totalCharged = data.total_charged_egp != null ? data.total_charged_egp : payableNow + feeAmount;
 
-          if (prepSummaryPackageTotal) prepSummaryPackageTotal.textContent = formatMoney(packageTotal, 'EGP', currentLang);
-          if (prepSummaryPlanName) {
-            prepSummaryPlanName.textContent = selectedPaymentPlan === 'deposit_30'
-              ? (isAr ? 'سداد دفعة مقدمة (٣٠٪)' : '30% Deposit')
-              : (isAr ? 'سداد كامل المبلغ (١٠٠٪)' : '100% Full Payment');
+        if (planDepositDueVal) planDepositDueVal.textContent = formatMoney(depositAmount, 'EGP', currentLang);
+        if (planDepositRemainVal) planDepositRemainVal.textContent = formatMoney(remainingAmount, 'EGP', currentLang);
+        if (planFullDueVal) planFullDueVal.textContent = formatMoney(packageTotal, 'EGP', currentLang);
+        if (planFullRemainVal) planFullRemainVal.textContent = formatMoney(0, 'EGP', currentLang);
+
+        // The installment card follows the company's own ceiling.
+        const maxInst = (data.plan && data.plan.max_installments) || data.maxInstallments || 3;
+        if (planInstallmentsSelect) {
+          const wanted = selectedInstallments || maxInst;
+          planInstallmentsSelect.innerHTML = '';
+          for (let n = 1; n <= maxInst; n++) {
+            const opt = document.createElement('option');
+            opt.value = String(n);
+            opt.textContent = String(n);
+            if (n === Math.min(wanted, maxInst)) opt.selected = true;
+            planInstallmentsSelect.appendChild(opt);
           }
-          if (prepSummaryPayableNow) prepSummaryPayableNow.textContent = formatMoney(totalAmount, 'EGP', currentLang);
-          if (prepSummaryRemainingBalance) prepSummaryRemainingBalance.textContent = formatMoney(remainingAmount, 'EGP', currentLang);
+          selectedInstallments = Math.min(wanted, maxInst);
+        }
+        const instCount = selectedInstallments || maxInst;
+        const each = instCount ? remainingAmount / instCount : 0;
+        if (planInstallmentsDueVal) planInstallmentsDueVal.textContent = formatMoney(depositAmount, 'EGP', currentLang);
+        if (planInstallmentsEachVal) planInstallmentsEachVal.textContent = formatMoney(each, 'EGP', currentLang);
+        if (planInstallmentsRemainVal) planInstallmentsRemainVal.textContent = formatMoney(remainingAmount, 'EGP', currentLang);
+        if (planInstallmentsHint) {
+          planInstallmentsHint.textContent = isAr
+            ? `الحد الأقصى للأقساط لهذه الشركة ${maxInst} قسط.`
+            : `This company allows up to ${maxInst} installments.`;
+        }
 
-          if (prepSummaryRemainingRow) {
-            prepSummaryRemainingRow.style.display = selectedPaymentPlan === 'deposit_30' ? 'flex' : 'none';
+        // The card says the percentage the company actually charges, in the page's language.
+        const depositPct = (data.plan && data.plan.deposit_percent != null)
+          ? data.plan.deposit_percent
+          : (data.depositPercent != null ? data.depositPercent : 30);
+        lastDepositPercent = depositPct;
+        if (planDepositCardTitle) {
+          planDepositCardTitle.textContent = isAr
+            ? `دفعة مقدمة (${depositPct}٪) والباقي لاحقاً`
+            : `${depositPct}% Deposit + Balance`;
+        }
+        if (planDepositCardBadge) {
+          planDepositCardBadge.textContent = isAr ? `دفعة مقدمة ${depositPct}٪` : `${depositPct}% Deposit`;
+        }
+        if (planDepositCardDesc) {
+          planDepositCardDesc.textContent = isAr
+            ? `سداد ${depositPct}٪ من إجمالي الباقة الآن لتثبيت الحجز، مع تسوية المبلغ المتبقي لاحقاً.`
+            : `Pay ${depositPct}% of the package now to confirm the booking, settling the remaining balance later.`;
+        }
+
+        // And the traveler cap the server enforces, in the same place the old "5" was written.
+        const serverMaxTravelers = Number(data.max_travelers || data.maxTravelers || 0);
+        if (serverMaxTravelers >= 1) {
+          maxTravelersPerBooking = serverMaxTravelers;
+          if (prepTravelersSelect) {
+            updateTravelerSelectOptions(prepTravelersSelect, selectedTravelers, currentLang, serverMaxTravelers);
+            if (selectedTravelers > serverMaxTravelers) {
+              selectedTravelers = serverMaxTravelers;
+              prepTravelersSelect.value = String(selectedTravelers);
+            }
           }
+          if (prepTravelersHint) {
+            prepTravelersHint.textContent = isAr
+              ? `الحد الأقصى ${serverMaxTravelers} مسافرين في الحجز الواحد.`
+              : `Maximum ${serverMaxTravelers} travelers per booking.`;
+          }
+        }
+
+        if (prepSummaryPackageTotal) prepSummaryPackageTotal.textContent = formatMoney(packageTotal, 'EGP', currentLang);
+        if (prepSummaryPlanName) prepSummaryPlanName.textContent = planLabel(selectedPaymentPlan, isAr);
+        if (prepSummaryPayableNow) prepSummaryPayableNow.textContent = formatMoney(payableNow, 'EGP', currentLang);
+        if (prepSummaryGatewayFee) {
+          prepSummaryGatewayFee.textContent = formatMoney(feeAmount, 'EGP', currentLang) +
+            (fee ? ` (${fee.fee_percent}%)` : '');
+        }
+        if (prepSummaryTotalCharged) prepSummaryTotalCharged.textContent = formatMoney(totalCharged, 'EGP', currentLang);
+        if (prepSummaryRemainingBalance) prepSummaryRemainingBalance.textContent = formatMoney(remainingAmount, 'EGP', currentLang);
+
+        if (prepSummaryRemainingRow) {
+          prepSummaryRemainingRow.style.display = selectedPaymentPlan === 'full' ? 'none' : 'flex';
         }
       } catch (err) {
         console.warn('Failed to calculate preparation preview:', err);
@@ -807,7 +942,8 @@
     if (prepTravelersSelect) {
       prepTravelersSelect.addEventListener('change', async (e) => {
         const val = parseInt(e.target.value, 10);
-        if (!isNaN(val) && val >= 1 && val <= 5) {
+        const ceiling = maxTravelersPerBooking || 10;
+        if (!isNaN(val) && val >= 1 && val <= ceiling) {
           selectedTravelers = val;
           await updateBookingPreparationCalculations();
         }
@@ -818,7 +954,7 @@
     function updatePlanCardUI(plan) {
       selectedPaymentPlan = plan;
       if (planOptionDepositCard) {
-        const isDep = plan === 'deposit_30';
+        const isDep = plan === 'deposit_balance';
         planOptionDepositCard.classList.toggle('is-selected', isDep);
         planOptionDepositCard.setAttribute('aria-checked', isDep ? 'true' : 'false');
       }
@@ -827,11 +963,16 @@
         planOptionFullCard.classList.toggle('is-selected', isFull);
         planOptionFullCard.setAttribute('aria-checked', isFull ? 'true' : 'false');
       }
+      if (planOptionInstallmentsCard) {
+        const isInst = plan === 'deposit_installments';
+        planOptionInstallmentsCard.classList.toggle('is-selected', isInst);
+        planOptionInstallmentsCard.setAttribute('aria-checked', isInst ? 'true' : 'false');
+      }
     }
 
     if (planOptionDepositCard) {
       planOptionDepositCard.addEventListener('click', async () => {
-        updatePlanCardUI('deposit_30');
+        updatePlanCardUI('deposit_balance');
         await updateBookingPreparationCalculations();
       });
     }
@@ -839,6 +980,29 @@
     if (planOptionFullCard) {
       planOptionFullCard.addEventListener('click', async () => {
         updatePlanCardUI('full');
+        await updateBookingPreparationCalculations();
+      });
+    }
+
+    if (planOptionInstallmentsCard) {
+      planOptionInstallmentsCard.addEventListener('click', async () => {
+        updatePlanCardUI('deposit_installments');
+        await updateBookingPreparationCalculations();
+      });
+    }
+
+    if (planInstallmentsSelect) {
+      planInstallmentsSelect.addEventListener('change', async (e) => {
+        selectedInstallments = parseInt(e.target.value, 10) || 0;
+        updatePlanCardUI('deposit_installments');
+        await updateBookingPreparationCalculations();
+      });
+    }
+
+    if (prepGatewayMethod) {
+      prepGatewayMethod.value = selectedGatewayMethod;
+      prepGatewayMethod.addEventListener('change', async (e) => {
+        selectedGatewayMethod = e.target.value || 'card';
         await updateBookingPreparationCalculations();
       });
     }
@@ -880,25 +1044,31 @@
       }
 
       if (verifiedPreviewData) {
-        if (checkoutPackageTotal) checkoutPackageTotal.textContent = formatMoney(verifiedPreviewData.packageTotal, 'EGP', currentLang);
-        if (checkoutSelectedPlan) {
-          checkoutSelectedPlan.textContent = selectedPaymentPlan === 'deposit_30'
-            ? (isAr ? 'دفعة مقدمة (٣٠٪)' : '30% Deposit')
-            : (isAr ? 'سداد كامل المبلغ (١٠٠٪)' : '100% Full Payment');
-        }
-        if (checkoutPayableNow) checkoutPayableNow.textContent = formatMoney(verifiedPreviewData.totalAmount, 'EGP', currentLang);
-        if (checkoutRemainingBalance) checkoutRemainingBalance.textContent = formatMoney(verifiedPreviewData.remainingAmount, 'EGP', currentLang);
-        if (checkoutRemainingRow) {
-          checkoutRemainingRow.style.display = selectedPaymentPlan === 'deposit_30' ? 'flex' : 'none';
-        }
-      }
+        const d = verifiedPreviewData;
+        const packageTotal = d.booking_value_egp != null ? d.booking_value_egp : d.packageTotal;
+        const payableNow = d.payable_now_egp != null ? d.payable_now_egp : d.totalAmount;
+        const remainingAmount = d.plan ? (d.plan.balance_piastres / 100) : d.remainingAmount;
+        const feeLine = d.gateway_fee || d.gatewayFee || null;
+        const feeAmount = feeLine ? feeLine.fee_piastres / 100 : 0;
+        const totalCharged = d.total_charged_egp != null ? d.total_charged_egp : (d.amountDue != null ? d.amountDue : payableNow + feeAmount);
 
-      if (submitBtn) {
-        const btnText = submitBtn.querySelector('.btn-text');
-        if (btnText && verifiedPreviewData) {
-          btnText.textContent = isAr
-            ? `تأكيد وتنفيذ الدفع التجريبي (${formatMoney(verifiedPreviewData.totalAmount, 'EGP', currentLang)})`
-            : `Confirm & Pay (${formatMoney(verifiedPreviewData.totalAmount, 'EGP', currentLang)})`;
+        if (checkoutPackageTotal) checkoutPackageTotal.textContent = formatMoney(packageTotal, 'EGP', currentLang);
+        if (checkoutSelectedPlan) checkoutSelectedPlan.textContent = planLabel(selectedPaymentPlan, isAr);
+        if (checkoutPayableNow) checkoutPayableNow.textContent = formatMoney(payableNow, 'EGP', currentLang);
+        if (checkoutMethodLabel) checkoutMethodLabel.textContent = METHOD_LABELS[selectedGatewayMethod] || selectedGatewayMethod;
+        if (checkoutGatewayFee) checkoutGatewayFee.textContent = formatMoney(feeAmount, 'EGP', currentLang);
+        if (checkoutTotalCharged) checkoutTotalCharged.textContent = formatMoney(totalCharged, 'EGP', currentLang);
+        if (checkoutRemainingBalance) checkoutRemainingBalance.textContent = formatMoney(remainingAmount, 'EGP', currentLang);
+        if (checkoutRemainingRow) {
+          checkoutRemainingRow.style.display = selectedPaymentPlan === 'full' ? 'none' : 'flex';
+        }
+        if (submitBtn) {
+          const btnText = submitBtn.querySelector('.btn-text');
+          if (btnText) {
+            btnText.textContent = isAr
+              ? `تأكيد وتنفيذ الدفع التجريبي (${formatMoney(totalCharged, 'EGP', currentLang)})`
+              : `Confirm & Pay (${formatMoney(totalCharged, 'EGP', currentLang)})`;
+          }
         }
       }
 
@@ -940,21 +1110,25 @@
         try {
           const idempotencyKey = `MQT-IDEMP-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 
-          const initRes = await apiFetch('/api/payments/initiate', {
+          // The client portal writes the booking: booking, frozen snapshot, travelers,
+          // contract and the plan's schedule rows in one transaction. Then the first
+          // row of that plan is paid, with the gateway fee as its own line.
+          let paymentRef = null;
+          const bookRes = await apiFetch('/api/client/bookings', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               programId: selectedProgram ? selectedProgram.id : currentProgramId,
               travelersCount: selectedTravelers,
-              paymentOption: selectedPaymentPlan,
+              planType: selectedPaymentPlan,
+              installmentsCount: selectedPaymentPlan === 'deposit_installments' ? selectedInstallments : null,
               requestId,
-              idempotencyKey
+              method: selectedGatewayMethod
             })
           });
+          const bookResult = await bookRes.json();
 
-          const initResult = await initRes.json();
-
-          if (initRes.status === 401) {
+          if (bookRes.status === 401) {
             showCheckoutError(
               getTranslation('payments.auth_required_title', dict),
               getTranslation('payments.auth_required_checkout_msg', dict),
@@ -963,16 +1137,48 @@
             return;
           }
 
-          if (!initRes.ok || !initResult.success) {
-            showCheckoutError(
-              isAr ? 'تعذر إتمام العملية' : 'Transaction Failed',
-              initResult.error || (isAr ? 'حدث خطأ أثناء بدء عملية السداد التجريبي.' : 'Failed to initiate simulated payment.'),
-              false
-            );
-            return;
+          if (bookRes.ok && bookResult.success && bookResult.data) {
+            const payRes = await apiFetch(`/api/client/bookings/${encodeURIComponent(bookResult.data.id)}/pay`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ method: selectedGatewayMethod })
+            });
+            const payResult = await payRes.json();
+            if (!payRes.ok || !payResult.success) {
+              showCheckoutError(
+                isAr ? 'تعذر بدء السداد' : 'Could not start the payment',
+                payResult.error || (isAr ? 'لم يتم إنشاء محاولة سداد لهذا الحجز.' : 'No payment attempt was created for this booking.'),
+                false
+              );
+              return;
+            }
+            paymentRef = payResult.data.payment.reference;
+          } else {
+            // Not a customer session: fall back to the simulated initiate route.
+            const initRes = await apiFetch('/api/payments/initiate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                programId: selectedProgram ? selectedProgram.id : currentProgramId,
+                travelersCount: selectedTravelers,
+                paymentOption: selectedPaymentPlan,
+                method: selectedGatewayMethod,
+                installmentsCount: selectedPaymentPlan === 'deposit_installments' ? selectedInstallments : null,
+                requestId,
+                idempotencyKey
+              })
+            });
+            const initResult = await initRes.json();
+            if (!initRes.ok || !initResult.success) {
+              showCheckoutError(
+                isAr ? 'تعذر إتمام العملية' : 'Transaction Failed',
+                initResult.error || (isAr ? 'حدث خطأ أثناء بدء عملية السداد التجريبي.' : 'Failed to initiate simulated payment.'),
+                false
+              );
+              return;
+            }
+            paymentRef = initResult.payment.reference;
           }
-
-          const paymentRef = initResult.payment.reference;
 
           const procRes = await apiFetch(`/api/payments/${encodeURIComponent(paymentRef)}/process`, {
             method: 'POST',
@@ -1099,10 +1305,15 @@
         if (dateEl) dateEl.textContent = formatDate(payment.paid_at || payment.created_at, currentLang);
         if (methodEl) methodEl.textContent = getTranslation('payments.receipt_method_card', dict);
 
-        const isDeposit = payment.payment_option === 'deposit_30';
+        const isDeposit = payment.payment_option !== 'full';
+        const planNames = {
+          deposit_30: isAr ? 'سداد دفعة مقدمة (٣٠٪)' : '30% Deposit Payment',
+          deposit_balance: isAr ? 'دفعة مقدمة والباقي لاحقاً' : 'Deposit + Balance',
+          deposit_installments: isAr ? 'دفعة مقدمة + أقساط' : 'Deposit + Installments'
+        };
         if (planNameEl) {
           planNameEl.textContent = isDeposit
-            ? (isAr ? 'سداد دفعة مقدمة (٣٠٪)' : '30% Deposit Payment')
+            ? (planNames[payment.payment_option] || planNames.deposit_balance)
             : (isAr ? 'سداد كامل المبلغ (١٠٠٪)' : '100% Full Payment');
         }
         if (packageTotalValEl) {

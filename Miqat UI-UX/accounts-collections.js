@@ -57,6 +57,8 @@
       case 'verified':
       case 'confirmed':
       case 'matched':
+      case 'set_approved':
+      case 'set_completed':
         return 'acc-badge is-verified';
       case 'under_review':
       case 'awaiting_admin':
@@ -72,6 +74,7 @@
       case 'mismatch':
       case 'variance':
       case 'failed':
+      case 'set_cancelled':
         return 'acc-badge is-rejected';
       default:
         return 'acc-badge is-neutral';
@@ -99,6 +102,9 @@
       'eligible': isAr ? 'مؤهلة للمراجعة' : 'Eligible for Review',
       'prepared': isAr ? 'تم الإعداد بواسطة المحاسبة' : 'Prepared by Accounts',
       'awaiting_admin': isAr ? 'بانتظار اعتماد الإدارة' : 'Awaiting Admin Approval',
+      'set_approved': isAr ? 'معتمدة — بانتظار التحويل' : 'Approved — Awaiting Transfer',
+      'set_completed': isAr ? 'تسوية مكتملة ومحولة' : 'Completed & Transferred',
+      'set_cancelled': isAr ? 'ملغاة' : 'Cancelled',
       'returned': isAr ? 'معادة للتعديل' : 'Returned for Correction',
       'transferring': isAr ? 'جاري تنفيذ الحوالة' : 'Transfer In Progress',
       'completed': isAr ? 'تسوية مكتملة ومحولة' : 'Completed',
@@ -269,14 +275,19 @@
     }
 
     if (list.length === 0) {
+      const noneStored = (window.AccountsMockData.SETTLEMENTS_DATA || []).length === 0;
       tbody.innerHTML = `
         <tr>
           <td colspan="12" style="text-align:center; padding: 36px 16px; color: var(--color-text-muted);">
             <div style="font-size:15px; font-weight:600; margin-bottom:4px;">
-              ${isAr ? 'لا توجد تسويات مطابقة للفلاتر المحددة' : 'No settlements match the specified filters'}
+              ${noneStored
+                ? (isAr ? 'لا توجد تسويات مسجلة في قاعدة البيانات بعد' : 'No settlements are recorded in the database yet')
+                : (isAr ? 'لا توجد تسويات مطابقة للفلاتر المحددة' : 'No settlements match the specified filters')}
             </div>
             <div style="font-size:13px;">
-              ${isAr ? 'يرجى تجربة كلمات بحث أخرى أو تغيير الفلاتر' : 'Please try different search terms or adjust filters'}
+              ${noneStored
+                ? (isAr ? 'تظهر التسوية هنا بعد إغلاق الحجز وسداد العميل لكامل المبلغ' : 'A settlement appears here once the booking is closed and the customer has paid in full')
+                : (isAr ? 'يرجى تجربة كلمات بحث أخرى أو تغيير الفلاتر' : 'Please try different search terms or adjust filters')}
             </div>
           </td>
         </tr>
@@ -290,14 +301,15 @@
       const compName = isAr ? item.tourism_company_ar : item.tourism_company_en;
       const statusClass = getBadgeClass(item.status);
       const statusLabel = getStatusLabel(item.status);
-      const confStatus = item.company_confirmation ? item.company_confirmation.status : 'pending';
+      const hasConf = Boolean(item.company_confirmation);
+      const confStatus = hasConf ? item.company_confirmation.status : null;
       const confClass = getBadgeClass(confStatus);
-      const confLabel = getStatusLabel(confStatus);
+      const confLabel = hasConf ? getStatusLabel(confStatus) : (isAr ? 'غير مسجّل' : 'Not recorded');
 
       html += `
         <tr data-settlement-id="${item.id}">
           <td class="acc-cell-strong">
-            <a href="accounts-settlement-details.html?id=${encodeURIComponent(item.id)}" style="color:var(--color-primary); font-weight:700; text-decoration:none;">
+            <a href="accounts-settlement-details.html?id=${encodeURIComponent(item.raw_id || item.id)}" style="color:var(--color-primary); font-weight:700; text-decoration:none;">
               ${item.id}
             </a>
           </td>
@@ -334,7 +346,7 @@
             <span class="${statusClass}">${statusLabel}</span>
           </td>
           <td>
-            <a href="accounts-settlement-details.html?id=${encodeURIComponent(item.id)}" class="btn btn-secondary btn-sm col-btn-table-action" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none; white-space:nowrap;">
+            <a href="accounts-settlement-details.html?id=${encodeURIComponent(item.raw_id || item.id)}" class="btn btn-secondary btn-sm col-btn-table-action" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none; white-space:nowrap;">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                 <polyline points="14 2 14 8 20 8"></polyline>

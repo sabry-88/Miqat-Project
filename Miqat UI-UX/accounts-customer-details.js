@@ -289,7 +289,7 @@
     const customerName = lang === 'ar' ? customer.name_ar : customer.name_en;
     if (nameEl) nameEl.textContent = customerName;
     if (idEl) idEl.textContent = customer.id;
-    if (regDateEl) regDateEl.textContent = customer.registered_date || '2026-10-25';
+    if (regDateEl) regDateEl.textContent = customer.registered_date || '—';
     if (phoneEl) phoneEl.textContent = customer.phone || '—';
     if (telLink) telLink.href = customer.phone ? `tel:${customer.phone}` : '#';
     if (waEl) waEl.textContent = customer.whatsapp || customer.phone || '—';

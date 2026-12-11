@@ -148,103 +148,9 @@
     }
   ];
 
-  const TASKS_SEED = [
-    {
-      id: 'TSK-2026-201',
-      sourceType: 'auto',
-      title_ar: 'مراجعة واعتماد طلب الاسترداد REF-2026-001',
-      title_en: 'Review & Verify Refund Request REF-2026-001',
-      description_ar: 'التحقق من مرفقات الإلغاء والمبلغ الصافي المستحق قبل رفع التوصية المالية.',
-      description_en: 'Verify cancellation attachments and net refundable amount before submitting recommendation.',
-      createdAt: '2026-11-24 09:00',
-      taskDate: '2026-11-25',
-      taskTime: '11:00', // Overdue relative to MOCK_NOW_ISO (15:30)
-      priority: 'urgent',
-      status: 'pending',
-      responsible_ar: 'فريق الحسابات المالية',
-      responsible_en: 'Accounts Team',
-      linkedRecord: { type: 'refund', id: 'REF-2026-001' },
-      notes_ar: 'مراجعة إيصال التحويل الأصلي والتأكد من عدم وجود رسوم بنكية معلقة.',
-      notes_en: 'Check original transfer receipt and confirm no pending bank fees.',
-      systemOrderIndex: 0
-    },
-    {
-      id: 'TSK-2026-202',
-      sourceType: 'auto',
-      title_ar: 'احتساب تسوية الإلغاء CAN-2026-001',
-      title_en: 'Calculate Cancellation Settlement CAN-2026-001',
-      description_ar: 'مراجعة شروط الباقة واحتساب صافي المبلغ القابل للاسترداد وفق السياسة المعتمدة.',
-      description_en: 'Review package policy and compute net refundable settlement amount.',
-      createdAt: '2026-11-25 08:30',
-      taskDate: '2026-11-25',
-      taskTime: '17:00',
-      priority: 'urgent',
-      status: 'in_progress',
-      responsible_ar: 'فريق الحسابات المالية',
-      responsible_en: 'Accounts Team',
-      linkedRecord: { type: 'cancellation', id: 'CAN-2026-001' },
-      notes_ar: 'بانتظار تأكيد شركة السياحة على تكلفة الفندق.',
-      notes_en: 'Awaiting tourism agency confirmation on hotel penalty.',
-      systemOrderIndex: 1
-    },
-    {
-      id: 'TSK-2026-203',
-      sourceType: 'auto',
-      title_ar: 'تدقيق الفارق المالي لتعديل البرنامج CHG-2026-032',
-      title_en: 'Audit Price Difference for Trip Change CHG-2026-032',
-      description_ar: 'مراجعة الفارق المالي بين البرنامج الأصلي والبرنامج المعدل والتحقق من التحصيل.',
-      description_en: 'Verify price difference between original and updated itinerary and confirm payment.',
-      createdAt: '2026-11-25 10:15',
-      taskDate: '2026-11-25',
-      taskTime: '18:30',
-      priority: 'important',
-      status: 'pending',
-      responsible_ar: 'أحمد صبري',
-      responsible_en: 'Ahmed Sabry',
-      linkedRecord: { type: 'trip_change', id: 'CHG-2026-032' },
-      notes_ar: 'التأكد من تطابق المبلغ مع إشعار الدفع.',
-      notes_en: 'Ensure amount matches payment notification.',
-      systemOrderIndex: 2
-    },
-    {
-      id: 'TSK-2026-204',
-      sourceType: 'manual',
-      title_ar: 'مطابقة كشف التحصيلات النقدية COL-2026-0501',
-      title_en: 'Reconcile Cash Collection Sheet COL-2026-0501',
-      description_ar: 'مطابقة حافظة الإيداع البنكي مع إيصالات الفرع المسجلة يدوياً.',
-      description_en: 'Match bank deposit slip against manually logged branch receipts.',
-      createdAt: '2026-11-23 13:00',
-      taskDate: '2026-11-24',
-      taskTime: '16:00', // Overdue
-      priority: 'normal',
-      status: 'pending',
-      responsible_ar: 'أحمد صبري',
-      responsible_en: 'Ahmed Sabry',
-      linkedRecord: { type: 'collection', id: 'COL-2026-0501' },
-      notes_ar: 'مراجعة المرجع البنكي مع كشف الحساب اليومي.',
-      notes_en: 'Cross-check bank reference against daily statement.',
-      systemOrderIndex: 3
-    },
-    {
-      id: 'TSK-2026-205',
-      sourceType: 'manual',
-      title_ar: 'مراجعة تسوية شركة السياحة SET-2026-0301',
-      title_en: 'Review Company Settlement SET-2026-0301',
-      description_ar: 'إغلاق مراجعة مستحقات الفترة الحالية وأرشفة المستند المعتمد.',
-      description_en: 'Finalize current period company payable review and archive approved sheet.',
-      createdAt: '2026-11-20 11:00',
-      taskDate: '2026-11-22',
-      taskTime: '14:00',
-      priority: 'normal',
-      status: 'completed',
-      responsible_ar: 'أحمد صبري',
-      responsible_en: 'Ahmed Sabry',
-      linkedRecord: { type: 'settlement', id: 'SET-2026-0301' },
-      notes_ar: 'تمت المراجعة والمطابقة بنجاح.',
-      notes_en: 'Reviewed and reconciled cleanly.',
-      systemOrderIndex: 4
-    }
-  ];
+  // Empty: the task list now reads the tasks table (accounts-live-tasks.js).
+  // Nothing in this file seeds a task any more.
+  const TASKS_SEED = [];
 
   const SIMULATED_INCOMING_TEMPLATES = [
     {
@@ -611,33 +517,62 @@
     return map[empKey] || { ar: 'فريق الحسابات المالية', en: 'Accounts Team' };
   }
 
-  function getActivityFeed() {
-    const raw = (window.AccountsMockData && Array.isArray(window.AccountsMockData.ACTIVITIES))
-      ? window.AccountsMockData.ACTIVITIES
-      : [];
+  // The feed is the accounts portal's own notification log, read from the
+  // database. It used to be rebuilt from prototype activity rows.
+  function livePortalNotifications() {
+    try {
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', '/api/accounts/notifications', false);
+      xhr.setRequestHeader('Accept', 'application/json');
+      let token = null;
+      try { token = localStorage.getItem('miqat_token'); } catch (e) { token = null; }
+      if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+      xhr.send(null);
+      if (!(xhr.status >= 200 && xhr.status < 300)) return [];
+      const json = JSON.parse(xhr.responseText);
+      return json && Array.isArray(json.data) ? json.data : [];
+    } catch (e) {
+      return [];
+    }
+  }
 
-    return raw.map(act => {
-      const actor = getActorDisplay(act.employee);
-      const linked = inferRouteFromRef(act.ref_id);
+  const CATEGORY_LABELS = {
+    payment: { ar: 'دفعة', en: 'Payment' },
+    refund: { ar: 'استرداد', en: 'Refund' },
+    settlement: { ar: 'تسوية', en: 'Settlement' },
+    reconciliation: { ar: 'مطابقة', en: 'Reconciliation' },
+    booking: { ar: 'حجز', en: 'Booking' },
+    payroll: { ar: 'رواتب', en: 'Payroll' },
+    system: { ar: 'النظام', en: 'System' }
+  };
+
+  function getActivityFeed() {
+    return livePortalNotifications().map(function (n) {
+      const cat = String(n.category || 'system').toLowerCase();
+      const label = CATEGORY_LABELS[cat] || { ar: cat, en: cat };
+      const linked = inferRouteFromRef(n.entity_id);
       return {
-        id: act.id,
-        type: act.type,
-        type_ar: act.type_ar,
-        type_en: act.type_en,
-        title_ar: act.title_ar,
-        title_en: act.title_en,
-        timestamp: act.timestamp,
-        actorKey: act.employee || 'accounts_team',
-        actor_ar: actor.ar,
-        actor_en: actor.en,
-        ref_id: act.ref_id || '',
+        id: n.id,
+        type: cat,
+        type_ar: label.ar,
+        type_en: label.en,
+        title_ar: n.title_ar || '',
+        title_en: n.title_en || (n.title_ar || ''),
+        message_ar: n.body_ar || '',
+        message_en: n.body_en || (n.body_ar || ''),
+        timestamp: n.created_at,
+        actorKey: 'system',
+        actor_ar: 'النظام',
+        actor_en: 'System',
+        ref_id: n.entity_id || '',
+        priority: n.priority || 'normal',
         linkedRecord: linked,
-        targetUrl: linked ? resolveDestinationUrl(linked) : null,
-        prevState_ar: act.status === 'completed' ? 'قيد المراجعة' : 'مسجل حديثاً',
-        prevState_en: act.status === 'completed' ? 'Under Review' : 'Newly Logged',
-        newState_ar: act.status_ar,
-        newState_en: act.status_en,
-        status: act.status
+        targetUrl: n.action_url || (linked ? resolveDestinationUrl(linked) : null),
+        prevState_ar: '—',
+        prevState_en: '—',
+        newState_ar: n.is_read ? 'مقروء' : 'جديد',
+        newState_en: n.is_read ? 'Read' : 'New',
+        status: n.is_read ? 'completed' : 'pending'
       };
     });
   }

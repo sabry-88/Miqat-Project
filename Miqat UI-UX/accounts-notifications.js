@@ -166,10 +166,15 @@
     window.location.href = url;
   }
 
+  function cairoToday() {
+    var f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    return f;
+  }
+
   function getDueBucket(task) {
     if (!task.taskDate) return 'none';
     if (Data.isTaskOverdue(task)) return 'overdue';
-    if (task.taskDate === '2026-11-25') return 'today';
+    if (task.taskDate === cairoToday()) return 'today';
     return 'upcoming';
   }
 

@@ -613,6 +613,38 @@
 
       </section>
 
+      <!-- Payments awaiting verification: reads /api/accounts/portal/verification -->
+      <section class="acc-table-card" id="acc-verify-section" aria-labelledby="acc-verify-title">
+        <div class="acc-table-card-header">
+          <div>
+            <h2 id="acc-verify-title" class="acc-table-title">الدفعات المبلّغ عنها بانتظار التحقق</h2>
+            <p class="acc-table-subtitle">كل تحويل أبلغ عنه العميل أو الشركة. التأكيد يقيد الدفعة على بند السداد ويكتب قيود اليومية، والرفض يكتب السبب ويُبلّغ العميل.</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="acc-status-pill status-pending" id="acc-verify-count">0</span>
+            <span id="acc-verify-total" style="font-weight:700;font-variant-numeric:tabular-nums;">0 ج.م</span>
+          </div>
+        </div>
+        <div class="acc-table-responsive">
+          <table class="acc-data-table">
+            <thead>
+              <tr>
+                <th>المرجع</th>
+                <th>الحجز</th>
+                <th>العميل</th>
+                <th>طريقة الدفع</th>
+                <th>المبلغ</th>
+                <th>رسوم البوابة</th>
+                <th>الإجمالي المحصّل</th>
+                <th>إجراء</th>
+              </tr>
+            </thead>
+            <tbody id="acc-verify-tbody"></tbody>
+          </table>
+        </div>
+        <p id="acc-verify-note" style="margin:10px 4px 0;font-size:0.8rem;color:var(--color-text-muted);min-height:1.2em;"></p>
+      </section>
+
       <!-- Urgent Operations & Audits Requiring Action -->
       <section class="acc-pending-section" aria-labelledby="pending-actions-title">
         <div class="acc-section-header">
@@ -841,7 +873,11 @@
 
   <!-- Scripts -->
   <script src="./accounts-mock-data.js"></script>
+  <script src="./accounts-live-verification.js"></script>
+  <script src="./accounts-demo-badges.js"></script>
+  <script src="./ui-visibility.js"></script>
   <script src="./accounts-workspace.js"></script>
+  <script src="./portal-notifications.js" data-portal="accounts"></script>
 </body>
 </html>
 

@@ -9,6 +9,27 @@
   let activeTab = 'overview';
   let currentRefund = null;
 
+  // Who is looking at the page. Approval and dispute resolution are admin-only
+  // on the server, so the page must not offer them to an accounts employee.
+  function currentRole() {
+    try { return (JSON.parse(localStorage.getItem('miqat_user') || '{}').role) || ''; } catch (e) { return ''; }
+  }
+  function isAdmin() { return currentRole() === 'admin'; }
+
+  function applyRoleVisibility() {
+    const admin = isAdmin();
+    ['btn-sticky-approve-admin', 'btn-box-approve-admin', 'btn-sticky-return-admin', 'btn-box-return-admin'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el && !admin) el.style.display = 'none';
+    });
+    // The accounts role may not approve a refund and there is no resubmit step
+    // in the server workflow, so those two buttons are not offered at all.
+    ['btn-sticky-approve-accounts', 'btn-sticky-resubmit', 'btn-box-resubmit'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
+  }
+
   // Format Helpers
   function formatCurrency(amount) {
     if (typeof window.AccountsWorkspace !== 'undefined' && window.AccountsWorkspace.formatCurrency) {
@@ -45,10 +66,13 @@
   function loadRefundRecord() {
     if (!window.AccountsMockData) return null;
     const urlParams = new URLSearchParams(window.location.search);
-    const id = urlParams.get('id') || 'REF-2026-001';
-    let data = window.AccountsMockData.getRefundDetails(id);
-    if (!data && window.AccountsMockData.REFUND_REQUESTS_MASTER && window.AccountsMockData.REFUND_REQUESTS_MASTER.length > 0) {
-      data = window.AccountsMockData.REFUND_REQUESTS_MASTER[0];
+    const id = urlParams.get('id');
+    let data = id ? window.AccountsMockData.getRefundDetails(id) : null;
+    if (!data && window.AccountsMockData.getRefundsList) {
+      // No id, or an id that no longer exists: open the newest refund there is,
+      // never a made-up record.
+      const all = window.AccountsMockData.getRefundsList({}) || [];
+      if (all.length) data = window.AccountsMockData.getRefundDetails(all[0].id);
     }
     currentRefund = data;
     return data;
@@ -156,6 +180,7 @@
       }
 
       actionsContainer.innerHTML = btnsHtml;
+      applyRoleVisibility();
       attachStickyActionHandlers();
     }
   }
@@ -377,6 +402,7 @@
     }
 
     box.innerHTML = html;
+    applyRoleVisibility();
     attachBoxActionHandlers();
   }
 
@@ -915,7 +941,8 @@
   // Schedule Reminder Action
   function scheduleReminderAction() {
     if (!currentRefund || !window.AccountsMockData) return;
-    window.AccountsMockData.scheduleRefundReminder(currentRefund.id, { interval_hours: 24 });
+    const res = window.AccountsMockData.scheduleRefundReminder(currentRefund.id, { interval_hours: 24 });
+    if (res && !res.success) { alert(res.error); return; }
     refreshAllViews();
     alert(currentLang === 'ar' ? 'تمت جدولة تذكير آلي للعميل كل ٢٤ ساعة لتأكيد الاستلام' : 'Automated reminder scheduled every 24h for customer receipt');
   }
@@ -925,7 +952,8 @@
     if (!currentRefund || !window.AccountsMockData) return;
     const note = prompt(currentLang === 'ar' ? 'أدخل تفاصيل تسوية النزاع مع البنك والعميل:' : 'Enter dispute resolution details:');
     if (note && note.trim()) {
-      window.AccountsMockData.resolveRefundDispute(currentRefund.id, { notes_ar: note.trim(), notes_en: note.trim() });
+      const res = window.AccountsMockData.resolveRefundDispute(currentRefund.id, { notes_ar: note.trim(), notes_en: note.trim() });
+      if (res && !res.success) { alert(res.error); return; }
       refreshAllViews();
     }
   }
@@ -939,7 +967,8 @@
     if (btnApprAcc) {
       btnApprAcc.addEventListener('click', function () {
         if (!currentRefund || !window.AccountsMockData) return;
-        window.AccountsMockData.accountsApproveRefund(currentRefund.id);
+        const res = window.AccountsMockData.accountsApproveRefund(currentRefund.id);
+        if (!res.success) { alert(res.error); return; }
         refreshAllViews();
       });
     }
@@ -948,7 +977,8 @@
     if (btnApprAdm) {
       btnApprAdm.addEventListener('click', function () {
         if (!currentRefund || !window.AccountsMockData) return;
-        window.AccountsMockData.adminApproveRefund(currentRefund.id);
+        const res = window.AccountsMockData.adminApproveRefund(currentRefund.id);
+        if (!res.success) { alert(res.error); return; }
         refreshAllViews();
       });
     }
@@ -996,7 +1026,8 @@
     if (btnBoxApprAdm) {
       btnBoxApprAdm.addEventListener('click', function () {
         if (!currentRefund || !window.AccountsMockData) return;
-        window.AccountsMockData.adminApproveRefund(currentRefund.id);
+        const res = window.AccountsMockData.adminApproveRefund(currentRefund.id);
+        if (!res.success) { alert(res.error); return; }
         refreshAllViews();
       });
     }
@@ -1030,6 +1061,7 @@
     renderFinancialSummaryTab();
     renderRefundOpsTab();
     renderActivityLogTab();
+    applyRoleVisibility();
   }
 
   // Setup Form Handlers

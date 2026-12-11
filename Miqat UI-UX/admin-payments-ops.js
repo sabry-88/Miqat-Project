@@ -33,6 +33,7 @@
         'تتبع الفروقات بين المتوقع والمحول والمؤكد من الشركة، وإغلاق النزاعات بموافقة المشرف العام.',
         'Expected vs transferred vs company-confirmed variances and Super Admin dispute closure.') +
       '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Active Financial Disputes' : 'النزاعات المالية المفتوحة') + '</h2><div class="adm-usr-2col">' +
+        (st.disputes.length === 0 ? '<div style="padding:0.65rem 0.5rem;border-radius:var(--radius-sm);background:var(--color-surface-subtle);font-size:0.78rem;color:var(--color-text-muted);text-align:center;">' + AW.esc(en ? 'No financial dispute is open in the database.' : 'لا توجد نزاعات مالية مفتوحة في قاعدة البيانات.') + '</div>' : '') +
         st.disputes.map(function (d) {
           return '<div class="adm-usr-dir-card"><div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? d.company_en : d.company_ar) + '</strong>' + SH.statusPill(d.status, en) + '</div>' +
             '<div style="font-size:0.82rem;">' + AW.esc((en ? d.reason_en : d.reason_ar) + ' — ' + SH.formatMoney(d.amount, en)) + '</div>' +
@@ -132,7 +133,7 @@
       '<section class="sls-card"><div style="display:grid;gap:0.6rem;">' +
         st.alerts.map(function (a) {
           return '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? a.title_en : a.title_ar) + '</strong>' + SH.statusPill(a.priority, en) + '</div>' +
-            '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((en ? a.owner_en : a.owner_ar) + ' • ' + a.date + ' • ' + (a.read ? (en ? 'Read' : 'مقروء') : (en ? 'Unread' : 'غير مقروء'))) + '</div>' +
+            '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((en ? a.owner_en : a.owner_ar) + ' • ' + AW.formatDate(a.date) + ' • ' + (a.read ? (en ? 'Read' : 'مقروء') : (en ? 'Unread' : 'غير مقروء'))) + '</div>' +
             '<div class="adm-acc-row-actions"><a href="' + a.href + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open Record' : 'فتح السجل') + '</a><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-tog-al="' + a.id + '">' + AW.esc(a.read ? (en ? 'Mark Unread' : 'تحديد كغير مقروء') : (en ? 'Mark Read' : 'تحديد كمقروء')) + '</button></div></div>';
         }).join('') +
       '</div></section>';

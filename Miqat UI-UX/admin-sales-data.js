@@ -232,12 +232,9 @@
     { id: 'COM-805', employee_id: 'EMP-SLS-03', period: '2026-11', bookings: 2, contracts: 1, gross_sales: 185000, rate_pct: 2.0, bonus: 0, deduction: 500, net_amount: 3200, stage: 'review' }
   ];
 
-  var DEFAULT_REQUESTS = [
-    { id: 'SREQ-11', employee_id: 'EMP-SLS-06', type: 'leave', title_ar: 'طلب تمديد إجازة سنوية (يومان)', title_en: 'Annual Leave Extension (2 Days)', status: 'pending', created_at: '2026-11-30T08:40:00.000Z' },
-    { id: 'SREQ-12', employee_id: 'EMP-SLS-07', type: 'shift_swap', title_ar: 'تبديل وردية الجمعة مع خالد وليد', title_en: 'Friday Shift Swap with Khaled Walid', status: 'pending', created_at: '2026-11-30T09:15:00.000Z' },
-    { id: 'SREQ-13', employee_id: 'EMP-SLS-01', type: 'commission_objection', title_ar: 'مراجعة احتساب مكافأة عقد فيرمونت', title_en: 'Review Fairmont Contract Bonus', status: 'pending', created_at: '2026-11-30T10:05:00.000Z' },
-    { id: 'SREQ-14', employee_id: 'EMP-SLS-05', type: 'data_update', title_ar: 'تحديث بيانات العنوان والطوارئ', title_en: 'Update Address & Emergency Contact', status: 'approved', created_at: '2026-11-29T15:20:00.000Z' }
-  ];
+  // The employee requests queue reads the employee_requests table through
+  // admin-live-employee-requests.js; the four prototype rows are gone.
+  var DEFAULT_REQUESTS = [];
 
   var DEFAULT_WORKFLOWS = [
     { id: 'WF-201', kind: 'pip', employee_id: 'EMP-SLS-03', title_ar: 'خطة تحسين أداء (PIP) — ٣٠ يوماً', title_en: '30-Day Performance Improvement Plan', stage: 'in_progress', due: '2026-12-28', owner_ar: 'أحمد صبري', owner_en: 'Ahmed Sabry' },
@@ -755,12 +752,33 @@
     return fu;
   }
 
+  // The funnel used to match the prototype stage names only ('new',
+  // 'not_contacted', 'booked'), so every customer the database stored as
+  // fresh_lead or booked_pending_contract fell out of the chart and the card
+  // printed zero for them. The buckets below are the stages the CRM really
+  // stores, and a stage nobody mapped is counted under its own name instead of
+  // disappearing.
+  var FUNNEL_BUCKETS = {
+    new: 'new', fresh_lead: 'new',
+    not_contacted: 'not_contacted', awaiting_contact: 'not_contacted',
+    contacted: 'contacted',
+    follow_up: 'follow_up',
+    booked: 'booked', booked_pending_contract: 'booked', booked_pending_payment: 'booked',
+    contract_completed: 'contract_completed'
+  };
+
   function getFunnelStats() {
-    var stages = ['new', 'not_contacted', 'contacted', 'follow_up', 'booked', 'contract_completed'];
-    return stages.map(function (st) {
-      var cnt = crm.customers.filter(function (c) { return c.stage === st; }).length;
-      return { stage: st, count: cnt };
+    var order = ['new', 'not_contacted', 'contacted', 'follow_up', 'booked', 'contract_completed'];
+    var counts = {};
+    crm.customers.forEach(function (c) {
+      var raw = c.stage || 'unrecorded';
+      var key = FUNNEL_BUCKETS[raw] || raw;
+      counts[key] = (counts[key] || 0) + 1;
     });
+    Object.keys(counts).forEach(function (k) {
+      if (order.indexOf(k) === -1) order.push(k);
+    });
+    return order.map(function (st) { return { stage: st, count: counts[st] || 0 }; });
   }
 
   function getCompanyContribution() {
@@ -779,6 +797,163 @@
 
   var baseReset = window.AdminSalesData.resetAll;
   window.AdminSalesData.NO_CONTACT_RULE_HOURS = NO_CONTACT_RULE_HOURS;
+  // The sales area as the database holds it. Each person's workload is counted
+  // from their own customers, calls and follow-ups; anything the tables do not
+  // carry reads as a dash so the page can label it instead of inventing it.
+  function txt(v, fb) { return (v === null || v === undefined || v === '') ? (fb || '—') : v; }
+  function slug(v) { return String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+
+  function mapEmployee(e, api) {
+    var acts = (api.activity || []).filter(function (a) { return a.employee_id === e.id; });
+    var workedSec = (api.sessions || []).filter(function (x) { return x.employee_id === e.id; })
+      .reduce(function (a, x) { return a + Number(x.worked_seconds || 0); }, 0);
+    return {
+      id: e.id, name_ar: txt(e.name_ar), name_en: txt(e.name_en),
+      title_ar: txt(e.role_title_ar), title_en: txt(e.role_title_en), grade: '—',
+      team_id: 'TEAM-' + slug(e.department_en || 'sales'),
+      manager_ar: '—', manager_en: '—',
+      status: e.status || '—', employment_status: e.status || '—', is_new: false,
+      phone: txt(e.phone), email: txt(e.email), whatsapp: txt(e.whatsapp, e.phone),
+      username: txt(e.phone), account_status: txt(e.user_status), mfa_enabled: false,
+      shift_window: '—', checkin_time: '—',
+      worked_min: Math.round(workedSec / 60), break_min: 0, attendance_pct: '—',
+      assigned_customers: e.customers_count, calls_count: e.calls_count,
+      call_duration_min: e.call_minutes,
+      followups_done: e.followups_done, followups_pending: e.followups_pending,
+      bookings: e.bookings_count, contracts: e.contracts_count,
+      conversion_pct: e.customers_count ? Math.round((e.bookings_count / e.customers_count) * 1000) / 10 : '—',
+      sales_volume: e.sales_volume_egp, monthly_target: e.monthly_target,
+      // The admin overview carries the monthly target as a count of activity,
+      // and the server measures it against distinct contacted customers plus
+      // bookings plus contracts - not against sales volume. Dividing the volume
+      // by that target printed a 157,000% achievement, so the page shows a dash
+      // and leaves the percentage to the employee's own performance screen.
+      target_pct: '—',
+      commission_earned: Math.round(Number(e.commission_piastres || 0) / 100),
+      points: e.points, badges_count: e.badges_count,
+      productivity_score: '—', quality_score: '—', alerts_count: e.followups_overdue,
+      last_activity_iso: txt(e.last_login_at),
+      last_action_ar: acts[0] ? txt(acts[0].desc_ar) : '—',
+      last_action_en: acts[0] ? txt(acts[0].desc_en) : '—',
+      education_ar: '—', education_en: '—', skills: [], permissions: {}, docs: [],
+      warnings: '—', eval_score: '—', dev_plan_ar: '—', dev_plan_en: '—',
+      notes_ar: '—', notes_en: '—'
+    };
+  }
+
+  function mapTeams(employees) {
+    var by = {};
+    employees.forEach(function (e) {
+      var k = e.team_id;
+      // The team card compares teams by the sales volume they actually made.
+      // It used to divide that money by the employees' monthly target, and that
+      // target counts activities, not pounds: the card printed 157,292%.
+      by[k] = by[k] || {
+        id: k,
+        name_ar: e.department_ar && e.department_ar !== '—' ? e.department_ar : 'بدون قسم مسجل',
+        name_en: e.department_en && e.department_en !== '—' ? e.department_en : 'No department recorded',
+        leader_id: e.id, monthly_target: 0, activity_target: 0, sales: 0, achieved: 0, members: 0
+      };
+      by[k].monthly_target += Number(e.monthly_target || 0);
+      by[k].activity_target += Number(e.monthly_target || 0);
+      by[k].sales += Number(e.sales_volume || 0);
+      by[k].members += 1;
+    });
+    return Object.keys(by).map(function (k) { return by[k]; });
+  }
+
+  function mapCustomer(c) {
+    return {
+      id: c.id, name_ar: txt(c.name_ar), name_en: txt(c.name_en), phone: txt(c.phone),
+      source_ar: txt(c.source), source_en: txt(c.source),
+      employee_id: c.owner_employee_id, company_ar: txt(c.company_name_ar), company_en: txt(c.company_name_en),
+      program_ar: txt(c.program_ar), program_en: txt(c.program_en), trip_type: '—',
+      stage: c.stage || '—',
+      booking_status: Number(c.booking_completed) === 1 ? 'confirmed' : 'not_booked',
+      contract_status: Number(c.contract_signed) === 1 ? 'signed' : 'not_signed',
+      payment_status: Number(c.payment_confirmed) === 1 ? 'confirmed' : 'pending',
+      assigned_at: c.created_at, first_contact_at: '—', last_contact_at: '—',
+      booked_at: '—', contract_at: '—', first_response_min: '—', time_to_close_hours: '—',
+      deal_value: Number(c.total_amount_egp || 0), paid_value: Number(c.paid_amount_egp || 0),
+      governorate: txt(c.governorate), referrer_ar: txt(c.referrer_name), referrer_en: txt(c.referrer_name),
+      last_result_ar: '—', last_result_en: '—', assignment_history: []
+    };
+  }
+
+  function mapFollowup(f) {
+    return {
+      id: f.id, employee_id: f.employee_id, customer_id: f.customer_id,
+      due_at: f.due_at, status: f.status || '—', priority: f.priority || '—',
+      purpose: txt(f.purpose), notes: txt(f.notes, ''),
+      completed_at: f.completed_at || null, completed_via: txt(f.completed_via),
+      customer_name_ar: txt(f.customer_name_ar), customer_name_en: txt(f.customer_name_en),
+      customer_phone: txt(f.customer_phone),
+      owner_name_ar: txt(f.owner_name_ar), owner_name_en: txt(f.owner_name_en)
+    };
+  }
+
+  function mapCall(c) {
+    return {
+      id: c.id, employee_id: c.employee_id, customer_id: c.customer_id,
+      direction: c.direction || '—', duration_seconds: Number(c.duration_seconds || 0),
+      outcome: txt(c.outcome), notes: txt(c.notes, ''),
+      started_at: c.started_at || c.created_at, ended_at: c.ended_at || null,
+      customer_name_ar: txt(c.customer_name_ar), customer_name_en: txt(c.customer_name_en),
+      customer_phone: txt(c.customer_phone),
+      owner_name_ar: txt(c.owner_name_ar), owner_name_en: txt(c.owner_name_en)
+    };
+  }
+
+  async function syncFromBackend() {
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return false;
+    try {
+      var api = await window.AdminWorkspace.apiFetch('/api/admin/sales/overview', { method: 'GET' });
+      if (!api || !api.success) return false;
+
+      var employees = (api.employees || []).map(function (e) { return mapEmployee(e, api); });
+      var st = window.AdminSalesData.getState();
+      st.employees = employees;
+      st.teams = mapTeams(employees);
+      st.commissions = (api.commissions || []).map(function (c) {
+        return {
+          id: c.id, employee_id: c.sales_user_id, booking_reference: txt(c.booking_reference),
+          period: String(c.created_at || '').slice(0, 7), status: c.status || '—',
+          amount: Math.round(Number(c.amount_piastres || 0) / 100),
+          amount_piastres: Number(c.amount_piastres || 0),
+          eligible_at: c.eligible_at || null, paid_at: c.paid_at || null,
+          owner_name_ar: txt(c.owner_name_ar), owner_name_en: txt(c.owner_name_en)
+        };
+      });
+      st.requests = (api.points || []).map(function (p) {
+        return { id: p.id, employee_id: p.employee_id, type: 'points', points: Number(p.points || 0),
+          title_ar: txt(p.reason_ar), title_en: txt(p.reason_en), status: 'recorded', created_at: p.created_at };
+      });
+      st.badges = api.badges || [];
+      st.badgeCatalogue = api.badgeCatalogue || [];
+      st.sessions = api.sessions || [];
+      st.activity = api.activity || [];
+      st.totals = api.totals || {};
+      st.live = { employees: true, teams: true, commissions: true, points: true, badges: true, sessions: true, activity: true };
+      window.AdminSalesData.save(st);
+
+      crm.customers = (api.customers || []).map(mapCustomer);
+      crm.followups = (api.followups || []).map(mapFollowup);
+      crm.calls = (api.calls || []).map(mapCall);
+      saveCrm();
+
+      if (window.AdminWorkspace.refresh) window.AdminWorkspace.refresh();
+      return true;
+    } catch (err) {
+      console.warn('[AdminSalesData] syncFromBackend fallback:', err && err.message);
+      return false;
+    }
+  }
+
+  window.AdminSalesData.syncFromBackend = syncFromBackend;
+  function bootSync() { try { syncFromBackend(); } catch (_) {} }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootSync);
+  else bootSync();
+
   window.AdminSalesData.getCustomers = function () { return crm.customers; };
   window.AdminSalesData.getCustomer = function (id) { return crm.customers.find(function (c) { return c.id === id; }) || null; };
   window.AdminSalesData.getCalls = function () { return crm.calls; };

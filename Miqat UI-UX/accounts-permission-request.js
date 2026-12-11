@@ -67,10 +67,17 @@
 
       reasonEl.removeAttribute('aria-invalid');
       var permKey = document.getElementById('prf-req-perm').value;
-      Data.submitPermissionRequest(permKey, reason);
+      var record = Data.submitPermissionRequest(permKey, reason);
+      if (!record) {
+        showStatus('prf_req_error_save', true);
+        if (WS.showToast) {
+          WS.showToast(lang() === 'ar' ? 'الطلب ما اتسجلش. جرّب تاني.' : 'The request was not recorded. Try again.', 'error');
+        }
+        return;
+      }
       reasonEl.value = '';
       showStatus('prf_req_submitted', false);
-      if (WS.showToast) WS.showToast(t('prf_req_submitted'), 'success');
+      if (WS.showToast) WS.showToast(t('prf_req_submitted') + ' — ' + record.id, 'success');
     });
 
     if (WS.onPageRefresh) {

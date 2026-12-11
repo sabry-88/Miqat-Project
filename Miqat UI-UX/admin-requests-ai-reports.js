@@ -4,10 +4,22 @@
 (function () {
   'use strict';
 
-  var repType = 'campaigns';
+  var DEMO_AR = 'بيانات تجريبية';
+  var DEMO_EN = 'Demo data';
+  function demoTag(en) {
+    return '<span class="adm-demo-badge" title="' + (en ? 'This report still comes from the prototype list, not the database.' : 'هذا التقرير ما زال من القائمة التجريبية وليس قاعدة البيانات.') + '">' + (en ? DEMO_EN : DEMO_AR) + '</span>';
+  }
+  function liveTag(en) {
+    return '<span class="adm-live-badge" title="' + (en ? 'This report is read from the database.' : 'هذا التقرير مقروء من قاعدة البيانات.') + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
+  }
+
+  // Opens on the register that is read from the database. The other two
+  // datasets are still prototype and cannot be exported.
+  var repType = 'leads';
   var aiStatusFilter = 'all';
-  var cmpPeriodA = '2026-11';
-  var cmpPeriodB = '2026-10';
+  // No month is preselected: the page opens on the two newest months that hold requests.
+  var cmpPeriodA = null;
+  var cmpPeriodB = null;
 
   function renderAi() {
     var root = document.getElementById('req-page-root');
@@ -142,7 +154,11 @@
         '<p class="acc-page-subtitle">' + AW.esc(en ? 'Custom report builder with working CSV export and print/PDF view.' : 'منشئ تقارير مخصص مع تصدير CSV فعلي وطباعة/حفظ PDF.') + '</p></div>' +
         '<div class="adm-usr-header-actions">' +
           '<a href="admin-requests-compare.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Period Comparison' : 'مقارنة الفترات') + '</a>' +
-          (perms.canExport ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="rep-csv">' + AW.esc(en ? 'Export CSV' : 'تصدير CSV') + '</button>' : '') +
+          (perms.canExport
+            ? (repType === 'leads'
+              ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="rep-csv">' + AW.esc(en ? 'Export CSV' : 'تصدير CSV') + '</button>'
+              : '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="rep-csv" disabled aria-disabled="true" title="' + AW.esc(en ? 'This dataset is still prototype, so there is nothing real to export yet.' : 'هذه المجموعة ما زالت تجريبية، فلا يوجد ما يُصدَّر بعد.') + '">' + AW.esc(en ? 'Export CSV (not available for this dataset)' : 'تصدير CSV (غير متاح لهذه المجموعة)') + '</button>')
+            : '') +
           '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="rep-print">' + AW.esc(en ? 'Print / PDF' : 'طباعة / PDF') + '</button>' +
         '</div>' +
       '</div>' +
@@ -150,6 +166,7 @@
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
         '<div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">' +
           '<label class="adm-usr-kpi-label" for="rep-kind">' + AW.esc(en ? 'Report Dataset:' : 'نوع التقرير:') + '</label>' +
+          (repType === 'leads' ? liveTag(en) : demoTag(en)) +
           '<select id="rep-kind" class="adm-usr-select" style="max-width:260px;">' +
             '<option value="campaigns"' + (repType === 'campaigns' ? ' selected' : '') + '>' + AW.esc(en ? 'Campaigns & Verified ROAS' : 'الحملات والعائد الموثق') + '</option>' +
             '<option value="sla"' + (repType === 'sla' ? ' selected' : '') + '>' + AW.esc(en ? 'Sales Workforce & SLA' : 'أداء الموظفين و SLA') + '</option>' +
@@ -167,17 +184,17 @@
             ? st.campaigns.map(function (c) { return '<tr><td><strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</strong></td><td>' + AW.esc(SH.formatMoney(c.budget.spent, en)) + '</td><td>' + AW.formatNumber(c.leads) + '</td><td>' + AW.formatNumber(c.completedBookings) + '</td><td>' + AW.esc(SH.formatMoney(c.verifiedRevenue, en)) + '</td></tr>'; }).join('')
             : (repType === 'sla'
               ? st.workforce.map(function (w) { return '<tr><td><strong>' + AW.esc(en ? w.name_en : w.name_ar) + '</strong></td><td>' + AW.formatNumber(w.active) + '</td><td>' + AW.formatNumber(w.overdue) + '</td><td>' + AW.formatNumber(w.contactedRate) + '%</td><td>' + AW.formatNumber(w.convRate) + '%</td></tr>'; }).join('')
-              : st.leads.map(function (l) { return '<tr><td><strong>' + AW.esc(en ? l.name_en : l.name_ar) + '</strong></td><td>' + AW.esc(D.getSourceLabel(l.source, en)) + '</td><td>' + AW.esc(en ? l.program_en : l.program_ar) + '</td><td>' + SH.statusPill(l.status, en) + '</td><td>' + AW.esc(SH.formatMoney(l.potential_value, en)) + '</td></tr>'; }).join(''))) +
+              : st.leads.map(function (l) { return '<tr><td><strong>' + AW.esc(en ? l.name_en : l.name_ar) + '</strong></td><td>' + AW.esc(D.getSourceLabel(l.source, en)) + '</td><td>' + AW.esc(en ? l.program_en : l.program_ar) + '</td><td>' + SH.statusPill(l.status, en) + '</td><td>' + AW.esc(l.potential_value == null ? '—' : SH.formatMoney(l.potential_value, en)) + '</td></tr>'; }).join(''))) +
         '</tbody></table></div>' +
       '</section>';
 
     document.getElementById('rep-kind').addEventListener('change', function (e) { repType = e.target.value; renderReports(); });
     document.getElementById('rep-print').addEventListener('click', function () { window.print(); });
     var csvBtn = document.getElementById('rep-csv');
-    if (csvBtn) {
+    if (csvBtn && repType === 'leads') {
       csvBtn.addEventListener('click', function () {
         var csv = '\uFEFFID,Name,Program,Source,Status,Potential\n' + st.leads.map(function (l) {
-          return [l.id, '"' + (en ? l.name_en : l.name_ar) + '"', '"' + (en ? l.program_en : l.program_ar) + '"', l.source, l.status, l.potential_value].join(',');
+          return [l.id, '"' + (en ? l.name_en : l.name_ar) + '"', '"' + (en ? l.program_en : l.program_ar) + '"', l.source, l.status, (l.potential_value == null ? '' : l.potential_value)].join(',');
         }).join('\n');
         var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         var a = document.createElement('a');
@@ -191,22 +208,48 @@
 
   function renderCompare() {
     var root = document.getElementById('req-page-root');
-    var AW = window.AdminWorkspace, SH = window.AdminRequestsShell;
-    if (!root || !AW || !SH) return;
+    var AW = window.AdminWorkspace, SH = window.AdminRequestsShell, D = window.AdminRequestsData;
+    if (!root || !AW || !SH || !D) return;
     var en = AW.isEn();
-    var catalog = {
-      '2026-11': { ar: 'نوفمبر ٢٠٢٦', en: 'Nov 2026', leads: 421, qualified: 148, bookings: 35, completed: 21, spend: 189000, verifiedRev: 1295000 },
-      '2026-10': { ar: 'أكتوبر ٢٠٢٦', en: 'Oct 2026', leads: 365, qualified: 119, bookings: 28, completed: 16, spend: 172000, verifiedRev: 960000 },
-      '2026-09': { ar: 'سبتمبر ٢٠٢٦', en: 'Sep 2026', leads: 298, qualified: 94, bookings: 21, completed: 12, spend: 148000, verifiedRev: 710000 }
+    // The periods are the months the requests themselves fall in, and every count
+    // is counted from those requests. Nothing here is a stored sample.
+    var st = D.getState();
+    var MONTH_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+    var monthOf = function (iso) {
+      var d = new Date(iso);
+      return isNaN(d.getTime()) ? null : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
     };
-    var pA = catalog[cmpPeriodA] || catalog['2026-11'];
-    var pB = catalog[cmpPeriodB] || catalog['2026-10'];
+    var bucket = {};
+    st.leads.forEach(function (l) {
+      var key = monthOf(l.created_at);
+      if (!key) return;
+      var b = bucket[key] || (bucket[key] = { leads: 0, qualified: 0, bookings: 0, completed: 0 });
+      b.leads++;
+      if (['qualified', 'opportunity', 'booking_in_progress', 'booked', 'completed'].indexOf(l.status) >= 0) b.qualified++;
+      if (l.status === 'booked' || l.status === 'completed') b.bookings++;
+      if (l.status === 'completed') b.completed++;
+    });
+    var keys = Object.keys(bucket).sort().reverse();
+    var catalog = {};
+    keys.forEach(function (k) {
+      var parts = k.split('-');
+      catalog[k] = Object.assign({}, bucket[k], {
+        ar: MONTH_AR[Number(parts[1]) - 1] + ' ' + parts[0],
+        en: new Date(Number(parts[0]), Number(parts[1]) - 1, 1).toLocaleString('en-US', { month: 'short' }) + ' ' + parts[0]
+      });
+    });
+    if (!keys.length) {
+      root.innerHTML = '<div class="sls-card adm-usr-header"><div><h1 class="acc-page-title">' + AW.esc(en ? 'Period Comparison' : 'مقارنة الفترات') + '</h1>' +
+        '<p class="acc-page-subtitle">' + AW.esc(en ? 'No request in the database yet, so there is nothing to compare.' : 'لا يوجد طلب في قاعدة البيانات بعد، فلا شيء للمقارنة.') + '</p></div></div>';
+      return;
+    }
+    var pA = catalog[cmpPeriodA] || catalog[keys[0]];
+    var pB = catalog[cmpPeriodB] || catalog[keys[1] || keys[0]];
     var rows = [
-      { ar: 'إجمالي الطلبات', en: 'Total Leads', a: pA.leads, b: pB.leads, fmt: 'num' },
-      { ar: 'العملاء المؤهلون', en: 'Qualified Leads', a: pA.qualified, b: pB.qualified, fmt: 'num' },
-      { ar: 'الحجوزات المكتملة', en: 'Completed Bookings', a: pA.completed, b: pB.completed, fmt: 'num' },
-      { ar: 'الإنفاق الإعلاني', en: 'Ad Spend', a: pA.spend, b: pB.spend, fmt: 'money' },
-      { ar: 'العائد الموثق (صفحة ٦/٧)', en: 'Verified Revenue (Page 6/7)', a: pA.verifiedRev, b: pB.verifiedRev, fmt: 'money' }
+      { ar: 'إجمالي الطلبات', en: 'Total requests', a: pA.leads, b: pB.leads, fmt: 'num' },
+      { ar: 'مؤهل أو أبعد', en: 'Qualified or further', a: pA.qualified, b: pB.qualified, fmt: 'num' },
+      { ar: 'قيد الحجز أو محجوز', en: 'Booking in progress or booked', a: pA.bookings, b: pB.bookings, fmt: 'num' },
+      { ar: 'مكتمل', en: 'Completed', a: pA.completed, b: pB.completed, fmt: 'num' }
     ];
 
     root.innerHTML =
@@ -225,6 +268,8 @@
             Object.keys(catalog).map(function (k) { return '<option value="' + k + '"' + (cmpPeriodB === k ? ' selected' : '') + '>' + AW.esc(en ? catalog[k].en : catalog[k].ar) + '</option>'; }).join('') +
           '</select></div>' +
         '</div>' +
+        '<h2 class="sls-card-title">' + AW.esc(en ? 'Requests, month against month' : 'الطلبات شهراً مقابل شهر') + liveTag(en) + '</h2>' +
+        '<p class="sls-card-subtitle">' + AW.esc(en ? 'Counted from the requests in each month. Ad spend and verified revenue are not compared here because the database holds neither yet.' : 'محسوبة من الطلبات في كل شهر. لا تُقارن هنا قيمة الإنفاق الإعلاني ولا العائد الموثق لأن قاعدة البيانات لا تحملهما بعد.') + '</p>' +
         '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
           '<th>' + AW.esc(en ? 'Metric' : 'المؤشر') + '</th>' +
           '<th>' + AW.esc(en ? pA.en : pA.ar) + '</th>' +

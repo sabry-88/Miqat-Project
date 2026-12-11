@@ -291,10 +291,10 @@
           </svg>
           <div class="sim-notice-content">
             <div class="sim-notice-title-row">
-              <strong class="sim-notice-title" data-i18n="company.mock_notice_badge">بيانات تجريبية ومحاكاة</strong>
-              <span class="sim-notice-tag">STAGING ENVIRONMENT</span>
+              <strong class="sim-notice-title" data-i18n="company.mock_notice_badge">بيانات مباشرة من قاعدة البيانات</strong>
+              <span class="sim-notice-tag">LIVE DATA</span>
             </div>
-            <p class="sim-notice-text" data-i18n="company.mock_notice_desc">تعمل هذه اللوحة حالياً بمحاكاة متكاملة للبيانات التشغيلية لأغراض المعاينة والتطوير، مع ضمان الدقة الحسابية لجميع المؤشرات.</p>
+            <p class="sim-notice-text" data-i18n="company.mock_notice_desc">كل رقم في هذه اللوحة يُقرأ الآن من قاعدة بيانات ميقات: الحجوزات والمدفوعات والبرامج وأسعارها.</p>
           </div>
         </div>
 
@@ -323,12 +323,12 @@
                   <line x1="8" y1="2" x2="8" y2="6"></line>
                   <line x1="3" y1="10" x2="21" y2="10"></line>
                 </svg>
-                <input type="date" id="dashboardDatePicker" class="dashboard-date-picker font-numeric" min="2026-05-01" max="2026-10-30" value="2026-10-30" aria-label="تصفية حسب التاريخ" data-i18n-attr="aria-label:company.date_filter_label">
+                <input type="date" id="dashboardDatePicker" class="dashboard-date-picker font-numeric" min="2026-05-01" aria-label="تصفية حسب التاريخ" data-i18n-attr="aria-label:company.date_filter_label">
                 <button type="button" class="date-filter-reset-btn" id="resetDateFilterBtn" title="إعادة ضبط التاريخ" aria-label="إعادة ضبط التاريخ" data-i18n-attr="title:company.date_filter_reset,aria-label:company.date_filter_reset" style="display: none;">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
               </div>
-              <span id="dashboardDateDisplay" class="date-display-hint font-numeric">الجمعة، 30 أكتوبر 2026</span>
+              <span id="dashboardDateDisplay" class="date-display-hint font-numeric"></span>
             </div>
 
             <!-- Time-Period Selector Tabs (Fix 2 Part B & C: 5 Periods including "This Week") -->
@@ -368,7 +368,7 @@
               </div>
               <div class="kpi-value font-numeric" id="kpiTotalBookings">—</div>
               <div class="kpi-meta">
-                <span class="kpi-trend positive" data-i18n="company.kpi_trend_up">+14% مقارنة بالفترة السابقة</span>
+                <span class="kpi-trend positive" data-i18n="company.kpi_trend_up">الحجوزات المسجلة على برامجك</span>
               </div>
             </div>
 
@@ -513,7 +513,7 @@
               <div class="analytics-card-header">
                 <div class="card-title-group">
                   <h3 class="analytics-card-title" data-i18n="company.chart_activity_title">نشاط الحجوزات عبر الشهور</h3>
-                  <p class="analytics-card-desc" data-i18n="company.chart_activity_desc">عدد الحجوزات وإجمالي القيمة الشهرية (مايو - أكتوبر 2026)</p>
+                  <p class="analytics-card-desc" data-i18n="company.chart_activity_desc">عدد الحجوزات وإجمالي القيمة الشهرية (آخر 6 أشهر)</p>
                 </div>
                 <div class="chart-legend">
                   <span class="legend-item"><span class="legend-dot dot-primary"></span> <span data-i18n="company.legend_bookings">الحجوزات</span></span>
@@ -625,7 +625,7 @@
                 <!-- 4. Booking Date -->
                 <div class="filter-field-group">
                   <label for="filterBookingDate" class="filter-field-label" data-i18n="company.col_date">تاريخ الحجز</label>
-                  <input type="date" id="filterBookingDate" class="filter-input font-numeric" min="2026-05-01" max="2026-10-30">
+                  <input type="date" id="filterBookingDate" class="filter-input font-numeric" min="2026-05-01">
                 </div>
 
                 <!-- 5. Total Price Range -->
@@ -803,7 +803,8 @@
   </footer>
 
   <!-- Scripts -->
-  <script src="./company-mock-data.js"></script>
+  <script src="./ui-visibility.js"></script>
+  <script src="./company-api-data.js"></script>
   <script src="./company-portal.js"></script>
 </body>
 </html>

@@ -310,28 +310,28 @@
                 <!-- Option 1: Full System -->
                 <label class="rep-scope-card is-selected" id="rep-scope-card-full" for="scope-input-full">
                   <div class="rep-scope-card-top">
-                    <h3 class="rep-scope-card-title" id="rep-scope-full-title">النظام المتكامل وقاعدة البيانات</h3>
+                    <h3 class="rep-scope-card-title" id="rep-scope-full-title">قاعدة البيانات بالكامل</h3>
                     <input type="radio" id="scope-input-full" name="backup-scope" value="full" checked class="rep-scope-native-radio">
                   </div>
-                  <p class="rep-scope-card-desc" id="rep-scope-full-sub">محاكاة لقطة شاملة لكافة الجداول والقيود المحاسبية وسجلات النظام (~2.85 GB)</p>
+                  <p class="rep-scope-card-desc" id="rep-scope-full-sub">نسخة حقيقية من قاعدة البيانات بتتكتب على القرص، والحجم والبصمة بيتقاسوا بعد النسخ.</p>
                 </label>
 
                 <!-- Option 2: Transactions -->
-                <label class="rep-scope-card" id="rep-scope-card-trans" for="scope-input-trans">
+                <label class="rep-scope-card" id="rep-scope-card-trans" for="scope-input-trans" aria-disabled="true" style="opacity:.55;cursor:not-allowed;">
                   <div class="rep-scope-card-top">
-                    <h3 class="rep-scope-card-title" id="rep-scope-trans-title">سجل المعاملات والتسويات المالية</h3>
-                    <input type="radio" id="scope-input-trans" name="backup-scope" value="trans" class="rep-scope-native-radio">
+                    <h3 class="rep-scope-card-title" id="rep-scope-trans-title">نسخة جزئية: سجل المعاملات فقط</h3>
+                    <input type="radio" id="scope-input-trans" name="backup-scope" value="trans" class="rep-scope-native-radio" disabled>
                   </div>
-                  <p class="rep-scope-card-desc" id="rep-scope-trans-sub">محاكاة تجميع سجلات المدفوعات والقبوض وسندات الصرف التجريبية (~1.68 GB)</p>
+                  <p class="rep-scope-card-desc" id="rep-scope-trans-sub">غير متاح: السيرفر بينسخ قاعدة البيانات كلها بس، ومفيش نسخة جزئية متسجلة.</p>
                 </label>
 
                 <!-- Option 3: Documents -->
-                <label class="rep-scope-card" id="rep-scope-card-docs" for="scope-input-docs">
+                <label class="rep-scope-card" id="rep-scope-card-docs" for="scope-input-docs" aria-disabled="true" style="opacity:.55;cursor:not-allowed;">
                   <div class="rep-scope-card-top">
-                    <h3 class="rep-scope-card-title" id="rep-scope-docs-title">المستندات والإيصالات الرقمية</h3>
-                    <input type="radio" id="scope-input-docs" name="backup-scope" value="docs" class="rep-scope-native-radio">
+                    <h3 class="rep-scope-card-title" id="rep-scope-docs-title">نسخة جزئية: المستندات فقط</h3>
+                    <input type="radio" id="scope-input-docs" name="backup-scope" value="docs" class="rep-scope-native-radio" disabled>
                   </div>
-                  <p class="rep-scope-card-desc" id="rep-scope-docs-sub">محاكاة أرشفة صور الإيصالات وفواتير الحجوزات والمرفقات التجريبية (~920 MB)</p>
+                  <p class="rep-scope-card-desc" id="rep-scope-docs-sub">غير متاح: مجلد المستندات بيتقاس في لوحة التخزين، لكن مفيش مسار بياخد نسخة منه لوحده.</p>
                 </label>
 
               </div>
@@ -539,6 +539,7 @@
 
   <!-- Shared Script Dependencies (Canonical Execution Order) -->
   <script src="./accounts-mock-data.js"></script>
+  <script src="./ui-visibility.js"></script>
   <script src="./accounts-workspace.js"></script>
   <script src="./accounts-manual-backup.js"></script>
 </body>

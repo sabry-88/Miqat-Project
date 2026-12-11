@@ -52,8 +52,9 @@
     var totalBookings = emps.reduce(function (s, e) { return s + e.bookings; }, 0);
     var totalContracts = emps.reduce(function (s, e) { return s + e.contracts; }, 0);
     var totalSales = emps.reduce(function (s, e) { return s + e.sales_volume; }, 0);
-    var totalTarget = emps.reduce(function (s, e) { return s + e.monthly_target; }, 0);
-    var targetPct = totalTarget ? Math.round((totalSales / totalTarget) * 100) : 0;
+    // The monthly target in the database counts activities (contacts, bookings,
+    // contracts), not pounds, so dividing sales money by it printed 157,292%.
+    // The per-employee activity percentage is shown in the table, from the API.
     var openCases = cases.filter(function (c) { return c.status !== 'resolved'; }).length;
 
     var kpiGroups = [
@@ -81,7 +82,7 @@
       {
         title: en ? 'Results & Governance' : 'النتائج والحوكمة',
         items: [
-          { label: en ? 'Sales & Target %' : 'المبيعات وتحقيق الهدف', val: AW.formatNumber(totalSales) + ' (' + AW.formatNumber(targetPct) + '%)', sub: (en ? 'Bookings: ' : 'حجوزات: ') + AW.formatNumber(totalBookings) + ' • ' + (en ? 'Contracts: ' : 'عقود: ') + AW.formatNumber(totalContracts), href: 'admin-sales-compensation.html' },
+          { label: en ? 'Recorded Sales Volume' : 'حجم المبيعات المسجل', val: AW.formatNumber(totalSales), sub: (en ? 'Bookings: ' : 'حجوزات: ') + AW.formatNumber(totalBookings) + ' • ' + (en ? 'Contracts: ' : 'عقود: ') + AW.formatNumber(totalContracts) + (en ? ' • target % is per employee' : ' • نسبة الهدف لكل موظف'), href: 'admin-sales-compensation.html' },
           { label: en ? 'Admin Interventions' : 'حالات تتطلب تدخل الإدارة', val: AW.formatNumber(openCases), sub: en ? 'Command Center queue' : 'طابور مركز القيادة', href: 'admin-sales-command.html' }
         ]
       }
@@ -197,7 +198,7 @@
               return '<div class="adm-acc-feed-item">' +
                 '<div class="adm-acc-feed-top">' + SH.statusPill('overdue', en) + '<span>' + AW.formatNumber(a.elapsed_hours) + (en ? 'h elapsed' : ' ساعة بدون تواصل') + '</span></div>' +
                 '<strong>' + AW.esc(en ? a.customer.name_en : a.customer.name_ar) + '</strong>' +
-                '<div class="adm-acc-kpi-sub">' + (en ? 'Assigned to: ' : 'الموظف المسؤول: ') + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : '--') + ' • ' + AW.esc(en ? a.customer.last_result_en : a.customer.last_result_ar) + '</div>' +
+                '<div class="adm-acc-kpi-sub">' + (en ? 'Assigned to: ' : 'الموظف المسؤول: ') + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : '—') + ' • ' + AW.esc(en ? a.customer.last_result_en : a.customer.last_result_ar) + '</div>' +
               '</div>';
             }).join('') +
           '</div>' +
@@ -235,8 +236,10 @@
           '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Team Performance Comparison' : 'مقارنة أداء فرق المبيعات') + '</h2></div></div>' +
           '<div class="adm-acc-bars">' +
             teams.map(function (t) {
-              var pct = Math.round((t.achieved / t.monthly_target) * 100);
-              return '<div class="adm-acc-bar-row"><div class="adm-acc-bar-meta"><span>' + AW.esc(en ? t.name_en : t.name_ar) + '</span><span>' + AW.formatNumber(t.achieved) + ' (' + AW.formatNumber(pct) + '%)</span></div><div class="adm-acc-bar-track"><div class="adm-acc-bar-fill" style="width:' + pct + '%"></div></div></div>';
+              // Share of the sales volume the teams actually recorded, which is
+              // the only comparison these two numbers can honestly make.
+              var share = totalSales ? Math.round(((t.sales || 0) / totalSales) * 100) : 0;
+              return '<div class="adm-acc-bar-row"><div class="adm-acc-bar-meta"><span>' + AW.esc(en ? t.name_en : t.name_ar) + ' • ' + AW.formatNumber(t.members) + (en ? ' employees' : ' موظف') + '</span><span>' + AW.formatNumber(t.sales || 0) + ' (' + AW.formatNumber(share) + (en ? '% of sales)' : '٪ من المبيعات)') + '</span></div><div class="adm-acc-bar-track"><div class="adm-acc-bar-fill" style="width:' + Math.min(100, share) + '%"></div></div></div>';
             }).join('') +
           '</div>' +
         '</section>' +
@@ -289,7 +292,7 @@
           '<th>' + (en ? 'Team' : 'الفريق') + '</th>' +
           '<th>' + (en ? 'Calls / Bookings' : 'مكالمات / حجوزات') + '</th>' +
           '<th>' + (en ? 'Conversion' : 'التحويل') + '</th>' +
-          '<th>' + (en ? 'Sales / Target' : 'المبيعات / الهدف') + '</th>' +
+          '<th>' + (en ? 'Sales (activity target %)' : 'المبيعات (ونسبة هدف النشاط)') + '</th>' +
           '<th>' + (en ? 'Actions' : 'إجراءات') + '</th>' +
         '</tr></thead><tbody>' +
           filtered.map(function (e) {
@@ -297,10 +300,10 @@
             return '<tr>' +
               '<td><a class="adm-acc-link" href="admin-sales-employee-360.html?id=' + encodeURIComponent(e.id) + '">' + AW.esc(en ? e.name_en : e.name_ar) + '</a><div class="adm-acc-kpi-sub">' + AW.esc(en ? e.title_en : e.title_ar) + '</div></td>' +
               '<td>' + SH.statusPill(e.status, en) + '</td>' +
-              '<td>' + AW.esc(team ? (en ? team.name_en : team.name_ar) : '--') + '</td>' +
+              '<td>' + AW.esc(team ? (en ? team.name_en : team.name_ar) : '—') + '</td>' +
               '<td class="adm-acc-num">' + AW.formatNumber(e.calls_count) + ' / ' + AW.formatNumber(e.bookings) + '</td>' +
               '<td class="adm-acc-num">' + AW.formatNumber(e.conversion_pct) + '%</td>' +
-              '<td class="adm-acc-num">' + AW.formatNumber(e.sales_volume) + ' (' + AW.formatNumber(e.target_pct) + '%)</td>' +
+              '<td class="adm-acc-num">' + AW.formatNumber(e.sales_volume) + '<div style="font-size:0.72rem;color:var(--color-text-muted);">' + (en ? 'activity target ' : 'هدف النشاط ') + AW.formatNumber(e.target_pct) + '%</div></td>' +
               '<td><div class="adm-acc-row-actions">' +
                 '<a class="acc-btn acc-btn-primary acc-btn-sm" href="admin-sales-employee-360.html?id=' + encodeURIComponent(e.id) + '">' + (en ? '360' : 'ملف ٣٦٠') + '</a>' +
                 '<a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-sales-customers.html?emp=' + encodeURIComponent(e.id) + '">' + (en ? 'Customers' : 'العملاء') + '</a>' +

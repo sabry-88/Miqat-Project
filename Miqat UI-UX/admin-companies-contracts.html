@@ -78,6 +78,12 @@
     <main class="acc-main-content" id="main-content" role="main">
       <nav class="adm-cmp-hybrid-nav" id="adm-cmp-hybrid-nav" aria-label="Companies & Programs Navigation"></nav>
       <div id="cmp-page-root"></div>
+      <div id="adm-live-feed"
+           data-live-feed="/api/admin/companies/agreement-history"
+           data-live-feed-title="تاريخ الاتفاقيات الفعلي"
+           data-live-feed-title-en="The agreement history as recorded"
+           data-live-feed-desc="كل تغيير مسجل على اتفاقية: إنشاؤها وتنشيطها وتغيير نسبتها وإنهاؤها، مع النسبة قبل وبعد ومن قام بالتغيير، والأحدث أولاً."
+           data-live-feed-desc-en="Every recorded change to an agreement: created, activated, rate changed, terminated, with the rate before and after and who made the change, newest first."></div>
     </main>
   </div>
 
@@ -97,9 +103,12 @@
     <form method="dialog" class="adm-dialog-actions"><button type="submit" value="cancel" class="acc-btn acc-btn-secondary" autofocus data-i18n="admin_cc.btn_cancel">إلغاء</button><button type="submit" value="confirm" class="acc-btn acc-btn-primary" data-i18n="admin_cc.btn_logout">تسجيل الخروج</button></form>
   </dialog>
 
+  <script src="./ui-visibility.js"></script>
   <script src="./admin-workspace.js"></script>
   <script src="./admin-companies-data.js"></script>
+  <script src="./admin-demo-badges.js"></script>
   <script src="./admin-companies-shell.js"></script>
   <script src="./admin-companies-modules.js"></script>
+  <script src="./admin-live-feed.js"></script>
 </body>
 </html>

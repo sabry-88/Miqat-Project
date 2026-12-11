@@ -1,0 +1,488 @@
+/**
+ * MIQAT — SAYING WHICH NUMBERS ON THE ADMIN PAGES ARE REAL
+ *
+ * The admin users pages now read the people, the login accounts, the companies,
+ * the roles, the live sessions and the audit trail from the database. The rest
+ * of what those pages show - departments, segregation-of-duties conflicts,
+ * delegations, access reviews, security incidents, break-glass log, duplicate
+ * profiles, permission requests, tasks, import history, saved views - is still
+ * the prototype list in `admin-users-data.js`.
+ *
+ * A page that mixes the two has to say so, or the whole page reads as one
+ * truth. This file puts one line at the top of the page naming both lists, and
+ * a small badge on every card whose heading names a part that is still
+ * prototype, plus a green badge on the cards that read the database.
+ *
+ * Nothing is removed and no behaviour changes: it only labels. It labels by the
+ * heading of the card, so it works on all the users pages without a per-page
+ * selector list, and it never labels a card twice.
+ */
+(function () {
+  'use strict';
+
+  var LIVE_AR = 'بيانات حقيقية';
+  var LIVE_EN = 'Live data';
+  var DEMO_AR = 'بيانات تجريبية';
+  var DEMO_EN = 'Demo data';
+
+  // The parts of the users state that are read from the database.
+  var LIVE_KEYS = ['persons', 'accounts', 'companies', 'roles', 'sessions', 'auditLogs'];
+
+  // Words that name a prototype list, and words that name a live one. The
+  // matching is on the card heading, in both languages.
+  var DEMO_WORDS = [
+    'الأقسام', 'قسم', 'departments', 'department',
+    'تعارض', 'فصل المهام', 'conflict', 'segregation',
+    'التفويضات', 'تفويض', 'delegation',
+    'مراجعة الصلاحيات', 'مراجعات الوصول', 'access review',
+    'الحوادث الأمنية', 'حادثة', 'security incident',
+    'break glass', 'بريك جلاس', 'الطوارئ الأمنية',
+    'التكرار', 'ملفات مكررة', 'duplicate',
+    'طلبات الصلاحيات', 'طلب صلاحية', 'permission request',
+    'المهام', 'مهمة', 'tasks', 'task',
+    'سجل الاستيراد', 'الاستيراد', 'import history', 'import',
+    'العروض المحفوظة', 'عرض محفوظ', 'saved view',
+    // sales area: the parts that have no table behind them
+    'خطط التحسين', 'مسارات دورة الحياة', 'الحالات التشغيلية', 'طلبات الموظفين',
+    'أوزان التقييم', 'الحوافز', 'انتهاء المستندات', 'جودة البيانات',
+    'workflows', 'operational cases', 'employee requests', 'evaluation weights',
+    'incentives', 'document expiry', 'data quality', 'pip',
+    // payments area: the backup and archive pages are a simulation with no table
+    'النسخ الاحتياطي', 'النسخ الاحتياطية', 'الأرشيف الدائم', 'الأرشفة',
+    // companies area: performance, risk and governance are prototype scores
+    'الأداء والمخاطر',
+    // companies area: branches, the prototype document repository, the contacts
+    // and the data-update queue. The queue is prototype data whose heading also
+    // says 'companies', which is a live word, so it has to be listed here first.
+    'مستودع المستندات', 'دليل جهات الاتصال', 'الفروع', 'طلبات تحديث بيانات',
+    // The company performance card prints a quality score, and no table holds one.
+    'أداء الشركات ومؤشرات الجودة',
+    // sales area: the lifecycle, bulk operations and employee requests card
+    'دورة حياة الموظف', 'العمليات الجماعية',
+    // sales area: the command interventions and the employee-to-employee comparison
+    'مركز قيادة المبيعات', 'مقارنة موظف بموظف',
+    // payments area: the discretionary bonus list, which has no table behind it
+    // (the overtime bonus decisions next to it do)
+    'مكافآت الموظفين', 'مكافآت تقديرية',
+    // profits area: the parts with no table behind them
+    'المطابقة', 'حالات المطابقة', 'سجل الاعتماد', 'مقارنة الفترات',
+    'منشئ التقارير', 'التقارير المالية', 'مركز التنبيهات', 'كشف الفروقات',
+    'reconciliation', 'approval audit', 'period comparison', 'report builder'
+  ];
+  // THE LIVE REGISTER
+  // A card carries the green badge only when its heading is listed here with the
+  // list that backs it, and that list is in the state the data layer read from the
+  // database. Everything else is demo data, including a card nobody has traced
+  // yet: the default has to be the honest one, not the flattering one. Before
+  // this, a card got a badge only when it happened to match a word, and a card
+  // that matched nothing read as fact with no badge at all.
+  var LIVE_REGISTER = [
+    { key: 'persons', source: 'users table', words: ['الأشخاص', 'المستخدمون', 'جميع المستخدمين', 'people', 'users'] },
+    { key: 'accounts', source: 'login accounts', words: ['الحسابات', 'حساب', 'accounts', 'account'] },
+    { key: 'roles', source: 'roles table', words: ['الأدوار', 'الدور', 'roles', 'role'] },
+    { key: 'sessions', source: 'sessions table', words: ['الجلسات', 'جلسة', 'sessions', 'session'] },
+    { key: 'auditLogs', source: 'audit log table', words: ['سجل التدقيق', 'التدقيق', 'audit'] },
+    // The word «الشركات» appears in profits headings that read another list, so
+    // this entry only covers the areas whose data layer fills companies.
+    { key: 'companies', source: 'companies table', words: ['الشركات', 'شركة', 'شركات', 'companies', 'company'], areas: ['users', 'create', 'payments', 'companies'] },
+    // The users dashboard counts its categories from the accounts it read, and
+    // its activity card lists the audit rows it read.
+    { key: 'accounts', source: 'login accounts (user category counts)', words: ['تصنيفات المستخدمين ومساحات العمل', 'User Categories & Workspaces'], areas: ['users'] },
+    { key: 'auditLogs', source: 'audit log table (recent activity)', words: ['سجل النشاط الحديث للهويات والصلاحيات', 'Recent Identity & Access Activity'], areas: ['users'] },
+    { key: 'programs', source: 'programs table', words: ['البرامج', 'برنامج', 'برامج', 'programs', 'program'], areas: ['companies'] },
+    { key: 'trips', source: 'trips table', words: ['الرحلات', 'رحلة', 'trips', 'trip'], areas: ['companies'] },
+    { key: 'applications', source: 'applications table', words: ['طلبات الانضمام', 'التأهيل', 'applications', 'onboarding'], areas: ['companies'] },
+    { key: 'transactions', source: 'payments table', words: ['المدفوعات', 'مدفوعات', 'المعاملات', 'الحركات', 'payments', 'payment', 'transactions', 'transaction'], areas: ['payments', 'profits'] },
+    { key: 'refunds', source: 'refunds table', words: ['المرتجعات', 'المسترد', 'refunds', 'refund'], areas: ['payments', 'profits'] },
+    { key: 'settlements', source: 'company settlements table', words: ['التسويات', 'التسوية', 'settlements', 'settlement'], areas: ['payments', 'profits'] },
+    { key: 'installments', source: 'installment schedule rows', words: ['الأقساط', 'القسط', 'installments', 'installment'], areas: ['payments', 'profits'] },
+    { key: 'commissions', source: 'commission accruals', words: ['العمولات', 'عمولة', 'عمولات', 'commissions', 'commission', 'لائحة العمولات', 'commission schedule'], areas: ['payments', 'profits', 'sales'] },
+    { key: 'disputes', source: 'refund disputes table', words: ['النزاعات', 'نزاع', 'disputes', 'dispute'], areas: ['payments', 'profits'] },
+    { key: 'expenses', source: 'expenses table', words: ['المصروفات', 'expenses'], areas: ['payments', 'profits'] },
+    { key: 'accounts', source: 'ledger accounts table', words: ['الأرصدة', 'الرصيد', 'balances', 'balance'], areas: ['payments', 'profits'] },
+    { key: 'revenues', source: 'revenues and collections', words: ['الإيرادات', 'التحصيلات', 'revenues', 'revenue'], areas: ['profits', 'payments'] },
+    { key: 'contracts', source: 'contracts table', words: ['العقود', 'عقود', 'contracts', 'contract'], areas: ['profits'] },
+    { key: 'accountsStaff', source: 'accounts payroll table', words: ['الرواتب', 'الأجور', 'salaries', 'payroll'], areas: ['profits'] },
+    // The profits dashboard builds its KPI cards, its company table and its
+    // employee ranking from /api/admin/profits/overview, so they follow that call.
+    { key: 'revenues', source: 'profits overview API (executive KPI cards)', words: ['مؤشرات الأداء المالي التنفيذية'], areas: ['profits'] },
+    { key: 'revenues', source: 'profits overview API (company and employee aggregates)', words: ['أداء الشركات والبرامج', 'أداء موظفي المبيعات'], areas: ['profits'] },
+    { key: 'employees', source: 'sales employees table', words: ['الموظفين', 'موظفين', 'موظفي المبيعات', 'العملاء', 'عميل', 'الفرق', 'الأهداف الشهرية', 'التصنيفات', 'employees', 'employee performance', 'customers', 'customer', 'teams', 'team performance', 'monthly targets', 'rankings'], areas: ['sales', 'requests'] },
+    { key: 'requests', source: 'requests table', words: ['الطلبات', 'requests', 'request'], areas: ['requests'] },
+    { key: 'leads', source: 'leads table', words: ['العملاء المحتملون', 'leads', 'lead'], areas: ['requests'] },
+    // The create wizard writes through the users and companies APIs, so its card
+    // follows the people list it lands in.
+    { key: 'persons', source: 'users and companies APIs', words: ['معالج', 'wizard'], areas: ['create'] }
+  ];
+
+  // What each admin area reads from the database, and what it still invents.
+  // The note is built from this, so it names the right lists on each page set.
+  var AREAS = {
+    users: {
+      liveAr: 'الأشخاص، وحسابات الدخول، والشركات، والأدوار، والجلسات النشطة، وسجل التدقيق',
+      liveEn: 'people, login accounts, companies, roles, live sessions and the audit trail',
+      demoAr: 'الأقسام، وتعارضات فصل المهام، والتفويضات، ومراجعات الصلاحيات، والحوادث الأمنية، وسجل الطوارئ، والملفات المكررة، وطلبات الصلاحيات، والمهام، وسجل الاستيراد، والعروض المحفوظة',
+      demoEn: 'departments, segregation-of-duties conflicts, delegations, access reviews, security incidents, break-glass log, duplicate profiles, permission requests, tasks, import history and saved views'
+    },
+    payments: {
+      liveAr: 'المدفوعات والمرتجعات وتسويات الشركات وأرصدة الحسابات والأقساط غير المسددة والعمولات والنزاعات والمصروفات، والتنبيهات المالية الواردة فعلاً',
+      liveEn: 'customer payments, refunds, company settlements, ledger account balances, unpaid schedule rows, sales commissions, refund disputes, expenses and the money notices that actually arrived',
+      demoAr: 'المكافآت والنسخ الاحتياطي وأرشيف التصحيحات وقائمة التنبيهات التجريبية',
+      demoEn: 'bonuses, backups, the correction archive and the prototype alert list'
+    },
+    requests: {
+      liveAr: 'الطلبات، والعملاء المحتملون، ومصادر الاستقبال، والموظف المسؤول عن الطلب، وساعة الالتزام (SLA) وإعداداتها، وقاعدة التوزيع التلقائي، وقمع التحويل، ومنحنى الطلبات الأسبوعي',
+      liveEn: 'requests, leads, intake channels, the employee each request is assigned to, the SLA clock with its settings, the assignment rule, the conversion funnel and the weekly request line',
+      demoAr: 'موظفو المبيعات المتاحون، وتوصيات الذكاء الاصطناعي، والتنبيهات، والمهام، والتكاملات، وسجل التدقيق',
+      demoEn: 'the available-workforce board, AI recommendations, notifications, tasks, integrations and the audit trail'
+    },
+    sales: {
+      liveAr: 'موظفو المبيعات، والفرق وأقسامها، والعملاء، والمتابعات، والمكالمات، وسجل النشاط، والنقاط، والشارات، وجلسات العمل، ومستحقات العمولات، وساعات العمل الأسبوعية',
+      liveEn: 'sales employees, teams and departments, customers, follow-ups, calls, the activity log, points, badges, work sessions, commission accruals and the weekly working hours',
+      demoAr: 'درجات الجودة والإنتاجية، والحضور والورديات، والتقييمات، والوثائق، والمهارات والصلاحيات، وخطط التطوير، والقضايا الإدارية، وسير العمل، وطلبات الموظفين',
+      demoEn: 'quality and productivity scores, attendance and shifts, evaluations, documents, skills and permissions, development plans, admin cases, workflows and employee requests'
+    },
+    create: {
+      liveAr: 'معالج إنشاء الحساب: الحساب أو الشركة يُكتب في قاعدة البيانات عبر واجهتي المستخدمين والشركات ويظهر بعدها في دليل المستخدمين',
+      liveEn: 'the create-account wizard: the account or the company is written to the database through the users and companies APIs and then appears in the users directory',
+      demoAr: 'المسودات، وسجل التدقيق، ومنشئ الصلاحيات وقوالبه، ولوحة الاعتماد والدعوات والأمان',
+      demoEn: 'the drafts, the audit trail, the permissions builder and its templates, and the approvals, invites and security panels'
+    },
+    profits: {
+      liveAr: 'الإيرادات والتحصيلات، والعقود، والعمولات، والمدفوعات، ورواتب موظفي الحسابات، وتسويات الشركات، والمرتجعات، والمصروفات، وأرصدة الحسابات الدفترية، ولائحة العمولات، وسجل التدقيق المالي',
+      liveEn: 'revenues and collections, contracts, sales commissions, commission payouts, accounts payroll, company settlements, refunds, expenses, ledger account balances, the commission rule list and the money audit trail',
+      demoAr: 'سجل الاعتماد التجريبي، ومقارنة الفترات، ونسب مساهمة الشركاء',
+      demoEn: 'the prototype approval log, period comparison and partner contribution shares'
+    },
+    companies: {
+      liveAr: 'الشركات وطلبات الانضمام والبرامج والرحلات والعقود وتاريخ الاتفاقيات',
+      liveEn: 'companies, onboarding applications, programs, trips, contracts and the agreement history',
+      demoAr: 'درجات الجودة والامتثال، ومستوى المخاطر، والفروع وجهات الاتصال والمستندات، وبنود العقود، والحوكمة والبنود، والمهام والتحديثات',
+      demoEn: 'quality and compliance scores, risk level, branches, contacts and documents, contract clauses, governance and clauses, tasks and data-update requests'
+    }
+  };
+
+  // Fields that have no table behind them. Their label gets the demo marker and
+  // their value is cleared: a quality score of 0% reads as a real score of zero.
+  var PROTO_FIELDS = [
+    'درجة الجودة', 'الامتثال', 'مستوى المخاطر', 'الفروع النشطة', 'عدد الفروع', 'الرقم الضريبي', 'الملاحظات',
+    'quality score', 'compliance', 'risk level', 'active branches', 'branches', 'tax id', 'notes',
+    'الإنتاجية', 'الحضور', 'التقييم', 'الوردية', 'المستندات', 'الوثائق', 'المهارات', 'الصلاحيات',
+    'خطة التطوير', 'الدرجة الوظيفية', 'المدير المباشر',
+    'productivity', 'attendance', 'evaluation', 'shift', 'documents', 'skills', 'permissions',
+    'development plan', 'grade', 'manager', 'education'
+  ];
+  var NOT_AVAILABLE_AR = 'غير متوفر في قاعدة البيانات';
+  var NOT_AVAILABLE_EN = 'not in the database';
+
+  function dataState() {
+    var mods = [window.AdminRequestsData, window.AdminSalesData, window.AdminPaymentsData, window.AdminCompaniesData, window.AdminProfitsData, window.AdminUsersData];
+    for (var i = 0; i < mods.length; i++) {
+      if (mods[i] && typeof mods[i].getState === 'function') {
+        try { var st = mods[i].getState(); if (st) return st; } catch (e) {}
+      }
+    }
+    return null;
+  }
+
+  // The lists each data layer fills from the database. The note counts these,
+  // and their presence is what keeps the blanket "everything is prototype"
+  // pass off a page that really is showing database rows.
+  var LIVE_STATE_KEYS = {
+    users: ['persons', 'accounts', 'companies', 'roles', 'sessions', 'auditLogs'],
+    create: ['persons', 'accounts', 'companies'],
+    requests: ['requests', 'leads', 'channels'],
+    sales: ['employees', 'commissions', 'requests', 'sessions'],
+    payments: ['accounts', 'companies', 'commissions', 'disputes', 'installments', 'transactions'],
+    companies: ['companies'],
+    profits: ['contracts', 'revenues', 'commissions', 'payouts', 'accountsStaff', 'settlements', 'refunds', 'expenses', 'financialAccounts', 'ruleVersions']
+  };
+
+  function liveListCount() {
+    var st = dataState();
+    if (!st) return 0;
+    if (st.live) return Object.keys(st.live).length;
+    var keys = LIVE_STATE_KEYS[areaKey()] || [];
+    var n = 0;
+    for (var i = 0; i < keys.length; i++) {
+      if (Array.isArray(st[keys[i]]) && st[keys[i]].length) n++;
+    }
+    return n;
+  }
+
+  // A page whose content is entirely prototype says so on its body tag, because
+  // its area's data layer is loaded (so the note would otherwise name live
+  // lists) while nothing on the page itself is read from the database.
+  function isProtoPage() {
+    // The marker is the page saying nothing on it comes from the database, even
+    // when the area's data layer has live lists. The suite checks that claim
+    // against the page's own renderer, so a stale marker is caught there.
+    return document.body && document.body.hasAttribute('data-proto-page');
+  }
+
+  function isCreatePage() {
+    return /admin-create-account\.html$/.test(window.location.pathname);
+  }
+
+  function areaKey() {
+    if (isCreatePage()) return 'create';
+    if (window.AdminProfitsData) return 'profits';
+    if (window.AdminRequestsData) return 'requests';
+    if (window.AdminPaymentsData) return 'payments';
+    if (window.AdminCompaniesData) return 'companies';
+    if (window.AdminSalesData) return 'sales';
+    return 'users';
+  }
+
+  // A heading can be live in one admin area and prototype in another. The
+  // companies register shows agreements only once the data layer has read them
+  // from the database, so on that area the badge follows the list itself rather
+  // than the word: "العقود" is live on the payments and profits pages, and on
+  // the companies pages it is live exactly when the agreements arrived.
+  var AREA_WORD_STATE = {
+    companies: { liveKey: 'contracts', words: ['العقود', 'الاتفاقيات', 'عقد', 'اتفاقية', 'contract', 'agreement'] },
+    profits: { liveKey: 'reconciliations', words: ['المطابقة', 'حالات المطابقة', 'reconciliation'] },
+    // The 360 employee file is built from the sales employees the database
+    // returned. The workflows page also says "employee", but its cards are
+    // prototype, so only the file itself is matched here.
+    // The sales dashboard draws its funnel, its 12h alerts and its team table from
+    // the same sync that fills the employees list, so those cards follow it too.
+    sales: { liveKey: 'employees', words: ['ملف الموظف', 'التصنيفات', 'مقارنة موظف بموظف',
+      'الملخص التنفيذي للمبيعات', 'قمع التحويل', 'تنبيهات ١٢ ساعة', 'مقارنة أداء فرق المبيعات'] },
+    // The custody balances card reads the accounts list the payments layer
+    // fills from financial_accounts, so it follows that list.
+    payments: { liveKey: 'accounts', words: ['أرصدة الخزائن', 'Account & Cash Custody', 'الدفتر المالي المركزي'] },
+    // Period comparison is prototype on the profits pages and live on the
+    // requests pages, where it counts the requests the database returned.
+    requests: { liveKey: 'requests', words: ['مقارنة الفترات', 'period comparison'] }
+  };
+
+  function registerEntry(t) {
+    var area = areaKey();
+    for (var i = 0; i < LIVE_REGISTER.length; i++) {
+      var e = LIVE_REGISTER[i];
+      if (e.areas && e.areas.indexOf(area) === -1) continue;
+      if (matches(t, e.words)) return e;
+    }
+    return null;
+  }
+
+  // The one place that decides a card's badge. A heading that no register entry
+  // covers is demo data: an untraced number must never read as a real one.
+  function cardKind(t) {
+    var st = dataState();
+    var live = (st && st.live) || {};
+    var rule = AREA_WORD_STATE[areaKey()];
+    if (rule && matches(t, rule.words)) return live[rule.liveKey] ? 'live' : 'demo';
+    if (matches(t, DEMO_WORDS)) return 'demo';
+    var entry = registerEntry(t);
+    if (!entry) return 'demo';
+    return live[entry.key] ? 'live' : 'demo';
+  }
+
+  function looksNumeric(t) {
+    return /^[\s\u0660-\u0669\d.,%\-+]+$/.test(String(t || '').trim()) && /[\d\u0660-\u0669]/.test(t);
+  }
+
+  // Field level: a card that carries live counts next to an invented score must
+  // not be readable as if the score were real. Mark the label, clear the value.
+  function markPrototypeFields() {
+    var marked = 0;
+    var rows = document.querySelectorAll('tr');
+    for (var i = 0; i < rows.length; i++) {
+      var cells = rows[i].children;
+      if (!cells || cells.length < 2) continue;
+      var label = String(cells[0].textContent || '').replace(/\s+/g, ' ').trim();
+      if (!label || label.length > 40 || !matches(label, PROTO_FIELDS)) continue;
+      if (cells[0].querySelector('.adm-demo-badge')) continue;
+      cells[0].appendChild(badge('demo'));
+      for (var c = 1; c < cells.length; c++) {
+        var cell = cells[c];
+        if (cell.querySelector('.adm-demo-badge, .adm-live-badge')) continue;
+        if (!String(cell.textContent || '').trim()) continue;
+        cell.textContent = lang() === 'en' ? NOT_AVAILABLE_EN : NOT_AVAILABLE_AR;
+      }
+      marked++;
+    }
+    return marked;
+  }
+
+  function lang() {
+    try { return localStorage.getItem('miqat_lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; }
+  }
+
+  function badge(kind) {
+    var el = document.createElement('span');
+    el.className = kind === 'live' ? 'adm-live-badge' : 'adm-demo-badge';
+    el.textContent = kind === 'live'
+      ? (lang() === 'en' ? LIVE_EN : LIVE_AR)
+      : (lang() === 'en' ? DEMO_EN : DEMO_AR);
+    el.setAttribute('title', kind === 'live'
+      ? (lang() === 'en' ? 'This part is read from the database.' : 'هذا الجزء مقروء من قاعدة البيانات.')
+      : (lang() === 'en' ? 'This part still shows the prototype list, not the database.' : 'هذا الجزء ما زال يعرض بيانات تجريبية وليس قاعدة البيانات.'));
+    return el;
+  }
+
+  function style() {
+    if (document.getElementById('adm-badge-style')) return;
+    var s = document.createElement('style');
+    s.id = 'adm-badge-style';
+    s.textContent =
+      '.adm-demo-badge,.adm-live-badge{display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;margin-inline-start:8px;vertical-align:middle;white-space:nowrap;}' +
+      '.adm-demo-badge{border:1px dashed #b45309;color:#b45309;background:rgba(180,83,9,.06);}' +
+      '.adm-live-badge{border:1px solid #15803d;color:#15803d;background:rgba(21,128,61,.06);}' +
+      '.adm-live-note{display:block;width:100%;max-width:100%;box-sizing:border-box;flex:0 0 auto;margin:0 0 14px;padding:8px 12px;border-radius:8px;font-size:12.5px;line-height:1.7;border:1px solid rgba(180,83,9,.35);background:rgba(180,83,9,.05);}';
+    document.head.appendChild(s);
+  }
+
+  function textOf(el) { return (el && el.textContent ? el.textContent : '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+
+  function matches(text, words) {
+    for (var i = 0; i < words.length; i++) {
+      if (text.indexOf(words[i].toLowerCase()) !== -1) return true;
+    }
+    return false;
+  }
+
+  function isPageTitle(h) {
+    if (!h || h.tagName !== 'H1') return false;
+    return h.classList.contains('adm-cmd-greeting') || h.classList.contains('acc-page-title') || !!h.closest('.adm-command-header');
+  }
+
+  function cardOf(heading) {
+    return heading.closest('.adm-card, .adm-panel, .adm-kpi, .adm-kpi-card, .adm-table-card, .adm-section, section, article, .card') || heading.parentElement;
+  }
+
+  function markCards() {
+    var headings = document.querySelectorAll('h1,h2,h3,h4,h5,.adm-card-title,.adm-section-title,.adm-kpi-title,.adm-panel-title');
+    var marked = 0;
+    for (var i = 0; i < headings.length; i++) {
+      var h = headings[i];
+      if (h.querySelector('.adm-demo-badge, .adm-live-badge')) continue;
+      // The page's own title block is not a card: badging it would label the
+      // whole page from one of its cards.
+      if (isPageTitle(h)) continue;
+      // The logout dialog and the drawers carry headings too, and a card badge on
+      // them labels a dialog as if it were a dashboard card.
+      if (h.closest('dialog, [role="dialog"], .modal, .adm-usr-drawer, #adm-logout-title, #adm-usr-drawer-title')) continue;
+      var card = cardOf(h);
+      if (!card) continue;
+      // Only a badge sitting on a heading counts as "this card is already
+      // labelled". A field-level demo badge inside the card's table must not
+      // stop the card's own heading from getting its live or demo badge, which
+      // is what left the payments company register unlabelled.
+      if (card.querySelector('h1 > .adm-live-badge, h2 > .adm-live-badge, h3 > .adm-live-badge, h4 > .adm-live-badge, h5 > .adm-live-badge, .adm-card-title > .adm-live-badge, .adm-section-title > .adm-live-badge, h1 > .adm-demo-badge, h2 > .adm-demo-badge, h3 > .adm-demo-badge, h4 > .adm-demo-badge, h5 > .adm-demo-badge, .adm-card-title > .adm-demo-badge, .adm-section-title > .adm-demo-badge')) continue;
+      var t = textOf(h);
+      if (!t || t.length > 120 || t === '--') continue;
+      // A card that says it is a simulation cannot be stamped live, whatever
+      // words its title happens to contain. The word match alone put a live
+      // badge on a shift monitor whose own subtitle says (محاكاة).
+      // Only the card's own heading and description can say "this is a
+      // simulation". Reading the whole card caught a data row that happened to
+      // contain the word and turned a real card into demo data.
+      var desc = card.querySelector('.sls-card-desc, .adm-cmd-datetime');
+      var saysSo = textOf(h) + ' ' + textOf(desc);
+      var simulated = saysSo.indexOf('محاكاة') !== -1 || saysSo.indexOf('simulated') !== -1;
+      var kind = simulated ? 'demo' : cardKind(t);
+      h.appendChild(badge(kind));
+      marked++;
+    }
+    return marked;
+  }
+
+  // A page that shows nothing from the database has no live badge anywhere, so
+  // every card on it is prototype. Badge the lot instead of matching headings
+  // one by one, which would leave most of these pages unlabelled.
+  function markAllPrototype() {
+    if (document.querySelector('.adm-live-badge')) return 0;
+    if (liveListCount() && !isProtoPage()) return 0;
+    // The data layer syncs after the first paint. Badging everything as
+    // prototype in that gap labels real cards as demo data and never corrects
+    // itself, so give the sync a moment before the blanket pass.
+    if (!isProtoPage() && Date.now() - startedAt < 2500) return 0;
+    var headings = document.querySelectorAll('h1,h2,h3,h4,h5,.adm-card-title,.adm-section-title,.adm-kpi-title,.adm-panel-title');
+    var marked = 0;
+    for (var i = 0; i < headings.length; i++) {
+      var h = headings[i];
+      if (h.querySelector('.adm-demo-badge, .adm-live-badge')) continue;
+      if (isPageTitle(h)) continue;
+      if (h.closest('dialog, [role="dialog"], .modal, .adm-usr-drawer, #adm-logout-title, #adm-usr-drawer-title')) continue;
+      var card = cardOf(h);
+      if (!card || card.querySelector('.adm-demo-badge, .adm-live-badge')) continue;
+      var t = textOf(h);
+      if (!t || t.length > 120 || t === '--') continue;
+      h.appendChild(badge('demo'));
+      marked++;
+    }
+    return marked;
+  }
+
+  function cardsAr(n) {
+    if (n === 1) return 'بطاقة واحدة';
+    if (n === 2) return 'بطاقتان';
+    if (n >= 3 && n <= 10) return n + ' بطاقات';
+    return n + ' بطاقة';
+  }
+  function cardsEn(n) { return n + (n === 1 ? ' card' : ' cards'); }
+
+  function note() {
+    // The note is a block at the top of the page's own content column. It is never
+    // put inside the breadcrumb/nav box: that box is a flex item of a row layout,
+    // and a paragraph in it collapses the whole page into a narrow strip.
+    var host = document.querySelector('main') || document.querySelector('.acc-main-content') || document.body;
+    if (!host) return;
+    var p = document.querySelector('.adm-live-note');
+    if (!p) {
+      p = document.createElement('p');
+      p.className = 'adm-live-note';
+      host.insertBefore(p, host.firstChild);
+    }
+    var en = lang() === 'en';
+    var liveBadges = document.querySelectorAll('.adm-live-badge').length;
+    var demoBadges = document.querySelectorAll('.adm-demo-badge').length;
+    if (isProtoPage() || (!liveBadges && !liveListCount())) {
+      // Nothing on this page comes from the database yet. Say that, rather than
+      // naming lists the page does not show.
+      var onlyDemo = en
+        ? 'Every number on this page still comes from the prototype lists in the page\'s own data file, not from the database (' + cardsEn(demoBadges) + '). Nothing here is live yet.'
+        : 'كل رقم في هذه الصفحة ما زال يأتي من القوائم التجريبية في ملف البيانات الخاص بالصفحة، وليس من قاعدة البيانات (' + cardsAr(demoBadges) + '). لا شيء هنا مقروء من قاعدة البيانات بعد.';
+      if (p.getAttribute('data-note') !== onlyDemo) { p.innerHTML = onlyDemo; p.setAttribute('data-note', onlyDemo); }
+      return;
+    }
+    var liveCount = liveListCount() || LIVE_KEYS.length;
+    var A = AREAS[areaKey()] || AREAS.users;
+    var html = en
+      ? 'Read from the database on this page: <strong>' + A.liveEn + '</strong> (' + liveCount + ' of the lists, ' + cardsEn(liveBadges) + '). '
+        + 'Still prototype data, marked <strong>Demo data</strong> on the field itself: ' + A.demoEn + '.'
+      : 'مقروء من قاعدة البيانات في هذه الصفحة: <strong>' + A.liveAr + '</strong> (' + liveCount + ' من القوائم، و' + cardsAr(liveBadges) + '). '
+        + 'أما ' + A.demoAr + '، فما زالت <strong>بيانات تجريبية</strong> ومسوّمة بشارة «بيانات تجريبية / Demo data» على الحقل نفسه.';
+    if (p.getAttribute('data-note') !== html) { p.innerHTML = html; p.setAttribute('data-note', html); }
+  }
+
+  var runs = 0;
+  var startedAt = Date.now();
+  function run() {
+    style();
+    if (!isProtoPage()) markCards();
+    markAllPrototype();
+    markPrototypeFields();
+    note();
+    runs++;
+  }
+
+  function start() {
+    run();
+    // The shell renders after its async sync, and the create page swaps whole
+    // routes without a page load, so keep watching. A pass marks its own
+    // mutations so the observer does not chase them in a loop.
+    var timer = null;
+    var obs = new MutationObserver(function () {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(run, 250);
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();

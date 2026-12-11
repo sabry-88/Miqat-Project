@@ -261,9 +261,21 @@
     return s ? (en ? s.en : s.ar) : id;
   }
 
+  // The database uses its own status names for a request. They map onto the
+  // pipeline labels so a status change never prints a raw column value.
+  var DB_STAGE_ALIAS = { new: 'new_lead', cancelled: null };
+  var DB_STAGE_EXTRA = { cancelled: { ar: 'ملغى', en: 'Cancelled' } };
+
   function getStageLabel(id, en) {
-    var s = PIPELINE_STAGES.find(function (x) { return x.id === id; });
-    return s ? (en ? s.en : s.ar) : id;
+    if (!id) return '—';
+    var key = Object.prototype.hasOwnProperty.call(DB_STAGE_ALIAS, id) ? DB_STAGE_ALIAS[id] : id;
+    if (key) {
+      var s = PIPELINE_STAGES.find(function (x) { return x.id === key; });
+      if (s) return en ? s.en : s.ar;
+    }
+    var extra = DB_STAGE_EXTRA[id];
+    if (extra) return en ? extra.en : extra.ar;
+    return id;
   }
 
   function filterLeads(filters) {
@@ -324,23 +336,6 @@
     });
     save(st);
     return true;
-  }
-
-  function logQualifyingAction(leadId, kind, note) {
-    var st = load();
-    var lead = st.leads.find(function (l) { return l.id === leadId; });
-    if (!lead) return;
-    var ts = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    // Viewing/opening does NOT qualify; only real contact/update counts
-    if (kind === 'view_only') return;
-    lead.sla_overdue = false;
-    lead.sla_working_mins = 0;
-    lead.acceptance_state = 'accepted';
-    if (lead.status === 'assigned' || lead.status === 'new_lead') lead.status = 'contacted';
-    lead.last_activity_ar = note || 'إجراء تأهيلي مسجل (اتصال/رسالة)';
-    lead.last_activity_en = note || 'Qualifying action logged (call/message)';
-    lead.timeline.unshift({ ts: ts, type: kind, ar: lead.last_activity_ar, en: lead.last_activity_en });
-    save(st);
   }
 
   function movePipelineStage(leadId, nextStage) {
@@ -436,18 +431,184 @@
     save(st);
   }
 
+  // The request pipeline as the database holds it. Leads come from `leads`,
+  // requests from `requests`; anything the tables do not carry is left at its
+  // empty value so the page can label it instead of inventing it.
+  var STAGE_FROM_STATUS = {
+    new: 'new_lead', assigned: 'assigned', contacted: 'contacted', qualified: 'qualified',
+    opportunity: 'opportunity', booked: 'booked', completed: 'completed',
+    lost: 'lost', cancelled: 'lost', spam: 'lost'
+  };
+
+  function txt(v, fallback) { return (v === null || v === undefined || v === '') ? (fallback || '—') : v; }
+
+  // The request file's timeline: the creation line plus every status change the
+  // database recorded, newest facts in order. Never a fabricated history.
+  function timelineFor(req, createdAtFallback) {
+    var base = [{ ts: (req && req.created_at) || createdAtFallback, type: 'created', ar: 'تم إنشاء الطلب في قاعدة البيانات', en: 'Request created in the database' }];
+    var rows = (req && req.status_history) || [];
+    return base.concat(rows.map(function (h) {
+      return {
+        ts: h.created_at,
+        type: h.to_status,
+        ar: 'تغيّرت الحالة من ' + getStageLabel(h.from_status, false) + ' إلى ' + getStageLabel(h.to_status, false) + (h.actor_name ? ' — ' + h.actor_name : ''),
+        en: 'Status changed from ' + getStageLabel(h.from_status, true) + ' to ' + getStageLabel(h.to_status, true) + (h.actor_name ? ' — ' + h.actor_name : '')
+      };
+    }));
+  }
+
+  function leadFromApi(l, req) {
+    // The request workflow is the pipeline of record: a request moved to
+    // "contacted" must not still read as "new lead" on the same page whose KPI
+    // strip counts it as contacted. Fall back to the lead row when no request
+    // is attached to it.
+    var stageSource = (req && req.status) ? req.status : l.status;
+    return {
+      id: l.id,
+      request_id: req ? req.id : null,
+      request_reference: req ? req.reference : null,
+      name_ar: txt(l.full_name),
+      name_en: txt(l.full_name),
+      phone: txt(l.phone),
+      whatsapp: txt(l.phone),
+      email: txt(l.email),
+      source: l.channel_code || 'miqat_direct',
+      channel_ar: txt(l.channel_ar),
+      channel_en: txt(l.channel_en),
+      campaign_id: txt(l.campaign_name, '—'),
+      status: STAGE_FROM_STATUS[String(stageSource || '').toLowerCase()] || 'new_lead',
+      db_status: txt(stageSource),
+      owner_id: (req && req.owner_name) ? req.owner_name : null,
+      assigned_at: req ? req.created_at : l.created_at,
+      created_at: l.created_at,
+      program_ar: txt(req && req.program_ar),
+      program_en: txt(req && req.program_en),
+      travelers_count: req ? Number(req.travelers_count || 0) : 0,
+      // Fields the database does not carry. They stay null so every page shows a
+      // dash, never a fabricated zero and never the string "undefined".
+      quality: null,
+      score: null,
+      potential_value: null,
+      verified_financial_outcome: null,
+      sla_working_mins: null,
+      last_activity_ar: null,
+      last_activity_en: null,
+      ai_owner_rec_ar: null,
+      ai_owner_rec_en: null,
+      budget: null,
+      travel_date: null,
+      group_size: req ? Number(req.travelers_count || 0) : 0,
+      adset_ar: null,
+      adset_en: null,
+      consent_whatsapp: null,
+      returning_customer: null,
+      booking_status: null,
+      acceptance_state: null,
+      next_followup: null,
+      duplicate_of: null,
+      sla_due_at: req ? req.sla_due_at : null,
+      sla_overdue: Boolean(req && (req.sla_overdue_count > 0 || (req.sla_due_at && new Date(req.sla_due_at).getTime() < Date.now() && req.sla_status !== 'completed'))),
+      notes: txt(l.notes, ''),
+      touchpoints: [],
+      timeline: timelineFor(req, l.created_at)
+    };
+  }
+
+  function leadFromRequest(r) {
+    return {
+      id: r.lead_id || r.reference || r.id,
+      request_id: r.id,
+      request_reference: r.reference,
+      name_ar: txt(r.person_name),
+      name_en: txt(r.person_name),
+      phone: txt(r.person_phone),
+      whatsapp: txt(r.person_phone),
+      email: txt(r.person_email),
+      source: 'miqat_web_form',
+      channel_ar: 'نموذج موقع ميقات',
+      channel_en: 'Miqat website form',
+      campaign_id: '—',
+      status: STAGE_FROM_STATUS[String(r.status || '').toLowerCase()] || 'new_lead',
+      db_status: txt(r.status),
+      owner_id: r.owner_name || null,
+      assigned_at: r.created_at,
+      created_at: r.created_at,
+      program_ar: txt(r.program_ar),
+      program_en: txt(r.program_en),
+      travelers_count: Number(r.travelers_count || 0),
+      quality: null,
+      score: null,
+      potential_value: null,
+      verified_financial_outcome: null,
+      sla_working_mins: null,
+      last_activity_ar: null,
+      last_activity_en: null,
+      ai_owner_rec_ar: null,
+      ai_owner_rec_en: null,
+      budget: null,
+      travel_date: null,
+      group_size: Number(r.travelers_count || 0),
+      adset_ar: null,
+      adset_en: null,
+      consent_whatsapp: null,
+      returning_customer: null,
+      booking_status: null,
+      acceptance_state: null,
+      next_followup: null,
+      duplicate_of: null,
+      sla_due_at: r.sla_due_at,
+      sla_overdue: Boolean(r.sla_overdue_count > 0 || (r.sla_due_at && new Date(r.sla_due_at).getTime() < Date.now() && r.sla_status !== 'completed')),
+      notes: txt(r.notes, ''),
+      touchpoints: [],
+      timeline: timelineFor(r, r.created_at)
+    };
+  }
+
+  async function syncFromBackend() {
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return false;
+    try {
+      var data = await window.AdminWorkspace.apiFetch('/api/admin/requests/overview', { method: 'GET' });
+      if (!data || !data.success) return false;
+      var st = load();
+      var byLead = {};
+      (data.requests || []).forEach(function (r) { if (r.lead_id) byLead[r.lead_id] = r; });
+      var leads = (data.leads || []).map(function (l) { return leadFromApi(l, byLead[l.id] || null); });
+      var seen = {};
+      leads.forEach(function (l) { if (l.request_id) seen[l.request_id] = true; });
+      (data.requests || []).forEach(function (r) { if (!seen[r.id]) leads.push(leadFromRequest(r)); });
+
+      st.leads = leads;
+      st.requests = data.requests || [];
+      st.channels = data.byChannel || [];
+      st.leadStatusCounts = data.byLeadStatus || {};
+      st.requestStatusCounts = data.byStatus || {};
+      st.totals = data.totals || {};
+      st.live = { leads: true, requests: true };
+      save(st);
+      if (window.AdminWorkspace.refresh) window.AdminWorkspace.refresh();
+      return true;
+    } catch (err) {
+      console.warn('[AdminRequestsData] syncFromBackend fallback:', err && err.message);
+      return false;
+    }
+  }
+
   window.AdminRequestsData = {
     SOURCES: SOURCES,
     PIPELINE_STAGES: PIPELINE_STAGES,
+    syncFromBackend: syncFromBackend,
     getState: load,
     saveState: save,
     getSourceLabel: getSourceLabel,
     getStageLabel: getStageLabel,
     filterLeads: filterLeads,
     assignLead: assignLead,
-    logQualifyingAction: logQualifyingAction,
     movePipelineStage: movePipelineStage,
     mergeDuplicateLead: mergeDuplicateLead,
     executeAiAction: executeAiAction
   };
+  // Read the database as soon as the page is ready; the shell redraws on refresh.
+  function bootSync() { try { syncFromBackend(); } catch (_) {} }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootSync);
+  else bootSync();
 })();

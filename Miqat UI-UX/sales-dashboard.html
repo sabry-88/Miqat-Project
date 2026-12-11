@@ -88,9 +88,11 @@
         </div>
 
         <select id="sls-shift-select" class="acc-filter-select" aria-label="Shift Type">
-          <option value="full" data-i18n="sales_crm.shift_full">وردية كاملة (٨ ساعات)</option>
-          <option value="half" data-i18n="sales_crm.shift_half">نصف وردية (٤ ساعات)</option>
+          <option value="morning" data-i18n="sales_crm.shift_morning">شيفت صباحي (٦ ساعات متواصلة)</option>
+          <option value="evening" data-i18n="sales_crm.shift_evening">شيفت مسائي (٦ ساعات متواصلة)</option>
         </select>
+
+        <div class="sls-item-meta" id="sls-shift-msg" role="status"></div>
 
         <div class="sls-timer-readout" id="sls-work-timer"><bdi dir="ltr">00:00:00</bdi></div>
         <progress class="sls-progress" id="sls-work-progress" value="0" max="100" aria-label="Shift Progress"></progress>
@@ -458,6 +460,7 @@
     </form>
   </dialog>
 
+  <script src="./ui-visibility.js"></script>
   <script src="./sales-workspace.js"></script>
   <script src="./sales-dashboard.js"></script>
 </body>

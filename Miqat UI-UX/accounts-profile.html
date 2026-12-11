@@ -237,9 +237,8 @@
           <header class="prf-card-head">
             <div>
               <h2 id="prf-card-security-heading" class="prf-card-title" data-i18n="accounts_workspace.prf_card_security_title">أمان الحساب</h2>
-              <p class="prf-card-desc" data-i18n="accounts_workspace.prf_card_security_desc">متابعة آخر تسجيل دخول وإعدادات الأمان التجريبية لحسابك.</p>
+              <p class="prf-card-desc" data-i18n="accounts_workspace.prf_card_security_desc">آخر تسجيل دخول حقيقي من جدول المستخدمين، والجهاز اللي جاي منه الطلب ده من جدول الجلسات.</p>
             </div>
-            <span class="status-pill status-pill-navy" data-i18n="accounts_workspace.prf_security_ok">مستقر (تجريبي)</span>
           </header>
 
           <div class="prf-fields-grid-2">
@@ -255,8 +254,8 @@
 
           <div class="prf-toggle-row">
             <div>
-              <label for="prf-sec-2fa-toggle" class="prf-item-title" data-i18n="accounts_workspace.prf_lbl_2fa">التحقق بخطوتين (2FA — محاكاة تجريبية)</label>
-              <p class="prf-hint" data-i18n="accounts_workspace.prf_2fa_hint">خيار محاكاة للواجهة فقط ولا يوفر حماية تشفير أو مصادقة فعلية.</p>
+              <label for="prf-sec-2fa-toggle" class="prf-item-title" data-i18n="accounts_workspace.prf_lbl_2fa">التحقق بخطوتين (2FA)</label>
+              <p class="prf-hint" data-i18n="accounts_workspace.prf_2fa_hint">التحقق بخطوتين مش مخزّن في قاعدة البيانات، فمفيش إعداد يتفعّل هنا. المفتاح معطّل لحد ما الميزة تتبني.</p>
             </div>
             <div class="prf-btn-group">
               <span class="status-pill status-pill-slate" id="prf-sec-2fa-pill"></span>
@@ -265,7 +264,7 @@
           </div>
 
           <div class="prf-toggle-row">
-            <label for="prf-sec-alert-toggle" class="prf-item-title" data-i18n="accounts_workspace.prf_lbl_login_alert">تنبيه تسجيل الدخول الجديد (محاكاة)</label>
+            <label for="prf-sec-alert-toggle" class="prf-item-title" data-i18n="accounts_workspace.prf_lbl_login_alert">تنبيه تسجيل الدخول الجديد</label>
             <input type="checkbox" id="prf-sec-alert-toggle" class="prf-toggle-check">
           </div>
 
@@ -273,7 +272,7 @@
         </article>
 
         <!-- 3. Display Preferences Card -->
-        <article class="acc-card prf-card" aria-labelledby="prf-card-prefs-heading">
+        <article class="acc-card prf-card" id="prf-card-prefs" aria-labelledby="prf-card-prefs-heading">
           <header class="prf-card-head">
             <div>
               <h2 id="prf-card-prefs-heading" class="prf-card-title" data-i18n="accounts_workspace.prf_card_prefs_title">تفضيلات العرض</h2>
@@ -340,11 +339,11 @@
         </article>
 
         <!-- 4. Active Sessions & Devices Card -->
-        <article class="acc-card prf-card" aria-labelledby="prf-card-sessions-heading">
+        <article class="acc-card prf-card" id="prf-card-sessions" aria-labelledby="prf-card-sessions-heading">
           <header class="prf-card-head">
             <div>
               <h2 id="prf-card-sessions-heading" class="prf-card-title" data-i18n="accounts_workspace.prf_card_sessions_title">الجلسات والأجهزة النشطة</h2>
-              <p class="prf-card-desc" data-i18n="accounts_workspace.prf_card_sessions_desc">عرض الأجهزة المتصلة بحسابك حالياً فقط. (سلوك محاكاة للواجهة).</p>
+              <p class="prf-card-desc" data-i18n="accounts_workspace.prf_card_sessions_desc">الجلسات المفتوحة على حسابك، مقروءة من جدول الجلسات.</p>
             </div>
             <button type="button" id="prf-btn-end-others" class="acc-btn acc-btn-secondary acc-btn-sm" data-i18n="accounts_workspace.prf_btn_end_others">إنهاء الجلسات الأخرى</button>
           </header>
@@ -418,6 +417,8 @@
   <script src="./accounts-mock-data.js"></script>
   <script src="./accounts-notifications-data.js"></script>
   <script src="./accounts-profile-data.js"></script>
+  <script src="./accounts-live-staff-settings.js"></script>
+  <script src="./ui-visibility.js"></script>
   <script src="./accounts-workspace.js"></script>
   <script src="./accounts-profile.js"></script>
 </body>

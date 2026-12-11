@@ -491,6 +491,10 @@
         });
       });
 
+      if (window.AdminWorkspace && window.AdminWorkspace.dashRows) {
+        window.AdminWorkspace.dashRows(livePersons);
+        window.AdminWorkspace.dashRows(liveAccounts);
+      }
       st.persons = livePersons;
       st.accounts = liveAccounts;
       if (liveCompanies.length) st.companies = liveCompanies;
@@ -511,6 +515,47 @@
           };
         });
       }
+      if (Array.isArray(data.roles) && data.roles.length) {
+        st.roles = data.roles.map(function (r) {
+          return {
+            id: r.id,
+            name_ar: r.title_ar,
+            name_en: r.title_en || r.title_ar,
+            tier: r.workspace || 'standard',
+            sensitive: r.workspace === 'admin',
+            modules: Array.isArray(r.permissions) ? r.permissions : [],
+            scope: r.workspace || 'none',
+            sod_tags: []
+          };
+        });
+      }
+      if (Array.isArray(data.sessions)) {
+        st.sessions = data.sessions.map(function (x) {
+          return {
+            id: x.id,
+            account_id: x.user_id,
+            account_name: x.user_name,
+            device: x.device || '—',
+            ip: x.ip || '—',
+            location_ar: '—',
+            location_en: '—',
+            trusted: true,
+            status: 'active',
+            started_at: x.started_at,
+            last_seen_at: x.last_seen_at || null
+          };
+        });
+      }
+      // Which parts of this state are read from the database. Everything not
+      // named here is still the prototype list, and the page says so.
+      st.live = {
+        persons: true,
+        accounts: true,
+        companies: true,
+        roles: true,
+        sessions: true,
+        auditLogs: true
+      };
       save(st);
       return true;
     } catch (err) {

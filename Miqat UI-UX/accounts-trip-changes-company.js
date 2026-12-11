@@ -3,7 +3,7 @@
  * PAGE 2: COMPANY MODIFICATION REQUESTS REGISTER CONTROLLER
  * 
  * Features:
- * - Reads query parameter ?company={id} (defaults to COMP-101)
+ * - Reads query parameter ?company={id} (defaults to the first registered company)
  * - 5 Top Summary Cards (Total, New, In Progress, Completed, Total Remaining Amount)
  * - Search across 4 fields: Request ID, Booking ID, Customer Name, Customer Phone
  * - Basic & Advanced Filters (Status, Payment, Date Range, Program, Review Status, Overdue SLA)
@@ -24,7 +24,7 @@
   'use strict';
 
   // URL Params & State
-  let currentCompanyId = 'COMP-101';
+  let currentCompanyId = null;
   let companyRecord = null;
   let allCompanyRequests = [];
   let filteredRequests = [];
@@ -100,11 +100,22 @@
       return;
     }
 
+    // No company in the URL: open the first company the register actually has,
+    // never a hardcoded prototype id.
+    if (!currentCompanyId && typeof window.AccountsMockData.getTourismCompaniesWithModifications === 'function') {
+      const registered = window.AccountsMockData.getTourismCompaniesWithModifications() || [];
+      if (registered.length) currentCompanyId = registered[0].id;
+    }
+
+    if (!currentCompanyId) {
+      showNoCompanyState();
+      return;
+    }
+
     companyRecord = window.AccountsMockData.getCompanyDetails(currentCompanyId);
     if (!companyRecord) {
-      console.warn('Company not found, falling back to COMP-101');
-      currentCompanyId = 'COMP-101';
-      companyRecord = window.AccountsMockData.getCompanyDetails('COMP-101');
+      showNoCompanyState();
+      return;
     }
 
     populateCompanyHeader();
@@ -113,6 +124,29 @@
     renderSummaryCards();
     applyFilters();
     bindEvents();
+  }
+
+  /** Nothing to show: no tourism company is registered, so the banner stays empty. */
+  function showNoCompanyState() {
+    const bannerName = document.getElementById('banner-company-name');
+    const bannerId = document.getElementById('banner-company-id');
+    const bannerLicense = document.getElementById('banner-company-license');
+    const bannerContact = document.getElementById('banner-company-contact');
+    const breadcrumbName = document.getElementById('breadcrumb-company-name');
+    if (bannerName) bannerName.textContent = '—';
+    if (bannerId) bannerId.textContent = '—';
+    if (bannerLicense) bannerLicense.textContent = '—';
+    if (bannerContact) bannerContact.textContent = '—';
+    if (breadcrumbName) breadcrumbName.textContent = '—';
+
+    const tbody = document.getElementById('modifications-table-body');
+    if (tbody) tbody.innerHTML = '';
+    const emptyState = document.getElementById('table-empty-state');
+    if (emptyState) emptyState.style.display = 'block';
+    ['summary-total-requests', 'summary-new-requests', 'summary-in-progress', 'summary-completed', 'summary-remaining-amount'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = '—';
+    });
   }
 
   function populateCompanyHeader() {

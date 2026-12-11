@@ -486,9 +486,22 @@
           '</div>';
         }).join('') +
       '</div>' +
-      (perm.requests && perm.requests.length ? '<h3 class="sls-item-title">' + esc(en ? 'Recent Permission Requests (Prototype)' : 'طلبات الصلاحيات المرسلة (نموذج تجريبي)') + '</h3><div class="sls-list">' +
-        perm.requests.slice(0, 3).map(function (r) {
-          return '<div class="sls-list-item"><div class="sls-item-main"><strong class="sls-item-title">' + esc(en ? r.permission_label_en : r.permission_label_ar) + '</strong><span class="sls-item-meta">' + esc(r.reason) + '</span></div><span class="status-pill status-pill-amber">' + esc(en ? 'Pending Admin' : 'بانتظار الإدارة') + '</span></div>';
+      (perm.grants && perm.grants.length ? '<h3 class="sls-item-title">' + esc(en ? 'Permissions granted to you' : 'صلاحيات ممنوحة لك') + '</h3><div class="sls-list">' +
+        perm.grants.map(function (g) {
+          var label = en ? (g.permission_label_en || null) : (g.permission_label_ar || null);
+          var meta = [g.reference, g.granted_by_name, g.granted_at ? formatDateTime(g.granted_at) : null].filter(Boolean).join(' • ');
+          return '<div class="sls-list-item"><div class="sls-item-main"><strong class="sls-item-title">' + esc(label || g.permission_key) + '</strong><span class="sls-item-meta">' + esc(meta) + '</span></div><span class="status-pill status-pill-navy">' + esc(en ? 'Granted' : 'ممنوحة') + '</span></div>';
+        }).join('') + '</div>' : '') +
+      (perm.requests && perm.requests.length ? '<h3 class="sls-item-title">' + esc(en ? 'Permission requests you filed' : 'طلبات الصلاحيات اللي بعتها') + '</h3><div class="sls-list">' +
+        perm.requests.slice(0, 5).map(function (r) {
+          var pill = r.status === 'approved'
+            ? '<span class="status-pill status-pill-navy">' + esc(en ? 'Approved' : 'معتمد') + '</span>'
+            : (r.status === 'rejected'
+              ? '<span class="status-pill status-pill-amber">' + esc(en ? 'Rejected' : 'مرفوض') + '</span>'
+              : '<span class="status-pill status-pill-amber">' + esc(en ? 'Pending Admin' : 'بانتظار الإدارة') + '</span>');
+          var note = r.decision_note ? '<span class="sls-item-meta">' + esc((en ? 'Decision: ' : 'القرار: ') + r.decision_note) + '</span>' : '';
+          var when = r.decided_at ? '<span class="sls-item-meta"><bdi dir="ltr">' + esc(formatDateTime(r.decided_at)) + '</bdi></span>' : '';
+          return '<div class="sls-list-item"><div class="sls-item-main"><strong class="sls-item-title">' + esc(en ? r.permission_label_en : r.permission_label_ar) + '</strong><span class="sls-item-meta"><bdi dir="ltr">' + esc(r.id) + '</bdi> • ' + esc(r.reason) + '</span>' + note + when + '</div>' + pill + '</div>';
         }).join('') + '</div>' : '');
 
     var acts = (d.accountActivity || []).filter(function (a) {

@@ -30,3 +30,6 @@ scratch/
 data/*.db.bak
 data/edge_dev_profile/
 server/*.db
+# ...except the empty placeholder, which keeps the path in the repo
+!server/miqat.db
+data/documents/

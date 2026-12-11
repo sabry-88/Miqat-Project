@@ -122,7 +122,7 @@
         '<a href="admin-payments-commissions.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Back' : 'عودة') + '</a>') +
       '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(isAccounts ? (en ? 'Bonuses (Accounts: 0% Sales Commission)' : 'المكافآت (الحسابات: ٠٪ عمولة مبيعات)') : (en ? 'Commissions & Bonuses' : 'العمولات والمكافآت')) + '</h2>' +
         comms.concat(bons).map(function (it) {
-          return '<div class="adm-usr-feed-item" style="margin-bottom:0.45rem;"><div class="adm-usr-kpi-top"><strong>' + AW.esc(SH.formatMoney(it.amount, en)) + '</strong>' + SH.statusPill(it.status, en) + '</div><div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((it.reason_ar || it.company_ar || '') + ' • ' + it.date) + '</div></div>';
+          return '<div class="adm-usr-feed-item" style="margin-bottom:0.45rem;"><div class="adm-usr-kpi-top"><strong>' + AW.esc(SH.formatMoney(it.amount, en)) + '</strong>' + SH.statusPill(it.status, en) + '</div><div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((it.reason_ar || it.company_ar || '') + ' • ' + AW.formatDate(it.date)) + '</div></div>';
         }).join('') +
       '</section>';
   }
@@ -136,7 +136,7 @@
       hdr('مكافآت الموظفين (المبيعات والحسابات)', 'Employee Bonuses (Sales & Accounts)',
         'نظام موحد للمكافآت التقديرية ومكافآت الأداء منفصل تماماً عن عمولات المبيعات.',
         'Unified discretionary and performance bonuses across Sales & Accounts, strictly separate from Sales commissions.') +
-      '<section class="sls-card"><div class="adm-usr-2col">' +
+      '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Discretionary and performance bonuses (prototype list)' : 'مكافآت تقديرية وأداء (قائمة تجريبية)') + '</h2><div class="adm-usr-2col">' +
         st.bonuses.map(function (b) {
           return '<div class="adm-usr-dir-card"><div class="adm-usr-kpi-top"><a href="admin-payments-employee-profile.html?id=' + b.employee_id + '" style="font-weight:700;color:var(--color-link);">' + AW.esc(en ? b.employee_en : b.employee_ar) + '</a>' + SH.statusPill(b.status, en) + '</div>' +
             '<div style="font-size:1.05rem;font-weight:800;">' + AW.esc(SH.formatMoney(b.amount, en)) + '</div>' +

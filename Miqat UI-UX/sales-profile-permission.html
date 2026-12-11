@@ -78,7 +78,7 @@
       <section class="sls-card">
         <div class="sls-welcome-top">
           <div>
-            <h1 class="acc-page-title" data-i18n="sales_crm.prof_req_perm_title">طلب صلاحية من الإدارة (نموذج تجريبي)</h1>
+            <h1 class="acc-page-title" data-i18n="sales_crm.prof_req_perm_title">طلب صلاحية من الإدارة</h1>
             <p class="sls-card-desc" data-i18n="sales_crm.prof_req_perm_desc">لا يمكن للموظف تعديل صلاحياته بنفسه. يتم تسجيل الطلب للمراجعة الإدارية.</p>
           </div>
           <a href="sales-profile.html" class="acc-btn acc-btn-secondary acc-btn-sm" data-i18n="sales_crm.prof_back_profile">العودة للملف الشخصي</a>
@@ -115,6 +115,7 @@
     </form>
   </dialog>
 
+  <script src="./ui-visibility.js"></script>
   <script src="./sales-workspace.js"></script>
   <script>
     (function () {
@@ -133,7 +134,7 @@
           var reason = document.getElementById('perm-reason').value.trim();
           if (!reason) return;
           var lbl = LABELS[key] || { ar: key, en: key };
-          await WS.apiFetch('/api/sales/profile/permission-requests', {
+          var result = await WS.apiFetch('/api/sales/profile/permission-requests', {
             method: 'POST',
             body: JSON.stringify({
               permissionKey: key,
@@ -143,9 +144,11 @@
             })
           });
           document.getElementById('perm-req-form').reset();
+          // The reference the server returned, so the employee can quote it.
+          var ref = (result && result.request && result.request.id) || '';
           document.getElementById('perm-req-status').textContent = WS.getLang() === 'en'
-            ? 'Permission request submitted for Admin review (Prototype).'
-            : 'تم إرسال طلب الصلاحية للمراجعة الإدارية (نموذج تجريبي).';
+            ? 'The request was recorded for admin review.' + (ref ? ' Reference: ' + ref : '')
+            : 'تم تسجيل الطلب للمراجعة الإدارية.' + (ref ? ' المرجع: ' + ref : '');
         });
       });
     })();

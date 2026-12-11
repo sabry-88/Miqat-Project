@@ -71,7 +71,7 @@ function promptHidden(promptText) {
 
 async function main() {
   const args = parseArgs();
-  const email = args.email || process.env.MIQAT_SALES_EMAIL || 'ahmed-sabrt-sales@gmail.com';
+  const email = args.email || process.env.MIQAT_SALES_EMAIL || 'sales@miqat.test';
   const phone = args.phone || process.env.MIQAT_SALES_PHONE || '01156379994';
   const nameAr = args['name-ar'] || process.env.MIQAT_SALES_NAME_AR || 'أحمد صبري';
   const nameEn = args['name-en'] || process.env.MIQAT_SALES_NAME_EN || 'Ahmed Sabry';

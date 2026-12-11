@@ -20,36 +20,20 @@
   };
 
   // --- 2. Mock Scope Configurations ---
+  // One real scope: a copy of the whole database. The three simulated scopes
+  // that used to live here (and their invented 2.85 GB sizes) are gone; a
+  // partial backup is not something the server can produce yet, so the page
+  // does not offer it.
   const SCOPE_CONFIG = {
     full: {
       id: 'full',
-      name_ar: 'النظام المتكامل وقاعدة البيانات (بيانات تجريبية)',
-      name_en: 'Full System & Database (Mock Data)',
-      desc_ar: 'محاكاة لقطة شاملة لكافة الجداول والقيود المحاسبية وسجلات النظام.',
-      desc_en: 'Simulated comprehensive snapshot of all mock accounting tables and records.',
-      size_str: '2.85 GB',
-      records_mock_ar: '14,820 قيد محاسبي تجريبي',
-      records_mock_en: '14,820 mock accounting entries'
-    },
-    trans: {
-      id: 'trans',
-      name_ar: 'سجل المعاملات والتسويات المالية (بيانات تجريبية)',
-      name_en: 'Transactions & Ledgers (Mock Data)',
-      desc_ar: 'محاكاة تجميع سجلات المدفوعات والقبوض وسندات الصرف التجريبية.',
-      desc_en: 'Simulated collection of mock payments, receipts, and vouchers.',
-      size_str: '1.68 GB',
-      records_mock_ar: '8,450 معاملة تجريبية',
-      records_mock_en: '8,450 mock transactions'
-    },
-    docs: {
-      id: 'docs',
-      name_ar: 'المستندات والإيصالات الرقمية (بيانات تجريبية)',
-      name_en: 'Digital Receipts & Documents (Mock Data)',
-      desc_ar: 'محاكاة أرشفة صور الإيصالات وفواتير الحجوزات والمرفقات التجريبية.',
-      desc_en: 'Simulated archiving of mock receipt images, invoices, and attachments.',
-      size_str: '920 MB',
-      records_mock_ar: '2,140 مستند تجريبي',
-      records_mock_en: '2,140 mock documents'
+      name_ar: 'قاعدة البيانات بالكامل',
+      name_en: 'The whole database',
+      desc_ar: 'نسخة حقيقية من قاعدة البيانات بتتكتب على القرص وبتتحسب بصمتها SHA-256.',
+      desc_en: 'A real copy of the database written to disk and hashed with SHA-256.',
+      size_str: '—',
+      records_mock_ar: '—',
+      records_mock_en: '—'
     }
   };
 
@@ -57,23 +41,23 @@
   const SIMULATION_STEPS = [
     {
       pct: 25,
-      text_ar: '1. محاكاة قراءة وتجميع السجلات التجريبية للنطاق المختار...',
-      text_en: '1. Simulating compilation of mock records for selected scope...'
+      text_ar: '1. جاري قراءة قاعدة البيانات وبدء النسخة...',
+      text_en: '1. Reading the database and starting the copy...'
     },
     {
       pct: 55,
-      text_ar: '2. محاكاة تجهيز حزم البيانات التجريبية وضغطها افتراضياً...',
-      text_en: '2. Simulating preparation and virtual compression of mock packages...'
+      text_ar: '2. جاري كتابة النسخة على القرص...',
+      text_en: '2. Writing the copy to disk...'
     },
     {
       pct: 85,
-      text_ar: '3. محاكاة نقل النسخة الافتراضية إلى وحدة التخزين التجريبية...',
-      text_en: '3. Simulating virtual transfer of archive to mock storage unit...'
+      text_ar: '3. جاري حساب بصمة SHA-256 ومطابقة الحجم...',
+      text_en: '3. Computing the SHA-256 and checking the size...'
     },
     {
       pct: 100,
-      text_ar: '4. محاكاة اكتمال العملية وتوليد إيصال العملية التجريبي...',
-      text_en: '4. Simulating process completion and generating mock receipt...'
+      text_ar: '4. تسجيل النسخة في سجل النسخ الاحتياطي...',
+      text_en: '4. Recording the backup in the backup log...'
     }
   ];
 
@@ -81,112 +65,112 @@
   const I18N = {
     ar: {
       breadcrumb_reports: 'التقارير والنسخ الاحتياطي',
-      breadcrumb_current: 'النسخ الاحتياطي اليدوي (محاكاة)',
-      badge_mock: 'محاكاة تشغيلية — بيانات تجريبية',
+      breadcrumb_current: 'النسخ الاحتياطي اليدوي',
+      badge_mock: 'نسخة حقيقية على القرص',
       page_title: 'النسخ الاحتياطي اليدوي الفوري',
-      page_subtitle: 'محاكاة تفاعلية لتنفيذ عملية نسخ احتياطي فوري للنظام والبيانات المالية (بيانات تجريبية للعرض فقط).',
+      page_subtitle: 'النسخة بتتكتب فعلاً على القرص من قاعدة البيانات، والحجم والبصمة بيتقاسوا بعد النسخ.',
       btn_back_center: 'العودة لمركز النسخ والتقارير',
       step1_badge: 'الخطوة 1 من 2',
-      step1_title: 'تحديد نطاق النسخ الاحتياطي التجريبي',
-      step1_desc: 'اختر نطاق البيانات المطلوب شموله في عملية المحاكاة التوضيحية:',
-      scope_full_title: 'النظام المتكامل وقاعدة البيانات',
-      scope_full_sub: 'محاكاة لقطة شاملة لكافة الجداول والقيود المحاسبية وسجلات النظام (~2.85 GB)',
-      scope_trans_title: 'سجل المعاملات والتسويات المالية',
-      scope_trans_sub: 'محاكاة تجميع سجلات المدفوعات والقبوض وسندات الصرف التجريبية (~1.68 GB)',
-      scope_docs_title: 'المستندات والإيصالات الرقمية',
-      scope_docs_sub: 'محاكاة أرشفة صور الإيصالات وفواتير الحجوزات والمرفقات التجريبية (~920 MB)',
-      summary_title: 'ملخص النطاق المحدد (محاكاة):',
-      summary_size_label: 'الحجم التقديري الافتراضي:',
-      summary_records_label: 'السجلات التجريبية المشمولة:',
+      step1_title: 'تحديد نطاق النسخ الاحتياطي',
+      step1_desc: 'النطاق المتاح دلوقتي هو قاعدة البيانات بالكامل:',
+      scope_full_title: 'قاعدة البيانات بالكامل',
+      scope_full_sub: 'نسخة كاملة من قاعدة البيانات بكل جداولها.',
+      scope_trans_title: 'نسخة جزئية: سجل المعاملات فقط',
+      scope_trans_sub: 'غير متاح: مفيش مسار بينسخ جزء من قاعدة البيانات.',
+      scope_docs_title: 'نسخة جزئية: المستندات فقط',
+      scope_docs_sub: 'غير متاح: مفيش مسار بياخد نسخة من مجلد المستندات.',
+      summary_title: 'ملخص النطاق المحدد:',
+      summary_size_label: 'الحجم بعد النسخ:',
+      summary_records_label: 'المحتوى:',
       summary_operator_label: 'الموظف المسؤول المنفذ:',
-      checklist_badge: 'فحص أولي توضيحي',
-      checklist_title: 'جاهزية بيئة المحاكاة (فحص توضيحي)',
-      checklist_desc: 'مؤشرات توضيحية لسلامة بيئة المحاكاة قبل إطلاق العملية:',
-      chk_env_label: 'فحص بيئة المحاكاة التوضيحية',
-      chk_env_status: 'بيئة تجريبية جاهزة',
-      chk_scope_label: 'التحقق من نطاق البيانات التجريبي المختار',
-      chk_scope_status: 'نطاق تجريبي صالح',
-      chk_read_label: 'محاكاة حالة قراءة السجلات التجريبية',
-      chk_read_status: 'محاكاة جاهزة',
-      chk_storage_label: 'محاكاة توفر مساحة التخزين الافتراضية',
-      chk_storage_status: 'مساحة افتراضية متوفرة',
+      checklist_badge: 'فحص أولي',
+      checklist_title: 'جاهزية النسخ',
+      checklist_desc: 'فحوص قبل تشغيل النسخة:',
+      chk_env_label: 'الاتصال بالسيرفر',
+      chk_env_status: 'متصل',
+      chk_scope_label: 'النطاق المختار',
+      chk_scope_status: 'قاعدة البيانات بالكامل',
+      chk_read_label: 'قراءة قاعدة البيانات',
+      chk_read_status: 'متاح',
+      chk_storage_label: 'مساحة التخزين',
+      chk_storage_status: 'متوفرة',
       step2_badge: 'الخطوة 2 من 2',
-      step2_title: 'تأكيد وإطلاق المحاكاة',
-      disclaimer_title: 'تنبيه توضيحي للمستخدم',
-      disclaimer_text: 'هذه الشاشة تمثل محاكاة لواجهة النسخ الاحتياطي اليدوي لأغراض العرض والتجربة فقط. لا يتم إجراء أي اتصال بقاعدة بيانات حقيقية، ولا يتم إنشاء نسخ فعلية أو كتابة سجلات تدقيق دائمة.',
-      btn_start_sim: 'بدء محاكاة النسخ الاحتياطي الآن',
+      step2_title: 'تأكيد وتشغيل النسخة',
+      disclaimer_title: 'قبل ما تشغّل',
+      disclaimer_text: 'الزر بينسخ قاعدة البيانات فعلاً على القرص ويسجّل صف في سجل النسخ الاحتياطي. النسخة بتتحفظ في مجلد النسخ على السيرفر.',
+      btn_start_sim: 'تشغيل نسخة احتياطية الآن',
       btn_cancel: 'إلغاء والعودة',
-      progress_badge: 'محاكاة قيد المعالجة',
-      progress_title: 'جاري محاكاة تنفيذ النسخ الاحتياطي...',
-      progress_note: 'محاكاة تشغيلية لعرض الخطوات التوضيحية للمستخدم (لا يتم تنفيذ عمليات فعلية في الخلفية).',
-      receipt_badge: 'محاكاة مكتملة',
-      receipt_title: 'إيصال محاكاة النسخ الاحتياطي اليدوي',
-      receipt_subtitle: 'تم إتمام محاكاة العملية بنجاح وتوليد تفاصيل الإيصال التجريبي التالية:',
-      field_ref: 'الرقم المرجعي للمحاكاة:',
-      field_date: 'تاريخ ووقت المحاكاة:',
-      field_scope: 'النطاق التجريبي:',
-      field_size: 'الحجم الافتراضي المسجل:',
+      progress_badge: 'جاري النسخ',
+      progress_title: 'جاري تنفيذ النسخ الاحتياطي...',
+      progress_note: 'النسخة بتتنفذ على السيرفر دلوقتي.',
+      receipt_badge: 'النسخة خلصت',
+      receipt_title: 'إيصال النسخة الاحتياطية',
+      receipt_subtitle: 'دي تفاصيل النسخة اللي اتكتبت على القرص:',
+      field_ref: 'الرقم المرجعي:',
+      field_date: 'تاريخ ووقت النسخ:',
+      field_scope: 'النطاق:',
+      field_size: 'حجم الملف:',
       field_operator: 'الموظف المسؤول:',
-      field_status: 'حالة المحاكاة:',
-      status_completed: 'اكتملت المحاكاة',
-      receipt_disclaimer: 'إشعار المحاكاة: هذه العملية تمت كمحاكاة واجهة مستخدم توضيحية باستخدام بيانات افتراضية، ولم ينتج عنها إنشاء ملفات نسخ احتياطي فعلية أو تعديل في قواعد البيانات.',
+      field_status: 'الحالة:',
+      status_completed: 'النسخة ناجحة ومتحققة',
+      receipt_disclaimer: 'الملف موجود على القرص وبصمته مسجلة. الاسترجاع من الصفحة دي بيقرا النسخة ويفحصها، من غير ما يستبدل قاعدة البيانات الشغالة.',
       btn_return_archive: 'العودة لسجل النسخ الاحتياطي والأرشيف',
-      btn_new_sim: 'إجراء محاكاة جديدة',
+      btn_new_sim: 'نسخة جديدة',
       logout_desc: 'هل أنت متأكد من رغبتك في تسجيل الخروج من منصة الحسابات المالية؟'
     },
     en: {
       breadcrumb_reports: 'Daily Reports & Backup',
-      breadcrumb_current: 'Manual Backup (Simulation)',
-      badge_mock: 'Operational Simulation — Mock Data',
+      breadcrumb_current: 'Manual Backup',
+      badge_mock: 'A real copy on disk',
       page_title: 'Immediate Manual Backup',
-      page_subtitle: 'Interactive simulation of an immediate manual backup for system and financial data (mock demonstration only).',
+      page_subtitle: 'The copy is really written to disk from the database; its size and hash are measured afterwards.',
       btn_back_center: 'Back to Backup Center',
       step1_badge: 'Step 1 of 2',
-      step1_title: 'Select Mock Backup Scope',
-      step1_desc: 'Select the data scope to be included in the demonstration simulation:',
-      scope_full_title: 'Full System & Database',
-      scope_full_sub: 'Simulated comprehensive snapshot of all mock accounting tables and records (~2.85 GB)',
-      scope_trans_title: 'Transactions & Ledgers',
-      scope_trans_sub: 'Simulated collection of mock payments, receipts, and journal vouchers (~1.68 GB)',
-      scope_docs_title: 'Digital Receipts & Documents',
-      scope_docs_sub: 'Simulated archiving of mock receipt images, invoices, and attachments (~920 MB)',
-      summary_title: 'Selected Scope Summary (Mock):',
-      summary_size_label: 'Estimated Virtual Size:',
-      summary_records_label: 'Included Mock Records:',
+      step1_title: 'Select the backup scope',
+      step1_desc: 'The only scope available today is the whole database:',
+      scope_full_title: 'The whole database',
+      scope_full_sub: 'A complete copy of the database and every table in it.',
+      scope_trans_title: 'Partial: transactions only',
+      scope_trans_sub: 'Not available: nothing copies part of the database.',
+      scope_docs_title: 'Partial: documents only',
+      scope_docs_sub: 'Not available: nothing copies the documents folder.',
+      summary_title: 'Selected scope:',
+      summary_size_label: 'Size after the copy:',
+      summary_records_label: 'Contents:',
       summary_operator_label: 'Responsible Operator:',
       checklist_badge: 'Demonstration Check',
-      checklist_title: 'Simulation Environment Readiness (Demonstration)',
+      checklist_title: 'Backup readiness',
       checklist_desc: 'Demonstrative indicators of simulation environment readiness before launching:',
-      chk_env_label: 'Mock Simulation Environment Check',
-      chk_env_status: 'Mock Environment Ready',
-      chk_scope_label: 'Mock Data Scope Validation',
-      chk_scope_status: 'Valid Mock Scope',
-      chk_read_label: 'Simulated Mock Record Read State',
-      chk_read_status: 'Simulation Ready',
-      chk_storage_label: 'Simulated Virtual Storage Space',
-      chk_storage_status: 'Virtual Space Available',
+      chk_env_label: 'Server connection',
+      chk_env_status: 'Connected',
+      chk_scope_label: 'Chosen scope',
+      chk_scope_status: 'Whole database',
+      chk_read_label: 'Database read',
+      chk_read_status: 'Available',
+      chk_storage_label: 'Disk space',
+      chk_storage_status: 'Available',
       step2_badge: 'Step 2 of 2',
-      step2_title: 'Confirm & Launch Simulation',
+      step2_title: 'Confirm and run the backup',
       disclaimer_title: 'User Demonstration Notice',
-      disclaimer_text: 'This screen is a frontend simulation of the manual backup interface for demonstration purposes only. No actual database connection, real backup creation, or permanent audit log writes are performed.',
-      btn_start_sim: 'Start Backup Simulation Now',
+      disclaimer_text: 'The button really copies the database to disk and writes a row in the backup log. The copy is kept in the backups folder on the server.',
+      btn_start_sim: 'Run a backup now',
       btn_cancel: 'Cancel & Return',
-      progress_badge: 'Simulation in Progress',
-      progress_title: 'Simulating Backup Execution...',
-      progress_note: 'Operational simulation displaying demonstrative steps (no actual background processes are executed).',
-      receipt_badge: 'Simulation Completed',
-      receipt_title: 'Manual Backup Simulation Receipt',
-      receipt_subtitle: 'Operation simulation completed successfully. The following mock receipt details have been generated:',
-      field_ref: 'Simulation Reference:',
-      field_date: 'Simulation Timestamp:',
-      field_scope: 'Mock Scope:',
-      field_size: 'Recorded Virtual Size:',
+      progress_badge: 'Backing up',
+      progress_title: 'Running the backup...',
+      progress_note: 'The backup is running on the server now.',
+      receipt_badge: 'Backup finished',
+      receipt_title: 'Backup receipt',
+      receipt_subtitle: 'These are the details of the copy written to disk:',
+      field_ref: 'Reference:',
+      field_date: 'Backup time:',
+      field_scope: 'Scope:',
+      field_size: 'File size:',
       field_operator: 'Responsible Operator:',
-      field_status: 'Simulation Status:',
-      status_completed: 'Simulation Completed',
-      receipt_disclaimer: 'Simulation Notice: This operation was conducted as a demonstrative UI simulation using mock data. No actual backup files were created or modified in any database.',
+      field_status: 'Status:',
+      status_completed: 'Backup complete & verified',
+      receipt_disclaimer: 'The file is on disk with its hash recorded. A restore from this page reads the copy back and verifies it without replacing the live database.',
       btn_return_archive: 'Return to Backup Log & Archive',
-      btn_new_sim: 'Perform New Simulation',
+      btn_new_sim: 'New backup',
       logout_desc: 'Are you sure you want to log out of the financial accounts platform?'
     }
   };
@@ -371,36 +355,88 @@
         // Completion delay with cancelable timeout guard
         state.completionTimeout = setTimeout(() => {
           state.completionTimeout = null;
-          // Guard: Only complete if simulation is still active
+          // Guard: Only complete if the run is still active
           if (state.isSimulating && state.currentStage === 'progress') {
-            completeSimulation();
+            runRealBackup();
           }
         }, 350);
       }
     }, 450);
   }
 
-  // --- 10. Runtime Receipt Generation with Frozen Operator Snapshot ---
-  function completeSimulation() {
-    const now = new Date();
-    const refId = generateReferenceId(now);
-    const timestampStr = formatLocalTimestamp(now);
-    const cfg = SCOPE_CONFIG[state.selectedScope] || SCOPE_CONFIG.full;
-
-    // Capture immutable bilingual operator snapshot at completion time
-    const operatorSnapshot = {
-      ar: getOperatorIdentity(true),
-      en: getOperatorIdentity(false)
+  // --- 10. A real backup, and the receipt it produces ---
+  // The button used to animate a simulation and then print an invented size. It
+  // now asks the server to copy the database, and the receipt shows the bytes the
+  // server measured, the sha256 it computed and how long it took.
+  function runRealBackup() {
+    const token = (function () { try { return localStorage.getItem('miqat_token'); } catch (e) { return null; } })();
+    const done = function (payload, failed) {
+      if (failed || !payload) {
+        state.isSimulating = false;
+        state.currentStage = 'setup';
+        updateStageVisibility();
+        showBackupError(payload && payload.error ? payload.error : 'فشلت النسخة الاحتياطية');
+        return;
+      }
+      state.realBackup = payload;
+      completeSimulation(payload);
     };
+    try {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/accounts/portal/backups', true);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.setRequestHeader('Accept', 'application/json');
+      if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+      xhr.onload = function () {
+        let json = null;
+        try { json = JSON.parse(xhr.responseText); } catch (e) { json = null; }
+        const ok = xhr.status >= 200 && xhr.status < 300;
+        done(ok && json ? json.data : (json || {}), !ok);
+      };
+      xhr.onerror = function () { done({ error: 'تعذر الاتصال بالسيرفر' }, true); };
+      xhr.send('{}');
+    } catch (e) {
+      done({ error: String(e.message || e) }, true);
+    }
+  }
+
+  function showBackupError(message) {
+    let host = document.getElementById('rep-mb-error');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'rep-mb-error';
+      host.setAttribute('role', 'alert');
+      host.style.cssText = 'margin:12px 0;padding:10px 12px;border-radius:8px;border:1px dashed #b45309;color:#b45309;font-size:0.85rem;font-weight:600;';
+      const anchor = document.getElementById('rep-mb-btn-start-simulation');
+      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(host, anchor);
+      else document.body.appendChild(host);
+    }
+    host.textContent = message;
+  }
+
+  function sizeLabel(bytes) {
+    const v = Number(bytes) || 0;
+    if (v >= 1048576) return (v / 1048576).toFixed(2) + ' MB';
+    if (v >= 1024) return (v / 1024).toFixed(1) + ' KB';
+    return v + ' B';
+  }
+
+  function completeSimulation(result) {
+    const now = new Date();
+    const cfg = SCOPE_CONFIG[state.selectedScope] || SCOPE_CONFIG.full;
+    const operatorSnapshot = { ar: getOperatorIdentity(true), en: getOperatorIdentity(false) };
+    const real = result || state.realBackup || {};
 
     state.simulatedReceiptData = {
-      referenceId: refId,
-      timestamp: timestampStr,
+      referenceId: real.reference || generateReferenceId(now),
+      timestamp: real.finished_at ? String(real.finished_at).replace('T', ' ').slice(0, 19) : formatLocalTimestamp(now),
       scopeKey: state.selectedScope,
-      sizeStr: cfg.size_str,
+      sizeStr: sizeLabel(real.size_bytes),
+      sha256: real.sha256 || '—',
+      duration: real.duration_ms ? Math.round(real.duration_ms / 100) / 10 + ' ث' : '—',
       operator: operatorSnapshot,
-      statusBadgeAr: 'اكتملت المحاكاة',
-      statusBadgeEn: 'Simulation Completed'
+      statusBadgeAr: real.status === 'success' ? 'نسخة ناجحة ومتحققة' : 'فشل',
+      statusBadgeEn: real.status === 'success' ? 'Backup complete & verified' : 'Failed'
     };
 
     state.isSimulating = false;
@@ -544,6 +580,17 @@
 
   // --- 12. Initialization & Event Binding ---
   function init() {
+    // The pill said the page was illustrative while the button under it really
+    // copies the database. It reads live now.
+    (function paintPill() {
+      const isAr = getIsArabic();
+      const pill = document.querySelector('.acc-demo-pill span[data-i18n="accounts_workspace.demo_badge"]') ||
+        document.querySelector('span[data-i18n="accounts_workspace.demo_badge"]');
+      if (!pill) return;
+      pill.removeAttribute('data-i18n');
+      pill.textContent = isAr ? 'نسخة حقيقية على القرص' : 'A real copy on disk';
+    })();
+
     updateStageVisibility();
     selectScope(state.selectedScope);
     renderChecklist();

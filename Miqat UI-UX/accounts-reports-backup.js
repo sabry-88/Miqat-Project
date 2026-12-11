@@ -13,771 +13,30 @@
   // --- 1. Master Mock Data Catalog ---
 
   // Tourism Companies Master Catalog (Strict Data Isolation)
-  const TOURISM_COMPANIES = [
-    {
-      id: 'COMP-101',
-      name_ar: 'شركة الدرة للسياحة',
-      name_en: 'Al-Durrah Tourism Co.',
-      license: 'TOUR-7841',
-      city: 'القاهرة',
-      active_trips: 14,
-      total_bookings: 342,
-      total_pilgrims: 890,
-      collected_direct_egp: 2840000,
-      collected_miqat_egp: 5120000,
-      pending_collections_egp: 380000,
-      settlements_completed_egp: 4650000,
-      settlements_pending_egp: 470000,
-      refunds_approved_egp: 185000,
-      refunds_processing_egp: 42000,
-      cancellations_count: 12,
-      changes_count: 19
-    },
-    {
-      id: 'COMP-102',
-      name_ar: 'شركة نسك الهدى للسياحة',
-      name_en: 'Nusuk Al-Huda Tourism',
-      license: 'TOUR-9214',
-      city: 'الجيزة',
-      active_trips: 9,
-      total_bookings: 215,
-      total_pilgrims: 540,
-      collected_direct_egp: 1650000,
-      collected_miqat_egp: 3480000,
-      pending_collections_egp: 210000,
-      settlements_completed_egp: 3120000,
-      settlements_pending_egp: 360000,
-      refunds_approved_egp: 95000,
-      refunds_processing_egp: 25000,
-      cancellations_count: 7,
-      changes_count: 11
-    },
-    {
-      id: 'COMP-103',
-      name_ar: 'شركة هداية المعتمد للسياحة',
-      name_en: 'Hedaya Al-Moatamad Tourism',
-      license: 'TOUR-6632',
-      city: 'الإسكندرية',
-      active_trips: 11,
-      total_bookings: 278,
-      total_pilgrims: 680,
-      collected_direct_egp: 2100000,
-      collected_miqat_egp: 4250000,
-      pending_collections_egp: 290000,
-      settlements_completed_egp: 3890000,
-      settlements_pending_egp: 360000,
-      refunds_approved_egp: 140000,
-      refunds_processing_egp: 35000,
-      cancellations_count: 9,
-      changes_count: 15
-    },
-    {
-      id: 'COMP-104',
-      name_ar: 'شركة الصفا والمروة للسياحة',
-      name_en: 'Al-Safa & Al-Marwa Tourism',
-      license: 'TOUR-5519',
-      city: 'المنصورة',
-      active_trips: 8,
-      total_bookings: 184,
-      total_pilgrims: 460,
-      collected_direct_egp: 1420000,
-      collected_miqat_egp: 2890000,
-      pending_collections_egp: 175000,
-      settlements_completed_egp: 2610000,
-      settlements_pending_egp: 280000,
-      refunds_approved_egp: 78000,
-      refunds_processing_egp: 19000,
-      cancellations_count: 5,
-      changes_count: 8
-    },
-    {
-      id: 'COMP-105',
-      name_ar: 'شركة الهدى للسياحة والخدمات الدينية',
-      name_en: 'Al-Huda Religious Services',
-      license: 'TOUR-4187',
-      city: 'طنطا',
-      active_trips: 16,
-      total_bookings: 412,
-      total_pilgrims: 1040,
-      collected_direct_egp: 3450000,
-      collected_miqat_egp: 6320000,
-      pending_collections_egp: 460000,
-      settlements_completed_egp: 5780000,
-      settlements_pending_egp: 540000,
-      refunds_approved_egp: 230000,
-      refunds_processing_egp: 55000,
-      cancellations_count: 14,
-      changes_count: 24
-    }
-  ];
+  // Tourism companies come from the companies table (the same register the
+  // program-changes page reads). No invented company and no invented money.
+  const TOURISM_COMPANIES = (window.AccountsReportsLive && window.AccountsReportsLive.companies) || [];
 
   // Pre-configured Reports Catalog
-  let reportsCatalog = [
-    {
-      id: 'REP-20261123-01',
-      title_ar: 'تقرير المطابقة والعمليات المالية اليومي',
-      title_en: 'Daily Financial Operations & Reconciliation',
-      type_ar: 'تقرير يومي آلي',
-      type_en: 'Automated Daily Report',
-      scope: 'internal',
-      category: 'all',
-      date: '2026-11-23 09:30',
-      period_ar: 'اليوم (23 نوفمبر 2026)',
-      period_en: 'Today (23 Nov 2026)',
-      size: '1.8 MB',
-      format: 'XLSX / PDF',
-      status_ar: 'مكتمل ومتاح',
-      status_en: 'Ready & Available',
-      status_badge: 'status-pill-navy'
-    },
-    {
-      id: 'REP-20261122-02',
-      title_ar: 'تقرير تسويات شركات السياحة الأسبوعي',
-      title_en: 'Weekly Tourism Company Settlements Report',
-      type_ar: 'تقرير أسبوعي دوري',
-      type_en: 'Periodic Weekly Report',
-      scope: 'internal',
-      category: 'settlements',
-      date: '2026-11-22 18:00',
-      period_ar: 'الأسبوع المنتهي في 22 نوفمبر 2026',
-      period_en: 'Week ending 22 Nov 2026',
-      size: '2.4 MB',
-      format: 'XLSX / CSV',
-      status_ar: 'مكتمل ومتاح',
-      status_en: 'Ready & Available',
-      status_badge: 'status-pill-navy'
-    },
-    {
-      id: 'REP-20261121-03',
-      title_ar: 'كشف الحساب التشغيلي — شركة الدرة للسياحة',
-      title_en: 'Operational Statement — Al-Durrah Tourism Co.',
-      type_ar: 'تقرير شركة معزول',
-      type_en: 'Isolated Company Report',
-      scope: 'company',
-      company_id: 'COMP-101',
-      company_name_ar: 'شركة الدرة للسياحة',
-      company_name_en: 'Al-Durrah Tourism Co.',
-      category: 'all',
-      date: '2026-11-21 14:15',
-      period_ar: 'من 01 نوفمبر إلى 21 نوفمبر 2026',
-      period_en: '01 Nov to 21 Nov 2026',
-      size: '1.2 MB',
-      format: 'XLSX / PDF',
-      status_ar: 'مكتمل ومتاح',
-      status_en: 'Ready & Available',
-      status_badge: 'status-pill-navy'
-    },
-    {
-      id: 'REP-20261120-04',
-      title_ar: 'سجل التحصيلات والمدفوعات الإلكترونية',
-      title_en: 'Electronic Collections & Payments Ledger',
-      type_ar: 'تقرير دوري',
-      type_en: 'Periodic Report',
-      scope: 'internal',
-      category: 'collections',
-      date: '2026-11-20 20:00',
-      period_ar: 'من 14 نوفمبر إلى 20 نوفمبر 2026',
-      period_en: '14 Nov to 20 Nov 2026',
-      size: '3.1 MB',
-      format: 'XLSX / CSV',
-      status_ar: 'مكتمل ومتاح',
-      status_en: 'Ready & Available',
-      status_badge: 'status-pill-navy'
-    },
-    {
-      id: 'REP-20261119-05',
-      title_ar: 'كشف حساب شركة نسك الهدى للسياحة',
-      title_en: 'Company Statement — Nusuk Al-Huda Tourism',
-      type_ar: 'تقرير شركة معزول',
-      type_en: 'Isolated Company Report',
-      scope: 'company',
-      company_id: 'COMP-102',
-      company_name_ar: 'شركة نسك الهدى للسياحة',
-      company_name_en: 'Nusuk Al-Huda Tourism',
-      category: 'all',
-      date: '2026-11-19 11:20',
-      period_ar: 'من 01 نوفمبر إلى 19 نوفمبر 2026',
-      period_en: '01 Nov to 19 Nov 2026',
-      size: '980 KB',
-      format: 'XLSX / PDF',
-      status_ar: 'مكتمل ومتاح',
-      status_en: 'Ready & Available',
-      status_badge: 'status-pill-navy'
-    },
-    {
-      id: 'REP-20261118-06',
-      title_ar: 'تقرير طلبات الاسترداد والإلغاءات الشهري',
-      title_en: 'Monthly Refunds & Cancellations Report',
-      type_ar: 'تقرير شهري',
-      type_en: 'Monthly Report',
-      scope: 'internal',
-      category: 'refunds',
-      date: '2026-11-18 16:45',
-      period_ar: 'شهر أكتوبر ونصف نوفمبر 2026',
-      period_en: 'October & mid-November 2026',
-      size: '1.9 MB',
-      format: 'XLSX',
-      status_ar: 'مكتمل ومتاح',
-      status_en: 'Ready & Available',
-      status_badge: 'status-pill-navy'
-    },
-    {
-      id: 'REP-20261117-07',
-      title_ar: 'كشف الحساب التشغيلي — شركة هداية المعتمد للسياحة',
-      title_en: 'Operational Statement — Hedaya Al-Moatamad Tourism',
-      type_ar: 'تقرير شركة معزول',
-      type_en: 'Isolated Company Report',
-      scope: 'company',
-      company_id: 'COMP-103',
-      company_name_ar: 'شركة هداية المعتمد للسياحة',
-      company_name_en: 'Hedaya Al-Moatamad Tourism',
-      category: 'all',
-      date: '2026-11-17 12:30',
-      period_ar: 'من 01 نوفمبر إلى 17 نوفمبر 2026',
-      period_en: '01 Nov to 17 Nov 2026',
-      size: '1.4 MB',
-      format: 'XLSX / CSV',
-      status_ar: 'مكتمل ومتاح',
-      status_en: 'Ready & Available',
-      status_badge: 'status-pill-navy'
-    },
-    {
-      id: 'REP-20261116-08',
-      title_ar: 'التقرير الأسبوعي الدوري لمطابقة بوابات الدفع الإلكتروني',
-      title_en: 'Weekly Electronic Payment Gateway Audit Report',
-      type_ar: 'تقرير مجدول آلياً',
-      type_en: 'Automated Scheduled Report',
-      scope: 'internal',
-      category: 'collections',
-      date: '2026-11-16 08:00',
-      period_ar: 'الأسبوع المنتهي في 16 نوفمبر 2026',
-      period_en: 'Week ending 16 Nov 2026',
-      size: '2.1 MB',
-      format: 'XLSX / PDF',
-      status_ar: 'مجدول ونشط',
-      status_en: 'Scheduled & Active',
-      status_badge: 'status-pill-blue'
-    }
-  ];
+  // Reports that really ran: one row per file the server wrote, with the
+  // size it measured on disk.
+  let reportsCatalog = (window.AccountsReportsLive && window.AccountsReportsLive.reports) || [];
 
   // Master Permanent Backup Archive (Chronological: Year 2026 -> Months -> Days)
-  let backupHistory = [
-    {
-      id: 'BK-20261123-0400',
-      date: '2026-11-23 04:00',
-      year: 2026,
-      month: 11,
-      day: 23,
-      type: 'auto',
-      type_ar: 'تلقائي (كل 12 س)',
-      type_en: 'Automatic (Every 12h)',
-      initiator: 'system',
-      initiator_ar: 'مجدول النظام الآلي (System Scheduler)',
-      initiator_en: 'System Scheduler (Automated)',
-      scope: 'full',
-      scope_ar: 'النظام المتكامل وقاعدة البيانات',
-      scope_en: 'Full System & Database',
-      size_gb: 2.84,
-      size_str: '2.84 GB',
-      status: 'success',
-      status_ar: 'ناجح ومكتمل',
-      status_en: 'Successful',
-      status_badge: 'status-pill-navy',
-      integrity: 'verified',
-      integrity_ar: 'متحقق ومطابق 100% (SHA-256)',
-      integrity_en: '100% Verified (SHA-256)',
-      sha256: 'a8f4c93b1e7d2580ef11bc4589d98214302174829adfac152763261981249764',
-      duration: '4 دقائق و 12 ثانية',
-      duration_en: '4m 12s',
-      restore_status: 'never',
-      restore_status_ar: 'لم تُسترجع',
-      restore_status_en: 'Never Restored',
-      failure_reason: null,
-      retried: false
-    },
-    {
-      id: 'BK-20261122-1600',
-      date: '2026-11-22 16:00',
-      year: 2026,
-      month: 11,
-      day: 22,
-      type: 'auto',
-      type_ar: 'تلقائي (كل 12 س)',
-      type_en: 'Automatic (Every 12h)',
-      initiator: 'system',
-      initiator_ar: 'مجدول النظام الآلي (System Scheduler)',
-      initiator_en: 'System Scheduler (Automated)',
-      scope: 'full',
-      scope_ar: 'النظام المتكامل وقاعدة البيانات',
-      scope_en: 'Full System & Database',
-      size_gb: 2.81,
-      size_str: '2.81 GB',
-      status: 'success',
-      status_ar: 'ناجح ومكتمل',
-      status_en: 'Successful',
-      status_badge: 'status-pill-navy',
-      integrity: 'verified',
-      integrity_ar: 'متحقق ومطابق 100% (SHA-256)',
-      integrity_en: '100% Verified (SHA-256)',
-      sha256: '674bc28d9f1092e01b34a6efc19324081198539665bcfa903429188267491321',
-      duration: '3 دقائق و 55 ثانية',
-      duration_en: '3m 55s',
-      restore_status: 'never',
-      restore_status_ar: 'لم تُسترجع',
-      restore_status_en: 'Never Restored',
-      failure_reason: null,
-      retried: false
-    },
-    {
-      id: 'BK-20261122-0400',
-      date: '2026-11-22 04:00',
-      year: 2026,
-      month: 11,
-      day: 22,
-      type: 'auto',
-      type_ar: 'تلقائي (كل 12 س)',
-      type_en: 'Automatic (Every 12h)',
-      initiator: 'system',
-      initiator_ar: 'مجدول النظام الآلي (System Scheduler)',
-      initiator_en: 'System Scheduler (Automated)',
-      scope: 'full',
-      scope_ar: 'النظام المتكامل وقاعدة البيانات',
-      scope_en: 'Full System & Database',
-      size_gb: 0.42,
-      size_str: '420 MB',
-      status: 'failed',
-      status_ar: 'فاشل (يحتاج تدقيق)',
-      status_en: 'Failed (Needs Review)',
-      status_badge: 'status-pill-amber',
-      integrity: 'compromised',
-      integrity_ar: 'غير مكتمل (انقطاع اتصال التخزين)',
-      integrity_en: 'Incomplete (Storage Timeout)',
-      sha256: 'INCOMPLETE_STREAM_TIMEOUT',
-      duration: 'دقيقة واحدة (توقف)',
-      duration_en: '1m (Aborted)',
-      restore_status: 'never',
-      restore_status_ar: 'غير قابلة للاسترجاع',
-      restore_status_en: 'Not Restorable',
-      failure_reason: 'انقطاع مؤقت في الاتصال بوحدة التخزين السحابية الثانوية (S3 Replica Connection Timeout)',
-      failure_reason_en: 'Secondary cloud storage replica connection timeout',
-      retried: false
-    },
-    {
-      id: 'BK-20261121-1600',
-      date: '2026-11-21 16:00',
-      year: 2026,
-      month: 11,
-      day: 21,
-      type: 'manual',
-      type_ar: 'يدوي (موظف حسابات)',
-      type_en: 'Manual (Accounts Officer)',
-      initiator: 'ahmed',
-      initiator_ar: 'أحمد صبري (موظف حسابات مالية)',
-      initiator_en: 'Ahmed Sabry (Accounts Officer)',
-      scope: 'trans',
-      scope_ar: 'سجل المعاملات والتسويات المالية',
-      scope_en: 'Transactions & Financial Ledgers',
-      size_gb: 1.65,
-      size_str: '1.65 GB',
-      status: 'success',
-      status_ar: 'ناجح ومكتمل',
-      status_en: 'Successful',
-      status_badge: 'status-pill-navy',
-      integrity: 'verified',
-      integrity_ar: 'متحقق ومطابق 100% (SHA-256)',
-      integrity_en: '100% Verified (SHA-256)',
-      sha256: 'bf35e128919ac90342918826749132174829adfac152763261981249764589d9',
-      duration: '2 دقيقة و 40 ثانية',
-      duration_en: '2m 40s',
-      restore_status: 'never',
-      restore_status_ar: 'لم تُسترجع',
-      restore_status_en: 'Never Restored',
-      failure_reason: null,
-      retried: false
-    },
-    {
-      id: 'BK-20261120-1830-PRE',
-      date: '2026-11-20 18:30',
-      year: 2026,
-      month: 11,
-      day: 20,
-      type: 'pre',
-      type_ar: 'ما قبل التحديث (Pre-deployment)',
-      type_en: 'Pre-deployment Snapshot',
-      initiator: 'devops',
-      initiator_ar: 'م. خالد المنصوري (DevOps Lead)',
-      initiator_en: 'Eng. Khaled Al-Mansouri (DevOps Lead)',
-      scope: 'full',
-      scope_ar: 'النظام المتكامل وقاعدة البيانات',
-      scope_en: 'Full System & Database',
-      size_gb: 2.82,
-      size_str: '2.82 GB',
-      status: 'success',
-      status_ar: 'ناجح ومكتمل',
-      status_en: 'Successful',
-      status_badge: 'status-pill-navy',
-      integrity: 'verified',
-      integrity_ar: 'متحقق ومطابق 100% (SHA-256)',
-      integrity_en: '100% Verified (SHA-256)',
-      sha256: '5d41402abc4b2a76b9719d911017c592233f276f50f4a86b51bf494056230872',
-      duration: '4 دقائق و 05 ثواني',
-      duration_en: '4m 05s',
-      restore_status: 'never',
-      restore_status_ar: 'لم تُسترجع',
-      restore_status_en: 'Never Restored',
-      failure_reason: null,
-      retried: false
-    },
-    {
-      id: 'BK-20261120-0400',
-      date: '2026-11-20 04:00',
-      year: 2026,
-      month: 11,
-      day: 20,
-      type: 'auto',
-      type_ar: 'تلقائي (كل 12 س)',
-      type_en: 'Automatic (Every 12h)',
-      initiator: 'system',
-      initiator_ar: 'مجدول النظام الآلي (System Scheduler)',
-      initiator_en: 'System Scheduler (Automated)',
-      scope: 'full',
-      scope_ar: 'النظام المتكامل وقاعدة البيانات',
-      scope_en: 'Full System & Database',
-      size_gb: 2.80,
-      size_str: '2.80 GB',
-      status: 'success',
-      status_ar: 'ناجح ومكتمل',
-      status_en: 'Successful',
-      status_badge: 'status-pill-navy',
-      integrity: 'verified',
-      integrity_ar: 'متحقق ومطابق 100% (SHA-256)',
-      integrity_en: '100% Verified (SHA-256)',
-      sha256: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
-      duration: '3 دقائق و 48 ثانية',
-      duration_en: '3m 48s',
-      restore_status: 'never',
-      restore_status_ar: 'لم تُسترجع',
-      restore_status_en: 'Never Restored',
-      failure_reason: null,
-      retried: false
-    },
-    {
-      id: 'BK-20261119-1600',
-      date: '2026-11-19 16:00',
-      year: 2026,
-      month: 11,
-      day: 19,
-      type: 'auto',
-      type_ar: 'تلقائي (كل 12 س)',
-      type_en: 'Automatic (Every 12h)',
-      initiator: 'system',
-      initiator_ar: 'مجدول النظام الآلي (System Scheduler)',
-      initiator_en: 'System Scheduler (Automated)',
-      scope: 'full',
-      scope_ar: 'النظام المتكامل وقاعدة البيانات',
-      scope_en: 'Full System & Database',
-      size_gb: 2.78,
-      size_str: '2.78 GB',
-      status: 'success',
-      status_ar: 'ناجح ومكتمل',
-      status_en: 'Successful',
-      status_badge: 'status-pill-navy',
-      integrity: 'verified',
-      integrity_ar: 'متحقق ومطابق 100% (SHA-256)',
-      integrity_en: '100% Verified (SHA-256)',
-      sha256: '4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a',
-      duration: '3 دقائق و 50 ثانية',
-      duration_en: '3m 50s',
-      restore_status: 'never',
-      restore_status_ar: 'لم تُسترجع',
-      restore_status_en: 'Never Restored',
-      failure_reason: null,
-      retried: false
-    },
-    {
-      id: 'BK-20261115-0400',
-      date: '2026-11-15 04:00',
-      year: 2026,
-      month: 11,
-      day: 15,
-      type: 'auto',
-      type_ar: 'تلقائي (كل 12 س)',
-      type_en: 'Automatic (Every 12h)',
-      initiator: 'system',
-      initiator_ar: 'مجدول النظام الآلي (System Scheduler)',
-      initiator_en: 'System Scheduler (Automated)',
-      scope: 'full',
-      scope_ar: 'النظام المتكامل وقاعدة البيانات',
-      scope_en: 'Full System & Database',
-      size_gb: 2.75,
-      size_str: '2.75 GB',
-      status: 'success',
-      status_ar: 'ناجح ومكتمل',
-      status_en: 'Successful',
-      status_badge: 'status-pill-navy',
-      integrity: 'verified',
-      integrity_ar: 'متحقق ومطابق 100% (SHA-256)',
-      integrity_en: '100% Verified (SHA-256)',
-      sha256: 'ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d',
-      duration: '4 دقائق و 01 ثانية',
-      duration_en: '4m 01s',
-      restore_status: 'never',
-      restore_status_ar: 'لم تُسترجع',
-      restore_status_en: 'Never Restored',
-      failure_reason: null,
-      retried: false
-    },
-    {
-      id: 'BK-20261108-1600',
-      date: '2026-11-08 16:00',
-      year: 2026,
-      month: 11,
-      day: 8,
-      type: 'auto',
-      type_ar: 'تلقائي (كل 12 س)',
-      type_en: 'Automatic (Every 12h)',
-      initiator: 'system',
-      initiator_ar: 'مجدول النظام الآلي (System Scheduler)',
-      initiator_en: 'System Scheduler (Automated)',
-      scope: 'full',
-      scope_ar: 'النظام المتكامل وقاعدة البيانات',
-      scope_en: 'Full System & Database',
-      size_gb: 2.70,
-      size_str: '2.70 GB',
-      status: 'success',
-      status_ar: 'ناجح ومكتمل',
-      status_en: 'Successful',
-      status_badge: 'status-pill-navy',
-      integrity: 'verified',
-      integrity_ar: 'متحقق ومطابق 100% (SHA-256)',
-      integrity_en: '100% Verified (SHA-256)',
-      sha256: 'a127a931b268426027a001b979313cf8b3941ac2f0a2334f593ccf967ec1243b',
-      duration: '3 دقائق و 44 ثانية',
-      duration_en: '3m 44s',
-      restore_status: 'used',
-      restore_status_ar: 'تم استرجاعها سابقاً (بيئة فحص)',
-      restore_status_en: 'Previously Restored (Staging)',
-      failure_reason: null,
-      retried: false
-    },
-    {
-      id: 'BK-20261105-2200-PRE',
-      date: '2026-11-05 22:00',
-      year: 2026,
-      month: 11,
-      day: 5,
-      type: 'pre',
-      type_ar: 'ما قبل التحديث (Pre-deployment)',
-      type_en: 'Pre-deployment Snapshot',
-      initiator: 'devops',
-      initiator_ar: 'م. خالد المنصوري (DevOps Lead)',
-      initiator_en: 'Eng. Khaled Al-Mansouri (DevOps Lead)',
-      scope: 'full',
-      scope_ar: 'النظام المتكامل وقاعدة البيانات',
-      scope_en: 'Full System & Database',
-      size_gb: 2.68,
-      size_str: '2.68 GB',
-      status: 'success',
-      status_ar: 'ناجح ومكتمل',
-      status_en: 'Successful',
-      status_badge: 'status-pill-navy',
-      integrity: 'verified',
-      integrity_ar: 'متحقق ومطابق 100% (SHA-256)',
-      integrity_en: '100% Verified (SHA-256)',
-      sha256: '9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0',
-      duration: '4 دقائق و 15 ثانية',
-      duration_en: '4m 15s',
-      restore_status: 'never',
-      restore_status_ar: 'لم تُسترجع',
-      restore_status_en: 'Never Restored',
-      failure_reason: null,
-      retried: false
-    },
-    {
-      id: 'BK-20261031-1600',
-      date: '2026-10-31 16:00',
-      year: 2026,
-      month: 10,
-      day: 31,
-      type: 'manual',
-      type_ar: 'يدوي (موظف حسابات)',
-      type_en: 'Manual (Accounts Officer)',
-      initiator: 'ahmed',
-      initiator_ar: 'أحمد صبري (موظف حسابات مالية)',
-      initiator_en: 'Ahmed Sabry (Accounts Officer)',
-      scope: 'trans',
-      scope_ar: 'سجل المعاملات والتسويات المالية',
-      scope_en: 'Transactions & Financial Ledgers',
-      size_gb: 1.58,
-      size_str: '1.58 GB',
-      status: 'success',
-      status_ar: 'ناجح ومكتمل',
-      status_en: 'Successful',
-      status_badge: 'status-pill-navy',
-      integrity: 'verified',
-      integrity_ar: 'متحقق ومطابق 100% (SHA-256)',
-      integrity_en: '100% Verified (SHA-256)',
-      sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-      duration: '2 دقيقة و 22 ثانية',
-      duration_en: '2m 22s',
-      restore_status: 'never',
-      restore_status_ar: 'لم تُسترجع',
-      restore_status_en: 'Never Restored',
-      failure_reason: null,
-      retried: false
-    },
-    {
-      id: 'BK-20261014-0400',
-      date: '2026-10-14 04:00',
-      year: 2026,
-      month: 10,
-      day: 14,
-      type: 'auto',
-      type_ar: 'تلقائي (كل 12 س)',
-      type_en: 'Automatic (Every 12h)',
-      initiator: 'system',
-      initiator_ar: 'مجدول النظام الآلي (System Scheduler)',
-      initiator_en: 'System Scheduler (Automated)',
-      scope: 'full',
-      scope_ar: 'النظام المتكامل وقاعدة البيانات',
-      scope_en: 'Full System & Database',
-      size_gb: 2.55,
-      size_str: '2.55 GB',
-      status: 'success',
-      status_ar: 'ناجح ومكتمل',
-      status_en: 'Successful',
-      status_badge: 'status-pill-navy',
-      integrity: 'verified',
-      integrity_ar: 'متحقق ومطابق 100% (SHA-256)',
-      integrity_en: '100% Verified (SHA-256)',
-      sha256: 'ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb',
-      duration: '3 دقائق و 30 ثانية',
-      duration_en: '3m 30s',
-      restore_status: 'used',
-      restore_status_ar: 'تم استرجاعها سابقاً (تدقيق معزول)',
-      restore_status_en: 'Previously Restored (Audit Sandbox)',
-      failure_reason: null,
-      retried: false
-    }
-  ];
+  // Backups that really ran, from backup_runs.
+  let backupHistory = (window.AccountsReportsLive && window.AccountsReportsLive.backups) || [];
 
   // Master Restore History (READ ONLY - Strictly restricted to authorized Admins)
-  const restoreHistory = [
-    {
-      id: 'RST-20261108-01',
-      source_bk_id: 'BK-20261108-1600',
-      date: '2026-11-09 10:15',
-      executed_by: 'م. خالد المنصوري (DevOps Lead)',
-      executed_by_en: 'Eng. Khaled Al-Mansouri (DevOps Lead)',
-      target_env_ar: 'بيئة الاختبار المؤقتة (Staging Replica)',
-      target_env_en: 'Staging Environment Replica',
-      scope_ar: 'قاعدة بيانات الحجوزات والعمليات',
-      scope_en: 'Bookings & Operations DB',
-      status_ar: 'ناجح ومطابق 100%',
-      status_en: 'Successful & Verified',
-      status_badge: 'status-pill-navy',
-      duration: '14 دقيقة و 20 ثانية',
-      duration_en: '14m 20s',
-      notes_ar: 'تم استرجاع النسخة للاختبار الدوري السنوي لسرعة التعافي في الكوارث (DR Drill). تمت مطابقة كافة قيود الحسابات بنجاح.',
-      notes_en: 'Restored for periodic disaster recovery drill (DR Drill). All financial ledger entries verified successfully.'
-    },
-    {
-      id: 'RST-20261015-02',
-      source_bk_id: 'BK-20261014-0400',
-      date: '2026-10-15 14:40',
-      executed_by: 'م. سارة العتيبي (Systems Architect)',
-      executed_by_en: 'Eng. Sara Al-Otaibi (Systems Architect)',
-      target_env_ar: 'خادم التدقيق المالي المعزول (Audit Sandbox)',
-      target_env_en: 'Isolated Financial Audit Sandbox',
-      scope_ar: 'سجل التحصيلات والتسويات',
-      scope_en: 'Collections & Settlements Ledger',
-      status_ar: 'ناجح ومطابق 100%',
-      status_en: 'Successful & Verified',
-      status_badge: 'status-pill-navy',
-      duration: '11 دقيقة و 45 ثانية',
-      duration_en: '11m 45s',
-      notes_ar: 'استرجاع معزول ومؤقت للتحقق من مطابقة التسويات البنكية للربع الثالث. تم إنهاء البيئة بعد اكتمال التدقيق.',
-      notes_en: 'Temporary isolated restore to audit Q3 bank settlements. Environment decommissioned after audit.'
-    }
-  ];
+  // Restore checks: a backup read back, opened and verified.
+  const restoreHistory = (window.AccountsReportsLive && window.AccountsReportsLive.restores) || [];
 
   // Storage Stats (Thresholds: 70% Early Warning, 85% High Usage, 95% Critical)
-  const storageData = {
-    total_gb: 10240,       // 10.00 TB
-    used_gb: 7516,         // 7.34 TB (~73.4%)
-    remaining_gb: 2724,    // 2.66 TB (~26.6%)
-    usage_percent: 73.4,
-    thresholds: {
-      early_warning: 70,
-      high_usage: 85,
-      critical: 95
-    },
-    growth_metrics: {
-      avg_backup_gb: 2.82,
-      monthly_consumption_gb: 169.2,
-      est_months_to_full: 16.1,
-      est_days_to_full: 483
-    },
-    category_breakdown: [
-      {
-        id: 'full_db',
-        name_ar: 'النسخ المتكاملة لقواعد البيانات (Full DB)',
-        name_en: 'Full Database Snapshots',
-        size_tb: 4.82,
-        percent: 64.1,
-        color: 'var(--color-primary)',
-        encryption: 'AES-256-GCM',
-        schedule_ar: 'تلقائي كل 12 ساعة',
-        schedule_en: 'Auto every 12h',
-        integrity: 'SHA-256 Verified',
-        last_snapshot: '2026-11-23 04:00'
-      },
-      {
-        id: 'ledgers',
-        name_ar: 'سجلات الحسابات والتدقيق المالي (Ledgers)',
-        name_en: 'Financial Ledgers & Audit Logs',
-        size_tb: 1.45,
-        percent: 19.3,
-        color: 'var(--color-accent)',
-        encryption: 'AES-256-GCM',
-        schedule_ar: 'تلقائي كل 12 ساعة',
-        schedule_en: 'Auto every 12h',
-        integrity: 'SHA-256 Verified',
-        last_snapshot: '2026-11-23 04:00'
-      },
-      {
-        id: 'docs',
-        name_ar: 'المستندات والإيصالات الرقمية (Docs)',
-        name_en: 'Digital Receipts & Documents',
-        size_tb: 0.89,
-        percent: 11.8,
-        color: 'var(--color-secondary-blue)',
-        encryption: 'AES-256-GCM',
-        schedule_ar: 'يومي عند منتصف الليل',
-        schedule_en: 'Daily at 00:00',
-        integrity: 'SHA-256 Verified',
-        last_snapshot: '2026-11-23 00:00'
-      },
-      {
-        id: 'pre_deploy',
-        name_ar: 'لقطات ما قبل التحديث (Pre-deployment)',
-        name_en: 'Pre-deployment Snapshots',
-        size_tb: 0.35,
-        percent: 4.8,
-        color: 'var(--color-text-muted)',
-        encryption: 'AES-256-GCM',
-        schedule_ar: 'يدوي بواسطة DevOps',
-        schedule_en: 'Manual DevOps Trigger',
-        integrity: 'SHA-256 Verified',
-        last_snapshot: '2026-11-20 18:30'
-      }
-    ],
-    time_breakdown: [
-      { period_ar: 'شهر نوفمبر 2026 (الحالي)', period_en: 'November 2026 (Current)', size_gb: 342, count: 46 },
-      { period_ar: 'شهر أكتوبر 2026', period_en: 'October 2026', size_gb: 510, count: 62 },
-      { period_ar: 'الربع الثالث 2026 (يوليو - سبتمبر)', period_en: 'Q3 2026 (Jul - Sep)', size_gb: 1480, count: 184 },
-      { period_ar: 'الأرشيف التاريخي التراكمي (السابق)', period_en: 'Cumulative Historical Archive', size_gb: 5184, count: 620 }
-    ]
+  // Real numbers off the disk: the database file, the backup and report
+  // files, the documents folder, and the free space on the volume.
+  const storageData = (window.AccountsReportsLive && window.AccountsReportsLive.storage) || {
+    total_gb: 0, used_gb: 0, remaining_gb: 0, usage_percent: 0,
+    thresholds: { early_warning: 70, high_usage: 85, critical: 95 },
+    category_breakdown: [], time_breakdown: []
   };
 
   // --- 2. Active Application State ---
@@ -1165,7 +424,7 @@
 
   function updateDateRangeVisibility() {
     if (dom.fromDateInput && dom.toDateInput) {
-      const today = '2026-11-23';
+      const today = new Date().toISOString().slice(0, 10);
       if (reportFilters.frequency === 'daily') {
         dom.fromDateInput.value = today;
         dom.toDateInput.value = today;
@@ -1198,31 +457,73 @@
 
     if (dom.validationMsg) dom.validationMsg.style.display = 'none';
 
-    let reportData = null;
+    const live = window.AccountsReportsLive;
+    if (!live) {
+      showReportMessage(rtl ? 'خدمة التقارير الحقيقية مش محمّلة على الصفحة.' : 'The live report service is not loaded.', true);
+      return;
+    }
 
+    // A single company's report is not built on a real path yet: the catalogue
+    // reads whole tables. Saying so is better than drawing a company report out
+    // of numbers nothing stores.
     if (isCompany) {
-      const comp = TOURISM_COMPANIES.find(c => c.id === reportFilters.companyCode) || TOURISM_COMPANIES[0];
-      reportData = buildCompanyIsolatedReport(comp);
-    } else {
-      reportData = buildInternalMiqatReport();
+      showReportMessage(rtl
+        ? 'تقرير شركة واحدة لسه مش مبني على مسار حقيقي. المتاح دلوقتي تقارير على مستوى النظام كله.'
+        : 'A single-company report is not built on a real path yet. What exists is system-wide reports.', true);
+      return;
     }
 
-    // Cache generated report in sessionStorage for accounts-report-details.html
-    try {
-      sessionStorage.setItem('miqat_active_report', JSON.stringify(reportData));
-    } catch (e) {
-      console.warn('SessionStorage cache warning', e);
+    const KIND_BY_CATEGORY = {
+      all: 'overview', bookings: 'bookings', collections: 'collections', cash_receipts: 'cash_receipts',
+      settlements: 'settlements', refunds: 'refunds', cancellations: 'cancellations', trip_changes: 'trip_changes'
+    };
+    const kind = KIND_BY_CATEGORY[reportFilters.category] || 'overview';
+    const from = reportFilters.fromDate;
+    const to = reportFilters.toDate;
+    if (!from || !to) {
+      showReportMessage(rtl ? 'اختار الفترة الأول: من تاريخ وإلى تاريخ.' : 'Pick the period first: from and to.', true);
+      return;
     }
 
-    // Navigate cleanly to standalone details view
-    const params = new URLSearchParams();
-    params.set('scope', reportData.scope);
-    if (isCompany && reportData.company) {
-      params.set('companyId', reportData.company.id);
+    const result = live.generate(kind, from, to);
+    if (!result || result.error) {
+      showReportMessage(rtl ? ('التقرير ماتعملش: ' + ((result && result.error) || '')) : ('The report was not produced: ' + ((result && result.error) || '')), true);
+      return;
     }
-    params.set('from', reportFilters.fromDate);
-    params.set('to', reportFilters.toDate);
-    window.location.href = `accounts-report-details.html?${params.toString()}`;
+
+    showReportMessage(rtl
+      ? ('اتعمل التقرير ' + result.reference + ': ' + result.row_count + ' صف، ' + bytesLabel(result.size_bytes) + '. التحميل بدأ.')
+      : ('Report ' + result.reference + ' produced: ' + result.row_count + ' rows, ' + bytesLabel(result.size_bytes) + '. Download started.'), false);
+
+    if (result.file) {
+      window.open('/api/accounts/portal/reports/runs/' + encodeURIComponent(result.id) + '/download', '_blank');
+    }
+    // The table above is a snapshot taken when the page loaded; reload it so the
+    // new run is the first row rather than something the user has to hunt for.
+    setTimeout(function () { window.location.reload(); }, 900);
+  }
+
+  function bytesLabel(n) {
+    const v = Number(n) || 0;
+    if (v >= 1048576) return (v / 1048576).toFixed(2) + ' MB';
+    if (v >= 1024) return (v / 1024).toFixed(1) + ' KB';
+    return v + ' B';
+  }
+
+  function showReportMessage(text, isError) {
+    let host = document.getElementById('rep-live-message');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'rep-live-message';
+      host.setAttribute('role', 'status');
+      host.style.cssText = 'margin:12px 0;padding:10px 12px;border-radius:8px;font-size:0.85rem;font-weight:600;';
+      const form = document.getElementById('rep-generate-form') || document.querySelector('.acc-page-body') || document.body;
+      if (form && form.parentNode) form.parentNode.insertBefore(host, form.nextSibling);
+      else document.body.appendChild(host);
+    }
+    host.style.border = isError ? '1px dashed #b45309' : '1px solid var(--color-border, #d6d3cd)';
+    host.style.color = isError ? '#b45309' : 'var(--color-text)';
+    host.textContent = text;
   }
 
   function buildCompanyIsolatedReport(comp) {
@@ -1383,8 +684,18 @@
     // Attach row button events
     dom.reportsTableBody.querySelectorAll('.rep-btn-preview-row').forEach(btn => {
       btn.addEventListener('click', function () {
+        // The row is a real file the server wrote. Opening a formatted report
+        // page is not built on a real path yet, so the button opens the file
+        // itself rather than a page that would have to invent its numbers.
         const id = this.getAttribute('data-id');
-        window.location.href = `accounts-report-details.html?id=${encodeURIComponent(id)}`;
+        const row = reportsCatalog.find(r => r.id === id);
+        if (row && row.download) {
+          window.open(row.download, '_blank');
+        } else {
+          showReportMessage(isRTL()
+            ? 'التقرير ده ملوش ملف على القرص، فمفيش حاجة تتعرض.'
+            : 'This report has no file on disk, so there is nothing to open.', true);
+        }
       });
     });
   }

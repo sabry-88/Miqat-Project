@@ -107,9 +107,11 @@
 
     // Blocked Banner Check (If Company Confirmation is Pending)
     const blockedBanner = document.getElementById('sd-blocked-banner');
+    // The company confirmation is not recorded in any field, so the page cannot
+    // claim the settlement is blocked waiting for it.
     const isCompanyConfirmed = s.company_confirmation && s.company_confirmation.status === 'confirmed';
     if (blockedBanner) {
-      blockedBanner.style.display = (!isCompanyConfirmed || s.status === 'awaiting_conf') ? 'block' : 'none';
+      blockedBanner.style.display = (s.company_confirmation && (!isCompanyConfirmed || s.status === 'awaiting_conf')) ? 'block' : 'none';
     }
 
     // Section C: Financial Breakdown
@@ -155,18 +157,23 @@
     const elConfRef = document.getElementById('sd-conf-ref');
     const elConfNotes = document.getElementById('sd-conf-notes');
 
-    const confObj = s.company_confirmation || {};
+    const confObj = s.company_confirmation || null;
     if (elConfBadge) {
-      elConfBadge.className = getBadgeClass(confObj.status || 'pending');
-      elConfBadge.textContent = getStatusLabel(confObj.status || 'pending');
+      if (confObj) {
+        elConfBadge.className = getBadgeClass(confObj.status || 'pending');
+        elConfBadge.textContent = getStatusLabel(confObj.status || 'pending');
+      } else {
+        elConfBadge.className = 'acc-badge is-neutral';
+        elConfBadge.textContent = isAr ? 'غير مسجّل' : 'Not recorded';
+      }
     }
-    if (elConfAmount) elConfAmount.textContent = formatMoney(confObj.confirmed_amount || s.direct_paid);
-    if (elConfDate) elConfDate.textContent = confObj.confirmed_at || (isAr ? 'لم يؤكد بعد' : 'Not yet confirmed');
-    if (elConfRef) elConfRef.textContent = confObj.company_ref || '—';
+    if (elConfAmount) elConfAmount.textContent = confObj ? formatMoney(confObj.confirmed_amount || s.direct_paid) : '—';
+    if (elConfDate) elConfDate.textContent = confObj ? (confObj.confirmed_at || (isAr ? 'لم يؤكد بعد' : 'Not yet confirmed')) : '—';
+    if (elConfRef) elConfRef.textContent = (confObj && confObj.company_ref) || '—';
     if (elConfNotes) {
-      const noteAr = confObj.notes_ar || confObj.notes || 'لا توجد ملاحظات مرفقة من شركة السياحة.';
-      const noteEn = confObj.notes_en || 'Full remaining balance confirmed and received at agency headquarters.';
-      elConfNotes.textContent = isAr ? noteAr : noteEn;
+      elConfNotes.textContent = confObj
+        ? (isAr ? (confObj.notes_ar || confObj.notes || 'لا توجد ملاحظات مرفقة من شركة السياحة.') : (confObj.notes_en || 'No notes attached by the tourism company.'))
+        : (isAr ? 'تأكيد الشركة لاستلام المتبقي مش متسجل في قاعدة البيانات.' : 'The company confirmation of the remainder is not recorded in the database.');
     }
 
     // Section A: Booking Info
@@ -249,11 +256,12 @@
         `;
       } else if (s.status === 'eligible') {
         html += `
-          <button type="button" class="btn btn-primary" id="btn-accounts-prepare" style="width:100%;">
+          <button type="button" class="btn btn-primary" id="btn-accounts-submit" style="width:100%;">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="20 6 9 17 4 12"></polyline>
+              <line x1="22" y1="2" x2="11" y2="13"></line>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
             </svg>
-            <span>${isAr ? 'إعداد مسودة التسوية واحتساب المستحقات' : 'Prepare Settlement Draft & Calculate'}</span>
+            <span>${isAr ? 'إرسال التسوية للاعتماد الإداري' : 'Submit for Admin Approval'}</span>
           </button>
         `;
       } else if (s.status === 'prepared') {
@@ -268,9 +276,9 @@
         `;
       } else if (s.status === 'awaiting_conf') {
         html += `
-          <button type="button" class="btn btn-primary" disabled style="width:100%; opacity:0.6; cursor:not-allowed;" title="${isAr ? 'التسوية معلقة بانتظار تأكيد الشركة' : 'Blocked awaiting company confirmation'}">
-            <span>${isAr ? 'إعداد التسوية (معلق بانتظار تأكيد الشركة)' : 'Prepare Settlement (Blocked: Confirmation Pending)'}</span>
-          </button>
+          <div style="padding:12px; background:var(--color-bg); border-radius:6px; font-size:13px; text-align:center; color:var(--color-text-secondary);">
+            ${isAr ? 'تم تنفيذ التحويل البنكي للتسوية وهي بانتظار تأكيد الشركة.' : 'The transfer was executed; the settlement awaits the company confirmation.'}
+          </div>
         `;
       } else if (s.status === 'awaiting_admin') {
         html += `

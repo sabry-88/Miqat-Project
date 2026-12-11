@@ -101,7 +101,7 @@
               '<div class="adm-cmp-app-head">' +
                 '<div>' +
                   '<h2 class="adm-cmp-app-title">' + AW.esc(en ? a.company_name_en : a.company_name_ar) + '</h2>' +
-                  '<p class="adm-acc-kpi-sub">' + AW.esc(a.id + ' • ' + a.license_no + ' • ' + (en ? a.city_en : a.city_ar)) + '</p>' +
+                  '<p class="adm-acc-kpi-sub">' + AW.esc(a.id + ' • ' + (a.license_no || '—') + ' • ' + ((en ? a.city_en : a.city_ar) || '—')) + '</p>' +
                 '</div>' +
                 '<div class="adm-acc-row-actions">' + SH.statusPill(a.stage, en) + SH.statusPill(a.risk_level, en) + (a.overdue ? '<span class="status-pill status-pill-amber">' + (en ? 'Overdue' : 'متأخر') + '</span>' : '') + '</div>' +
               '</div>' +
@@ -288,7 +288,7 @@
     } else if (ui.profileTab === 'branches') {
       body = '<ul class="adm-det-checklist">' +
         branches.map(function (b) { return '<li><span>' + AW.esc(en ? b.name_en : b.name_ar) + ' — ' + AW.esc(en ? b.manager_en : b.manager_ar) + '</span>' + SH.statusPill(b.status, en) + '</li>'; }).join('') +
-        docs.map(function (d) { return '<li><span>' + AW.esc(en ? d.title_en : d.title_ar) + ' (' + AW.esc(d.expires_at) + ')</span>' + SH.statusPill(d.status, en) + '</li>'; }).join('') +
+        docs.map(function (d) { return '<li><span>' + AW.esc(en ? d.title_en : d.title_ar) + ' (' + AW.esc(AW.formatDate(d.expires_at)) + ')</span>' + SH.statusPill(d.status, en) + '</li>'; }).join('') +
       '</ul>';
     } else if (ui.profileTab === 'contracts') {
       body = '<ul class="adm-det-checklist">' +
@@ -341,6 +341,193 @@
   }
 
   /* -------------------- PHASE 5: BRANCHES, CONTACTS & DOCUMENTS -------------------- */
+  // The company files the database holds, from the documents table.
+  function renderLiveCompanyDocs(el, AW, SH, en) {
+    if (!el) return;
+    var KIND_AR = { license: 'رخصة', commercial_registry: 'سجل تجاري', passport: 'جواز سفر', visa: 'تأشيرة',
+      contract: 'عقد', receipt: 'إيصال', transfer_proof: 'إثبات تحويل', expense_invoice: 'فاتورة مصروف',
+      program_document: 'مستند برنامج', other: 'أخرى' };
+    var UPLOAD_KINDS = ['license', 'commercial_registry', 'contract', 'receipt', 'transfer_proof', 'expense_invoice', 'other'];
+    function size(b) { return b == null ? '—' : (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'); }
+    function readAsDataUrl(file) {
+      return new Promise(function (resolve, reject) {
+        var fr = new FileReader();
+        fr.onload = function () { resolve(String(fr.result || '')); };
+        fr.onerror = function () { reject(new Error('READ_FAILED')); };
+        fr.readAsDataURL(file);
+      });
+    }
+    function download(id, name) {
+      var tok = '';
+      try { tok = localStorage.getItem('miqat_token') || ''; } catch (_) {}
+      fetch('/api/admin/documents/' + encodeURIComponent(id) + '/file', { headers: tok ? { Authorization: 'Bearer ' + tok } : {} })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+        .then(function (blob) {
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = name || 'document';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+        })
+        .catch(function () { toast(en ? 'Could not open the file.' : 'تعذر فتح الملف.'); });
+    }
+
+    Promise.all([
+      AW.apiFetch('/api/admin/companies/documents', { method: 'GET' }).catch(function () { return {}; }),
+      AW.apiFetch('/api/admin/companies', { method: 'GET' }).catch(function () { return {}; })
+    ]).then(function (both) {
+      var res = both[0] || {};
+      var rows = (res && res.data) || [];
+      var sum = (res && res.summary) || {};
+      var companies = ((both[1] && both[1].data) || []).filter(function (c) { return c && c.company_name; });
+      var companyOptions = companies.map(function (c) {
+        var label = en ? (c.company_name_en || c.company_name) : (c.company_name || c.company_name_en);
+        return '<option value="' + AW.esc(c.id) + '">' + AW.esc(label) + '</option>';
+      }).join('');
+      function toast(message) {
+        if (AW && typeof AW.showToast === 'function') AW.showToast(message);
+      }
+
+      el.innerHTML =
+        '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Files in the database' : 'الملفات في قاعدة البيانات') +
+            ' <span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the documents table.' : 'مقروءة من جدول المستندات.') + '">' +
+            AW.esc(en ? 'Live data' : 'بيانات مباشرة') + '</span></h2>' +
+          '<p class="sls-card-desc">' + AW.esc(en
+            ? AW.formatNumber(sum.total || 0) + ' document(s): ' + AW.formatNumber(sum.miqat || 0) + ' of Miqat\'s own, ' + AW.formatNumber(sum.companies || 0) + ' company/companies. ' + AW.formatNumber(sum.pending || 0) + ' waiting for your approval.'
+            : AW.formatNumber(sum.total || 0) + ' مستنداً: ' + AW.formatNumber(sum.miqat || 0) + ' لميقات نفسها، و' + AW.formatNumber(sum.companies || 0) + ' شركة، و' + AW.formatNumber(sum.pending || 0) + ' بانتظار اعتمادك. كل شركة لا ترى إلا مستنداتها.') + '</p>' +
+
+          '<form id="adm-doc-upload-form" style="display:flex;flex-wrap:wrap;gap:0.6rem;align-items:end;border:1px solid var(--color-border);border-radius:10px;padding:0.75rem;">' +
+            '<label style="display:grid;gap:0.25rem;font-size:0.85rem;">' + AW.esc(en ? 'Whose document' : 'مستند مَن') +
+              '<select id="adm-doc-scope" class="adm-select" style="min-width:14rem;">' +
+                '<option value="miqat">' + AW.esc(en ? 'Miqat\'s own documents' : 'مستندات ميقات') + '</option>' +
+                companyOptions +
+              '</select></label>' +
+            '<label style="display:grid;gap:0.25rem;font-size:0.85rem;">' + AW.esc(en ? 'Document type' : 'نوع المستند') +
+              '<select id="adm-doc-kind" class="adm-select">' +
+                UPLOAD_KINDS.map(function (k) {
+                  return '<option value="' + k + '">' + AW.esc(en ? k : (KIND_AR[k] || k)) + '</option>';
+                }).join('') +
+              '</select></label>' +
+            '<label style="display:grid;gap:0.25rem;font-size:0.85rem;">' + AW.esc(en ? 'File (PDF or image, up to 10 MB)' : 'الملف (PDF أو صورة، حتى ١٠ ميجابايت)') +
+              '<input type="file" id="adm-doc-file" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.txt,.csv"></label>' +
+            '<button type="submit" class="btn btn-primary" id="adm-doc-submit">' + AW.esc(en ? 'Upload' : 'رفع المستند') + '</button>' +
+          '</form>' +
+          '<p id="adm-doc-msg" style="font-size:0.85rem;margin:0;color:var(--color-text-muted);"></p>' +
+
+          (rows.length
+            ? '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr>' +
+                '<th>' + AW.esc(en ? 'Owner' : 'الجهة') + '</th>' +
+                '<th>' + AW.esc(en ? 'Document' : 'المستند') + '</th>' +
+                '<th>' + AW.esc(en ? 'File' : 'الملف') + '</th>' +
+                '<th>' + AW.esc(en ? 'Size' : 'الحجم') + '</th>' +
+                '<th>' + AW.esc(en ? 'Uploaded by' : 'رفعه') + '</th>' +
+                '<th>' + AW.esc(en ? 'Uploaded' : 'تاريخ الرفع') + '</th>' +
+                '<th>' + AW.esc(en ? 'Approval' : 'الاعتماد') + '</th>' +
+                '<th>' + AW.esc(en ? 'Open' : 'فتح') + '</th>' +
+              '</tr></thead><tbody>' +
+              rows.map(function (d) {
+                var name = d.owner_label === 'miqat'
+                  ? (en ? 'Miqat' : 'ميقات')
+                  : (en ? (d.company_name_en || d.company_name_ar || d.owner_id) : (d.company_name_ar || d.owner_id));
+                return '<tr>' +
+                  '<td><strong>' + AW.esc(name) + '</strong></td>' +
+                  '<td>' + AW.esc(en ? d.kind : (KIND_AR[d.kind] || d.kind)) + '</td>' +
+                  '<td><bdi dir="ltr">' + AW.esc(String(d.file_path || '').split('/').pop()) + '</bdi></td>' +
+                  '<td>' + AW.esc(size(d.byte_size)) + '</td>' +
+                  '<td>' + AW.esc(en ? (d.uploader_name_en || d.uploader_name || '—') : (d.uploader_name || '—')) + '</td>' +
+                  '<td>' + AW.esc(AW.formatDateTime(d.created_at)) + '</td>' +
+                  '<td>' + (d.review_status === 'pending'
+                    ? '<button type="button" class="btn btn-primary" data-doc-approve="' + AW.esc(d.id) + '">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
+                      '<div class="adm-acc-kpi-sub">' + AW.esc(en ? 'Waiting for you' : 'بانتظار اعتمادك') + '</div>'
+                    : '<span class="status-pill status-pill-navy">' + AW.esc(en ? 'Approved' : 'معتمد') + '</span>' +
+                      '<div class="adm-acc-kpi-sub">' + AW.esc(d.reviewed_at ? AW.formatDateTime(d.reviewed_at) : '—') + '</div>') + '</td>' +
+                  '<td><button type="button" class="btn btn-outline" data-doc-dl="' + AW.esc(d.id) + '" data-doc-name="' + AW.esc(String(d.file_path || '').split('/').pop()) + '">' + AW.esc(en ? 'Download' : 'تحميل') + '</button></td>' +
+                '</tr>';
+              }).join('') +
+            '</tbody></table></div>'
+            : '<div class="adm-crt-inner-card" style="color:var(--color-text-muted);">' + AW.esc(en ? 'No document in the database yet.' : 'لا توجد مستندات في قاعدة البيانات بعد.') + '</div>') +
+        '</section>';
+
+      el.querySelectorAll('[data-doc-approve]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          b.disabled = true;
+          AW.apiFetch('/api/admin/documents/' + encodeURIComponent(b.getAttribute('data-doc-approve')) + '/approve', { method: 'POST' })
+            .then(function () {
+              toast(en ? 'Document approved and recorded.' : 'تم اعتماد المستند وتسجيله.');
+              renderLiveCompanyDocs(el, AW, SH, en);
+            })
+            .catch(function (err) {
+              b.disabled = false;
+              var code = err && err.message ? err.message : '';
+              var text = {
+                DOCUMENT_ALREADY_APPROVED: en ? 'That document is already approved.' : 'المستند معتمد بالفعل.',
+                DOCUMENT_NOT_FOUND: en ? 'That document no longer exists.' : 'المستند مش موجود.'
+              }[code];
+              var msg = el.querySelector('#adm-doc-msg');
+              if (msg) msg.textContent = text || ((en ? 'Not approved: ' : 'لم يتم الاعتماد: ') + code);
+            });
+        });
+      });
+
+      el.querySelectorAll('[data-doc-dl]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          download(b.getAttribute('data-doc-dl'), b.getAttribute('data-doc-name'));
+        });
+      });
+
+      var form = el.querySelector('#adm-doc-upload-form');
+      if (form) {
+        form.addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          var scopeSel = el.querySelector('#adm-doc-scope');
+          var kindSel = el.querySelector('#adm-doc-kind');
+          var fileInput = el.querySelector('#adm-doc-file');
+          var submit = el.querySelector('#adm-doc-submit');
+          var msg = el.querySelector('#adm-doc-msg');
+          var file = fileInput && fileInput.files && fileInput.files[0];
+          if (!file) {
+            msg.textContent = en ? 'Choose a file first.' : 'اختر ملفاً أولاً.';
+            return;
+          }
+          submit.disabled = true;
+          msg.textContent = en ? 'Uploading…' : 'جارٍ الرفع…';
+          var scopeValue = scopeSel ? scopeSel.value : 'miqat';
+          var payload = {
+            scope: scopeValue === 'miqat' ? 'miqat' : 'company',
+            companyId: scopeValue === 'miqat' ? null : scopeValue,
+            kind: kindSel ? kindSel.value : 'other',
+            filename: file.name
+          };
+          readAsDataUrl(file).then(function (dataUrl) {
+            payload.data = dataUrl;
+            return AW.apiFetch('/api/admin/documents', { method: 'POST', body: JSON.stringify(payload) });
+          }).then(function () {
+            toast(en ? 'Document uploaded and recorded.' : 'تم رفع المستند وتسجيله.');
+            renderLiveCompanyDocs(el, AW, SH, en);
+          }).catch(function (err) {
+            submit.disabled = false;
+            var code = err && err.message ? err.message : '';
+            var reason = {
+              UNSUPPORTED_FILE_TYPE: en ? 'This file type is not accepted.' : 'نوع هذا الملف غير مقبول.',
+              FILE_TOO_LARGE: en ? 'The file is larger than 10 MB.' : 'حجم الملف أكبر من ١٠ ميجابايت.',
+              EMPTY_FILE: en ? 'The file is empty.' : 'الملف فارغ.',
+              INVALID_FILE_DATA: en ? 'The file could not be read.' : 'تعذر قراءة الملف.',
+              INVALID_KIND: en ? 'Choose a document type.' : 'اختر نوع المستند.',
+              COMPANY_NOT_FOUND: en ? 'Choose the company the document belongs to.' : 'اختر الشركة التي يخصها المستند.'
+            }[code];
+            msg.textContent = reason || (en ? 'Not uploaded: ' : 'لم يتم الرفع: ') + code;
+          });
+        });
+      }
+    }).catch(function () {
+      el.innerHTML = '<section class="sls-card"><p class="sls-card-desc">' + AW.esc(en ? 'Could not read the company documents.' : 'تعذر قراءة مستندات الشركات.') + '</p></section>';
+    });
+  }
+
   function renderBranchesDocs(root) {
     var en = AW.isEn();
     var st = D.getState();
@@ -352,6 +539,7 @@
         'إدارة فروع الشركات، جهات الاتصال الأساسية والاحتياطية، ومراقبة انتهاء المستندات.',
         'Manage company branches, primary/backup contacts, and versioned compliance documents.'
       ) +
+      '<div id="adm-docs-live"></div>' +
       '<div class="adm-sls-2col">' +
         '<section class="sls-card"><div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Branches' : 'الفروع') + '</h2></div></div>' +
           '<ul class="adm-det-checklist">' + st.branches.map(function (b) {
@@ -360,7 +548,7 @@
         '</section>' +
         '<section class="sls-card"><div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Central Document Repository' : 'مستودع المستندات المركزي') + '</h2></div></div>' +
           '<ul class="adm-det-checklist">' + st.documents.map(function (d) {
-            return '<li><div><strong>' + AW.esc(en ? d.title_en : d.title_ar) + ' (' + AW.esc(d.version) + ')</strong><div class="adm-acc-kpi-sub">' + AW.esc(d.expires_at) + '</div></div><div class="adm-acc-row-actions">' + SH.statusPill(d.status, en) + (d.status !== 'valid' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-renew-doc="' + d.id + '">' + (en ? 'Renew' : 'تجديد') + '</button>' : '') + '</div></li>';
+            return '<li><div><strong>' + AW.esc(en ? d.title_en : d.title_ar) + ' (' + AW.esc(d.version) + ')</strong><div class="adm-acc-kpi-sub">' + AW.esc(AW.formatDate(d.expires_at)) + '</div></div><div class="adm-acc-row-actions">' + SH.statusPill(d.status, en) + (d.status !== 'valid' ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" disabled title="' + AW.esc(en ? 'Prototype document, not a file in the database.' : 'مستند نموذجي وليس ملفاً في قاعدة البيانات.') + '">' + (en ? 'Renew (prototype)' : 'تجديد (نموذج)') + '</button>' : '') + '</div></li>';
           }).join('') + '</ul>' +
         '</section>' +
       '</div>' +
@@ -377,13 +565,9 @@
         '</tbody></table></div>' +
       '</section>';
 
-    root.querySelectorAll('[data-renew-doc]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        D.renewDocument(b.getAttribute('data-renew-doc'), '2027-12-31');
-        AW.showToast(en ? 'Document renewed & versioned.' : 'تم تجديد المستند وترقية الإصدار.');
-        renderBranchesDocs(root);
-      });
-    });
+    // The prototype rows keep their badge and their renew buttons stay disabled:
+    // only files that exist in the documents table are listed as real below.
+    renderLiveCompanyDocs(document.getElementById('adm-docs-live'), AW, SH, en);
     root.querySelectorAll('[data-upd-dec]').forEach(function (b) {
       b.addEventListener('click', function () {
         D.decideDataUpdate(b.getAttribute('data-upd-id'), b.getAttribute('data-upd-dec'));
@@ -398,6 +582,10 @@
     var en = AW.isEn();
     var st = D.getState();
     var conflicts = D.detectAgreementConflicts();
+    // The Super Admin is the active administrator: role 'admin' is the only role
+    // the admin API admits, and the server enforces the same rule on the route.
+    var me = (AW.getUser && AW.getUser()) || null;
+    var canApprove = !!me && me.role === 'admin' && (me.status || 'active') === 'active';
 
     root.innerHTML =
       header(
@@ -414,8 +602,15 @@
         (ui.ctrTab === 'contracts' ? (
           '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>ID</th><th>' + (en ? 'Title' : 'العقد') + '</th><th>' + (en ? 'Version' : 'الإصدار') + '</th><th>' + (en ? 'End Date' : 'الانتهاء') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Action' : 'إجراء') + '</th></tr></thead><tbody>' +
             st.contracts.map(function (c) {
-              return '<tr><td>' + AW.esc(c.id) + '</td><td>' + AW.esc(en ? c.title_en : c.title_ar) + '</td><td>' + AW.esc(c.version) + '</td><td>' + AW.esc(c.end_date) + '</td><td>' + SH.statusPill(c.status, en) + '</td><td>' +
-                (c.status === 'pending_approval' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-app-ctr="' + c.id + '">' + (en ? 'Approve' : 'اعتماد') + '</button>' : '--') +
+              return '<tr><td>' + AW.esc(c.id) + '</td><td>' + AW.esc(en ? c.title_en : c.title_ar) + '</td><td>' + AW.esc(c.version) + '</td><td>' + AW.esc(AW.formatDate(c.end_date)) + '</td><td>' + SH.statusPill(c.status, en) + '</td><td>' +
+                (c.status === 'pending_approval'
+                  ? (canApprove
+                    ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-approve-agr="' + AW.esc(c.id) + '">' + (en ? 'Approve' : 'اعتماد') + '</button>'
+                    : '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" disabled aria-disabled="true">' + (en ? 'Approve' : 'اعتماد') + '</button>' +
+                      '<div class="sls-item-meta" style="margin-top:0.3rem;">' + (en
+                        ? 'Only the Super Admin may approve a company contract.'
+                        : 'الاعتماد متاح لمدير النظام الأعلى فقط.') + '</div>')
+                  : '—') +
               '</td></tr>';
             }).join('') +
           '</tbody></table></div>'
@@ -428,8 +623,15 @@
           ) : '') +
           '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>ID</th><th>' + (en ? 'Rule' : 'القاعدة') + '</th><th>' + (en ? 'Rate / Priority' : 'النسبة / الأولوية') + '</th><th>' + (en ? 'Accounts Sync' : 'ربط الحسابات') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Action' : 'إجراء') + '</th></tr></thead><tbody>' +
             st.agreements.map(function (a) {
-              return '<tr><td>' + AW.esc(a.id) + '</td><td>' + AW.esc(en ? a.title_en : a.title_ar) + '</td><td class="adm-acc-num">' + a.rate_pct + '% / P' + a.priority + '</td><td>' + (a.published_to_accounts ? (en ? 'Published (Read-Only)' : 'منشورة للحسابات') : (en ? 'Draft' : 'مسودة')) + '</td><td>' + SH.statusPill(a.status, en) + '</td><td>' +
-                (a.status === 'pending_approval' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-app-agr="' + a.id + '">' + (en ? 'Approve & Publish' : 'اعتماد ونشر') + '</button>' : '--') +
+              return '<tr><td>' + AW.esc(a.id) + '</td><td>' + AW.esc(en ? a.title_en : a.title_ar) + '</td><td class="adm-acc-num">' + ((a.rate_pct == null || a.rate_pct === '—') ? '—' : a.rate_pct + '%') + ' / ' + ((a.priority == null || a.priority === '—') ? '—' : 'P' + a.priority) + '</td><td>' + (a.published_to_accounts ? (en ? 'Published (Read-Only)' : 'منشورة للحسابات') : (en ? 'Draft' : 'مسودة')) + '</td><td>' + SH.statusPill(a.status, en) + '</td><td>' +
+                (a.status === 'pending_approval'
+                  ? (canApprove
+                    ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-approve-agr="' + AW.esc(a.id) + '">' + (en ? 'Approve & Publish' : 'اعتماد ونشر') + '</button>'
+                    : '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" disabled aria-disabled="true">' + (en ? 'Approve & Publish' : 'اعتماد ونشر') + '</button>' +
+                      '<div class="sls-item-meta" style="margin-top:0.3rem;">' + (en
+                        ? 'Only the Super Admin may approve and publish an agreement.'
+                        : 'الاعتماد والنشر متاحان لمدير النظام الأعلى فقط.') + '</div>')
+                  : '—') +
               '</td></tr>';
             }).join('') +
           '</tbody></table></div>'
@@ -437,8 +639,29 @@
       '</section>';
 
     root.querySelectorAll('[data-ctr-tab]').forEach(function (b) { b.addEventListener('click', function () { ui.ctrTab = b.getAttribute('data-ctr-tab'); renderContractsAgreements(root); }); });
-    root.querySelectorAll('[data-app-ctr]').forEach(function (b) { b.addEventListener('click', function () { D.approveContract(b.getAttribute('data-app-ctr')); AW.showToast(en ? 'Contract approved.' : 'تم اعتماد العقد.'); renderContractsAgreements(root); }); });
-    root.querySelectorAll('[data-app-agr]').forEach(function (b) { b.addEventListener('click', function () { D.approveAgreement(b.getAttribute('data-app-agr')); AW.showToast(en ? 'Agreement published to Accounts.' : 'تم اعتماد الاتفاقية ونشرها للحسابات.'); renderContractsAgreements(root); }); });
+
+    root.querySelectorAll('[data-approve-agr]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-approve-agr');
+        if (!id) return;
+        b.disabled = true;
+        AW.apiFetch('/api/admin/companies/agreements/' + encodeURIComponent(id) + '/approve', { method: 'POST' })
+          .then(function () {
+            SH.showToast(en ? 'Agreement approved and in force' : 'تم اعتماد الاتفاقية وسريانها');
+            return D.syncFromBackend();
+          })
+          .then(function () {
+            // The shell may have replaced the container during the sync, so paint
+            // into whichever one is on the page now.
+            var live = document.getElementById('cmp-page-root') || root;
+            renderContractsAgreements(live);
+          })
+          .catch(function (err) {
+            b.disabled = false;
+            SH.showToast((en ? 'Not approved: ' : 'لم يُعتمد: ') + (err && err.message ? err.message : ''));
+          });
+      });
+    });
   }
 
   /* -------------------- PHASE 8: PROGRAMS & TRIPS -------------------- */
@@ -462,8 +685,8 @@
         (ui.prgTab === 'programs' ? (
           '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>ID</th><th>' + (en ? 'Program' : 'البرنامج') + '</th><th>' + (en ? 'Hotel' : 'الفندق') + '</th><th>' + (en ? 'Base Price' : 'السعر الأساسي') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Action' : 'إجراء') + '</th></tr></thead><tbody>' +
             st.programs.map(function (p) {
-              return '<tr><td>' + AW.esc(p.id) + '</td><td><strong>' + AW.esc(en ? p.title_en : p.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(p.taxonomy + ' • ' + p.version) + '</div></td><td>' + AW.esc(en ? p.hotel_en : p.hotel_ar) + '</td><td class="adm-acc-num">' + AW.formatNumber(p.base_price) + '</td><td>' + SH.statusPill(p.status, en) + '</td><td>' +
-                (p.approval_status === 'pending_approval' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-app-prg="' + p.id + '">' + (en ? 'Approve' : 'اعتماد') + '</button>' : '--') +
+              return '<tr><td>' + AW.esc(p.id) + '</td><td><strong>' + AW.esc(en ? p.title_en : p.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((p.taxonomy || '—') + ' • ' + (p.version || '—')) + '</div></td><td>' + AW.esc(en ? p.hotel_en : p.hotel_ar) + '</td><td class="adm-acc-num">' + AW.formatNumber(p.base_price) + '</td><td>' + SH.statusPill(p.status, en) + '</td><td>' +
+                (p.approval_status === 'pending_approval' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-app-prg="' + p.id + '">' + (en ? 'Approve' : 'اعتماد') + '</button>' : '—') +
               '</td></tr>';
             }).join('') +
           '</tbody></table></div>'
@@ -588,6 +811,7 @@
         'Integrated quality scorecards, risk register, CAPA cases, central approvals, audit log, reports, and data quality.'
       ) +
       '<section class="sls-card">' +
+        '<h2 class="sls-card-title" style="margin-bottom:0.6rem;">' + AW.esc(en ? 'Performance, risk and governance cards' : 'الأداء والمخاطر والحوكمة') + '</h2>' +
         '<div class="adm-acc-tabs">' +
           tabs.map(function (t) { return '<button type="button" class="adm-acc-tab' + (ui.govTab === t.id ? ' is-active' : '') + '" data-gov-tab="' + t.id + '">' + AW.esc(en ? t.en : t.ar) + '</button>'; }).join('') +
         '</div>' +

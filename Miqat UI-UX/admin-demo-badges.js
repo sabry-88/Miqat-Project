@@ -329,6 +329,9 @@
   function cardKind(t) {
     var st = dataState();
     var live = (st && st.live) || {};
+    // The companies governance page: the risk tab and the other tabs each load
+    // their own tables, and the card is live only when both reads succeeded.
+    if (window.MiqatCompaniesGovLive && window.MiqatCompaniesRiskLive && matches(t, ['الأداء والمخاطر والحوكمة', 'Performance, Risk, Cases'])) return 'live';
     // The companies branches and docs page loads its four lists itself.
     if (window.MiqatCompaniesBranchesLive) {
       if (matches(t, ['الفروع', 'Branches'])) return 'live';

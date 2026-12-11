@@ -656,6 +656,56 @@ function ensureGovernanceTables() {
       created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
     CREATE INDEX IF NOT EXISTS idx_company_cases_status ON company_cases(company_id, status);
+
+    -- Company branches: one row per office a company operates. Empty until a
+    -- branch is entered, so the branches card reads zero rather than a list of
+    -- invented offices.
+    CREATE TABLE IF NOT EXISTS company_branches (
+      id          TEXT PRIMARY KEY,
+      company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      name_ar     TEXT NOT NULL,
+      name_en     TEXT,
+      manager_ar  TEXT,
+      manager_en  TEXT,
+      phone       TEXT,
+      address     TEXT,
+      status      TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','closed')),
+      created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_company_branches ON company_branches(company_id, status);
+
+    -- The people a company is reached through, primary and backup.
+    CREATE TABLE IF NOT EXISTS company_contacts (
+      id          TEXT PRIMARY KEY,
+      company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      name_ar     TEXT NOT NULL,
+      name_en     TEXT,
+      role_ar     TEXT,
+      role_en     TEXT,
+      phone       TEXT,
+      email       TEXT,
+      is_primary  INTEGER NOT NULL DEFAULT 0,
+      created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_company_contacts ON company_contacts(company_id);
+
+    -- A company asking Miqat to change a field on its file, and the decision on
+    -- that request. Nothing writes here until a request is made.
+    CREATE TABLE IF NOT EXISTS company_data_update_requests (
+      id           TEXT PRIMARY KEY,
+      company_id   TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      field_name   TEXT NOT NULL,
+      field_label_ar TEXT,
+      field_label_en TEXT,
+      old_value    TEXT,
+      new_value    TEXT,
+      status       TEXT NOT NULL DEFAULT 'pending_approval' CHECK (status IN ('pending_approval','approved','rejected')),
+      requested_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      decided_by_user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+      decided_at   TEXT,
+      created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_company_data_updates ON company_data_update_requests(status, company_id);
     CREATE INDEX IF NOT EXISTS idx_security_signals_company ON security_signal_events(company_id, created_at);
 
     CREATE TABLE IF NOT EXISTS departments (

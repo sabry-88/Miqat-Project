@@ -1982,6 +1982,72 @@ function getCompaniesDashboard({ months = 6 } = {}) {
   };
 }
 
+// Approving or rejecting a company's request to change a field on its file. The
+// request row keeps the decision, and the change is written to the company row
+// itself so the file matches what was approved.
+function decideCompanyDataUpdateRequest(id, decision, adminUser) {
+  const allowed = ['approved', 'rejected'];
+  if (!allowed.includes(decision)) throw new Error('INVALID_DECISION');
+  const row = db.prepare('SELECT * FROM company_data_update_requests WHERE id = ?').get(id);
+  if (!row) throw new Error('REQUEST_NOT_FOUND');
+  if (row.status !== 'pending_approval') throw new Error('ALREADY_DECIDED');
+  const now = new Date().toISOString();
+  db.prepare(`UPDATE company_data_update_requests
+                 SET status = ?, decided_by_user_id = ?, decided_at = ?
+               WHERE id = ?`).run(decision, adminUser ? adminUser.id : null, now, id);
+  if (decision === 'approved' && row.field_name && row.new_value != null) {
+    const allowedFields = ['name_ar', 'name_en', 'license_number', 'commercial_registry',
+      'responsible_person', 'phone', 'email', 'whatsapp', 'governorate', 'address'];
+    if (allowedFields.includes(row.field_name)) {
+      db.prepare(`UPDATE companies SET ${row.field_name} = ?, updated_at = ? WHERE id = ?`)
+        .run(row.new_value, now, row.company_id);
+    }
+  }
+  // The decision is written into the activity trail the dashboard reads, so an
+  // approval shows up in recent activity without a second log.
+  try {
+    db.prepare(`INSERT INTO activity_events (id, actor_user_id, entity_type, entity_id, action, description, created_at)
+                VALUES (?,?,?,?,?,?,?)`).run(
+      'act_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex'),
+      adminUser ? adminUser.id : null, 'company_data_update_request', id,
+      decision === 'approved' ? 'company_data_update_approved' : 'company_data_update_rejected',
+      (decision === 'approved' ? 'Approved' : 'Rejected') + ' a data update for company ' + row.company_id,
+      now);
+  } catch (_) {}
+  return db.prepare('SELECT * FROM company_data_update_requests WHERE id = ?').get(id);
+}
+
+// The branches and documents page: the offices a company runs, the people it is
+// reached through, the field updates it has asked for, and the documents the
+// table holds. Every list comes back empty when nothing has been entered.
+function getCompanyBranchesDocs() {
+  return {
+    branches: db.prepare(`
+      SELECT b.id, b.company_id, b.name_ar, b.name_en, b.manager_ar, b.manager_en,
+             b.phone, b.address, b.status, c.name_ar AS company_name_ar, c.name_en AS company_name_en
+        FROM company_branches b JOIN companies c ON c.id = b.company_id
+       ORDER BY c.name_ar, b.name_ar`).all(),
+    contacts: db.prepare(`
+      SELECT ct.id, ct.company_id, ct.name_ar, ct.name_en, ct.role_ar, ct.role_en,
+             ct.phone, ct.email, ct.is_primary, c.name_ar AS company_name_ar, c.name_en AS company_name_en
+        FROM company_contacts ct JOIN companies c ON c.id = ct.company_id
+       ORDER BY ct.is_primary DESC, ct.name_ar`).all(),
+    update_requests: db.prepare(`
+      SELECT u.id, u.company_id, u.field_name, u.field_label_ar, u.field_label_en,
+             u.old_value, u.new_value, u.status, u.created_at, u.decided_at,
+             c.name_ar AS company_name_ar, c.name_en AS company_name_en
+        FROM company_data_update_requests u JOIN companies c ON c.id = u.company_id
+       ORDER BY u.created_at DESC LIMIT 100`).all(),
+    documents: db.prepare(`
+      SELECT d.id, d.owner_type, d.owner_id, d.kind, d.file_path, d.mime_type, d.byte_size,
+             d.review_status, d.created_at
+        FROM documents d ORDER BY d.created_at DESC LIMIT 200`).all().map((r) => ({
+      ...r,
+      filename: r.file_path ? String(r.file_path).split('/').pop() : r.id
+    }))
+  };
+}
+
 // Company data completeness, computed from the companies table rather than
 // written into the page. A company counts as complete when the five fields the
 // file needs are all filled; the page shows the percentage and the counts, and
@@ -2434,6 +2500,8 @@ module.exports = {
   getCompanyRiskRatings,
   getCompanyDataCompleteness,
   getCompaniesDashboard,
+  getCompanyBranchesDocs,
+  decideCompanyDataUpdateRequest,
   salesRepo,
   contractsRepo,
   bookingsRepo,

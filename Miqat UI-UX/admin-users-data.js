@@ -105,7 +105,7 @@
     ],
     auditLogs: [
       { id: 'AUD-U01', actor_ar: 'عبدالرحمن المنصور', actor_en: 'Abdulrahman Al-Mansour', action_ar: 'اعتماد ربط هوية PER-007 بحسابين مستقلين', action_en: 'Approved identity link on PER-007 for 2 independent accounts', target: 'PER-007', result: 'success', approval_ar: 'معتمد (Super Admin)', approval_en: 'Approved (Super Admin)', at: '2026-11-29T14:20:00.000Z', simulated: true },
-      { id: 'AUD-U02', actor_ar: 'النظام الأمني (محاكاة)', actor_en: 'Security Engine (Simulated)', action_ar: 'رصد جلسة من جهاز غير موثوق لحساب ACC-REP-03', action_en: 'Flagged untrusted device session on ACC-REP-03', target: 'ACC-REP-03', result: 'flagged', approval_ar: 'قيد المراجعة', approval_en: 'In Review', at: '2026-11-30T23:20:00.000Z', simulated: true },
+      { id: 'AUD-U02', actor_ar: 'النظام الأمني', actor_en: 'Security Engine', action_ar: 'رصد جلسة من جهاز غير موثوق لحساب ACC-REP-03', action_en: 'Flagged untrusted device session on ACC-REP-03', target: 'ACC-REP-03', result: 'flagged', approval_ar: 'قيد المراجعة', approval_en: 'In Review', at: '2026-11-30T23:20:00.000Z', simulated: true },
       { id: 'AUD-U03', actor_ar: 'نجلاء السبيعي', actor_en: 'Najla Al-Subaie', action_ar: 'إيقاف مؤقت لحساب ممثل شركة الصفوة', action_en: 'Temporarily suspended Al-Safwa rep account', target: 'ACC-REP-04', result: 'success', approval_ar: 'معتمد إدارياً', approval_en: 'Admin Approved', at: '2026-11-28T11:00:00.000Z', simulated: true }
     ],
     importHistory: [

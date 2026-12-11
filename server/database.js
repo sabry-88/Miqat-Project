@@ -672,6 +672,7 @@ function ensureGovernanceTables() {
       title_ar    TEXT NOT NULL,
       title_en    TEXT,
       opened_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      assigned_to_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
       opened_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
       closed_at   TEXT,
       created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))

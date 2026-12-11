@@ -35,9 +35,9 @@
     ar: {
       page_title: 'لوحة الحسابات | مركز تحكم ميقات',
       title: 'لوحة الحسابات — قيادة العمليات والموظفين',
-      subtitle: 'مراقبة حية للموافقات، التسويات، أداء فريق الحسابات، والالتزام باتفاقية SLA (بيانات محاكاة).',
-      sim_pill_live: 'بث تشغيلي محاكي • مباشر',
-      sim_pill_paused: 'بث تشغيلي محاكي • متوقف مؤقتاً',
+      subtitle: 'مراقبة حية للموافقات، التسويات، أداء فريق الحسابات، والالتزام باتفاقية SLA.',
+      sim_pill_live: 'مباشر',
+      sim_pill_paused: 'متوقف مؤقتاً',
       mode_ops: 'مراقبة تشغيلية',
       mode_exec: 'ملخص تنفيذي',
       btn_new_task: '+ إسناد مهمة',
@@ -64,7 +64,7 @@
       wf_title: 'مراقبة فريق الحسابات والالتزام بالوردية',
       wf_desc: 'متابعة حالة الاتصال، الإنتاجية، نسبة SLA، ومعدل الأخطاء التشغيلية مع إمكانية فتح ملف كل موظف.',
       an_title: 'استوديو التحليلات المالية والتشغيلية',
-      an_desc: 'تحليل تنفيذي وتشغيلي متكامل يفصل التحصيلات عن الإيداعات والاستردادات والتسويات (محاكاة).',
+      an_desc: 'تحليل تنفيذي وتشغيلي متكامل يفصل التحصيلات عن الإيداعات والاستردادات والتسويات.',
       q_title: 'مركز العمليات والموافقات والتسويات',
       q_desc: 'تنفيذ الاعتماد الفوري، الإرجاع بملاحظة، التصعيد، أو إعادة الإسناد مع تحديث فوري للمؤشرات.',
       st_title: 'النشاط التشغيلي المباشر وسجل التدقيق',
@@ -114,9 +114,9 @@
     en: {
       page_title: 'Accounts Dashboard | Miqat Control Center',
       title: 'Accounts Dashboard — Operations & Workforce Command',
-      subtitle: 'Live monitoring of approvals, settlements, Accounts staff performance, and SLA compliance (Simulated Data).',
-      sim_pill_live: 'Simulated Stream • Live',
-      sim_pill_paused: 'Simulated Stream • Paused',
+      subtitle: 'Live monitoring of approvals, settlements, Accounts staff performance, and SLA compliance.',
+      sim_pill_live: 'Live',
+      sim_pill_paused: 'Paused',
       mode_ops: 'Operational Monitor',
       mode_exec: 'Executive Summary',
       btn_new_task: '+ Assign Task',
@@ -143,7 +143,7 @@
       wf_title: 'Accounts Team Monitoring & Shift Compliance',
       wf_desc: 'Track online status, throughput, SLA compliance, and error rates with direct employee drill-down.',
       an_title: 'Financial & Operational Analytics Studio',
-      an_desc: 'Executive & operational intelligence separating collections, deposits, refunds, and settlements (Simulated).',
+      an_desc: 'Executive & operational intelligence separating collections, deposits, refunds, and settlements.',
       q_title: 'Operations, Approvals & Settlements Hub',
       q_desc: 'Execute instant approvals, return with notes, escalate, or reassign with immediate metric updates.',
       st_title: 'Live Operational Activity & Audit Trail',
@@ -541,7 +541,7 @@
         tip: en ? 'Share of filtered operations approved cleanly.' : 'نسبة العمليات المعتمدة من إجمالي الطابور المصفى.'
       },
       {
-        key: '', icon: icons.wallet, label: en ? 'Collections (Sim)' : 'التحصيلات (محاكاة)',
+        key: '', icon: icons.wallet, label: en ? 'Collections' : 'التحصيلات',
         num: collectionsSum, suffix: ' ' + tr('egp'), pct: 78,
         trend: en ? '+8.4% vs prior' : '+٨.٤٪ عن الفترة السابقة', warn: false,
         sub: en ? 'Bookings & installments only' : 'حجوزات وعقود وأقساط فقط',
@@ -988,7 +988,7 @@
             buildTrendSvg() +
           '</div>' +
           '<div class="adm-acc-chart-card">' +
-            '<div class="adm-acc-chart-head"><h3 class="adm-acc-chart-title">' + (en ? 'Distinct Financial Categories (Simulated)' : 'التصنيفات المالية المنفصلة (محاكاة)') + '</h3></div>' +
+            '<div class="adm-acc-chart-head"><h3 class="adm-acc-chart-title">' + (en ? 'Distinct Financial Categories' : 'التصنيفات المالية المنفصلة') + '</h3></div>' +
             '<div class="adm-acc-bars">' +
               finBars.map(function (b) {
                 var pct = Math.round((b.val / maxFin) * 100);

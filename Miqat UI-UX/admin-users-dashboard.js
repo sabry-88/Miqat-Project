@@ -252,7 +252,6 @@
                 '<div class="adm-usr-kpi-top">' +
                   '<strong>' + AW.esc(en ? a.actor_en : a.actor_ar) + '</strong>' +
                   '<div class="adm-acc-row-actions">' +
-                    '<span class="status-pill status-pill-slate">' + AW.esc(en ? 'Simulated' : 'محاكاة') + '</span>' +
                     '<span class="status-pill status-pill-navy">' + AW.esc(en ? a.approval_en : a.approval_ar) + '</span>' +
                   '</div>' +
                 '</div>' +

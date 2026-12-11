@@ -5160,6 +5160,74 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(res.s === 200 && !!res.j.token, 'the ' + label + ' account signs in');
   }
 
+  // ---------------------------------------------------------------- 43 fresh boot routes
+  area = '43 fresh boot routes';
+
+  // Every admin route this phase added has to answer on a brand-new database on
+  // the very first boot. A restart used to hide a schema ordering bug here:
+  // company_cases was created without assigned_to_user_id and the ALTER that adds
+  // it only fired once the table already existed, so the first boot answered 500
+  // and only a second boot worked. This boots one server on an empty database and
+  // calls every route before anything restarts.
+  const freshDir = path.join(SCRATCH, 'fresh-boot');
+  fs.mkdirSync(freshDir, { recursive: true });
+  const freshDbPath = path.join(freshDir, 'miqat.db');
+  const freshPort = String(Number(PORT) + 7);
+  const freshBase = 'http://127.0.0.1:' + freshPort;
+  const freshEnv = Object.assign({}, ENV, { PORT: freshPort, MIQAT_DB_PATH: freshDbPath });
+  const freshLog = path.join(freshDir, 'server.log');
+  const freshFd = fs.openSync(freshLog, 'a');
+  const freshSrv = spawn(process.execPath, ['server/server.js'], { cwd: ROOT, env: freshEnv, stdio: ['ignore', freshFd, freshFd] });
+  const callFresh = async (method, p, token, body) => {
+    const res = await fetch(freshBase + p, {
+      method,
+      headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : {}),
+      body: body ? JSON.stringify(body) : undefined
+    });
+    let j = null;
+    try { j = await res.json(); } catch (_) {}
+    return { s: res.status, j: j || {} };
+  };
+  let freshUp = false;
+  for (let i = 0; i < 80 && !freshUp; i++) {
+    try { const res = await fetch(freshBase + '/api/auth/me'); if (res.status) freshUp = true; } catch (_) {}
+    if (!freshUp) await new Promise((res) => setTimeout(res, 250));
+  }
+  check(freshUp, 'a second server boots on an empty database', freshUp ? '' : tailLog(freshLog));
+  if (freshUp) {
+    const freshAdmin = (await callFresh('POST', '/api/auth/login', null, { identifier: '01156379995', password: PW })).j.token;
+    const freshSales = (await callFresh('POST', '/api/auth/login', null, { identifier: '01156379994', password: PW })).j.token;
+    check(Boolean(freshAdmin) && Boolean(freshSales), 'the admin and sales accounts sign in on the first boot');
+    const freshDb = new DatabaseSync(freshDbPath);
+    const freshCompany = freshDb.prepare('SELECT id FROM companies LIMIT 1').get();
+    const freshAdminRow = freshDb.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").get();
+    freshDb.prepare("INSERT INTO company_cases (id, company_id, kind, severity, status, title_ar, title_en, opened_by_user_id, opened_at, created_at) VALUES ('cc_fresh_boot', ?, 'quality_complaint', 'medium', 'open', 'حالة فحص أول تشغيل', 'Fresh boot case', ?, ?, ?)")
+      .run(freshCompany.id, freshAdminRow.id, new Date().toISOString(), new Date().toISOString());
+    freshDb.close();
+    const freshRoutes = [
+      ['GET', '/api/admin/sales-command/cases', null],
+      ['GET', '/api/admin/reconciliation/cases', null],
+      ['GET', '/api/admin/create-account/pending', null],
+      ['GET', '/api/admin/backups', null],
+      ['POST', '/api/admin/backups', {}],
+      ['GET', '/api/admin/audit-center', null],
+      ['POST', '/api/admin/company-cases/cc_fresh_boot/escalate', {}],
+      ['POST', '/api/admin/company-cases/cc_fresh_boot/assign', { user_id: freshAdminRow.id }],
+      ['POST', '/api/admin/company-cases/cc_fresh_boot/status', { status: 'in_progress' }]
+    ];
+    for (const [fm, fp, fbody] of freshRoutes) {
+      const asAdmin = await callFresh(fm, fp, freshAdmin, fbody);
+      const asSales = await callFresh(fm, fp, freshSales, fbody);
+      const asAnon = await callFresh(fm, fp, null, fbody);
+      const label = fm + ' ' + fp;
+      check(asAdmin.s >= 200 && asAdmin.s < 300, label + ' answers on the first boot', 'HTTP ' + asAdmin.s + ' ' + JSON.stringify(asAdmin.j).slice(0, 160));
+      check(asSales.s === 403, label + ' refuses a sales account on the first boot', 'HTTP ' + asSales.s);
+      check(asAnon.s === 401, label + ' refuses an anonymous call on the first boot', 'HTTP ' + asAnon.s);
+    }
+  }
+  freshSrv.kill();
+  try { fs.closeSync(freshFd); } catch (_) {}
+
   // ---------------------------------------------------------------- 11 restart
   area = '2 auth (restart)';
   db.close(); db = openDb();

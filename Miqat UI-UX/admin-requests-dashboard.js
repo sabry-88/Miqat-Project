@@ -152,9 +152,6 @@
           '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="rf-source">' + AW.esc(en ? 'Platform / Source' : 'المنصة / المصدر') + '</label><select id="rf-source" class="adm-usr-select"><option value="all">' + AW.esc(en ? 'All Sources' : 'كل المصادر') + '</option>' +
             D.SOURCES.map(function (s) { return '<option value="' + s.id + '"' + (dashFilters.source === s.id ? ' selected' : '') + '>' + AW.esc(en ? s.en : s.ar) + '</option>'; }).join('') +
           '</select></div>' +
-          '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="rf-camp">' + AW.esc(en ? 'Campaign' : 'الحملة') + '</label><select id="rf-camp" class="adm-usr-select"><option value="all">' + AW.esc(en ? 'All Campaigns' : 'كل الحملات') + '</option>' +
-            st.campaigns.map(function (c) { return '<option value="' + c.id + '"' + (dashFilters.campaign === c.id ? ' selected' : '') + '>' + AW.esc(en ? c.name_en : c.name_ar) + '</option>'; }).join('') +
-          '</select></div>' +
           '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="rf-owner">' + AW.esc(en ? 'Sales Employee' : 'موظف المبيعات') + '</label><select id="rf-owner" class="adm-usr-select"><option value="all">' + AW.esc(en ? 'All Employees' : 'كل الموظفين') + '</option><option value="unassigned"' + (dashFilters.owner === 'unassigned' ? ' selected' : '') + '>' + AW.esc(en ? 'Unassigned' : 'غير موزع') + '</option>' +
             st.workforce.map(function (w) { return '<option value="' + w.id + '"' + (dashFilters.owner === w.id ? ' selected' : '') + '>' + AW.esc(en ? w.name_en : w.name_ar) + '</option>'; }).join('') +
           '</select></div>' +

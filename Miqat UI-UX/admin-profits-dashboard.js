@@ -109,6 +109,11 @@
     var root = document.getElementById('prf-page-root');
     if (!root || !window.AdminWorkspace || !window.AdminProfitsData || !window.AdminProfitsShell) return;
     var AW = window.AdminWorkspace, D = window.AdminProfitsData, SH = window.AdminProfitsShell;
+  function liveBadge(noteAr, noteEn) {
+    var en = AW.isEn();
+    return '<span class="adm-live-badge" title="' + AW.esc(en ? (noteEn || 'Read from the database.') : (noteAr || 'مقروء من قاعدة البيانات.')) + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>';
+  }
+
     var en = AW.isEn(), st = D.getState(), prefs = D.getDashboardPrefs();
     var sum = D.computeFilteredSummary(filters);
     var curSuffix = en ? ' EGP' : ' ج.م';
@@ -166,21 +171,45 @@
     };
     var tfSeries = tfLabels[chartTimeframe] || tfLabels['6m'];
     var totalExpAll = sum.approvedExpenses + sum.salesCommTotal + sum.accountsFixed + sum.bonuses;
+    // The trend is counted per month from the rows the API returned, never by
+    // splitting a total across made-up fractions. With no rows the line is a
+    // flat zero and the card says the table is empty.
+    var seriesBuckets = (function () {
+      var months = [];
+      var now = new Date();
+      var count = chartTimeframe === '1m' ? 1 : (chartTimeframe === '3m' ? 3 : (chartTimeframe === '6m' ? 6 : (chartTimeframe === '1y' ? 12 : (chartTimeframe === 'ytd' ? (now.getMonth() + 1) : 6))));
+      for (var i = count - 1; i >= 0; i--) {
+        var d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        months.push({ key: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), ar: String(d.getMonth() + 1) + '/' + d.getFullYear(), en: String(d.getMonth() + 1) + '/' + d.getFullYear(), revenue: 0, collections: 0, expenses: 0, net_profit: 0, cashflow: 0 });
+      }
+      var bucketOf = function (iso) {
+        if (!iso) return null;
+        var d = new Date(iso);
+        if (isNaN(d)) return null;
+        return months.find(function (m) { return m.key === d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }) || null;
+      };
+      (st.revenues || []).forEach(function (r) { var b = bucketOf(r.received_at); if (b) { b.collections += Number(r.amount || 0); b.revenue += Number(r.amount || 0); } });
+      (st.expenses || []).forEach(function (x) { var b = bucketOf(x.created_at || x.date); if (b) b.expenses += Number(x.amount || 0); });
+      (st.commissions || []).forEach(function (c) { var b = bucketOf(c.created_at || c.earned_at); if (b) b.expenses += Number(c.amount || 0); });
+      months.forEach(function (m) { m.net_profit = m.revenue - m.expenses; m.cashflow = m.collections - m.expenses; });
+      return months;
+    })();
+    var tfSeries = seriesBuckets;
     var seriesData = tfSeries.map(function (t, i) {
-      var rev = Math.round(sum.totalSigned * t.f);
-      var col = Math.round(sum.collected * t.f);
-      var exp = Math.round(totalExpAll * t.f);
-      var prof = Math.round(sum.netProfit * t.f);
-      var cash = Math.round(sum.cashLiquidity * (0.72 + i * 0.06));
+      var rev = Math.round(t.revenue);
+      var col = Math.round(t.collections);
+      var exp = Math.round(t.expenses);
+      var prof = Math.round(t.net_profit);
+      var cash = Math.round(t.cashflow);
       return { ar: t.ar, en: t.en, revenue: rev, collections: col, expenses: exp, net_profit: prof, cashflow: cash };
     });
 
     var metricMeta = {
-      revenue: { ar: 'الإيرادات', en: 'Revenue', desc_ar: 'إجمالي قيمة العقود المسجلة خلال النطاق المحدد', desc_en: 'Total signed contract value in selected scope', val: sum.totalSigned, delta_ar: '+١٢٪', delta_en: '+12%', dir: 'up', stroke: 'var(--color-primary)' },
-      collections: { ar: 'التحصيلات', en: 'Collections', desc_ar: 'المتحصلات النقدية والبنكية الموثقة فعلياً', desc_en: 'Verified incoming cash and bank receipts', val: sum.collected, delta_ar: '+٩٪', delta_en: '+9%', dir: 'up', stroke: 'var(--color-secondary-blue)' },
-      expenses: { ar: 'المصروفات', en: 'Expenses', desc_ar: 'المصروفات المعتمدة، الرواتب الثابتة، والعمولات', desc_en: 'Approved expenses, fixed salaries & commissions', val: totalExpAll, delta_ar: '+٣٪', delta_en: '+3%', dir: 'warn', stroke: 'var(--color-warning)' },
-      net_profit: { ar: 'صافي الربح', en: 'Net Profit', desc_ar: 'صافي الربح المحاسبي وفق قواعد الاحتساب المعتمدة', desc_en: 'Accounting net profit under approved policy', val: sum.netProfit, delta_ar: '+١٤٪', delta_en: '+14%', dir: sum.netProfit >= 0 ? 'up' : 'warn', stroke: 'var(--color-accent)' },
-      cashflow: { ar: 'التدفقات النقدية', en: 'Cash Flow', desc_ar: 'السيولة النقدية الفعلية المتاحة في الحسابات', desc_en: 'Actual liquid cash available across accounts', val: sum.cashLiquidity, delta_ar: '+٧٪', delta_en: '+7%', dir: 'up', stroke: 'var(--color-primary)' }
+      revenue: { ar: 'الإيرادات', en: 'Revenue', desc_ar: 'إجمالي قيمة العقود المسجلة خلال النطاق المحدد', desc_en: 'Total signed contract value in selected scope', val: sum.totalSigned, delta_ar: '', delta_en: '', dir: 'up', stroke: 'var(--color-primary)' },
+      collections: { ar: 'التحصيلات', en: 'Collections', desc_ar: 'المتحصلات النقدية والبنكية الموثقة فعلياً', desc_en: 'Verified incoming cash and bank receipts', val: sum.collected, delta_ar: '', delta_en: '', dir: 'up', stroke: 'var(--color-secondary-blue)' },
+      expenses: { ar: 'المصروفات', en: 'Expenses', desc_ar: 'المصروفات المعتمدة، الرواتب الثابتة، والعمولات', desc_en: 'Approved expenses, fixed salaries & commissions', val: totalExpAll, delta_ar: '', delta_en: '', dir: 'warn', stroke: 'var(--color-warning)' },
+      net_profit: { ar: 'صافي الربح', en: 'Net Profit', desc_ar: 'صافي الربح المحاسبي وفق قواعد الاحتساب المعتمدة', desc_en: 'Accounting net profit under approved policy', val: sum.netProfit, delta_ar: '', delta_en: '', dir: sum.netProfit >= 0 ? 'up' : 'warn', stroke: 'var(--color-accent)' },
+      cashflow: { ar: 'التدفقات النقدية', en: 'Cash Flow', desc_ar: 'السيولة النقدية الفعلية المتاحة في الحسابات', desc_en: 'Actual liquid cash available across accounts', val: sum.cashLiquidity, delta_ar: '', delta_en: '', dir: 'up', stroke: 'var(--color-primary)' }
     };
     var am = metricMeta[areaMetric] || metricMeta.net_profit;
 
@@ -285,7 +314,7 @@
           '<article class="adm-prf-chart-card" id="prf-chart-area-card">' +
             '<div class="adm-prf-chart-top">' +
               '<div>' +
-                '<h2 class="adm-acc-chart-title">' + AW.esc(en ? 'Financial Performance Trend' : 'اتجاه الأداء المالي') + '</h2>' +
+                '<h2 class="adm-acc-chart-title">' + AW.esc(en ? 'Financial Performance Trend' : 'اتجاه الأداء المالي') + liveBadge('محسوب شهر بشهر من صفوف الإيرادات والمصروفات والعمولات اللي رجعت من الواجهة.', 'Counted per month from the revenue, expense and commission rows the API returned.') + '</h2>' +
                 '<p class="sls-card-desc" style="margin:0.2rem 0 0;">' + AW.esc(en ? am.desc_en : am.desc_ar) + '</p>' +
               '</div>' +
               '<select id="ca-metric" class="adm-usr-select" aria-label="Area Metric">' +
@@ -296,8 +325,8 @@
             '</div>' +
             '<div class="adm-prf-metric-hero">' +
               '<span class="adm-prf-hero-val">' + AW.esc(SH.formatMoney(am.val, en)) + '</span>' +
-              '<span class="status-pill ' + (am.dir === 'warn' ? 'status-pill-amber' : 'status-pill-navy') + '">' + AW.esc(en ? am.delta_en : am.delta_ar) + '</span>' +
-              '<span style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? 'vs previous equivalent period' : 'مقارنة بالفترة المماثلة السابقة') + '</span>' +
+              ((en ? am.delta_en : am.delta_ar) ? '<span class="status-pill ' + (am.dir === 'warn' ? 'status-pill-amber' : 'status-pill-navy') + '">' + AW.esc(en ? am.delta_en : am.delta_ar) + '</span>' : '') +
+              '<span style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Counted per month from the rows the API returned' : 'محسوبة شهر بشهر من الصفوف اللي رجعت من الواجهة') + '</span>' +
             '</div>' +
             '<div class="adm-prf-tf-bar" role="group" aria-label="Timeframe">' +
               [

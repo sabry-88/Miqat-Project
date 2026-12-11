@@ -159,6 +159,13 @@
     var cB = D.getCompany(ui.cmpB) || st.companies[1] || st.companies[0];
 
     root.innerHTML =
+      // One line at the top of the page: the company rows and their status are
+      // read from the table, the scores beside them are not.
+      '<p class="sls-item-meta" style="margin:0 0 0.75rem;">' +
+        AW.esc(en
+          ? 'Companies and their status come from the companies table. The quality, compliance and risk scores beside them are prototype: no table records them yet.'
+          : 'الشركات وحالتها من جدول الشركات. أما درجات الجودة والامتثال والمخاطر اللي جانبها فهي تجريبية: مفيش جدول بيسجلها لحد الآن.') +
+      '</p>' +
       header(
         'دليل الشركات والمحفظة والمقارنة',
         'Company Portfolio, Classifications & Comparison',

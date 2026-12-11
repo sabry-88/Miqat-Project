@@ -367,7 +367,21 @@
       obs.observe(root, { childList: true });
     }
     renderSubNav();
-    dispatch();
+    // Read the accounts, people and companies from the database before the
+    // first paint of this page. Without this the register, the filters and the
+    // two status cards drew the prototype lists in the page data file while the
+    // page reported the accounts as live, and the independent-account form had
+    // no real identity to link to.
+    if (window.AdminUsersData && typeof window.AdminUsersData.syncFromBackend === 'function') {
+      var drawn = false;
+      var drawOnce = function () { if (drawn) return; drawn = true; dispatch(); };
+      try {
+        Promise.resolve(window.AdminUsersData.syncFromBackend()).then(drawOnce).catch(drawOnce);
+      } catch (e) { drawOnce(); }
+      setTimeout(drawOnce, 4000);
+    } else {
+      dispatch();
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

@@ -37,12 +37,30 @@
   function render() {
     var root = document.getElementById('usr-page-root');
     if (!root || !window.AdminWorkspace || !window.AdminUsersData || !window.AdminUsersShell) return;
+    if (!liveQueue.loaded && !liveQueue.loading) {
+      loadQueue(function () { if (window.location.pathname.indexOf('admin-users-dashboard') !== -1) render(); });
+    }
     var AW = window.AdminWorkspace;
     var D = window.AdminUsersData;
     var SH = window.AdminUsersShell;
     var en = AW.isEn();
     var st = D.getState();
     var k = D.computeKpis();
+    // Two tiles count rows from the attention queue rather than the prototype
+    // lists computeKpis reads: open permission requests, and open security
+    // incidents plus recorded security signals.
+    if (liveQueue.loaded) {
+      var q = liveQueue.items || [];
+      k.pending_approvals = q.filter(function (i) { return i.kind === 'permission_request'; }).length;
+      k.security_alerts = q.filter(function (i) { return i.kind === 'security_incident'; }).length;
+    }
+    // The two governance tiles count their own tables, not the prototype lists
+    // computeKpis reads: delegations expiring within fourteen days from
+    // permission_delegations, and open campaigns from access_review_campaigns.
+    if (liveQueue.counts) {
+      k.expiring_delegations = Number(liveQueue.counts.expiringDelegations) || 0;
+      k.access_reviews_due = Number(liveQueue.counts.openAccessReviews) || 0;
+    }
     var layout = (st.adminLayouts && st.adminLayouts['ADM-1']) || { pinnedKpis: [], hiddenWidgets: [], sectionOrder: ['kpis', 'charts', 'categories', 'monitoring', 'activity'] };
 
     var kpiDefs = [
@@ -52,8 +70,8 @@
       { id: 'suspended_restricted', val: k.suspended_restricted, icon: 'alert', ar: 'موقوفة / مقيدة', en: 'Suspended / Restricted', sub_ar: 'تحتاج مراجعة إدارية أو أمنية', sub_en: 'Requires admin/security review', delta_ar: '-١', delta_en: '-1', dir: 'down', spark: [3, 3, 2, 2, k.suspended_restricted], href: 'admin-users-directory.html?status=restricted' },
       { id: 'new_users', val: k.new_users, icon: 'plus', ar: 'مستخدمون جدد', en: 'New Users', sub_ar: 'خلال الفترة الحالية', sub_en: 'Added in current period', delta_ar: '+١٢٪', delta_en: '+12%', dir: 'up', spark: [1, 1, 2, 2, k.new_users], href: 'admin-users-directory.html' },
       { id: 'inactive_accounts', val: k.inactive_accounts, icon: 'users', ar: 'غير نشطة / بدون دخول', en: 'Inactive / No Login', sub_ar: 'ملفات بدون دخول أو معطلة', sub_en: 'Offline profiles or deactivated', delta_ar: '٠٪', delta_en: '0%', dir: 'flat', spark: [1, 1, 1, 1, k.inactive_accounts], href: 'admin-users-customers.html' },
-      { id: 'pending_approvals', val: k.pending_approvals, icon: 'check', ar: 'اعتمادات معلقة', en: 'Pending Approvals', sub_ar: 'تفعيل وصلاحيات وتفويضات', sub_en: 'Activations, roles & delegations', delta_ar: 'إجراء', delta_en: 'Action', dir: 'up', spark: [2, 3, 2, 3, k.pending_approvals], href: 'admin-users-requests.html' },
-      { id: 'security_alerts', val: k.security_alerts, icon: 'shield', ar: 'تنبيهات أمنية', en: 'Security Alerts', sub_ar: 'حوادث وجلسات مشبوهة (محاكاة)', sub_en: 'Incidents & sessions (Simulated)', delta_ar: 'مراقبة', delta_en: 'Monitor', dir: 'up', spark: [2, 2, 3, 3, k.security_alerts], href: 'admin-users-security.html' },
+      { id: 'pending_approvals', val: k.pending_approvals, icon: 'check', ar: 'اعتمادات معلقة', en: 'Pending Approvals', sub_ar: 'طلبات صلاحيات مفتوحة', sub_en: 'Open permission requests', delta_ar: 'إجراء', delta_en: 'Action', dir: 'up', spark: [2, 3, 2, 3, k.pending_approvals], href: 'admin-users-requests.html' },
+      { id: 'security_alerts', val: k.security_alerts, icon: 'shield', ar: 'تنبيهات أمنية', en: 'Security Alerts', sub_ar: 'حوادث أمنية مفتوحة من جدولها', sub_en: 'Open security incidents from their table', delta_ar: 'مراقبة', delta_en: 'Monitor', dir: 'up', spark: [2, 2, 3, 3, k.security_alerts], href: 'admin-users-security.html' },
       { id: 'expiring_delegations', val: k.expiring_delegations, icon: 'key', ar: 'تفويضات قريبة الانتهاء', en: 'Expiring Delegations', sub_ar: 'تنتهي خلال ١٤ يوماً', sub_en: 'Expiring within 14 days', delta_ar: 'مراجعة', delta_en: 'Review', dir: 'flat', spark: [1, 1, 1, 1, k.expiring_delegations], href: 'admin-users-companies-reps.html' },
       { id: 'access_reviews_due', val: k.access_reviews_due, icon: 'shield', ar: 'مراجعات صلاحيات مستحقة', en: 'Access Reviews Due', sub_ar: 'حملات مراجعة دورية مفتوحة', sub_en: 'Open certification campaigns', delta_ar: 'ر٤', delta_en: 'Q4', dir: 'flat', spark: [2, 2, 2, 2, k.access_reviews_due], href: 'admin-users-security.html' }
     ];
@@ -72,11 +90,15 @@
     ];
 
     function barChart(titleAr, titleEn, rows, filterType) {
-      var max = Math.max.apply(null, rows.map(function (r) { return r.count; }).concat([1]));
+      // A row with nothing behind it must draw an empty track. Dividing by a
+      // maximum that is itself zero produced NaN, which the browser ignored and
+      // left the fill at full width beside the number 0.
+      var max = Math.max.apply(null, rows.map(function (r) { return Number(r.count) || 0; }).concat([1]));
       return '<div class="adm-usr-chart-box">' +
         '<h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.55rem;">' + AW.esc(en ? titleEn : titleAr) + '</h3>' +
         rows.map(function (r) {
-          var pct = Math.round((r.count / max) * 100);
+          var pct = max > 0 ? Math.round(((Number(r.count) || 0) / max) * 100) : 0;
+          if (!isFinite(pct)) pct = 0;
           return '<div class="adm-usr-bar-row" data-chart-nav="' + AW.esc(r.href || 'admin-users-directory.html') + '" data-tip="' + AW.esc((en ? r.en : r.ar) + ': ' + r.count) + '">' +
             '<div class="adm-usr-bar-head"><span>' + AW.esc(en ? r.en : r.ar) + '</span><span>' + AW.formatNumber(r.count) + '</span></div>' +
             '<div class="adm-usr-bar-track"><div class="adm-usr-bar-fill" style="width:' + pct + '%;"></div></div>' +
@@ -185,23 +207,20 @@
       },
       monitoring: function () {
         if (layout.hiddenWidgets.indexOf('monitoring') >= 0) return '';
-        var items = [];
-        st.requests.filter(function (r) { return r.status === 'pending'; }).forEach(function (r) {
-          items.push({ pri: r.requires_super_admin ? 'high' : 'medium', title_ar: r.reason_ar, title_en: r.reason_en, meta: r.id + ' • ' + r.target_id, href: 'admin-users-requests.html' });
-        });
-        st.securityIncidents.filter(function (i) { return i.status !== 'closed'; }).forEach(function (i) {
-          items.push({ pri: i.severity, title_ar: i.title_ar, title_en: i.title_en, meta: i.id + ' • ' + i.account_id, href: 'admin-users-security.html' });
-        });
-        st.delegations.filter(function (d) { return d.status === 'expiring'; }).forEach(function (d) {
-          items.push({ pri: 'medium', title_ar: d.title_ar + ' (ينتهي ' + AW.formatDate(d.expires_at) + ')', title_en: d.title_en + ' (Expires ' + AW.formatDate(d.expires_at) + ')', meta: d.id, href: 'admin-users-companies-reps.html' });
+        // The queue is built from /api/admin/attention-queue: open permission
+        // requests, open tasks, open security incidents and delegations that
+        // expire within a week. Nothing here comes from the prototype lists.
+        var items = (liveQueue.items || []).map(function (it) {
+          return { pri: it.priority, title_ar: it.title_ar, title_en: it.title_en, meta: it.id + (it.meta ? ' • ' + it.meta : ''), href: it.href || 'admin-users-requests.html' };
         });
         return '<section class="sls-card" style="margin-bottom:1rem;">' +
           '<div class="adm-acc-row-actions" style="justify-content:space-between;margin-bottom:0.75rem;">' +
             '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Operational & Security Attention Queue' : 'طابور المراقبة والانتباه الإداري') + '</h2>' +
-            '<p class="sls-card-desc">' + AW.esc(en ? 'Pending requests, security flags, expiring delegations, and access reviews.' : 'الطلبات المعلقة، التنبيهات الأمنية، التفويضات قريبة الانتهاء، ومراجعات الصلاحيات.') + '</p></div>' +
+            '<p class="sls-card-desc">' + AW.esc(en ? 'Open permission requests, open tasks, open security incidents and delegations expiring within a week, each read from its own table.' : 'طلبات الصلاحيات المفتوحة، والمهام المفتوحة، والحوادث الأمنية المفتوحة، والتفويضات اللي بتنتهي خلال أسبوع، كل واحدة من جدولها.') + '</p></div>' +
             '<a href="admin-users-requests.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'All Requests' : 'كل الطلبات') + '</a>' +
           '</div>' +
           '<div class="adm-usr-2col">' +
+            (items.length ? '' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(liveQueue.loaded ? (en ? 'Nothing is waiting: no open permission request, task, incident or expiring delegation.' : 'مفيش حاجة مستنية: لا طلبات صلاحيات مفتوحة ولا مهام ولا حوادث ولا تفويضات قريبة الانتهاء.') : (en ? 'Reading the queue...' : 'بيقرا الطابور...')) + '</p>') +
             items.map(function (it) {
               return '<div class="adm-usr-feed-item">' +
                 '<div class="adm-usr-kpi-top">' + SH.statusPill(it.pri, en) + '<span style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(it.meta) + '</span></div>' +
@@ -338,6 +357,21 @@
         });
       }
     );
+  }
+
+  var liveQueue = { loaded: false, loading: false, items: null };
+  function loadQueue(then) {
+    if (liveQueue.loading) return;
+    liveQueue.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/attention-queue', { method: 'GET' }).then(function (r) {
+      liveQueue.items = (r && r.success && Array.isArray(r.items)) ? r.items : [];
+      liveQueue.counts = (r && r.success && r.counts) ? r.counts : null;
+    }).catch(function () { liveQueue.items = []; liveQueue.counts = null; }).then(function () {
+      liveQueue.loaded = true;
+      liveQueue.loading = false;
+      window.MiqatUsersQueueLive = liveQueue.items !== null;
+      if (typeof then === 'function') then();
+    });
   }
 
   window.AdminUsersShell.mountPage('admin-users-dashboard.html', render);

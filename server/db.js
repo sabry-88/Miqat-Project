@@ -1665,6 +1665,150 @@ function getCompanyQualityScores() {
   return out;
 }
 
+
+// The attention queue on the users dashboard: permission requests waiting for a
+// decision, tasks still open, security incidents still open, and delegations
+// that expire within seven days. Every row names the table it came from.
+function getAttentionQueue() {
+  const out = [];
+  db.prepare(`SELECT id, user_id, permission_key, created_at FROM permission_requests WHERE status = 'open' ORDER BY created_at DESC LIMIT 25`)
+    .all().forEach(r => out.push({
+      id: r.id, kind: 'permission_request', priority: 'medium',
+      title_ar: 'طلب صلاحية بانتظار قرار', title_en: 'Permission request awaiting a decision',
+      meta: (r.permission_key || '') + ' • ' + (r.user_id || ''), created_at: r.created_at, href: 'admin-users-requests.html'
+    }));
+  db.prepare(`SELECT id, title, status, priority, created_at FROM tasks WHERE status NOT IN ('completed','cancelled') ORDER BY created_at DESC LIMIT 25`)
+    .all().forEach(r => out.push({
+      id: r.id, kind: 'task', priority: r.priority || 'low',
+      title_ar: r.title || 'مهمة مفتوحة', title_en: r.title || 'Open task',
+      meta: r.status || '', created_at: r.created_at, href: 'admin-users-import-tasks.html'
+    }));
+  db.prepare(`SELECT id, title_ar, title_en, severity, created_at FROM security_incidents WHERE status != 'closed' ORDER BY created_at DESC LIMIT 25`)
+    .all().forEach(r => out.push({
+      id: r.id, kind: 'security_incident', priority: r.severity,
+      title_ar: r.title_ar, title_en: r.title_en || r.title_ar,
+      meta: r.severity, created_at: r.created_at, href: 'admin-users-security.html'
+    }));
+  db.prepare(`SELECT id, scope, expires_at FROM permission_delegations
+               WHERE status = 'active' AND expires_at IS NOT NULL
+                 AND expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','+7 days')
+               ORDER BY expires_at ASC LIMIT 25`)
+    .all().forEach(r => out.push({
+      id: r.id, kind: 'delegation', priority: 'medium',
+      title_ar: 'تفويض قريب الانتهاء', title_en: 'Delegation expiring soon',
+      meta: (r.scope || '') + (r.expires_at ? ' • ' + r.expires_at : ''), created_at: r.expires_at, href: 'admin-users-companies-reps.html'
+    }));
+  return out;
+}
+
+
+// Delegations on record, and the open administration tasks.
+function getDelegations({ limit = 100 } = {}) {
+  return db.prepare(`
+    SELECT d.id, d.scope, d.status, d.starts_at, d.expires_at,
+           dg.name AS delegator_name, de.name AS delegate_name
+      FROM permission_delegations d
+      LEFT JOIN users dg ON dg.id = d.delegator_user_id
+      LEFT JOIN users de ON de.id = d.delegate_user_id
+     ORDER BY d.created_at DESC
+     LIMIT ?
+  `).all(limit).map(r => ({
+    id: r.id, scope: r.scope, status: r.status, starts_at: r.starts_at, expires_at: r.expires_at,
+    delegator_name: r.delegator_name, delegate_name: r.delegate_name
+  }));
+}
+
+function getAdminTasks({ limit = 100 } = {}) {
+  return db.prepare(`
+    SELECT t.id, t.title, t.status, t.priority, t.due_at, t.created_at, u.name AS assignee_name
+      FROM tasks t
+      LEFT JOIN users u ON u.id = t.assigned_user_id
+     WHERE t.status NOT IN ('completed','cancelled')
+     ORDER BY COALESCE(t.due_at, t.created_at) ASC
+     LIMIT ?
+  `).all(limit).map(r => ({
+    id: r.id, title: r.title, status: r.status, priority: r.priority,
+    due_at: r.due_at, created_at: r.created_at, assignee_name: r.assignee_name
+  }));
+}
+
+
+// Departments, segregation-of-duties rules and saved report definitions.
+function getDepartments() {
+  // No column on users holds a department yet, so the member count is 0 rather
+  // than a number invented from a join that does not exist.
+  return db.prepare(`
+    SELECT d.id, d.name_ar, d.name_en, d.parent_id, 0 AS member_count
+      FROM departments d ORDER BY d.name_ar
+  `).all().map(r => ({
+    id: r.id, name_ar: r.name_ar, name_en: r.name_en || r.name_ar,
+    parent_id: r.parent_id, member_count: Number(r.member_count)
+  }));
+}
+
+function getSodRules() {
+  return db.prepare(`SELECT id, permission_a, permission_b, note_ar, note_en, active FROM sod_rules WHERE active = 1 ORDER BY created_at`).all()
+    .map(r => ({ id: r.id, permission_a: r.permission_a, permission_b: r.permission_b, note_ar: r.note_ar, note_en: r.note_en }));
+}
+
+function getSavedReports() {
+  return db.prepare(`SELECT r.id, r.title_ar, r.title_en, r.dataset, r.filters_json, r.created_at, u.name AS author_name
+                       FROM saved_report_definitions r LEFT JOIN users u ON u.id = r.created_by
+                      ORDER BY r.created_at DESC LIMIT 100`).all()
+    .map(r => ({ id: r.id, title_ar: r.title_ar, title_en: r.title_en || r.title_ar, dataset: r.dataset, filters_json: r.filters_json, created_at: r.created_at, author_name: r.author_name }));
+}
+
+
+// ---------------------------------------------------------------------------
+// Security signals
+//
+// Sabry's definition: the company risk rating is a security rating built from
+// three observed signals, not a commercial one. This records the signals; the
+// rating table is built on top of them.
+// ---------------------------------------------------------------------------
+function recordSecuritySignal({ kind, companyId = null, userId = null, path = null, method = null, detail = null, ip = null }) {
+  const allowed = ['denied_access', 'injection_db', 'injection_js', 'volume_spike'];
+  if (!allowed.includes(kind)) return null;
+  const id = 'sig_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex');
+  try {
+    db.prepare(`INSERT INTO security_signal_events (id, kind, company_id, user_id, path, method, detail, ip)
+                VALUES (?,?,?,?,?,?,?,?)`).run(id, kind, companyId, userId, path, method, detail ? String(detail).slice(0, 500) : null, ip);
+  } catch (_) { return null; }
+  return id;
+}
+
+function getSecuritySignals({ days = 30, companyId = null, limit = 200 } = {}) {
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const rows = companyId
+    ? db.prepare(`SELECT * FROM security_signal_events WHERE created_at >= ? AND company_id = ? ORDER BY created_at DESC LIMIT ?`).all(since, companyId, limit)
+    : db.prepare(`SELECT * FROM security_signal_events WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?`).all(since, limit);
+  const counts = db.prepare(`SELECT kind, COUNT(*) AS c FROM security_signal_events WHERE created_at >= ? GROUP BY kind`).all(since);
+  const byKind = { denied_access: 0, injection_db: 0, injection_js: 0, volume_spike: 0 };
+  counts.forEach(r => { byKind[r.kind] = Number(r.c); });
+  return {
+    counts: byKind,
+    events: rows.map(r => ({
+      id: r.id, kind: r.kind, company_id: r.company_id, user_id: r.user_id,
+      path: r.path, method: r.method, detail: r.detail, ip: r.ip, created_at: r.created_at
+    }))
+  };
+}
+
+
+// The two governance counts the users dashboard tiles show, read from their own
+// tables: delegations that expire within fourteen days, and access review
+// campaigns still open.
+function getGovernanceCounts() {
+  return {
+    expiringDelegations: db.prepare(`
+      SELECT COUNT(*) AS c FROM permission_delegations
+       WHERE status = 'active' AND expires_at IS NOT NULL
+         AND expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','+14 days')
+    `).get().c,
+    openAccessReviews: db.prepare(`SELECT COUNT(*) AS c FROM access_review_campaigns WHERE status = 'open'`).get().c
+  };
+}
+
 // ---------------------------------------------------------------------------
 // account creation used by the public sign-up pages
 // ---------------------------------------------------------------------------
@@ -2059,6 +2203,15 @@ module.exports = {
   getEmployeeScores,
   getDevelopmentPlans,
   getCompanyQualityScores,
+  getAttentionQueue,
+  getDelegations,
+  getAdminTasks,
+  getDepartments,
+  getSodRules,
+  getSavedReports,
+  recordSecuritySignal,
+  getSecuritySignals,
+  getGovernanceCounts,
   salesRepo,
   contractsRepo,
   bookingsRepo,

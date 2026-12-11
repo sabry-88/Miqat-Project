@@ -400,6 +400,9 @@
      PHASE 4: CATEGORY WORKSPACES (Employees, Customers, Companies & Reps, Admins)
      -------------------------------------------------------------------------- */
   function renderEmployees() {
+    if (!liveDepts.loaded && !liveDepts.loading) {
+      loadDepartments(function () { if (window.location.pathname.indexOf('admin-users-employees') !== -1) renderEmployees(); });
+    }
     var root = document.getElementById('usr-page-root');
     var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
     var en = AW.isEn(), st = D.getState();
@@ -413,14 +416,16 @@
       '<section class="sls-card" style="margin-bottom:0.9rem;">' +
         '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Departments & Organizational Teams' : 'الإدارات والفرق التنظيمية') + '</h2>' +
         '<div class="adm-usr-3col">' +
-          st.departments.map(function (d) {
-            var head = D.getPerson(st, d.head_id);
-            return '<div class="adm-usr-cat-card">' +
-              '<strong>' + AW.esc(en ? d.name_en : d.name_ar) + '</strong>' +
-              '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? ('Lead: ' + (head ? head.name_en : '-')) : ('المسؤول: ' + (head ? head.name_ar : '-'))) + '</div>' +
-              '<div style="font-size:0.76rem;">' + AW.esc(d.teams.join(' • ')) + '</div>' +
-            '</div>';
-          }).join('') +
+          (liveDepts.loaded
+            ? ((liveDepts.items || []).length
+              ? liveDepts.items.map(function (d) {
+                  return '<div class="adm-usr-cat-card">' +
+                    '<strong>' + AW.esc(en ? d.name_en : d.name_ar) + '</strong>' +
+                    '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? (d.member_count + ' member(s) recorded') : (AW.formatNumber(d.member_count) + ' عضو مسجل')) + '</div>' +
+                  '</div>';
+                }).join('')
+              : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No department is on record yet.' : 'مفيش إدارات مسجلة لسه.') + '</p>')
+            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the departments...' : 'بيقرا الإدارات...') + '</p>') +
         '</div>' +
       '</section>' +
       '<section class="sls-card">' +
@@ -467,6 +472,9 @@
   }
 
   function renderCompaniesReps() {
+    if (!liveDel.loaded && !liveDel.loading) {
+      loadDelegations(function () { if (window.location.pathname.indexOf('admin-users-companies-reps') !== -1) renderCompaniesReps(); });
+    }
     var root = document.getElementById('usr-page-root');
     var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
     var en = AW.isEn(), st = D.getState();
@@ -495,13 +503,16 @@
       '<section class="sls-card">' +
         '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Active & Expiring Delegations' : 'التفويضات النشطة وقريبة الانتهاء') + '</h2>' +
         '<div class="adm-usr-2col">' +
-          st.delegations.map(function (d) {
-            return '<div class="adm-usr-feed-item">' +
-              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? d.title_en : d.title_ar) + '</strong>' + SH.statusPill(d.status, en) + '</div>' +
-              '<div style="font-size:0.78rem;color:var(--color-text-muted);margin:0.3rem 0;">' + AW.esc(d.account_id + ' • ' + (en ? d.scope_en : d.scope_ar) + ' • ' + d.expires_at) + '</div>' +
-              (d.status !== 'revoked' ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-rev-del="' + d.id + '">' + AW.esc(en ? 'Revoke Delegation' : 'سحب التفويض') + '</button>' : '') +
-            '</div>';
-          }).join('') +
+          (liveDel.loaded
+            ? ((liveDel.items || []).length
+              ? liveDel.items.map(function (d) {
+                  return '<div class="adm-usr-feed-item">' +
+                    '<div class="adm-usr-kpi-top"><strong>' + AW.esc((d.delegator_name || '—') + ' → ' + (d.delegate_name || '—')) + '</strong>' + SH.statusPill(d.status, en) + '</div>' +
+                    '<div style="font-size:0.78rem;color:var(--color-text-muted);margin:0.3rem 0;">' + AW.esc((d.scope || '—') + (d.expires_at ? ' • ' + AW.formatDateTime(d.expires_at) : '')) + '</div>' +
+                  '</div>';
+                }).join('')
+              : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No delegation is on record.' : 'مفيش تفويضات مسجلة.') + '</p>')
+            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the delegations...' : 'بيقرا التفويضات...') + '</p>') +
         '</div>' +
       '</section>';
 
@@ -698,6 +709,38 @@
     else if (route === 'admin-users-admins.html') renderAdmins();
     else if (route === 'admin-user-profile.html') renderProfile();
     else if (route === 'admin-users-identity.html') renderIdentity();
+  }
+
+  // Delegations come from permission_delegations. The revoke button is gone with
+  // the prototype list: revoking needs a write route that does not exist yet.
+  var liveDel = { loaded: false, loading: false, items: null };
+  function loadDelegations(then) {
+    if (liveDel.loading) return;
+    liveDel.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/delegations', { method: 'GET' }).then(function (r) {
+      liveDel.items = (r && r.success && Array.isArray(r.delegations)) ? r.delegations : [];
+    }).catch(function () { liveDel.items = []; }).then(function () {
+      liveDel.loaded = true;
+      liveDel.loading = false;
+      window.MiqatUsersDelegationsLive = liveDel.items !== null;
+      if (typeof then === 'function') then();
+    });
+  }
+
+  // Departments, read from the departments table. No column on users holds a
+  // department yet, so the member count is the table's own count (zero today).
+  var liveDepts = { loaded: false, loading: false, items: null };
+  function loadDepartments(then) {
+    if (liveDepts.loading) return;
+    liveDepts.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/departments', { method: 'GET' }).then(function (r) {
+      liveDepts.items = (r && r.success && Array.isArray(r.departments)) ? r.departments : [];
+    }).catch(function () { liveDepts.items = []; }).then(function () {
+      liveDepts.loaded = true;
+      liveDepts.loading = false;
+      window.MiqatUsersDepartmentsLive = liveDepts.items !== null;
+      if (typeof then === 'function') then();
+    });
   }
 
   window.AdminUsersShell.mountPage(route, dispatch);

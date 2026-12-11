@@ -96,6 +96,8 @@
     // accounts and sessions rows the database returned.
     { key: 'accounts', source: 'accounts table (dashboard KPI strip)', words: ['مؤشرات الأداء التنفيذية والتشغيلية', 'Executive & Operational KPIs'], areas: ['users'] },
     { key: 'accounts', source: 'accounts table (dashboard distributions)', words: ['تحليلات الهويات والصلاحيات والأمن', 'Identity, Access & Security Analytics'], areas: ['users'] },
+    // The report builder exports the accounts the database returned.
+    { key: 'accounts', source: 'accounts table (report builder export)', words: ['منشئ التقارير', 'Configurable Report Builder'], areas: ['users'] },
     { key: 'auditLogs', source: 'audit log table (recent activity)', words: ['سجل النشاط الحديث للهويات والصلاحيات', 'Recent Identity & Access Activity'], areas: ['users'] },
     { key: 'programs', source: 'programs table', words: ['البرامج', 'برنامج', 'برامج', 'programs', 'program'], areas: ['companies'] },
     { key: 'trips', source: 'trips table', words: ['الرحلات', 'رحلة', 'trips', 'trip'], areas: ['companies'] },
@@ -310,7 +312,10 @@
   // on the payments dashboard lists the transaction rows the filter returned, and
   // the word «المطابقة» alone was labelling it as prototype.
   var LIVE_HEADING_OVERRIDES = [
-    { areas: ['payments'], key: 'transactions', words: ['الحركات المالية المطابقة للتصفية', 'Filtered Financial Movements'] }
+    { areas: ['payments'], key: 'transactions', words: ['الحركات المالية المطابقة للتصفية', 'Filtered Financial Movements'] },
+    // The report builder is a prototype word on the profits pages, where it is a
+    // mock; on the users pages it exports the accounts the database returned.
+    { areas: ['users'], key: 'accounts', words: ['منشئ التقارير', 'Configurable Report Builder'] }
   ];
 
   // On the accounts dashboard the live data arrives as two fetched lists rather
@@ -325,6 +330,11 @@
     var st = dataState();
     var live = (st && st.live) || {};
     // The security page loads its two tables itself and records that here.
+    if (window.MiqatUsersQueueLive && matches(t, ['طابور المراقبة والانتباه', 'Attention Queue'])) return 'live';
+    if (window.MiqatUsersDelegationsLive && matches(t, ['التفويضات النشطة', 'Active & Expiring Delegations'])) return 'live';
+    if (window.MiqatUsersTasksLive && matches(t, ['مهام إدارة المستخدمين', 'User Administration Tasks'])) return 'live';
+    if (window.MiqatUsersSodLive && matches(t, ['قواعد كشف تعارض', 'Segregation of Duties'])) return 'live';
+    if (window.MiqatUsersDepartmentsLive && matches(t, ['الإدارات والفرق التنظيمية', 'Departments & Organizational'])) return 'live';
     if (window.MiqatUsersSecurityLive) {
       if (matches(t, ['الوصول الطارئ', 'Break-Glass']) && window.MiqatUsersSecurityLive.breakGlass) return 'live';
       if (matches(t, ['حملات مراجعة الصلاحيات', 'Access Review Campaigns']) && window.MiqatUsersSecurityLive.accessReviews) return 'live';

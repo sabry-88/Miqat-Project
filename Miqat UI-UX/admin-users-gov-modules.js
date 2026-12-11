@@ -19,6 +19,9 @@
      PHASE 6: ROLES & PERMISSIONS CENTER
      -------------------------------------------------------------------------- */
   function renderRoles() {
+    if (!liveSod.loaded && !liveSod.loading) {
+      loadSod(function () { if (window.location.pathname.indexOf('admin-users-roles') !== -1) renderRoles(); });
+    }
     var root = document.getElementById('usr-page-root');
     var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
     var en = AW.isEn(), st = D.getState();
@@ -44,12 +47,16 @@
       '<section class="sls-card" style="margin-bottom:1rem;">' +
         '<h2 class="sls-card-title" style="margin-bottom:0.75rem;">' + AW.esc(en ? 'Segregation of Duties (SoD) Conflict Rules' : 'قواعد كشف تعارض الواجبات وفصل المهام') + '</h2>' +
         '<div class="adm-usr-2col">' +
-          st.sodConflicts.map(function (c) {
-            return '<div class="adm-usr-feed-item">' +
-              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? (c.role_a + ' ↔ ' + c.role_b) : 'تعارض صلاحيات مزدوجة') + '</strong>' + SH.statusPill(c.severity, en) + '</div>' +
-              '<p class="sls-card-desc" style="margin:0.4rem 0 0;">' + AW.esc(en ? c.desc_en : c.desc_ar) + '</p>' +
-            '</div>';
-          }).join('') +
+          (liveSod.loaded
+            ? ((liveSod.items || []).length
+              ? liveSod.items.map(function (c) {
+                  return '<div class="adm-usr-feed-item">' +
+                    '<div class="adm-usr-kpi-top"><strong>' + AW.esc(c.permission_a + ' ↔ ' + c.permission_b) + '</strong></div>' +
+                    '<p class="sls-card-desc" style="margin:0.4rem 0 0;">' + AW.esc((en ? c.note_en : c.note_ar) || (en ? 'These two permissions may not be held by one account.' : 'الصلاحيتان دول ما ينفعش يكونوا في حساب واحد.')) + '</p>' +
+                  '</div>';
+                }).join('')
+              : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No segregation-of-duties rule is on record.' : 'مفيش قواعد فصل مهام مسجلة.') + '</p>')
+            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the rules...' : 'بيقرا القواعد...') + '</p>') +
         '</div>' +
       '</section>' +
       '<section class="sls-card">' +
@@ -331,6 +338,9 @@
   }
 
   function renderImportTasks() {
+    if (!liveTasks.loaded && !liveTasks.loading) {
+      loadTasks(function () { if (window.location.pathname.indexOf('admin-users-import-tasks') !== -1) renderImportTasks(); });
+    }
     var root = document.getElementById('usr-page-root');
     var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
     var en = AW.isEn(), st = D.getState();
@@ -350,12 +360,16 @@
         '</section>' +
         '<section class="sls-card">' +
           '<h2 class="sls-card-title" style="margin-bottom:0.55rem;">' + AW.esc(en ? 'User Administration Tasks' : 'مهام إدارة المستخدمين') + '</h2>' +
-          st.tasks.map(function (t) {
-            return '<label class="adm-usr-check-label" style="display:flex;padding:0.45rem;border:1px solid var(--color-border-subtle);border-radius:9px;margin-bottom:0.45rem;">' +
-              '<input type="checkbox" class="adm-usr-check tsk-cb" value="' + t.id + '"' + (t.done ? ' checked' : '') + '>' +
-              '<span style="' + (t.done ? 'text-decoration:line-through;opacity:0.65;' : '') + '">' + AW.esc(en ? t.title_en : t.title_ar) + ' (' + t.due + ')</span>' +
-            '</label>';
-          }).join('') +
+          (liveTasks.loaded
+            ? ((liveTasks.items || []).length
+              ? liveTasks.items.map(function (t) {
+                  return '<div class="adm-usr-feed-item" style="margin-bottom:0.45rem;">' +
+                    '<div class="adm-usr-kpi-top"><strong>' + AW.esc(t.title) + '</strong>' + SH.statusPill(t.status, en) + '</div>' +
+                    '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc((t.assignee_name || '—') + (t.due_at ? ' • ' + AW.formatDateTime(t.due_at) : '')) + '</div>' +
+                  '</div>';
+                }).join('')
+              : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No open administration task.' : 'مفيش مهام إدارة مفتوحة.') + '</p>')
+            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the tasks...' : 'بيقرا المهام...') + '</p>') +
         '</section>' +
       '</div>';
 
@@ -371,6 +385,36 @@
 
     root.querySelectorAll('.tsk-cb').forEach(function (cb) {
       cb.addEventListener('change', function () { D.completeTask(cb.value); renderImportTasks(); });
+    });
+  }
+
+  // Open administration tasks, read from the tasks table.
+  var liveTasks = { loaded: false, loading: false, items: null };
+  function loadTasks(then) {
+    if (liveTasks.loading) return;
+    liveTasks.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/admin-tasks', { method: 'GET' }).then(function (r) {
+      liveTasks.items = (r && r.success && Array.isArray(r.tasks)) ? r.tasks : [];
+    }).catch(function () { liveTasks.items = []; }).then(function () {
+      liveTasks.loaded = true;
+      liveTasks.loading = false;
+      window.MiqatUsersTasksLive = liveTasks.items !== null;
+      if (typeof then === 'function') then();
+    });
+  }
+
+  // Segregation-of-duties rules, read from the sod_rules table.
+  var liveSod = { loaded: false, loading: false, items: null };
+  function loadSod(then) {
+    if (liveSod.loading) return;
+    liveSod.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/sod-rules', { method: 'GET' }).then(function (r) {
+      liveSod.items = (r && r.success && Array.isArray(r.rules)) ? r.rules : [];
+    }).catch(function () { liveSod.items = []; }).then(function () {
+      liveSod.loaded = true;
+      liveSod.loading = false;
+      window.MiqatUsersSodLive = liveSod.items !== null;
+      if (typeof then === 'function') then();
     });
   }
 

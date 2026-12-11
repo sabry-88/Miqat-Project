@@ -615,6 +615,72 @@ function ensureGovernanceTables() {
     );
     CREATE INDEX IF NOT EXISTS idx_break_glass_actor ON break_glass_log(actor_user_id, granted_at);
 
+    CREATE TABLE IF NOT EXISTS security_signal_events (
+      id          TEXT PRIMARY KEY,
+      kind        TEXT NOT NULL CHECK (kind IN ('denied_access','injection_db','injection_js','volume_spike')),
+      company_id  TEXT REFERENCES companies(id) ON DELETE SET NULL,
+      user_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
+      path        TEXT,
+      method      TEXT,
+      detail      TEXT,
+      ip          TEXT,
+      created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_security_signals ON security_signal_events(kind, created_at);
+    CREATE INDEX IF NOT EXISTS idx_security_signals_company ON security_signal_events(company_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS departments (
+      id         TEXT PRIMARY KEY,
+      name_ar    TEXT NOT NULL,
+      name_en    TEXT,
+      parent_id  TEXT REFERENCES departments(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS sod_rules (
+      id            TEXT PRIMARY KEY,
+      permission_a  TEXT NOT NULL,
+      permission_b  TEXT NOT NULL,
+      note_ar       TEXT,
+      note_en       TEXT,
+      active        INTEGER NOT NULL DEFAULT 1,
+      created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS saved_report_definitions (
+      id           TEXT PRIMARY KEY,
+      title_ar     TEXT NOT NULL,
+      title_en     TEXT,
+      dataset      TEXT NOT NULL,
+      filters_json TEXT,
+      created_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS security_incidents (
+      id           TEXT PRIMARY KEY,
+      title_ar     TEXT NOT NULL,
+      title_en     TEXT,
+      severity     TEXT NOT NULL DEFAULT 'medium' CHECK (severity IN ('low','medium','high','critical')),
+      status       TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','investigating','closed')),
+      user_id      TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      closed_at    TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_security_incidents ON security_incidents(status, created_at);
+
+    CREATE TABLE IF NOT EXISTS permission_delegations (
+      id               TEXT PRIMARY KEY,
+      delegator_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      delegate_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+      scope            TEXT,
+      status           TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','expired','revoked')),
+      starts_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      expires_at       TEXT,
+      created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_delegations_expiry ON permission_delegations(status, expires_at);
+
     CREATE TABLE IF NOT EXISTS company_quality_scores (
       id          TEXT PRIMARY KEY,
       company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,

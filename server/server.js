@@ -87,6 +87,60 @@ const MIME_TYPES = {
 /**
  * Utility: Parse JSON Request Body
  */
+/**
+ * Security signals for the company risk rating.
+ *
+ * Sabry defined the rating as a security rating built from three observed
+ * signals: denied access attempts, suspected injection against the database or
+ * against JavaScript, and unusually high request volume in a short window. This
+ * watches the query string and the JSON bodies that arrive, and records what it
+ * sees. It never blocks a request: blocking rules are a separate decision.
+ */
+const SQL_INJECTION = /(\bunion\s+select\b|\bdrop\s+table\b|\binsert\s+into\b|\bdelete\s+from\b|\bor\s+1\s*=\s*1\b|'\s*or\s*'1'\s*=\s*'1)/i;
+const JS_INJECTION = /(<\s*script\b|javascript\s*:|onerror\s*=|onload\s*=|\bdocument\.cookie\b)/i;
+
+function inspectForInjection(text, req, pathLabel) {
+  if (!text) return;
+  const sample = String(text).slice(0, 4000);
+  const userId = (req.miqatUser && req.miqatUser.id) || null;
+  const ip = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : null;
+  if (SQL_INJECTION.test(sample)) {
+    db.recordSecuritySignal({ kind: 'injection_db', userId, path: pathLabel, method: req.method, detail: sample.slice(0, 200), ip });
+  }
+  if (JS_INJECTION.test(sample)) {
+    db.recordSecuritySignal({ kind: 'injection_js', userId, path: pathLabel, method: req.method, detail: sample.slice(0, 200), ip });
+  }
+}
+
+// Request volume per caller, per minute. Above the threshold one volume_spike
+// row is written for that caller for that minute, so a burst cannot flood the
+// table with one row per request.
+const VOLUME_WINDOW_MS = 60 * 1000;
+const VOLUME_THRESHOLD = 120;
+const volumeBuckets = new Map();
+
+function watchVolume(req, pathLabel) {
+  const key = ((req.miqatUser && req.miqatUser.id) || (req.socket && req.socket.remoteAddress) || 'unknown');
+  const now = Date.now();
+  const bucket = volumeBuckets.get(key);
+  if (!bucket || now - bucket.startedAt > VOLUME_WINDOW_MS) {
+    volumeBuckets.set(key, { startedAt: now, count: 1, flagged: false });
+    return;
+  }
+  bucket.count += 1;
+  if (bucket.count > VOLUME_THRESHOLD && !bucket.flagged) {
+    bucket.flagged = true;
+    db.recordSecuritySignal({
+      kind: 'volume_spike',
+      userId: (req.miqatUser && req.miqatUser.id) || null,
+      path: pathLabel,
+      method: req.method,
+      detail: bucket.count + ' requests in under a minute',
+      ip: req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : null
+    });
+  }
+}
+
 function parseJsonBody(req) {
   return new Promise((resolve, reject) => {
     let body = '';
@@ -98,6 +152,7 @@ function parseJsonBody(req) {
     });
     req.on('end', () => {
       if (!body) return resolve({});
+      try { inspectForInjection(body, req, req.url); } catch (_) {}
       try {
         resolve(JSON.parse(body));
       } catch (err) {
@@ -325,6 +380,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   const urlObj = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
+  try {
+    watchVolume(req, urlObj.pathname);
+    if (urlObj.search) inspectForInjection(urlObj.search, req, urlObj.pathname);
+  } catch (_) {}
   const pathname = urlObj.pathname;
   const searchParams = urlObj.searchParams;
 
@@ -2970,6 +3029,61 @@ const server = http.createServer(async (req, res) => {
       const body = await parseJsonBody(req);
       return sendJson(res, 200, { success: true, data: accountsPortal.updateTaskForDesk(user, decodeURIComponent(accTaskMatch[1]), body || {}) });
     } catch (err) { return accountsFailure(res, err); }
+  }
+
+  if (pathname === '/api/admin/security-signals' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const days = parseInt(searchParams.get('days') || '30', 10);
+      const companyId = searchParams.get('company_id') || null;
+      return sendJson(res, 200, { success: true, ...db.getSecuritySignals({ days, companyId }) });
+    } catch (err) { return sendJson(res, 500, { success: false, error: err.message }); }
+  }
+
+  if (pathname === '/api/admin/departments' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { return sendJson(res, 200, { success: true, departments: db.getDepartments() }); }
+    catch (err) { return sendJson(res, 500, { success: false, error: err.message }); }
+  }
+
+  if (pathname === '/api/admin/sod-rules' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { return sendJson(res, 200, { success: true, rules: db.getSodRules() }); }
+    catch (err) { return sendJson(res, 500, { success: false, error: err.message }); }
+  }
+
+  if (pathname === '/api/admin/saved-reports' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { return sendJson(res, 200, { success: true, reports: db.getSavedReports() }); }
+    catch (err) { return sendJson(res, 500, { success: false, error: err.message }); }
+  }
+
+  if (pathname === '/api/admin/delegations' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { return sendJson(res, 200, { success: true, delegations: db.getDelegations() }); }
+    catch (err) { return sendJson(res, 500, { success: false, error: err.message }); }
+  }
+
+  if (pathname === '/api/admin/admin-tasks' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { return sendJson(res, 200, { success: true, tasks: db.getAdminTasks() }); }
+    catch (err) { return sendJson(res, 500, { success: false, error: err.message }); }
+  }
+
+  if (pathname === '/api/admin/attention-queue' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      return sendJson(res, 200, { success: true, items: db.getAttentionQueue(), counts: db.getGovernanceCounts() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
   }
 
   if (pathname === '/api/admin/company-quality' && req.method === 'GET') {

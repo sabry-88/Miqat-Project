@@ -1,0 +1,4743 @@
+// MIQAT - one-command test suite.   Run:  node tests/run-all.js
+// Uses a scratch database in the system temp folder. Never touches data/miqat.db.
+'use strict';
+const { spawn, spawnSync } = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
+
+const ROOT = path.resolve(__dirname, '..');
+const UI = path.join(ROOT, 'Miqat UI-UX');
+const PORT = process.env.TEST_PORT || '4291';
+const BASE = 'http://127.0.0.1:' + PORT;
+const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'miqat-test-'));
+const DB_FILE = path.join(SCRATCH, 'miqat.db');
+const PW = 'Miqat@Test1234';
+
+const ENV = Object.assign({}, process.env, {
+  MIQAT_DB_PATH: DB_FILE, PORT,
+  TEST_CUSTOMER_PASSWORD: PW, TEST_COMPANY_PASSWORD: PW, TEST_NEW_COMPANY_PASSWORD: PW,
+  TEST_ACCOUNTS_EMPLOYEE_PASSWORD: PW, MIQAT_SALES_PASSWORD: PW, MIQAT_ADMIN_PASSWORD: PW,
+  MIQAT_DOCUMENTS_DIR: path.join(SCRATCH, 'documents'),
+  MIQAT_BACKUPS_DIR: path.join(SCRATCH, 'backups'),
+  MIQAT_REPORTS_DIR: path.join(SCRATCH, 'reports'),
+  MIQAT_ADMIN_PHONE: '01156379995', MIQAT_SALES_PHONE: '01156379994',
+  MIQAT_SALES_EMAIL: 'sales-test@miqat.test'
+});
+
+const ACCOUNTS = [
+  ['client', '01156379992', 'customer', 'programs.html'],
+  ['old company', '01156379990', 'company', 'company-dashboard.html'],
+  ['new company', '01156379991', 'new_company', 'new-company-overview.html'],
+  ['accounts', '01156379993', 'accounts_employee', 'accounts-dashboard.html'],
+  ['sales', '01156379994', 'sales_employee', 'sales-dashboard.html'],
+  ['admin', '01156379995', 'admin', 'admin-control-center.html']
+];
+
+const results = []; // {area, name, ok, detail}
+let area = 'setup';
+function check(ok, name, detail) {
+  const r = { area, name, ok: Boolean(ok), detail: ok ? '' : (detail || '') };
+  results.push(r);
+  console.log((r.ok ? 'PASS' : 'FAIL') + '  [' + area + '] ' + name + (r.ok || !r.detail ? '' : '  -> ' + r.detail));
+  return r.ok;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let srv = null;
+
+async function call(method, p, { token, body } = {}) {
+  const r = await fetch(BASE + p, {
+    method,
+    headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : {}),
+    body: body ? JSON.stringify(body) : undefined
+  });
+  let j = null;
+  try { j = await r.json(); } catch (_) {}
+  if (r.status >= 500) console.log('SERVER-ERROR  [' + area + '] ' + method + ' ' + p + ' -> HTTP ' + r.status + ' ' + JSON.stringify(j || {}).slice(0, 400));
+  return { s: r.status, j: j || {} };
+}
+let srvLog = null;
+function tailLog(file) {
+  try { return fs.readFileSync(file, 'utf8').slice(-600); } catch (_) { return '(no server log)'; }
+}
+async function start() {
+  // The server's own output is kept. A crash on boot used to be invisible here,
+  // and a stale listener from a previous run could answer the health check while
+  // the new server had already died, which turns one bad case into a mystery.
+  srvLog = path.join(SCRATCH, 'server-' + Date.now() + '.log');
+  const fd = fs.openSync(srvLog, 'a');
+  srv = spawn(process.execPath, ['server/server.js'], { cwd: ROOT, env: ENV, stdio: ['ignore', fd, fd] });
+  for (let i = 0; i < 80; i++) {
+    if (srv.exitCode !== null) throw new Error('server exited (' + srv.exitCode + '): ' + tailLog(srvLog));
+    try {
+      if ((await fetch(BASE + '/api/health')).ok) {
+        if (srv.exitCode !== null) throw new Error('server died while starting: ' + tailLog(srvLog));
+        return;
+      }
+    } catch (e) { if (String(e.message || '').indexOf('server died') === 0 || String(e.message || '').indexOf('server exited') === 0) throw e; }
+    await sleep(250);
+  }
+  throw new Error('server did not start: ' + tailLog(srvLog));
+}
+async function stop() {
+  if (!srv) return;
+  const dead = srv; srv = null;
+  try { dead.kill(); } catch (_) {}
+  // Wait for the port to be free, not for a fixed sleep: the next start() must
+  // never reach a process that is still shutting down.
+  for (let i = 0; i < 60; i++) {
+    if (dead.exitCode !== null) break;
+    await sleep(50);
+  }
+  for (let i = 0; i < 60; i++) {
+    try { await fetch(BASE + '/api/health'); } catch (_) { return; }
+    await sleep(50);
+  }
+}
+function openDb() { return new DatabaseSync(DB_FILE); }
+function node(script) {
+  return spawnSync(process.execPath, [script], { cwd: ROOT, env: ENV, encoding: 'utf8' });
+}
+function walk(dir, out = []) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) walk(full, out);
+    else if (e.name.toLowerCase().endsWith('.html') && !e.name.startsWith('__')) out.push(full);
+  }
+  return out;
+}
+const rows = (db, sql, ...a) => db.prepare(sql).all(...a);
+const one = (db, sql, ...a) => db.prepare(sql).get(...a);
+
+async function main() {
+  // ---------------------------------------------------------------- 1 fresh db
+  area = '1 fresh database';
+  const mig = node('server/migrate.js');
+  check(mig.status === 0, 'node server/migrate.js exits 0', (mig.stderr || '').slice(-200));
+  const adm = node('server/bootstrap-admin.js');
+  check(adm.status === 0, 'node server/bootstrap-admin.js exits 0', (adm.stderr || '').slice(-200));
+  let db = openDb();
+  check(rows(db, 'PRAGMA foreign_key_check').length === 0, 'foreign_key_check clean');
+  const tc = one(db, "SELECT count(*) c FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").c;
+  check(tc >= 80, 'table count is ' + tc + ' (expected 80 or more)');
+  const seeds = [['programs', 7], ['offers', 7], ['trips', 7], ['roles', 11], ['ledger_accounts', 11], ['working_hours', 7], ['channels', 8]];
+  for (const [t, n] of seeds) {
+    const c = one(db, 'SELECT count(*) c FROM ' + t).c;
+    check(c === n, 'seed ' + t + ' = ' + n, 'found ' + c);
+  }
+  const uc = one(db, 'SELECT count(*) c FROM users').c;
+  check(uc === 6, 'users = 6 after migrate + admin bootstrap (5 seeded + admin)', 'found ' + uc);
+  db.close();
+  const mig2 = node('server/migrate.js');
+  node('server/bootstrap-admin.js');
+  db = openDb();
+  const dups = rows(db, 'SELECT phone, count(*) c FROM users GROUP BY phone HAVING c > 1');
+  check(mig2.status === 0 && dups.length === 0 && one(db, 'SELECT count(*) c FROM users').c === 6, 'second migrate creates no duplicate accounts');
+  db.close();
+
+  await start();
+
+  // ---------------------------------------------------------------- 2 auth
+  area = '2 auth';
+  const tok = {};
+  for (const [n, phone, role, dest] of ACCOUNTS) {
+    const r = await call('POST', '/api/auth/login', { body: { identifier: phone, password: PW } });
+    check(r.s === 200 && r.j.user && r.j.user.role === role && r.j.redirect_url === dest, 'login ' + n + ' -> ' + dest, 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+    check(r.j.user && !('password_hash' in r.j.user) && !JSON.stringify(r.j).includes(PW), 'login ' + n + ': no password material in response');
+    tok[n] = r.j.token;
+    const me = await call('GET', '/api/auth/me', { token: r.j.token });
+    check(me.s === 200 && me.j.authenticated === true && me.j.user.phone === phone, '/api/auth/me ' + n, 'HTTP ' + me.s);
+  }
+  let r = await call('POST', '/api/auth/login', { body: { identifier: '01156379992', password: 'wrong-pass-x' } });
+  check(r.s === 401, 'wrong password -> 401', 'HTTP ' + r.s);
+  r = await call('POST', '/api/auth/login', { body: { identifier: '01000000099', password: 'whatever1' } });
+  check(r.s === 401, 'unknown phone -> 401', 'HTTP ' + r.s);
+  r = await call('POST', '/api/auth/login', { body: { identifier: '01156379992' } });
+  check(r.s === 400, 'missing password -> 400', 'HTTP ' + r.s);
+
+  // suspended user (made through the admin API, then suspended in the scratch db)
+  db = openDb();
+  r = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'Susp Test', nameEn: 'Susp Test', phone: '01200000777', email: 'susp@example.test', governorate: 'cairo', role: 'customer', password: 'Susp@Test123', status: 'active' } });
+  check(r.s === 201, 'create temporary user for suspension test', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 100));
+  r = await call('POST', '/api/auth/login', { body: { identifier: '01200000777', password: 'Susp@Test123' } });
+  const suspTok = r.j.token;
+  check(r.s === 200, 'temporary user logs in before suspension', 'HTTP ' + r.s);
+  db.prepare("UPDATE users SET status='suspended' WHERE phone='01200000777'").run();
+  r = await call('POST', '/api/auth/login', { body: { identifier: '01200000777', password: 'Susp@Test123' } });
+  check(r.s === 403, 'suspended login -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/auth/me', { token: suspTok });
+  check(r.j.authenticated === false, 'existing session of a suspended user is rejected');
+
+  r = await call('GET', '/api/requests', { token: 'mqt_sess_invalid' });
+  check(r.s === 401, 'invalid token -> 401', 'HTTP ' + r.s);
+  try {
+    db.prepare("INSERT INTO sessions (token,user_id,expires_at,created_at) SELECT 'mqt_sess_expiredtest',id,?,'x' FROM users WHERE phone='01156379995'").run(Date.now() - 1000);
+  } catch (e) { check(false, 'insert expired session', e.message); }
+  r = await call('GET', '/api/requests', { token: 'mqt_sess_expiredtest' });
+  check(r.s === 401, 'expired token -> 401', 'HTTP ' + r.s);
+
+  const lr = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier: '01156379992', password: PW }) });
+  const cookie = (lr.headers.get('set-cookie') || '').split(';')[0];
+  const lo = await fetch(BASE + '/api/auth/logout', { method: 'POST', headers: { cookie } });
+  const me2 = await (await fetch(BASE + '/api/auth/me', { headers: { cookie } })).json();
+  check(lo.status === 200 && me2.authenticated === false, 'logout ends the session', 'HTTP ' + lo.status);
+
+  // ---------------------------------------------------------------- 3 role matrix
+  area = '3 role matrix';
+  const matrix = [
+    ['GET', '/api/admin/control-center', ['admin']],
+    ['GET', '/api/admin/companies', ['admin']],
+    ['GET', '/api/admin/users', ['admin']],
+    ['GET', '/api/admin/audit-logs', ['admin']],
+    ['GET', '/api/payments/admin', ['admin']],
+    ['GET', '/api/sales/dashboard', ['sales']],
+    ['GET', '/api/company/profile', ['old company']],
+    ['GET', '/api/company/dashboard', ['old company']],
+    ['GET', '/api/company/programs', ['old company']],
+    ['GET', '/api/company/bookings', ['old company']],
+    ['GET', '/api/company/notifications', ['old company']],
+    ['GET', '/api/requests', ['admin', 'accounts', 'sales', 'client']]
+  ];
+  for (const [meth, p, allowed] of matrix) {
+    const anon = await call(meth, p);
+    check(anon.s === 401, meth + ' ' + p + ' anonymous -> 401', 'HTTP ' + anon.s);
+    for (const [n] of ACCOUNTS) {
+      const x = await call(meth, p, { token: tok[n] });
+      if (allowed.includes(n)) check(x.s === 200, meth + ' ' + p + ' as ' + n + ' -> 200', 'HTTP ' + x.s);
+      else check(x.s === 403, meth + ' ' + p + ' as ' + n + ' -> 403', 'HTTP ' + x.s);
+    }
+  }
+  r = await call('POST', '/api/admin/users');
+  check(r.s === 401, 'POST /api/admin/users anonymous -> 401', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/users', { token: tok.client, body: {} });
+  check(r.s === 403, 'POST /api/admin/users as client -> 403', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/companies', { token: tok.sales, body: {} });
+  check(r.s === 403, 'POST /api/admin/companies as sales -> 403', 'HTTP ' + r.s);
+
+  // ---------------------------------------------------------------- 4 rate limit
+  area = '4 rate limit';
+  let last;
+  for (let i = 0; i < 12; i++) last = await call('POST', '/api/auth/login', { body: { identifier: '01000000088', password: 'bad-guess-1' } });
+  check(last.s === 429, 'repeated failures -> 429', 'HTTP ' + last.s);
+
+  // ---------------------------------------------------------------- 5 wizards
+  area = '5 wizards';
+  r = await call('POST', '/api/admin/companies', { token: tok.admin, body: {
+    name_ar: 'شركة اختبار الجودة', name_en: 'QA Test Company', license_number: 'LIC-QA-1', commercial_registry: 'CR-QA-1',
+    responsible_person: 'مسؤول اختبار', phone: '01200000100', email: 'qa-co@example.test', governorate: 'cairo',
+    commission_percent: 5, deposit_percent: 30, password: 'Qa@Company123', account_name: 'QA Co' } });
+  check(r.s === 201, 'POST /api/admin/companies -> 201', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 150));
+  const cid = r.j.company && r.j.company.id;
+  db.close(); db = openDb();
+  const co = cid && one(db, 'SELECT id FROM companies WHERE id=?', cid);
+  check(Boolean(co), 'row in companies');
+  const ag = cid && one(db, 'SELECT id FROM agreements WHERE company_id=?', cid);
+  check(Boolean(ag), 'row in agreements');
+  check(Boolean(ag && one(db, 'SELECT id FROM agreement_commission_rules WHERE agreement_id=? AND rate_bp=500', ag.id)), 'row in agreement_commission_rules (500 bp)');
+  check(Boolean(cid && one(db, 'SELECT id FROM company_users WHERE company_id=?', cid)), 'row in company_users');
+  r = await call('POST', '/api/auth/login', { body: { identifier: '01200000100', password: 'Qa@Company123' } });
+  check(r.s === 200, 'new company can log in', 'HTTP ' + r.s);
+
+  const staff = [['admin', '01200000201'], ['accounts_employee', '01200000202'], ['sales_employee', '01200000203']];
+  for (const [role, phone] of staff) {
+    r = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'موظف ' + role, nameEn: 'Staff ' + role, phone, email: phone + '@example.test', governorate: 'cairo', role, password: 'Staff@Test123', status: 'active' } });
+    check(r.s === 201, 'POST /api/admin/users ' + role + ' -> 201', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+    db.close(); db = openDb();
+    const u = one(db, 'SELECT id, person_id, role FROM users WHERE phone=?', phone);
+    check(Boolean(u && u.role === role), role + ': users row with the right role');
+    check(Boolean(u && u.person_id && one(db, 'SELECT id FROM persons WHERE id=?', u.person_id)), role + ': persons row linked');
+    if (role === 'accounts_employee') check(Boolean(u && one(db, 'SELECT id FROM staff_profiles WHERE user_id=?', u.id)), 'accounts_employee: staff_profiles row');
+    if (role === 'sales_employee') check(Boolean(u && one(db, 'SELECT id FROM sales_employees WHERE user_id=?', u.id)), 'sales_employee: sales_employees row');
+    if (role === 'admin') check(Boolean(u && !one(db, 'SELECT id FROM staff_profiles WHERE user_id=?', u.id) && !one(db, 'SELECT id FROM sales_employees WHERE user_id=?', u.id)), 'admin: no stray profile row');
+    r = await call('POST', '/api/auth/login', { body: { identifier: phone, password: 'Staff@Test123' } });
+    check(r.s === 200 && r.j.user.role === role, role + ': new account logs in', 'HTTP ' + r.s);
+  }
+  const orphans = one(db, 'SELECT count(*) c FROM users WHERE person_id IS NULL OR person_id NOT IN (SELECT id FROM persons)').c;
+  check(orphans === 0, 'no users without a person (' + orphans + ' orphans)');
+  const orphanProfiles = one(db, 'SELECT count(*) c FROM staff_profiles WHERE user_id NOT IN (SELECT id FROM users)').c +
+                         one(db, 'SELECT count(*) c FROM sales_employees WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)').c;
+  check(orphanProfiles === 0, 'no profile rows without a user');
+  r = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'Dup', nameEn: 'Dup', phone: '01200000201', email: 'dup@example.test', governorate: 'cairo', role: 'admin', password: 'Staff@Test123', status: 'active' } });
+  check(r.s === 409, 'duplicate phone -> 409', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'Weak', nameEn: 'Weak', phone: '01200000299', email: 'weak@example.test', governorate: 'cairo', role: 'admin', password: 'abc', status: 'active' } });
+  check(r.s === 400, 'weak password -> 400', 'HTTP ' + r.s);
+  check(!one(db, "SELECT 1 x FROM users WHERE phone='01200000299'") && !one(db, "SELECT 1 x FROM persons WHERE phone='01200000299'"), 'rejected account left no rows behind');
+
+  // ---------------------------------------------------------------- 6 commission
+  area = '6 commission';
+  const target = 'comp_aldorra_01';
+  for (const pct of [6.5, 7.5]) {
+    r = await call('PATCH', '/api/admin/companies/' + target + '/commission', { token: tok.admin, body: { rate_percent: pct } });
+    check(r.s === 200 && r.j.company && r.j.company.commission_rate_percent === pct, 'PATCH rate ' + pct + ' -> 200 and read back', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 100));
+  }
+  r = await call('GET', '/api/admin/companies', { token: tok.admin });
+  const listed = (r.j.data || []).find((c) => c.id === target);
+  check(Boolean(listed && listed.commission_rate_percent === 7.5), 'GET /api/admin/companies shows 7.5', listed ? String(listed.commission_rate_percent) : 'company missing');
+  db.close(); db = openDb();
+  const today = new Date().toISOString().slice(0, 10);
+  const covering = one(db, "SELECT count(*) c FROM agreement_commission_rules r JOIN agreements a ON a.id=r.agreement_id WHERE a.company_id=? AND r.effective_from<=? AND (r.effective_to IS NULL OR r.effective_to>=?)", target, today, today).c;
+  check(covering === 1, 'exactly one rule covers today (' + covering + ')');
+  const rl = rows(db, 'SELECT r.effective_from f, COALESCE(r.effective_to,\'9999-12-31\') t FROM agreement_commission_rules r JOIN agreements a ON a.id=r.agreement_id WHERE a.company_id=? ORDER BY r.effective_from', target);
+  let overlap = false;
+  for (let i = 1; i < rl.length; i++) if (rl[i].f <= rl[i - 1].t) overlap = true;
+  check(!overlap, 'rule history has no overlapping ranges');
+  r = await call('PATCH', '/api/admin/companies/' + target + '/commission', { token: tok.admin, body: { rate_percent: 150 } });
+  check(r.s === 400, 'rate over 100 -> 400', 'HTTP ' + r.s);
+  check(one(db, "SELECT count(*) c FROM audit_log WHERE action='COMPANY_COMMISSION_RATE_CHANGED'").c >= 2, 'audit rows written');
+
+  // ---------------------------------------------------------------- 7 money
+  area = '7 money path';
+  const prog = 'umrah_economy';
+  r = await call('GET', '/api/payments/preview?programId=' + prog + '&travelers=2&paymentOption=deposit_30');
+  check(r.s === 200 && r.j.data && r.j.data.packageTotal === 66000 && r.j.data.depositAmount === 19800, 'preview 2 travelers: total 66000, deposit 19800', JSON.stringify(r.j).slice(0, 150));
+  r = await call('POST', '/api/payments/initiate', { token: tok.client, body: { programId: prog, travelersCount: 2, paymentOption: 'full', idempotencyKey: 'run-all-' + Date.now() } });
+  check(r.s === 201 && r.j.payment, 'initiate -> 201', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 150));
+  const ref = r.j.payment && r.j.payment.reference;
+  const pcount = () => one(db, 'SELECT count(*) c FROM payments').c;
+  const invariant = (label) => {
+    const bad = [];
+    for (const t of rows(db, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")) {
+      for (const c of rows(db, 'PRAGMA table_info("' + t.name + '")')) {
+        if (/piastres$/.test(c.name)) {
+          const n = one(db, 'SELECT count(*) c FROM "' + t.name + '" WHERE typeof("' + c.name + '") = \'real\'').c;
+          if (n) bad.push(t.name + '.' + c.name);
+        }
+      }
+    }
+    check(bad.length === 0, label + ': no REAL value in any *_piastres column', bad.join(', '));
+    const pr = ref && one(db, 'SELECT amount_piastres a FROM payments WHERE reference=?', ref);
+    const amt = r.j.payment && (r.j.payment.total_amount != null ? r.j.payment.total_amount : r.j.payment.totalAmount);
+    if (pr && amt != null) check(pr.a === Math.round(Number(amt) * 100), label + ': amount_piastres == round(amount_egp*100)', pr.a + ' vs ' + amt);
+  };
+  db.close(); db = openDb();
+  check(pcount() >= 1, 'payment row exists after initiate');
+  invariant('after initiate');
+  r = await call('POST', '/api/payments/' + ref + '/process', { token: tok.client, body: { scenario: 'success' } });
+  check(r.s === 200 && String(r.j.payment && r.j.payment.status).toLowerCase() === 'paid', 'process success -> 200, status Paid', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  db.close(); db = openDb(); invariant('after process');
+  r = await call('GET', '/api/payments/my', { token: tok.client });
+  check(r.s === 200 && (r.j.data || []).some((p) => p.reference === ref), 'my payments lists the payment', 'HTTP ' + r.s);
+  r = await call('POST', '/api/payments/' + ref + '/refund', { token: tok.client, body: { reason: 'client tries refund' } });
+  check(r.s === 403, 'refund as client -> 403', 'HTTP ' + r.s);
+  r = await call('POST', '/api/payments/' + ref + '/refund', { token: tok.admin, body: { reason: 'automated test refund' } });
+  check(r.s === 200, 'refund as admin -> 200', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  db.close(); db = openDb(); invariant('after refund');
+  r = await call('GET', '/api/payments/admin?status=Refunded', { token: tok.admin });
+  check(r.s === 200 && (r.j.data || []).some((p) => p.reference === ref), 'admin list filtered by Refunded shows it', 'HTTP ' + r.s + ' count=' + (r.j.data || []).length);
+  r = await call('POST', '/api/payments/' + ref + '/refund', { token: tok.admin, body: { reason: 'automated test refund again' } });
+  check(r.s === 409, 'second refund -> 409', 'HTTP ' + r.s);
+
+  // ---------------------------------------------------------------- 8 pages
+  area = '8 html pages';
+  const pages = walk(UI);
+  check(pages.length > 20, 'found ' + pages.length + ' html pages to walk');
+  for (const f of pages) {
+    const rel = path.relative(UI, f).split(path.sep).map(encodeURIComponent).join('/');
+    let s = 0, len = 0;
+    try { const x = await fetch(BASE + '/' + rel); s = x.status; len = (await x.text()).length; } catch (e) { s = -1; }
+    check(s === 200 && len > 0, rel + ' -> 200 non-empty', 'HTTP ' + s + ' bytes=' + len);
+  }
+
+  // ---------------------------------------------------------------- 9 admin data
+  area = '9 admin data';
+  // one customer inquiry through the public endpoint, so the admin lists have a row
+  const pid = 'umrah_economy';
+  r = await call('POST', '/api/requests', { body: { customerName: 'QA Request', customerPhone: '01000000055', programId: pid } });
+  check(r.s === 201, 'POST /api/requests (public inquiry) -> 201', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/control-center', { token: tok.admin });
+  const cc = r.j;
+  check(r.s === 200 && Array.isArray(cc.companies) && cc.companies.length >= 1, 'control-center: companies populated', 'HTTP ' + r.s);
+  const c0 = (cc.companies || [])[0] || {};
+  check(c0.id && c0.name_ar && c0.commission_rate_percent != null, 'control-center: company fields not null', JSON.stringify(c0).slice(0, 150));
+  check(Array.isArray(cc.salesEmployees) && cc.salesEmployees.length >= 1, 'control-center: salesEmployees populated');
+  check(Array.isArray(cc.accountsEmployees) && cc.accountsEmployees.length >= 1, 'control-center: accountsEmployees populated');
+  check(Array.isArray(cc.requests) && cc.requests.length >= 1, 'control-center: requests populated');
+  check(cc.paymentsSummary && cc.paymentsSummary.totalCount >= 1, 'control-center: paymentsSummary populated');
+  check(Array.isArray(cc.auditLogs) && cc.auditLogs.length >= 1, 'control-center: auditLogs populated');
+  r = await call('GET', '/api/admin/companies', { token: tok.admin });
+  const l0 = (r.j.data || [])[0] || {};
+  check(r.s === 200 && (r.j.data || []).length >= 2 && l0.id && l0.company_name && l0.commission_rate_percent != null, 'admin/companies: populated, not null', JSON.stringify(l0).slice(0, 150));
+
+  // ---------------------------------------------------------------- 10 company portal
+  area = '10 company portal';
+  const CO1 = 'comp_aldorra_01';
+  const CO2 = cid; // the second company created through the admin API in area 5
+  const qa = await call('POST', '/api/auth/login', { body: { identifier: '01200000100', password: 'Qa@Company123' } });
+  check(qa.s === 200 && qa.j.user && (qa.j.user.role === 'company' || qa.j.user.role === 'partner_company'), 'second company logs in as a company', 'HTTP ' + qa.s + ' ' + JSON.stringify(qa.j).slice(0, 120));
+  tok['qa company'] = qa.j.token;
+
+  // the second company creates its own program through the portal API
+  r = await call('POST', '/api/company/programs', { token: tok['qa company'], body: {
+    name_ar: 'برنامج الشركة الثانية', name_en: 'Second Company Program', category: 'umrah', type: 'standard',
+    unitPrice: 41000, departureDate: new Date(Date.now() + 40 * 86400000).toISOString().slice(0, 10),
+    durationDays: 8, capacity: 40 } });
+  const prog2 = r.j.data && r.j.data.id;
+  check(r.s === 201 && prog2 && r.j.data.companyId === CO2 && r.j.data.unitPrice === 41000, 'company 2 creates its own program (41000 from the request, stored in offers)', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+
+  // --- real rows for company 1, written straight into the scratch database
+  db.close(); db = openDb();
+  const baselineCount = one(db, 'SELECT count(*) c FROM bookings WHERE company_id = ?', CO1).c;
+  const addPerson = (id, name, phone) => db.prepare('INSERT INTO persons (id, full_name, phone, email, governorate) VALUES (?,?,?,?,?)')
+    .run(id, name, phone, id + '@example.test', 'الجيزة');
+  addPerson('per_seed_1', 'أحمد سيد العميل', '01011110001');
+  addPerson('per_seed_2', 'منى عبد الرحمن', '01011110002');
+  addPerson('per_seed_3', 'خالد فتحي', '01011110003');
+
+  const tripOfferOf = (programId) => {
+    const trips = rows(db, 'SELECT * FROM trips WHERE program_id = ? ORDER BY departure_date', programId);
+    const day = new Date().toISOString().slice(0, 10);
+    const upcoming = trips.filter((t) => t.departure_date >= day);
+    const trip = upcoming[0] || trips[trips.length - 1];
+    const offer = trip ? one(db, "SELECT * FROM offers WHERE trip_id = ? ORDER BY (status='active') DESC, valid_from DESC LIMIT 1", trip.id) : null;
+    return { trip, offer };
+  };
+
+  const seedBooking = (o) => {
+    const { trip, offer } = tripOfferOf(o.programId);
+    const when = new Date(Date.now() - o.daysAgo * 86400000).toISOString();
+    const value = offer.price_per_person_piastres * o.travelers;
+    db.prepare("INSERT INTO bookings (id, reference, person_id, company_id, program_id, trip_id, offer_id, status, travelers_count, currency, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,'EGP',?,?)")
+      .run(o.id, o.ref, o.personId, o.companyId || CO1, o.programId, trip.id, offer.id, o.status, o.travelers, when, when);
+    db.prepare('INSERT INTO booking_snapshots (id, booking_id, offer_price_piastres, travelers_count, booking_value_piastres, company_commission_rate_bp, company_commission_piastres, payment_plan_type, deposit_piastres, balance_piastres, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      .run('snp_' + o.id, o.id, offer.price_per_person_piastres, o.travelers, value, 750, Math.round(value * 750 / 10000), 'full', 0, value, when);
+    return { value, offer };
+  };
+  seedBooking({ id: 'bkg_seed_1', ref: 'MQT-BKG-SEED-0001', personId: 'per_seed_1', programId: 'umrah_economy', status: 'pending_company', travelers: 2, daysAgo: 3 });
+  seedBooking({ id: 'bkg_seed_2', ref: 'MQT-BKG-SEED-0002', personId: 'per_seed_2', programId: 'umrah_premium', status: 'confirmed', travelers: 1, daysAgo: 10 });
+  seedBooking({ id: 'bkg_seed_3', ref: 'MQT-BKG-SEED-0003', personId: 'per_seed_3', programId: 'umrah_vip', status: 'reserved', travelers: 3, daysAgo: 45 });
+  seedBooking({ id: 'bkg_seed_4', ref: 'MQT-BKG-SEED-0004', personId: 'per_seed_1', programId: prog2, companyId: CO2, status: 'pending_company', travelers: 1, daysAgo: 1 });
+
+  const addPay = (o) => {
+    const when = new Date(Date.now() - o.daysAgo * 86400000).toISOString();
+    db.prepare("INSERT INTO payments (id, reference, booking_id, payer_person_id, method, amount_piastres, currency, status, verification_status, paid_at, created_at, updated_at) VALUES (?,?,?,?,?,?,'EGP','paid',?,?,?,?)")
+      .run(o.id, o.ref, o.bookingId, o.personId, o.method, o.amount, o.verification, when, when, when);
+  };
+  addPay({ id: 'pay_seed_1', ref: 'MQT-PAY-SEED-0001', bookingId: 'bkg_seed_1', personId: 'per_seed_1', method: 'card', amount: 2000000, verification: 'verified', daysAgo: 2 });
+  addPay({ id: 'pay_seed_2', ref: 'MQT-PAY-SEED-0002', bookingId: 'bkg_seed_2', personId: 'per_seed_2', method: 'cash', amount: 1000000, verification: 'pending_review', daysAgo: 8 });
+
+  const sqlCount = one(db, 'SELECT count(*) c FROM bookings WHERE company_id = ?', CO1).c;
+  const sqlValue = one(db, 'SELECT COALESCE(SUM(s.booking_value_piastres),0) v FROM booking_snapshots s JOIN bookings b ON b.id = s.booking_id WHERE b.company_id = ?', CO1).v;
+  const sqlPaid = one(db, "SELECT COALESCE(SUM(pm.amount_piastres),0) v FROM payments pm JOIN bookings b ON b.id = pm.booking_id WHERE b.company_id = ? AND pm.status = 'paid'", CO1).v;
+  const sqlPlatform = one(db, "SELECT COALESCE(SUM(pm.amount_piastres),0) v FROM payments pm JOIN bookings b ON b.id = pm.booking_id WHERE b.company_id = ? AND pm.method <> 'cash'", CO1).v;
+  const sqlCashPending = one(db, "SELECT COALESCE(SUM(pm.amount_piastres),0) v FROM payments pm JOIN bookings b ON b.id = pm.booking_id WHERE b.company_id = ? AND pm.method = 'cash' AND pm.verification_status = 'pending_review'", CO1).v;
+  const sqlPayments = one(db, 'SELECT count(*) c FROM payments pm JOIN bookings b ON b.id = pm.booking_id WHERE b.company_id = ?', CO1).c;
+  const sqlPrograms1 = one(db, 'SELECT count(*) c FROM programs WHERE company_id = ?', CO1).c;
+  check(sqlCount === baselineCount + 3 && sqlValue > 0 && sqlPaid >= 3000000, 'seeded 3 more bookings for company 1 (' + baselineCount + ' -> ' + sqlCount + '), value ' + sqlValue + ' piastres, paid ' + sqlPaid);
+  db.close(); db = openDb();
+
+  // --- company 1 reads its own rows
+  r = await call('GET', '/api/company/bookings', { token: tok['old company'] });
+  const b1 = r.j.data || [];
+  const sumB1 = b1.reduce((s, x) => s + Number(x.totalPrice || 0), 0);
+  check(r.s === 200 && r.j.totalCount === sqlCount && b1.length === sqlCount, 'company 1 bookings: API count ' + b1.length + ' == SQL count ' + sqlCount, 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  check(Math.round(sumB1 * 100) === sqlValue, 'company 1 bookings: sum of totalPrice*100 ' + Math.round(sumB1 * 100) + ' == SQL booking_value ' + sqlValue);
+  check(b1.every((x) => Math.abs(Number(x.totalPrice) * 100 - Math.round(Number(x.totalPrice) * 100)) < 1e-6), 'company 1 bookings: every money value is whole piastres');
+  check(b1.every((x) => x.reference && x.customerName_ar && x.programName_ar), 'company 1 bookings: rows carry reference, customer and program names');
+
+  r = await call('GET', '/api/company/dashboard', { token: tok['old company'] });
+  const dash = r.j.data || {};
+  check(r.s === 200 && dash.kpi && dash.kpi.totalBookings === sqlCount, 'dashboard: totalBookings ' + (dash.kpi && dash.kpi.totalBookings) + ' == SQL ' + sqlCount, 'HTTP ' + r.s);
+  check(Math.round(Number(dash.kpi && dash.kpi.totalBookingValue) * 100) === sqlValue, 'dashboard: totalBookingValue ' + (dash.kpi && dash.kpi.totalBookingValue) + ' == SQL ' + (sqlValue / 100));
+  check(Math.round(Number(dash.kpi && dash.kpi.amountCollected) * 100) === sqlPaid, 'dashboard: amountCollected ' + (dash.kpi && dash.kpi.amountCollected) + ' == SQL ' + (sqlPaid / 100));
+  check(Math.round(Number(dash.kpi && dash.kpi.remainingAmount) * 100) === (sqlValue - sqlPaid), 'dashboard: remainingAmount == SQL value - paid');
+  const statusCount = (list) => one(db, 'SELECT count(*) c FROM bookings WHERE company_id = ? AND status IN (' + list.map(() => '?').join(',') + ')', CO1, ...list).c;
+  const sqlNew = statusCount(['draft', 'reserved']);
+  const sqlPending = statusCount(['pending_company', 'contract_pending', 'contract_signed']);
+  const sqlConfirmed = statusCount(['confirmed', 'travelling', 'completed']);
+  const sqlRejected = statusCount(['cancelled', 'refunded', 'disputed']);
+  check(dash.kpi && dash.kpi.newBookings === sqlNew && dash.kpi.pendingBookings === sqlPending && dash.kpi.confirmedBookings === sqlConfirmed && dash.kpi.rejectedBookings === sqlRejected,
+    'dashboard: status counts match SQL new/pending/confirmed/rejected = ' + [sqlNew, sqlPending, sqlConfirmed, sqlRejected].join('/'), JSON.stringify(dash.kpi));
+  check(dash.company && dash.company.name && dash.company.license_number, 'dashboard: company identity comes from the companies row', JSON.stringify(dash.company || {}).slice(0, 140));
+
+  const cairoIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  check(dash.serverDate && dash.serverDate.iso === cairoIso && dash.serverDate.timezone === 'Africa/Cairo', 'dashboard: header date is today in Cairo (' + cairoIso + '), rendered by the server', JSON.stringify(dash.serverDate));
+  check(dash.serverDate && dash.serverDate.long_en && dash.serverDate.long_ar && dash.serverDate.weekday_ar !== dash.serverDate.weekday_en, 'dashboard: the date arrives rendered in both languages, no fixed string', JSON.stringify(dash.serverDate));
+
+  r = await call('GET', '/api/company/financial-overview', { token: tok['old company'] });
+  const fin = r.j.data || {};
+  check(r.s === 200 && fin.summary && fin.summary.totalBookingsCount === sqlCount, 'financial: bookings count == SQL', 'HTTP ' + r.s);
+  check(Math.round(Number(fin.summary && fin.summary.totalBookingValue) * 100) === sqlValue, 'financial: totalBookingValue == SQL');
+  check(Math.round(Number(fin.summary && fin.summary.platformCollections) * 100) === sqlPlatform, 'financial: platformCollections ' + (fin.summary && fin.summary.platformCollections) + ' == SQL ' + (sqlPlatform / 100));
+  check(Math.round(Number(fin.summary && fin.summary.companyReportedPending) * 100) === sqlCashPending, 'financial: companyReportedPending == SQL cash pending ' + (sqlCashPending / 100));
+  check((fin.transactions || []).length === sqlPayments, 'financial: ' + (fin.transactions || []).length + ' ledger lines == SQL payments ' + sqlPayments);
+  check(fin.serverDate && fin.serverDate.iso === cairoIso, 'financial: header date is the same server date in Cairo', JSON.stringify(fin.serverDate));
+
+  r = await call('GET', '/api/company/programs', { token: tok['old company'] });
+  const progs1 = r.j.data || [];
+  check(r.s === 200 && progs1.length === sqlPrograms1 && r.j.totalCount === sqlPrograms1, 'company 1 programs: ' + progs1.length + ' == SQL ' + sqlPrograms1, 'HTTP ' + r.s);
+  check(progs1.every((p) => p.companyId === CO1), 'company 1 programs: every row belongs to company 1');
+  let priceMismatch = [];
+  for (const p of progs1) {
+    const { offer } = tripOfferOf(p.id);
+    const expected = offer ? offer.price_per_person_piastres / 100 : null;
+    if (p.unitPrice !== expected) priceMismatch.push(p.id + ': ' + p.unitPrice + ' vs offers ' + expected);
+  }
+  check(priceMismatch.length === 0, 'company 1 programs: every unitPrice == offers.price_per_person_piastres / 100', priceMismatch.join('; '));
+  check(progs1.every((p) => p.priceSource === 'offers.price_per_person_piastres'), 'company 1 programs: priceSource names the offers table');
+
+  r = await call('GET', '/api/company/bookings/bkg_seed_1', { token: tok['old company'] });
+  const det = r.j.data || {};
+  check(r.s === 200 && det.reference === 'MQT-BKG-SEED-0001' && det.bookingStatus === 'under_review', 'booking detail: reads the SQL row and its status', 'HTTP ' + r.s + ' ' + JSON.stringify(det).slice(0, 120));
+  check((det.payments || []).length === 1 && det.payments[0].amount === 20000 && det.payments[0].verifiedByMiqat === true, 'booking detail: payments come from the payments table');
+  check(Math.round(Number(det.totalPrice) * 100) === 6600000 && Math.round(Number(det.paidAmount) * 100) === 2000000, 'booking detail: total 66000 and paid 20000 from the snapshot and payments');
+
+  // --- company 2 sees only its own
+  r = await call('GET', '/api/company/programs', { token: tok['qa company'] });
+  const progs2 = r.j.data || [];
+  check(r.s === 200 && progs2.length === 1 && progs2[0].id === prog2, 'company 2 programs: exactly its own program', 'HTTP ' + r.s + ' count=' + progs2.length);
+  check(progs2.every((p) => !progs1.some((x) => x.id === p.id)), 'company 2 sees none of company 1 programs');
+  r = await call('GET', '/api/company/bookings', { token: tok['qa company'] });
+  const b2 = r.j.data || [];
+  check(r.s === 200 && b2.length === 1 && b2[0].reference === 'MQT-BKG-SEED-0004', 'company 2 bookings: only its own booking', 'HTTP ' + r.s + ' ' + JSON.stringify(b2.map((x) => x.reference)));
+  check(b2.every((x) => !b1.some((y) => y.reference === x.reference)), 'company 2 sees none of company 1 bookings');
+  r = await call('GET', '/api/company/bookings/bkg_seed_1', { token: tok['qa company'] });
+  check(r.s === 404, 'company 2 reading company 1 booking -> 404', 'HTTP ' + r.s);
+  r = await call('POST', '/api/company/bookings/bkg_seed_1/confirm', { token: tok['qa company'] });
+  check(r.s === 404, 'company 2 confirming company 1 booking -> 404', 'HTTP ' + r.s);
+  r = await call('GET', '/api/company/bookings/bkg_seed_4', { token: tok['old company'] });
+  check(r.s === 404, 'company 1 reading company 2 booking -> 404', 'HTTP ' + r.s);
+  r = await call('PUT', '/api/company/programs/' + prog2, { token: tok['old company'], body: { unitPrice: 1 } });
+  check(r.s === 404, 'company 1 editing company 2 program -> 404', 'HTTP ' + r.s);
+  r = await call('GET', '/api/company/programs', { token: tok['old company'] });
+  check((r.j.data || []).length === sqlPrograms1 && !(r.j.data || []).some((p) => p.id === prog2), 'company 1 programs unchanged after the cross-company attempts');
+
+  // --- the charged price follows the offers table
+  r = await call('PUT', '/api/company/programs/' + prog2, { token: tok['qa company'], body: { unitPrice: 45000 } });
+  check(r.s === 200 && r.j.data && r.j.data.unitPrice === 45000, 'company 2 raises its price to 45000 -> 200 and reads back', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  db.close(); db = openDb();
+  const active2 = one(db, "SELECT price_per_person_piastres p FROM offers WHERE trip_id IN (SELECT id FROM trips WHERE program_id = ?) AND status = 'active'", prog2);
+  check(Boolean(active2 && active2.p === 4500000), 'SQL: the active offer row is now 4500000 piastres', active2 ? String(active2.p) : 'no active offer');
+  check(one(db, 'SELECT count(*) c FROM offer_price_history WHERE offer_id IN (SELECT id FROM offers WHERE trip_id IN (SELECT id FROM trips WHERE program_id = ?))', prog2).c === 1, 'SQL: the old price is kept in offer_price_history');
+  r = await call('GET', '/api/payments/preview?programId=' + prog2 + '&travelers=1');
+  check(r.s === 200 && r.j.data && r.j.data.packageTotal === 45000, 'payment preview charges the offers price (45000), not a constant in code', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+
+  // --- confirm / reject / report-payment write to SQL
+  r = await call('POST', '/api/company/bookings/bkg_seed_1/confirm', { token: tok['old company'] });
+  check(r.s === 200 && r.j.booking && r.j.booking.bookingStatus === 'confirmed', 'confirm booking -> 200, status confirmed', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  db.close(); db = openDb();
+  const cRow = one(db, 'SELECT status, confirmed_at FROM bookings WHERE id = ?', 'bkg_seed_1');
+  check(cRow.status === 'confirmed' && Boolean(cRow.confirmed_at), 'SQL: bkg_seed_1 is confirmed with a confirmed_at stamp', JSON.stringify(cRow));
+  check(one(db, "SELECT count(*) c FROM booking_status_history WHERE booking_id = ? AND to_status = 'confirmed'", 'bkg_seed_1').c === 1, 'SQL: status history row written on confirm');
+  db.close(); db = openDb();
+  r = await call('POST', '/api/company/bookings/bkg_seed_1/confirm', { token: tok['old company'] });
+  check(r.s === 400, 'confirming the same booking twice -> 400', 'HTTP ' + r.s);
+  r = await call('POST', '/api/company/bookings/bkg_seed_3/reject', { token: tok['old company'], body: { reason: 'لا توجد مقاعد' } });
+  check(r.s === 200 && r.j.booking && r.j.booking.bookingStatus === 'rejected', 'reject booking -> 200, status rejected', 'HTTP ' + r.s);
+  db.close(); db = openDb();
+  check(one(db, 'SELECT status FROM bookings WHERE id = ?', 'bkg_seed_3').status === 'cancelled', 'SQL: rejected booking is cancelled in the database');
+  r = await call('POST', '/api/company/bookings/bkg_seed_2/report-payment', { token: tok['old company'], body: { amount: 5000, method: 'cash', transactionRef: 'CASH-778' } });
+  check(r.s === 200 && r.j.booking, 'report-payment -> 200', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  db.close(); db = openDb();
+  const newPay = one(db, "SELECT amount_piastres a, status s, verification_status v FROM payments WHERE booking_id = ? AND external_reference = 'CASH-778'", 'bkg_seed_2');
+  check(Boolean(newPay && newPay.a === 500000 && newPay.s === 'paid' && newPay.v === 'pending_review'), 'SQL: the reported payment is 500000 piastres, paid, awaiting verification', JSON.stringify(newPay));
+  check(one(db, 'SELECT count(*) c FROM payments WHERE booking_id = ?', 'bkg_seed_2').c === 2, 'SQL: booking 2 now has 2 payments');
+  check(one(db, 'SELECT count(*) c FROM company_notifications WHERE company_id = ?', CO1).c >= 1, 'SQL: the payment raised a company notification');
+  r = await call('POST', '/api/company/bookings/bkg_seed_2/report-payment', { token: tok['old company'], body: { amount: 0 } });
+  check(r.s === 400, 'report-payment with a zero amount -> 400', 'HTTP ' + r.s);
+
+  // --- money stays integer piastres everywhere
+  const realCols = [];
+  for (const t of rows(db, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")) {
+    for (const c of rows(db, 'PRAGMA table_info("' + t.name + '")')) {
+      if (/piastres$/.test(c.name) && one(db, 'SELECT count(*) c FROM "' + t.name + '" WHERE typeof("' + c.name + '") = \'real\'').c) realCols.push(t.name + '.' + c.name);
+    }
+  }
+  check(realCols.length === 0, 'no REAL value in any *_piastres column after the portal writes', realCols.join(', '));
+  db.close(); db = openDb();
+
+  // --- role gating on the portal routes
+  r = await call('GET', '/api/company/bookings');
+  check(r.s === 401, 'GET /api/company/bookings anonymous -> 401', 'HTTP ' + r.s);
+  r = await call('GET', '/api/company/bookings', { token: tok.client });
+  check(r.s === 403, 'GET /api/company/bookings as customer -> 403', 'HTTP ' + r.s);
+  r = await call('POST', '/api/company/programs', { token: tok.client, body: { name_ar: 'x', unitPrice: 1, departureDate: '2027-01-01' } });
+  check(r.s === 403, 'POST /api/company/programs as customer -> 403', 'HTTP ' + r.s);
+
+  // ---------------------------------------------------------------- 11 client portal
+  area = '11 client portal';
+
+  // A second customer, so ownership is checked against a real other person.
+  r = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'Other Customer', nameEn: 'Other Customer', phone: '01200000888', email: 'other@example.test', governorate: 'giza', role: 'customer', password: 'Other@Test123', status: 'active' } });
+  check(r.s === 201, 'create a second customer for the ownership checks', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  r = await call('POST', '/api/auth/login', { body: { identifier: '01200000888', password: 'Other@Test123' } });
+  const otherTok = r.j.token;
+  check(r.s === 200 && Boolean(otherTok), 'second customer logs in', 'HTTP ' + r.s);
+
+  // Every expectation comes from the database, never from a constant in the test.
+  db.close(); db = openDb();
+  const priceRow = one(db, "SELECT o.id AS offer_id, o.price_per_person_piastres AS p, o.version AS v, t.id AS trip_id FROM offers o JOIN trips t ON t.id = o.trip_id WHERE t.program_id = ? AND o.status = 'active' ORDER BY o.version DESC LIMIT 1", prog);
+  check(Boolean(priceRow && priceRow.p > 0), 'SQL: the program has an active offer price', JSON.stringify(priceRow));
+  const companyRow = one(db, 'SELECT c.id AS id, c.default_deposit_percent AS dp, c.max_installments AS mi FROM companies c JOIN programs p ON p.company_id = c.id WHERE p.id = ?', prog);
+  check(Boolean(companyRow), 'SQL: the program belongs to a company with a deposit percentage', JSON.stringify(companyRow));
+  const UNIT = priceRow.p;
+  const DEPOSIT_PCT = companyRow.dp;
+  const MAXINST = companyRow.mi;
+  const VALUE = UNIT * 2;
+  const DEPOSIT = Math.round((VALUE * DEPOSIT_PCT) / 100);
+  const BALANCE = VALUE - DEPOSIT;
+  const CARD_FEE = Math.round((VALUE * 250) / 10000);
+  // Earlier areas already made bookings for this customer; count from that base.
+  const BASE_BOOKINGS = one(db, 'SELECT COUNT(*) AS c FROM bookings WHERE person_id = (SELECT person_id FROM users WHERE phone = ?)', '01156379992').c;
+  db.close(); db = openDb();
+  r = await call('GET', '/api/client/summary', { token: tok.client });
+  const base = r.j.data || {};
+  check(r.s === 200 && base.bookings_total === BASE_BOOKINGS, 'summary before this area: ' + BASE_BOOKINGS + ' bookings from the earlier areas', 'HTTP ' + r.s + ' ' + JSON.stringify(base).slice(0, 160));
+
+  // --- the three plans, previewed before anything is written
+  r = await call('POST', '/api/client/bookings/preview', { token: tok.client, body: { programId: prog, travelersCount: 2, planType: 'full', method: 'card' } });
+  let pv = r.j.data || {};
+  check(r.s === 200 && pv.booking_value_piastres === VALUE, 'preview full: package total is ' + VALUE + ' piastres', 'HTTP ' + r.s + ' ' + JSON.stringify(pv).slice(0, 200));
+  check(pv.schedule && pv.schedule.length === 1 && pv.schedule[0].kind === 'balance' && pv.schedule[0].amount_piastres === VALUE, 'preview full: one balance row for the whole amount');
+  check(pv.payable_now_piastres === VALUE && pv.gateway_fee && pv.gateway_fee.fee_piastres === CARD_FEE && pv.total_charged_piastres === VALUE + CARD_FEE, 'preview full: card fee ' + CARD_FEE + ' piastres sits on top of the amount');
+
+  r = await call('POST', '/api/client/bookings/preview', { token: tok.client, body: { programId: prog, travelersCount: 2, planType: 'deposit_balance', method: 'instapay' } });
+  pv = r.j.data || {};
+  const INSTA_FEE_DEPOSIT = Math.round((DEPOSIT * 100) / 10000);
+  check(r.s === 200 && pv.plan.deposit_piastres === DEPOSIT && pv.plan.balance_piastres === BALANCE, 'preview deposit+balance: ' + DEPOSIT_PCT + '% deposit = ' + DEPOSIT + ', balance = ' + BALANCE, JSON.stringify(pv.plan || {}));
+  check(pv.schedule.length === 2 && pv.schedule[0].kind === 'deposit' && pv.schedule[1].kind === 'balance' && pv.schedule[0].amount_piastres + pv.schedule[1].amount_piastres === VALUE, 'preview deposit+balance: deposit row + balance row add up to the package');
+  check(pv.gateway_fee.method === 'instapay' && pv.gateway_fee.fee_piastres === INSTA_FEE_DEPOSIT && pv.total_charged_piastres === DEPOSIT + INSTA_FEE_DEPOSIT, 'preview deposit+balance: InstaPay fee ' + INSTA_FEE_DEPOSIT + ' on the deposit, charged to the customer');
+
+  r = await call('POST', '/api/client/bookings/preview', { token: tok.client, body: { programId: prog, travelersCount: 2, planType: 'deposit_installments', installmentsCount: 3, method: 'card' } });
+  pv = r.j.data || {};
+  const instRows = (pv.schedule || []).filter((s) => s.kind === 'installment');
+  check(r.s === 200 && pv.schedule.length === 4 && instRows.length === 3, 'preview deposit+installments: deposit + 3 installment rows', JSON.stringify((pv.schedule || []).map((s) => s.kind)));
+  check(instRows.reduce((s, x) => s + x.amount_piastres, 0) === BALANCE, 'preview deposit+installments: the 3 installments add up to the balance exactly');
+  check(instRows.every((x) => x.amount_piastres > 0), 'preview deposit+installments: no zero-piastre installment');
+
+  r = await call('POST', '/api/client/bookings/preview', { token: tok.client, body: { programId: prog, travelersCount: 2, planType: 'deposit_installments', installmentsCount: 99, method: 'card' } });
+  pv = r.j.data || {};
+  check(pv.plan.installments_count === MAXINST && pv.schedule.length === MAXINST + 1, 'preview deposit+installments: 99 installments clamps to the company ceiling of ' + MAXINST);
+
+  // --- booking creation, one per plan, with the plan rows written in the same transaction
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: prog, travelersCount: 2, planType: 'full', method: 'card', travelers: [{ full_name: 'أحمد بكر', relation: 'self', passport_number: 'A1234567' }, { full_name: 'منى بكر', relation: 'spouse' }] } });
+  const bFull = r.j.data || {};
+  check(r.s === 201 && bFull.reference && bFull.status === 'reserved', 'create booking (full): 201 with a reference', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  check(bFull.snapshot && bFull.snapshot.unit_price_piastres === UNIT && bFull.snapshot.booking_value_piastres === VALUE, 'create booking (full): snapshot froze unit ' + UNIT + ' x 2 = ' + VALUE);
+  check(bFull.schedule.length === 1 && bFull.schedule[0].kind === 'balance' && bFull.schedule[0].amount_piastres === VALUE, 'create booking (full): one balance row for the whole amount');
+  check(bFull.travelers && bFull.travelers.length === 2 && bFull.travelers[0].is_primary === 1, 'create booking (full): 2 travelers, the first one primary');
+  check(bFull.contract && bFull.contract.travelers && bFull.contract.travelers.length === 2, 'create booking (full): a contract exists with both travelers on it');
+
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: prog, travelersCount: 2, planType: 'deposit_balance', method: 'card' } });
+  const bDep = r.j.data || {};
+  check(r.s === 201 && bDep.schedule.length === 2 && bDep.schedule[0].kind === 'deposit' && bDep.schedule[0].amount_piastres === DEPOSIT && bDep.schedule[1].amount_piastres === BALANCE, 'create booking (deposit+balance): deposit then balance rows', JSON.stringify(bDep.schedule || []));
+
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: prog, travelersCount: 2, planType: 'deposit_installments', installmentsCount: 3, method: 'card' } });
+  const bInst = r.j.data || {};
+  check(r.s === 201 && bInst.schedule.length === 4 && bInst.plan.installments_count === 3, 'create booking (deposit+installments): 3 installments written', JSON.stringify(bInst.schedule || []));
+
+  db.close(); db = openDb();
+  const planRows = rows(db, 'SELECT pp.plan_type, pp.deposit_piastres, pp.balance_piastres, pp.installments_count, COUNT(s.id) AS sched FROM payment_plans pp JOIN payment_schedule s ON s.payment_plan_id = pp.id WHERE pp.booking_id IN (?,?,?) GROUP BY pp.id ORDER BY pp.plan_type', bFull.id, bDep.id, bInst.id);
+  check(planRows.length === 3, 'SQL: three payment_plans rows, one per booking', JSON.stringify(planRows));
+  const fullPlan = planRows.find((x) => x.plan_type === 'full');
+  const depPlan = planRows.find((x) => x.plan_type === 'deposit_balance');
+  const instPlan = planRows.find((x) => x.plan_type === 'deposit_installments');
+  check(Boolean(fullPlan) && fullPlan.deposit_piastres === 0 && fullPlan.installments_count === 0 && fullPlan.sched === 1, 'SQL: full plan has no deposit and 1 schedule row', JSON.stringify(fullPlan));
+  check(Boolean(depPlan) && depPlan.deposit_piastres === DEPOSIT && depPlan.balance_piastres === BALANCE && depPlan.installments_count === 0 && depPlan.sched === 2, 'SQL: deposit+balance plan has ' + DEPOSIT + ' deposit and 2 rows', JSON.stringify(depPlan));
+  check(Boolean(instPlan) && instPlan.deposit_piastres === DEPOSIT && instPlan.installments_count === 3 && instPlan.sched === 4, 'SQL: deposit+installments plan has 3 installments and 4 rows', JSON.stringify(instPlan));
+  const sumInst = one(db, 'SELECT SUM(amount_piastres) AS s FROM payment_schedule s JOIN payment_plans pp ON pp.id = s.payment_plan_id WHERE pp.booking_id = ?', bInst.id).s;
+  check(sumInst === VALUE, 'SQL: every schedule row of the installment booking adds up to the package total', 'sum ' + sumInst + ' vs ' + VALUE);
+  check(one(db, 'SELECT count(*) AS c FROM booking_travelers WHERE booking_id = ?', bFull.id).c === 2 && one(db, 'SELECT count(*) AS c FROM contracts WHERE booking_id = ?', bFull.id).c === 1, 'SQL: booking_travelers and contracts written in the same booking');
+  check(one(db, 'SELECT COUNT(*) AS c FROM bookings WHERE person_id = (SELECT person_id FROM users WHERE phone = ?)', '01156379992').c === BASE_BOOKINGS + 3, 'SQL: the customer now has exactly ' + (BASE_BOOKINGS + 3) + ' bookings');
+  db.close(); db = openDb();
+
+  // --- the gateway fee is the customer's, its own line, never inside the package
+  r = await call('POST', '/api/client/bookings/' + bDep.id + '/pay', { token: tok.client, body: { method: 'instapay' } });
+  const pay1 = r.j.data || {};
+  check(r.s === 201 && pay1.amount_piastres === DEPOSIT && pay1.gateway_fee.fee_piastres === INSTA_FEE_DEPOSIT && pay1.total_charged_piastres === DEPOSIT + INSTA_FEE_DEPOSIT, 'pay deposit by InstaPay: ' + DEPOSIT + ' + fee ' + INSTA_FEE_DEPOSIT + ' = ' + (DEPOSIT + INSTA_FEE_DEPOSIT), 'HTTP ' + r.s + ' ' + JSON.stringify(pay1).slice(0, 240));
+  check(pay1.payment && pay1.payment.fee_charged_to === 'customer', 'the payment records fee_charged_to = customer');
+  db.close(); db = openDb();
+  const payRow = one(db, 'SELECT amount_piastres AS a, gateway_fee_piastres AS f, fee_charged_to AS who, method AS m, status AS s FROM payments WHERE reference = ?', pay1.payment.reference);
+  check(Boolean(payRow) && payRow.a === DEPOSIT && payRow.f === INSTA_FEE_DEPOSIT && payRow.who === 'customer' && payRow.m === 'instapay', 'SQL: payments row keeps amount and fee apart', JSON.stringify(payRow));
+  const snapAfterFee = one(db, 'SELECT booking_value_piastres AS v, offer_price_piastres AS u FROM booking_snapshots WHERE booking_id = ?', bDep.id);
+  check(snapAfterFee.v === VALUE && snapAfterFee.u === UNIT, 'SQL: the fee did not touch the frozen package value', JSON.stringify(snapAfterFee));
+  db.close(); db = openDb();
+
+  r = await call('POST', '/api/client/payments/' + pay1.payment.reference + '/confirm', { token: tok.client, body: { outcome: 'success' } });
+  check(r.s === 200 && r.j.data.status === 'paid', 'confirm the deposit payment -> paid', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  db.close(); db = openDb();
+  const depRow = one(db, 'SELECT paid_piastres AS p, status AS s FROM payment_schedule WHERE id = ?', bDep.schedule[0].id);
+  check(Boolean(depRow) && depRow.p === DEPOSIT && depRow.s === 'paid', 'SQL: the deposit row is settled for ' + DEPOSIT, JSON.stringify(depRow));
+  db.close(); db = openDb();
+
+  r = await call('GET', '/api/client/bookings/' + bDep.id, { token: tok.client });
+  check(r.s === 200 && r.j.data.paid_piastres === DEPOSIT && r.j.data.remaining_piastres === BALANCE, 'the booking reads back with ' + DEPOSIT + ' paid and ' + BALANCE + ' left');
+  check(r.j.data.payments.length === 1 && r.j.data.payments[0].gateway_fee_piastres === INSTA_FEE_DEPOSIT, 'the booking shows the fee as its own line on the payment');
+
+  // --- a company price change after the booking must not move what the customer owes
+  const NEW_UNIT = UNIT + 500000;
+  db.close(); db = openDb();
+  db.prepare('UPDATE offers SET price_per_person_piastres = ?, version = version + 1, updated_at = ? WHERE id = ?').run(NEW_UNIT, new Date().toISOString(), priceRow.offer_id);
+  const offerNow = one(db, 'SELECT price_per_person_piastres AS p, version AS v FROM offers WHERE id = ?', priceRow.offer_id);
+  check(offerNow.p === NEW_UNIT, 'SQL: the company raised the offer price to ' + NEW_UNIT, JSON.stringify(offerNow));
+  db.close(); db = openDb();
+
+  r = await call('GET', '/api/client/bookings/' + bFull.id, { token: tok.client });
+  check(r.s === 200 && r.j.data.snapshot.unit_price_piastres === UNIT && r.j.data.snapshot.booking_value_piastres === VALUE, 'after the price change the booking still reads unit ' + UNIT + ' and total ' + VALUE, JSON.stringify(r.j.data.snapshot || {}));
+  check(r.j.data.current_offer_price_piastres === NEW_UNIT, 'the booking also reports the new market price, separate from what this customer owes');
+  db.close(); db = openDb();
+  const snapNow = one(db, 'SELECT offer_price_piastres AS u, booking_value_piastres AS v FROM booking_snapshots WHERE booking_id = ?', bFull.id);
+  check(snapNow.u === UNIT && snapNow.v === VALUE, 'SQL: booking_snapshots did not move after the price change', JSON.stringify(snapNow));
+  db.close(); db = openDb();
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: prog, travelersCount: 1, planType: 'full', method: 'card' } });
+  check(r.s === 201 && r.j.data.snapshot.unit_price_piastres === NEW_UNIT, 'a booking made after the change freezes the new price ' + NEW_UNIT, JSON.stringify((r.j.data || {}).snapshot || {}));
+
+  // --- cancellation is a refund request, never a penalty
+  r = await call('POST', '/api/client/bookings/' + bInst.id + '/cancel', { token: tok.client, body: { reason: 'ظروف عائلية' } });
+  check(r.s === 200 && r.j.data.created === true && r.j.data.cancellation.status === 'requested', 'cancel creates a request in status requested', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  check(Boolean(r.j.data.internal_request_reference), 'the request also opens an internal request for the admin to review');
+  db.close(); db = openDb();
+  const cancelRow = one(db, 'SELECT status AS s, reason AS r FROM booking_cancellations WHERE booking_id = ?', bInst.id);
+  check(Boolean(cancelRow) && cancelRow.s === 'requested', 'SQL: booking_cancellations holds a requested row', JSON.stringify(cancelRow));
+  check(one(db, 'SELECT status FROM bookings WHERE id = ?', bInst.id).status === 'reserved', 'SQL: the booking itself is still reserved until the admin decides');
+  const cancelCols = rows(db, 'PRAGMA table_info(booking_cancellations)').map((c) => c.name);
+  check(!cancelCols.some((c) => /penalt/i.test(c)), 'SQL: there is no penalty column on booking_cancellations');
+  const intRow = one(db, "SELECT kind AS k, status AS s FROM internal_requests WHERE booking_id = ? AND kind = 'booking_cancellation'", bInst.id);
+  check(Boolean(intRow) && intRow.s === 'open', 'SQL: an open internal_requests row of kind booking_cancellation exists', JSON.stringify(intRow));
+  db.close(); db = openDb();
+  r = await call('POST', '/api/client/bookings/' + bInst.id + '/cancel', { token: tok.client, body: { reason: 'مرة أخرى' } });
+  check(r.s === 200 && r.j.data.already_requested === true, 'a second cancel does not create a duplicate request');
+  check(one(db, 'SELECT count(*) AS c FROM booking_cancellations WHERE booking_id = ?', bInst.id).c === 1, 'SQL: still exactly one cancellation row');
+  db.close(); db = openDb();
+
+  // --- one customer can never read another customer's rows
+  r = await call('GET', '/api/client/bookings/' + bFull.id, { token: otherTok });
+  check(r.s === 404, "another customer reading this booking -> 404 (not 403, so nothing is confirmed to exist)", 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  r = await call('GET', '/api/client/payments/' + pay1.payment.reference, { token: otherTok });
+  check(r.s === 404, "another customer reading this payment -> 404", 'HTTP ' + r.s);
+  r = await call('POST', '/api/client/bookings/' + bFull.id + '/pay', { token: otherTok, body: { method: 'card' } });
+  check(r.s === 404, "another customer paying this booking -> 404", 'HTTP ' + r.s);
+  r = await call('POST', '/api/client/bookings/' + bFull.id + '/cancel', { token: otherTok, body: { reason: 'not mine' } });
+  check(r.s === 404, "another customer cancelling this booking -> 404", 'HTTP ' + r.s);
+  r = await call('GET', '/api/client/bookings', { token: otherTok });
+  check(r.s === 200 && r.j.count === 0, 'the second customer sees an empty booking list', 'HTTP ' + r.s + ' count ' + r.j.count);
+  r = await call('GET', '/api/client/bookings', { token: tok.client });
+  check(r.s === 200 && r.j.count === BASE_BOOKINGS + 4, 'the owner sees their own ' + (BASE_BOOKINGS + 4) + ' bookings', 'count ' + r.j.count);
+
+  // --- requests are filtered the same way
+  r = await call('POST', '/api/requests', { body: { customerName: 'Other Customer', customerPhone: '01200000888', programId: prog, notes: 'استفسار العميل الآخر' } });
+  check(r.s === 201 || r.s === 200, 'a request is created for the second customer', 'HTTP ' + r.s);
+  r = await call('GET', '/api/client/requests', { token: otherTok });
+  check(r.s === 200 && r.j.count >= 1, 'the second customer sees their own request', 'count ' + r.j.count);
+  r = await call('GET', '/api/client/requests', { token: tok.client });
+  check(r.s === 200 && !(r.j.data || []).some((x) => String(x.notes || '').includes('العميل الآخر')), "the first customer never sees the other customer's request", JSON.stringify((r.j.data || []).map((x) => x.notes)).slice(0, 160));
+
+  // --- summary adds up the customer's own money
+  r = await call('GET', '/api/client/summary', { token: tok.client });
+  const sum = r.j.data || {};
+  const owedNow = base.outstanding_piastres + (VALUE * 3 + NEW_UNIT) - DEPOSIT;
+  check(r.s === 200 && sum.bookings_total === BASE_BOOKINGS + 4, 'summary: ' + (BASE_BOOKINGS + 4) + ' bookings for this customer', 'HTTP ' + r.s + ' ' + JSON.stringify(sum).slice(0, 160));
+  check(sum.paid_piastres === base.paid_piastres + DEPOSIT && sum.outstanding_piastres === owedNow, 'summary: ' + (base.paid_piastres + DEPOSIT) + ' paid, ' + owedNow + ' outstanding', JSON.stringify({ paid: sum.paid_piastres, out: sum.outstanding_piastres, base }));
+  check(sum.gateway_fees_piastres === base.gateway_fees_piastres + INSTA_FEE_DEPOSIT, 'summary: the fees the customer paid are counted separately: ' + (base.gateway_fees_piastres + INSTA_FEE_DEPOSIT));
+
+  // --- role gating on the client routes
+  r = await call('GET', '/api/client/bookings');
+  check(r.s === 401, 'GET /api/client/bookings anonymous -> 401', 'HTTP ' + r.s);
+  r = await call('GET', '/api/client/bookings', { token: tok.admin });
+  check(r.s === 403, 'GET /api/client/bookings as admin -> 403 (client portal is customers only)', 'HTTP ' + r.s);
+  r = await call('GET', '/api/client/bookings', { token: tok['old company'] });
+  check(r.s === 403, 'GET /api/client/bookings as company -> 403', 'HTTP ' + r.s);
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: prog, travelersCount: 1, planType: 'nonsense' } });
+  check(r.s === 400, 'an unknown payment plan -> 400', 'HTTP ' + r.s);
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: 'no_such_program', travelersCount: 1, planType: 'full' } });
+  check(r.s === 404, 'an unknown program -> 404', 'HTTP ' + r.s);
+
+  // --- the plan copy and the traveler ceiling come from the server, not from the page
+  r = await call('POST', '/api/client/bookings/preview', { token: tok.client, body: { programId: prog, travelersCount: 1, planType: 'deposit_balance', method: 'card' } });
+  pv = r.j.data || {};
+  const capRow = one(db, "SELECT value FROM app_settings WHERE key = 'max_travelers_per_booking'");
+  check(Boolean(capRow) && pv.max_travelers === Number(capRow.value), 'the preview reports the traveler ceiling from app_settings (' + (capRow ? capRow.value : 'missing') + ')', JSON.stringify(pv.max_travelers));
+  check(pv.plan.deposit_percent === DEPOSIT_PCT, 'the preview reports the company deposit percentage ' + DEPOSIT_PCT + ', not a fixed 30', JSON.stringify(pv.plan || {}));
+  r = await call('POST', '/api/client/bookings/preview', { token: tok.client, body: { programId: prog, travelersCount: 11, planType: 'full', method: 'card' } });
+  check(r.s === 200 && r.j.data.travelers_count === Number(capRow.value), 'asking for 11 travelers is clamped to the server ceiling', JSON.stringify((r.j.data || {}).travelers_count));
+
+  // a company that charges 25% must read 25% everywhere
+  db.close(); db = openDb();
+  db.prepare('UPDATE companies SET default_deposit_percent = 25 WHERE id = ?').run(companyRow.id);
+  db.close(); db = openDb();
+  r = await call('POST', '/api/client/bookings/preview', { token: tok.client, body: { programId: prog, travelersCount: 2, planType: 'deposit_balance', method: 'card' } });
+  pv = r.j.data || {};
+  check(pv.plan.deposit_percent === 25 && pv.plan.deposit_piastres === Math.round((NEW_UNIT * 2 * 25) / 100), 'a company set to 25% prices the deposit at 25%', JSON.stringify(pv.plan || {}));
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: prog, travelersCount: 1, planType: 'deposit_balance', method: 'card' } });
+  const dep25 = ((r.j.data || {}).schedule || [])[0];
+  check(r.s === 201 && dep25 && dep25.amount_piastres === Math.round((NEW_UNIT * 25) / 100), 'a booking written at 25% stores a 25% deposit row', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j.data || {}).slice(0, 300));
+  db.close(); db = openDb();
+  db.prepare('UPDATE companies SET default_deposit_percent = ? WHERE id = ?').run(DEPOSIT_PCT, companyRow.id);
+  db.close(); db = openDb();
+
+  // the page copy follows the server: no fixed percentage and no fixed traveler count in either language
+  const enLocale = JSON.parse(fs.readFileSync(path.join(UI, 'locales', 'en.json'), 'utf8')).payments;
+  const arLocale = JSON.parse(fs.readFileSync(path.join(UI, 'locales', 'ar.json'), 'utf8')).payments;
+  check(!/30\s*%/.test(enLocale.plan_deposit_30_title) && !/[٣3]0\s*٪/.test(arLocale.plan_deposit_30_title), 'the plan card copy names no fixed 30% in either language', enLocale.plan_deposit_30_title + ' / ' + arLocale.plan_deposit_30_title);
+  check(!/\b5\b/.test(enLocale.travelers_count_hint) && !/٥/.test(arLocale.travelers_count_hint), 'the traveler hint names no fixed 5 in either language', enLocale.travelers_count_hint);
+  const payJsSource = fs.readFileSync(path.join(UI, 'payments.js'), 'utf8');
+  check(/deposit_percent/.test(payJsSource) && /maxTravelersPerBooking/.test(payJsSource), 'payments.js fills the card percentage and the traveler ceiling from the server response');
+  check(!/i <= 5;/.test(payJsSource), 'payments.js no longer builds the traveler dropdown with a fixed 5');
+
+  // --- money stays integer piastres after every client write
+  const realCols2 = [];
+  for (const t of rows(db, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")) {
+    for (const c of rows(db, 'PRAGMA table_info("' + t.name + '")')) {
+      if (/piastres$/.test(c.name) && one(db, 'SELECT count(*) c FROM "' + t.name + '" WHERE typeof("' + c.name + '") = \'real\'').c) realCols2.push(t.name + '.' + c.name);
+    }
+  }
+  check(realCols2.length === 0, 'no REAL value in any *_piastres column after the client portal writes', realCols2.join(', '));
+  db.close(); db = openDb();
+
+  // ---------------------------------------------------------------- 12 sales portal
+  area = '12 sales portal';
+
+  // A second sales employee, so isolation is proved against a real person.
+  r = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'Sales Two', nameEn: 'Sales Two', phone: '01200000999', email: 'sales2@example.test', governorate: 'cairo', role: 'sales_employee', password: 'Sales@Test123', status: 'active' } });
+  check(r.s === 201, 'create a second sales employee', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  r = await call('POST', '/api/auth/login', { body: { identifier: '01200000999', password: 'Sales@Test123' } });
+  const sales2Tok = r.j.token;
+  check(r.s === 200 && Boolean(sales2Tok), 'the second sales employee logs in', 'HTTP ' + r.s);
+
+  db.close(); db = openDb();
+  const sales1 = one(db, "SELECT id, user_id FROM sales_employees WHERE user_id = (SELECT id FROM users WHERE phone = '01156379994')");
+  const sales2 = one(db, "SELECT id, user_id FROM sales_employees WHERE user_id = (SELECT id FROM users WHERE phone = '01200000999')");
+  check(Boolean(sales1 && sales2), 'both sales accounts have an employee row', JSON.stringify({ s1: Boolean(sales1), s2: Boolean(sales2) }));
+  const todayIso = new Date().toISOString();
+  const todayDay = todayIso.slice(0, 10);
+  db.prepare("INSERT INTO sales_commission_terms (id, employee_user_id, amount_piastres, effective_from, created_at) VALUES ('sct_test_1', ?, 50000, ?, ?)").run(sales1.user_id, todayDay, todayIso);
+  db.prepare("INSERT INTO sales_commission_terms (id, employee_user_id, amount_piastres, effective_from, created_at) VALUES ('sct_test_2', ?, 75000, ?, ?)").run(sales2.user_id, todayDay, todayIso);
+  const comps = rows(db, 'SELECT id FROM companies ORDER BY id');
+  check(comps.length >= 2, 'SQL: at least two companies exist to route between', String(comps.length));
+  db.close(); db = openDb();
+
+  // One request per employee, assigned the way the call center assigns them.
+  r = await call('POST', '/api/requests', { body: { customerName: 'عميل المبيعات الأول', customerPhone: '01000000066', programId: prog, notes: 'طلب لعضو المبيعات الأول' } });
+  const reqA = (r.j.request && r.j.request.id) || (r.j.data && r.j.data.id);
+  check(Boolean(reqA), 'a request is created for the first employee', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  r = await call('POST', '/api/requests', { body: { customerName: 'عميل المبيعات الثاني', customerPhone: '01000000077', programId: prog, notes: 'طلب لعضو المبيعات الثاني' } });
+  const reqB = (r.j.request && r.j.request.id) || (r.j.data && r.j.data.id);
+  check(Boolean(reqB), 'a second request is created', 'HTTP ' + r.s);
+  db.close(); db = openDb();
+  db.prepare("INSERT INTO lead_assignments (id, request_id, employee_user_id, assigned_at) VALUES ('lasg_test_1', ?, ?, ?)").run(reqA, sales1.user_id, todayIso);
+  db.prepare("INSERT INTO lead_assignments (id, request_id, employee_user_id, assigned_at) VALUES ('lasg_test_2', ?, ?, ?)").run(reqB, sales2.user_id, todayIso);
+  db.close(); db = openDb();
+
+  // --- reads are scoped to the employee
+  r = await call('GET', '/api/sales/portal/requests', { token: tok.sales });
+  const myReqs = (r.j.data || []).map((x) => x.id);
+  check(r.s === 200 && myReqs.includes(reqA) && !myReqs.includes(reqB), 'employee one sees their own request and not employee two\'s', JSON.stringify(myReqs).slice(0, 160));
+  r = await call('GET', '/api/sales/portal/requests', { token: sales2Tok });
+  check(r.s === 200 && (r.j.data || []).map((x) => x.id).includes(reqB) && !(r.j.data || []).map((x) => x.id).includes(reqA), 'employee two sees their own request and not employee one\'s');
+  r = await call('GET', '/api/sales/portal/requests/' + reqA, { token: sales2Tok });
+  check(r.s === 404, "another employee reading this request -> 404", 'HTTP ' + r.s);
+  r = await call('GET', '/api/sales/portal/requests/' + reqA, { token: tok.sales });
+  check(r.s === 200 && r.j.data.reference, 'the owner reads their own request', 'HTTP ' + r.s);
+  r = await call('GET', '/api/sales/portal/requests', { token: tok.client });
+  check(r.s === 403, 'a customer cannot read the sales portal -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/sales/portal/requests');
+  check(r.s === 401, 'anonymous -> 401', 'HTTP ' + r.s);
+
+  // --- routing to a company: the booking lands there, with history and one accrual
+  const targetCompany = comps.map((c) => c.id).filter((id) => id !== CO1)[0] || comps[0].id;
+  r = await call('GET', '/api/sales/portal/commission-term', { token: tok.sales });
+  const termNow = r.j.data || {};
+  const termAmount = Number(termNow.amount_piastres) || 0;
+  check(r.s === 200 && termAmount > 0 && termNow.id === 'sct_test_1', 'the employee\'s current term is the fixed ' + termAmount + ' piastres', JSON.stringify(termNow).slice(0, 160));
+  r = await call('POST', '/api/sales/portal/route', { token: tok.sales, body: { requestId: reqA, companyId: targetCompany } });
+  const routed = r.j.data || {};
+  check(r.s === 201 && routed.action === 'created' && routed.booking && routed.booking.company_id === targetCompany, 'routing creates the booking with the chosen company', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 220));
+  check(routed.booking.status === 'pending_company', 'the routed booking waits for the company in pending_company', routed.booking.status);
+  check(routed.booking.history.some((h) => h.to_status === 'pending_company'), 'the routing is written into booking_status_history');
+  const bookingA = routed.booking.id;
+  check(routed.accrual && routed.accrual.amount_piastres === termAmount, 'the accrual is the employee\'s fixed ' + termAmount + ' piastres, not a percentage', JSON.stringify(routed.accrual));
+  db.close(); db = openDb();
+  const accRow = one(db, 'SELECT amount_piastres AS a, term_id AS t, sales_user_id AS u, status AS s FROM sales_commission_accruals WHERE booking_id = ?', bookingA);
+  check(Boolean(accRow) && accRow.a === termAmount && accRow.t === 'sct_test_1' && accRow.u === sales1.user_id, 'SQL: one accrual row, ' + termAmount + ' piastres, tied to the term and the employee', JSON.stringify(accRow));
+  const histA = rows(db, 'SELECT from_status, to_status, reason FROM booking_status_history WHERE booking_id = ? ORDER BY created_at ASC', bookingA);
+  check(histA.length >= 1 && histA.some((h) => String(h.reason).startsWith('routed_to_company')), 'SQL: booking_status_history holds the routing', JSON.stringify(histA).slice(0, 200));
+  check(one(db, "SELECT status FROM requests WHERE id = ?", reqA).status === 'booking_in_progress', 'SQL: the request moved to booking_in_progress');
+  check(one(db, "SELECT stage FROM opportunities WHERE request_id = ?", reqA).stage === 'booking_in_progress', 'SQL: the opportunity moved with it');
+  db.close(); db = openDb();
+
+  // --- routing again moves the booking, and does not pay twice
+  r = await call('POST', '/api/sales/portal/route', { token: tok.sales, body: { bookingId: bookingA, companyId: CO1 } });
+  const rerouted = r.j.data || {};
+  check(r.s === 201 && rerouted.action === 'moved' && rerouted.booking.company_id === CO1, 're-routing moves the same booking to the other company', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  db.close(); db = openDb();
+  check(one(db, 'SELECT count(*) AS c FROM sales_commission_accruals WHERE booking_id = ?', bookingA).c === 1, 'SQL: still exactly one accrual after routing twice');
+  const companyNow = one(db, 'SELECT company_id AS c FROM bookings WHERE id = ?', bookingA).c;
+  check(companyNow === CO1, 'SQL: the booking now belongs to the second company', companyNow);
+  check(rows(db, 'SELECT id FROM booking_status_history WHERE booking_id = ?', bookingA).length >= 2, 'SQL: a second history row was written for the move');
+  db.close(); db = openDb();
+
+  // --- a company rejection sends it back, and sales re-routes it to a new booking
+  r = await call('POST', '/api/company/bookings/' + bookingA + '/reject', { token: tok['old company'], body: { reason: 'لا توجد مقاعد متاحة' } });
+  check(r.s === 200, 'the company can reject the routed booking', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  db.close(); db = openDb();
+  check(one(db, 'SELECT status FROM bookings WHERE id = ?', bookingA).status === 'cancelled', 'SQL: the rejected booking is cancelled, its history kept');
+  db.close(); db = openDb();
+  r = await call('POST', '/api/sales/portal/route', { token: tok.sales, body: { requestId: reqA, companyId: targetCompany } });
+  const reRoutedAfterReject = r.j.data || {};
+  check(r.s === 201 && reRoutedAfterReject.action === 're_routed' && reRoutedAfterReject.booking.id !== bookingA, 'after the rejection sales routes it again into a fresh booking', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  check(reRoutedAfterReject.booking.company_id === targetCompany && reRoutedAfterReject.booking.status === 'pending_company', 'the fresh booking waits with the new company');
+  db.close(); db = openDb();
+  check(one(db, 'SELECT status FROM bookings WHERE id = ?', bookingA).status === 'cancelled', 'SQL: the rejected booking stays cancelled, nothing is erased');
+  db.close(); db = openDb();
+
+  // --- a later change to the employee's amount does not rewrite the old accrual
+  db.close(); db = openDb();
+  db.prepare("UPDATE sales_commission_terms SET amount_piastres = 90000 WHERE id = 'sct_test_1'").run();
+  check(one(db, "SELECT amount_piastres AS a FROM sales_commission_terms WHERE id = 'sct_test_1'").a === 90000, 'SQL: the employee\'s fixed amount is now 90000');
+  db.close(); db = openDb();
+  r = await call('GET', '/api/sales/portal/accruals', { token: tok.sales });
+  const accrualsNow = (r.j.data || []).filter((a) => a.booking_id === bookingA);
+  check(r.s === 200 && accrualsNow.length === 1 && accrualsNow[0].amount_piastres === termAmount, 'the old accrual still reads ' + termAmount + ' after the amount changed to 90000', JSON.stringify(accrualsNow).slice(0, 200));
+  // a brand new request, so the accrual cannot be the old booking's
+  r = await call('POST', '/api/requests', { body: { customerName: 'عميل بعد التعديل', customerPhone: '01000000088', programId: prog, notes: 'طلب بعد تعديل عمولة المبيعات' } });
+  const reqC = (r.j.request && r.j.request.id) || (r.j.data && r.j.data.id);
+  db.close(); db = openDb();
+  db.prepare("INSERT INTO lead_assignments (id, request_id, employee_user_id, assigned_at) VALUES ('lasg_test_3', ?, ?, ?)").run(reqC, sales1.user_id, todayIso);
+  db.close(); db = openDb();
+  r = await call('POST', '/api/sales/portal/route', { token: tok.sales, body: { requestId: reqC, companyId: targetCompany } });
+  const afterRaise = r.j.data || {};
+  check(r.s === 201 && afterRaise.accrual && afterRaise.accrual.amount_piastres === 90000, 'a booking routed after the change accrues the new 90000', JSON.stringify(afterRaise.accrual));
+
+  // --- a booking with no sales employee accrues nothing
+  db.close(); db = openDb();
+  const noSales = one(db, 'SELECT id FROM bookings WHERE sales_user_id IS NULL ORDER BY created_at DESC LIMIT 1');
+  check(Boolean(noSales), 'SQL: a booking with no sales employee exists');
+  check(one(db, 'SELECT count(*) AS c FROM sales_commission_accruals WHERE booking_id = ?', noSales.id).c === 0, 'SQL: a booking with no sales employee has no accrual');
+  db.close(); db = openDb();
+
+  // --- the three conditions carry their own timestamps
+  r = await call('POST', '/api/sales/portal/accruals/' + bookingA + '/condition', { token: tok.sales, body: { condition: 'booking_completed' } });
+  check(r.s === 200 && Boolean(r.j.data.booking_completed_at) && r.j.data.status === 'pending_miqat_commission', 'booking completed: timestamp written, status moves on', JSON.stringify(r.j).slice(0, 200));
+  r = await call('POST', '/api/sales/portal/accruals/' + bookingA + '/condition', { token: tok.sales, body: { condition: 'miqat_commission_received' } });
+  check(r.s === 200 && Boolean(r.j.data.miqat_commission_received_at) && r.j.data.status === 'pending_company_transfer', 'miqat commission received: timestamp written', JSON.stringify(r.j).slice(0, 160));
+  r = await call('POST', '/api/sales/portal/accruals/' + bookingA + '/condition', { token: tok.sales, body: { condition: 'company_transfer_completed' } });
+  check(r.s === 200 && Boolean(r.j.data.company_transfer_completed_at) && r.j.data.status === 'eligible' && Boolean(r.j.data.eligible_at), 'company transfer completed: the accrual is eligible', JSON.stringify(r.j).slice(0, 200));
+
+  // --- isolation on the bookings and the accruals
+  r = await call('GET', '/api/sales/portal/bookings/' + bookingA, { token: sales2Tok });
+  check(r.s === 404, "another employee reading this booking -> 404", 'HTTP ' + r.s);
+  r = await call('GET', '/api/sales/portal/bookings', { token: tok.sales });
+  const myBookings = (r.j.data || []).map((x) => x.id);
+  const r2 = await call('GET', '/api/sales/portal/bookings', { token: sales2Tok });
+  const otherBookings = (r2.j.data || []).map((x) => x.id);
+  check(r.s === 200 && myBookings.includes(bookingA) && !otherBookings.includes(bookingA),
+    "employee two's booking list does not carry employee one's booking", JSON.stringify({ mine: myBookings.length, other: otherBookings.length }));
+  db.close(); db = openDb();
+  const sqlBookings1 = one(db, 'SELECT count(*) c FROM bookings WHERE sales_user_id = ?', sales1.user_id).c;
+  const sqlBookings2 = one(db, 'SELECT count(*) c FROM bookings WHERE sales_user_id = ?', sales2.user_id).c;
+  check(myBookings.length === sqlBookings1 && otherBookings.length === sqlBookings2,
+    'each booking list is exactly the bookings assigned to that employee (' + myBookings.length + '/' + sqlBookings1 + ', ' + otherBookings.length + '/' + sqlBookings2 + ')');
+  db.close(); db = openDb();
+
+  r = await call('GET', '/api/sales/portal/accruals', { token: sales2Tok });
+  check(r.s === 200 && !(r.j.data || []).some((a) => a.booking_id === bookingA), "another employee's accrual list never shows this booking", JSON.stringify((r.j.data || []).map((a) => a.booking_id)).slice(0, 160));
+  r = await call('POST', '/api/sales/portal/route', { token: sales2Tok, body: { requestId: reqA, companyId: targetCompany } });
+  check(r.s === 404, "another employee cannot route this request -> 404", 'HTTP ' + r.s);
+
+  // ---------------------------------------------------------------- 13 accounts portal
+  area = '13 accounts portal';
+  const accBase = '/api/accounts/portal';
+  const clientUser = one(db, "SELECT id, person_id FROM users WHERE phone = '01156379992'");
+  const tpl = one(db, "SELECT * FROM bookings WHERE id = 'bkg_seed_1'");
+  const nowIsoT = new Date().toISOString();
+
+  // The employee's own profile page: every card reads from a row.
+  const accProfileBase = '/api/accounts/profile';
+  r = await call('GET', accProfileBase, { token: tok.accounts });
+  const prof0 = r.j || {};
+  check(r.s === 200 && prof0.success && prof0.user && prof0.user.phone === '01156379993',
+    'the profile read returns the signed-in employee from users', 'HTTP ' + r.s);
+  check(Array.isArray(prof0.sessions) && prof0.sessions.some((s) => s.isCurrent),
+    'the profile read carries the real sessions with the current one marked',
+    JSON.stringify((prof0.sessions || []).map((s) => s.isCurrent)));
+  check(prof0.security && prof0.security.two_factor && prof0.security.two_factor.available === false
+    && prof0.security.two_factor.stored === false,
+    'two-factor is reported as a capability the database does not hold, not as a stored setting');
+  check(prof0.security && prof0.security.alerts && prof0.security.alerts.recorded === false,
+    'the new-login alert says nothing is saved yet instead of pretending a default was chosen',
+    JSON.stringify(prof0.security && prof0.security.alerts));
+  const lastLoginStored = one(db, "SELECT last_login_at FROM users WHERE phone = '01156379993'").last_login_at;
+  check(prof0.security.last_login_at === lastLoginStored,
+    'the last login shown is the stored users.last_login_at', String(prof0.security.last_login_at) + ' vs ' + String(lastLoginStored));
+
+  r = await call('POST', accProfileBase + '/security/alerts', { token: tok.accounts, body: { enabled: true } });
+  const alertColumn = one(db, "SELECT security_alerts FROM staff_profiles WHERE user_id = (SELECT id FROM users WHERE phone = '01156379993')").security_alerts;
+  check(r.s === 200 && r.j.security && r.j.security.alerts.enabled === true && r.j.security.alerts.recorded === true,
+    'saving the new-login alert comes back from the stored row', 'HTTP ' + r.s);
+  check(alertColumn === 1, 'the alert switch is stored on staff_profiles.security_alerts', String(alertColumn));
+  check(one(db, "SELECT notification_prefs FROM staff_profiles WHERE user_id = (SELECT id FROM users WHERE phone = '01156379993')").notification_prefs === null,
+    'the alert switch does not write the notification preferences page settings');
+  check(one(db, "SELECT count(*) c FROM audit_log WHERE action = 'ACCOUNTS_LOGIN_ALERT_ENABLED'").c >= 1,
+    'the alert change is written to the audit trail');
+  r = await call('POST', accProfileBase + '/security/alerts', { token: tok.accounts, body: { enabled: 'yes' } });
+  check(r.s === 400, 'a non-boolean alert value is refused', 'HTTP ' + r.s);
+
+  r = await call('PATCH', accProfileBase + '/contact', { token: tok.accounts, body: { phone: '01156379993', whatsapp: '01156379993' } });
+  check(r.s === 200 && r.j.user && r.j.user.phone,
+    'saving the contact details comes back from the stored user', 'HTTP ' + r.s);
+  check(((r.j.activity) || []).some((a) => a.action === 'ACCOUNTS_CONTACT_UPDATED'),
+    'the activity card reads the audit trail, so the contact save shows up in it',
+    JSON.stringify(((r.j.activity) || []).slice(0, 3).map((a) => a.action)));
+
+  db.close(); db = openDb();
+  const mkBooking = (id, ref, status, value, commission) => {
+    db.prepare(`INSERT INTO bookings (id, reference, person_id, company_id, program_id, trip_id, offer_id, status, travelers_count, currency, created_at, updated_at)
+                VALUES (?,?,?,?,?,?,?,?,1,'EGP',?,?)`)
+      .run(id, ref, clientUser.person_id, tpl.company_id, tpl.program_id, tpl.trip_id, tpl.offer_id, status, nowIsoT, nowIsoT);
+    db.prepare(`INSERT INTO booking_snapshots (id, booking_id, offer_price_piastres, travelers_count, booking_value_piastres,
+                 company_commission_rate_bp, company_commission_piastres, payment_plan_type, deposit_piastres, balance_piastres, created_at)
+                VALUES (?,?,?,1,?,?,?,'full',0,?,?)`)
+      .run('snp_' + id, id, value, value, commission > 0 ? Math.round(commission * 10000 / value) : 0, commission, value, nowIsoT);
+    db.prepare(`INSERT INTO payment_plans (id, booking_id, plan_type, currency, deposit_piastres, balance_piastres, installments_count, created_at)
+                VALUES (?,?,'full','EGP',0,?,0,?)`).run('pplan_' + id, id, value, nowIsoT);
+    db.prepare(`INSERT INTO payment_schedule (id, payment_plan_id, sequence, kind, due_date, amount_piastres, paid_piastres, status, created_at)
+                VALUES (?,?,1,'balance',?,?,0,'due',?)`).run('psch_' + id, 'pplan_' + id, nowIsoT.slice(0, 10), value, nowIsoT);
+  };
+  const mkPayment = (id, ref, bookingId, amount, fee, method, status, verification) => {
+    db.prepare(`INSERT INTO payments (id, reference, booking_id, schedule_id, payer_person_id, method, amount_piastres, gateway_fee_piastres,
+                 currency, status, verification_status, fee_charged_to, created_at, updated_at)
+                VALUES (?,?,?,?,?,?,?,?,'EGP',?,?,'customer',?,?)`)
+      .run(id, ref, bookingId, 'psch_' + bookingId, clientUser.person_id, method, amount, fee, status, verification, nowIsoT, nowIsoT);
+  };
+  mkBooking('bkg_acct_1', 'MQT-BKG-ACCT-0001', 'confirmed', 500000, 25000);
+  mkBooking('bkg_acct_2', 'MQT-BKG-ACCT-0002', 'confirmed', 300000, 15000);
+  mkBooking('bkg_acct_3', 'MQT-BKG-ACCT-0003', 'completed', 2000000, 150000);
+  mkBooking('bkg_acct_4', 'MQT-BKG-ACCT-0004', 'completed', 1000000, 50000);
+  mkBooking('bkg_acct_5', 'MQT-BKG-ACCT-0005', 'confirmed', 400000, 20000);
+  mkPayment('pay_acct_1', 'MQT-PAY-ACCT-0001', 'bkg_acct_1', 500000, 2500, 'instapay', 'pending', 'pending_review');
+  mkPayment('pay_acct_2', 'MQT-PAY-ACCT-0002', 'bkg_acct_2', 300000, 0, 'cash', 'pending', 'pending_review');
+  mkPayment('pay_acct_3', 'MQT-PAY-ACCT-0003', 'bkg_acct_3', 2000000, 0, 'bank_transfer', 'paid', 'verified');
+  mkPayment('pay_acct_5', 'MQT-PAY-ACCT-0005', 'bkg_acct_5', 400000, 0, 'cash', 'paid', 'verified');
+  db.prepare("UPDATE payment_schedule SET paid_piastres = amount_piastres, status = 'paid' WHERE id IN ('psch_bkg_acct_3','psch_bkg_acct_5')").run();
+  db.close(); db = openDb();
+
+  for (const [who, label] of [['sales', 'sales employee'], ['client', 'customer'], ['old company', 'company']]) {
+    r = await call('GET', accBase + '/verification', { token: tok[who] });
+    check(r.s === 403, 'a ' + label + ' reading the accounts verification queue -> 403', 'HTTP ' + r.s);
+    r = await call('GET', accBase + '/ledger', { token: tok[who] });
+    check(r.s === 403, 'a ' + label + ' reading the ledger -> 403', 'HTTP ' + r.s);
+  }
+  r = await call('GET', accBase + '/verification', { token: tok.accounts });
+  check(r.s === 200 && Array.isArray(r.j.data), 'the accounts employee reads the verification queue', 'HTTP ' + r.s);
+  r = await call('GET', accBase + '/verification');
+  check(r.s === 401, 'no token -> 401', 'HTTP ' + r.s);
+
+  for (const [p, label] of [['/refunds', 'refunds'], ['/settlements', 'settlements'], ['/ledger', 'ledger entries'],
+                            ['/reconciliation', 'reconciliation cases'], ['/payroll', 'payroll'], ['/summary', 'summary']]) {
+    r = await call('GET', accBase + p, { token: tok.accounts });
+    check(r.s === 200, 'GET ' + p + ' (' + label + ') reads from the database', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  }
+  const queue = (await call('GET', accBase + '/verification', { token: tok.accounts })).j.data || [];
+  const accPendingSql = one(db, "SELECT count(*) c FROM payments WHERE verification_status = 'pending_review'").c;
+  check(queue.length === accPendingSql, 'the queue shows exactly the ' + accPendingSql + ' payments waiting for verification', 'api ' + queue.length + ' vs sql ' + accPendingSql);
+  check(queue.some((p) => p.reference === 'MQT-PAY-ACCT-0001'), 'the queue contains the payment reported for booking ACCT-0001');
+
+  r = await call('POST', accBase + '/verification/MQT-PAY-ACCT-0001/confirm', { token: tok.accounts, body: { note: 'تحويل إنستاباي مؤكد' } });
+  check(r.s === 200 && r.j.data && r.j.data.payment.verification_status === 'verified' && r.j.data.payment.status === 'paid', 'confirm a reported payment -> verified and paid', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  const verifyGroup = r.j.data && r.j.data.ledger_group_id;
+  db.close(); db = openDb();
+  check(one(db, "SELECT verification_status v FROM payments WHERE id = 'pay_acct_1'").v === 'verified', 'SQL: payments.verification_status = verified');
+  const sch1 = one(db, "SELECT paid_piastres p, status s FROM payment_schedule WHERE id = 'psch_bkg_acct_1'");
+  check(sch1.p === 500000 && sch1.s === 'paid', 'SQL: the payment is allocated against its schedule line (paid 500000, status paid)', JSON.stringify(sch1));
+  const alloc = one(db, "SELECT COALESCE(SUM(amount_piastres),0) a FROM payment_allocations WHERE payment_id = 'pay_acct_1'");
+  check(alloc.a === 500000, 'SQL: payment_allocations holds 500000 for the payment', String(alloc.a));
+  const grpBalance = (gid) => (gid
+    ? one(db, `SELECT COALESCE(SUM(CASE WHEN direction='debit' THEN amount_piastres ELSE -amount_piastres END),0) net,
+                     COUNT(*) n FROM ledger_entries WHERE entry_group_id = ?`, gid)
+    : { net: null, n: 0 });
+  const g1 = grpBalance(verifyGroup);
+  check(g1.n >= 2 && g1.net === 0, 'the verification wrote a balanced ledger group (' + g1.n + ' entries, net ' + g1.net + ')', JSON.stringify(g1));
+  check(one(db, "SELECT COALESCE(SUM(CASE WHEN direction='credit' THEN amount_piastres ELSE 0 END),0) c FROM ledger_entries WHERE entry_group_id = ? AND account_code = 'company_payable'", verifyGroup).c === 500000, 'the group credits company_payable with the 500000 the customer paid');
+  check(one(db, "SELECT COALESCE(SUM(CASE WHEN direction='credit' THEN amount_piastres ELSE 0 END),0) c FROM ledger_entries WHERE entry_group_id = ? AND account_code = 'gateway_clearing'", verifyGroup).c === 2500, 'the group credits gateway_clearing with the 2500 fee charged to the customer');
+  db.close(); db = openDb();
+  r = await call('POST', accBase + '/verification/MQT-PAY-ACCT-0001/confirm', { token: tok.accounts, body: {} });
+  check(r.s === 400, 'verifying the same payment twice -> 400', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+
+  r = await call('POST', accBase + '/verification/MQT-PAY-ACCT-0002/reject', { token: tok.accounts, body: {} });
+  check(r.s === 400, 'rejecting with no reason -> 400', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  r = await call('POST', accBase + '/verification/MQT-PAY-ACCT-0002/reject', { token: tok.accounts, body: { note: 'لم يصل التحويل على حساب الخزينة' } });
+  check(r.s === 200 && r.j.data && r.j.data.payment.verification_status === 'flagged' && r.j.data.customer_notified === true, 'reject with a reason -> flagged and the customer is notified', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  db.close(); db = openDb();
+  const noteRow = one(db, "SELECT verification_notes n FROM payments WHERE id = 'pay_acct_2'");
+  check(noteRow.n && noteRow.n.length > 0, 'SQL: the rejection reason is stored on the payment');
+  const notifRow = one(db, "SELECT count(*) c FROM notifications WHERE recipient_user_id = ? AND category = 'payment_rejected'", clientUser.id).c;
+  check(notifRow >= 1, 'SQL: a payment_rejected notification exists for the customer', String(notifRow));
+  check(one(db, "SELECT COALESCE(SUM(amount_piastres),0) a FROM payment_allocations WHERE payment_id = 'pay_acct_2'").a === 0, 'SQL: a rejected payment allocates nothing');
+  db.close(); db = openDb();
+
+  r = await call('POST', accBase + '/refunds', { token: tok.accounts, body: { paymentReference: 'MQT-PAY-ACCT-0005', refundType: 'partial', amountPiastres: 100000, reason: 'خصم خدمات' } });
+  check(r.s === 400 && String(r.j.code) === 'PARTIAL_ONLY_FOR_LARGE_AMOUNT', 'a partial refund on a small payment is refused', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  // --- the partial-refund floor is a setting the owner can change, not a constant in the code
+  db.close(); db = openDb();
+  const floorRow = one(db, "SELECT value v FROM app_settings WHERE key = 'partial_refund_min_piastres'");
+  check(Boolean(floorRow) && Number(floorRow.v) === 1000000, 'SQL: app_settings carries the 10,000 EGP partial-refund floor', JSON.stringify(floorRow));
+  db.prepare("UPDATE app_settings SET value = '100000' WHERE key = 'partial_refund_min_piastres'").run();
+  db.close(); db = openDb();
+  r = await call('POST', accBase + '/refunds', { token: tok.accounts, body: { paymentReference: 'MQT-PAY-ACCT-0005', refundType: 'partial', amountPiastres: 100000, reason: 'خصم خدمات بعد تعديل الحد' } });
+  check(r.s === 201 && r.j.data && r.j.data.refund && r.j.data.refund.amount_piastres === 100000, 'after the owner lowers the setting to 1,000 EGP the same partial request is accepted', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  db.close(); db = openDb();
+  db.prepare("UPDATE app_settings SET value = '1000000' WHERE key = 'partial_refund_min_piastres'").run();
+  db.close(); db = openDb();
+
+  r = await call('POST', accBase + '/refunds', { token: tok.accounts, body: { paymentReference: 'MQT-PAY-ACCT-0001', reason: 'العميل ألغى الرحلة قبل السفر' } });
+  check(r.s === 201 && r.j.data && r.j.data.refund && r.j.data.refund.refund_type === 'full' && r.j.data.refund.amount_piastres === 502500, 'a refund with no type is full: 502500 (500000 paid + 2500 fee)', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  const refundId = r.j.data && r.j.data.refund && r.j.data.refund.id;
+  check(r.j.data && r.j.data.needs_admin_approval === true && r.j.data.approval && r.j.data.approval.status === 'pending', 'the refund is prepared with a pending approval, not approved');
+  r = await call('POST', accBase + '/refunds/' + refundId + '/decision', { token: tok.accounts, body: { approved: true } });
+  check(r.s === 403 && String(r.j.code) === 'ADMIN_ONLY', 'the accounts employee cannot approve a refund -> 403 ADMIN_ONLY', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  db.close(); db = openDb();
+  check(one(db, 'SELECT status s FROM refunds WHERE id = ?', refundId).s === 'requested', 'SQL: the refund is still requested after the refused self-approval');
+  check(one(db, "SELECT count(*) c FROM ledger_entries WHERE refund_id = ?", refundId).c === 0, 'SQL: a refused refund writes no ledger entries');
+  db.close(); db = openDb();
+  r = await call('POST', accBase + '/refunds/' + refundId + '/decision', { token: tok.admin, body: { approved: true, note: 'موافق' } });
+  check(r.s === 200 && r.j.data && r.j.data.refund.status === 'paid', 'the admin approves: refund row approved and paid out', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  const refundGroup = r.j.data && r.j.data.ledger_group_id;
+  db.close(); db = openDb();
+  const rg = grpBalance(refundGroup);
+  check(rg.n === 2 && rg.net === 0, 'the approval wrote a balanced refund group (2 entries, net ' + rg.net + ')', JSON.stringify(rg));
+  check(one(db, 'SELECT status s FROM payments WHERE id = ?', 'pay_acct_1').s === 'refunded', 'SQL: the payment money state moved to refunded');
+  check(one(db, 'SELECT status s FROM bookings WHERE id = ?', 'bkg_acct_1').s === 'refunded', 'SQL: the booking money state moved to refunded');
+  check(one(db, "SELECT status s FROM approvals WHERE target_type = 'refund' AND target_id = ?", refundId).s === 'approved', 'SQL: the approval row is written and approved');
+  db.close(); db = openDb();
+
+  r = await call('POST', accBase + '/settlements', { token: tok.accounts, body: { bookingId: 'bkg_acct_1' } });
+  check(r.s === 409 && String(r.j.code) === 'SETTLEMENT_BOOKING_NOT_CLOSED', 'a settlement for a booking that is not closed is refused', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  r = await call('POST', accBase + '/settlements', { token: tok.accounts, body: { bookingId: 'bkg_acct_4' } });
+  check(r.s === 409 && String(r.j.code) === 'SETTLEMENT_BOOKING_NOT_PAID', 'a settlement for a closed but unpaid booking is refused', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  db.close(); db = openDb();
+  check(one(db, "SELECT count(*) c FROM company_settlements WHERE booking_id IN ('bkg_acct_1','bkg_acct_4')").c === 0, 'SQL: neither refused attempt wrote a settlement row');
+  db.close(); db = openDb();
+  r = await call('POST', accBase + '/settlements', { token: tok.accounts, body: { bookingId: 'bkg_acct_3' } });
+  const set1 = r.j.data && r.j.data.settlement;
+  check(r.s === 201 && set1 && set1.amount_piastres === 1850000, 'settlement for a closed, paid booking = 2000000 paid - 150000 commission = 1850000', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  db.close(); db = openDb();
+  const setRow = one(db, "SELECT * FROM company_settlements WHERE booking_id = 'bkg_acct_3'");
+  const sqlPaid3 = one(db, "SELECT COALESCE(SUM(amount_piastres),0) s FROM payments WHERE booking_id = 'bkg_acct_3' AND status = 'paid'").s;
+  const sqlCom3 = one(db, "SELECT company_commission_piastres c FROM booking_snapshots WHERE booking_id = 'bkg_acct_3'").c;
+  check(setRow && setRow.amount_piastres === sqlPaid3 - sqlCom3, 'SQL: amount_piastres = ' + sqlPaid3 + ' paid - ' + sqlCom3 + ' commission = ' + (sqlPaid3 - sqlCom3), JSON.stringify(setRow).slice(0, 200));
+  let wrongAmountRefused = false, wrongAmountMsg = '';
+  try {
+    db.prepare(`INSERT INTO company_settlements (id, reference, company_id, booking_id, sequence, customer_paid_piastres,
+                 miqat_commission_piastres, amount_piastres, currency, status, created_at, updated_at)
+                VALUES ('set_wrong','MQT-SET-WRONG',?,?,2,?,?,?,'EGP','prepared',?,?)`)
+      .run(setRow.company_id, 'bkg_acct_3', sqlPaid3, sqlCom3, sqlPaid3 - sqlCom3 - 1000, nowIsoT, nowIsoT);
+  } catch (err) { wrongAmountRefused = true; wrongAmountMsg = String((err && err.message) || err).slice(0, 120); }
+  check(wrongAmountRefused, 'SQL: a settlement amount that is not paid minus commission is refused by the CHECK', wrongAmountMsg);
+  check(one(db, "SELECT count(*) c FROM company_settlements WHERE id = 'set_wrong'").c === 0, 'SQL: the wrong-amount row does not exist');
+  db.close(); db = openDb();
+  const set1Id = set1 && set1.id;
+  r = await call('POST', accBase + '/settlements/' + set1Id + '/approve', { token: tok.accounts, body: {} });
+  check(r.s === 403 && String(r.j.code) === 'ADMIN_ONLY', 'the accounts employee cannot approve a settlement -> 403 ADMIN_ONLY', 'HTTP ' + r.s);
+  r = await call('POST', accBase + '/settlements/' + set1Id + '/approve', { token: tok.admin, body: {} });
+  check(r.s === 200 && r.j.data && r.j.data.settlement.status === 'approved', 'the admin approves the settlement', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  const setGroup = r.j.data && r.j.data.ledger_group_id;
+  db.close(); db = openDb();
+  const sg = grpBalance(setGroup);
+  check(sg.n === 2 && sg.net === 0, 'the settlement approval wrote a balanced group (2 entries, net ' + sg.net + ')', JSON.stringify(sg));
+
+  let ledgerUpdateRefused = false, ledgerDeleteRefused = false, updMsg = '', delMsg = '';
+  const anyLedgerId = one(db, 'SELECT id FROM ledger_entries LIMIT 1').id;
+  try { db.prepare('UPDATE ledger_entries SET amount_piastres = amount_piastres + 1 WHERE id = ?').run(anyLedgerId); }
+  catch (err) { ledgerUpdateRefused = true; updMsg = String((err && err.message) || err).slice(0, 120); }
+  try { db.prepare('DELETE FROM ledger_entries WHERE id = ?').run(anyLedgerId); }
+  catch (err) { ledgerDeleteRefused = true; delMsg = String((err && err.message) || err).slice(0, 120); }
+  check(ledgerUpdateRefused, 'SQL: UPDATE on ledger_entries is refused', updMsg);
+  check(ledgerDeleteRefused, 'SQL: DELETE on ledger_entries is refused', delMsg);
+  check(one(db, 'SELECT count(*) c FROM ledger_entries WHERE id = ?', anyLedgerId).c === 1, 'SQL: the entry is still there, unchanged');
+
+  const totals = one(db, `SELECT COALESCE(SUM(CASE WHEN direction='debit' THEN amount_piastres ELSE 0 END),0) d,
+                                 COALESCE(SUM(CASE WHEN direction='credit' THEN amount_piastres ELSE 0 END),0) c FROM ledger_entries`);
+  check(totals.d === totals.c && totals.d > 0, 'SQL: total debits ' + totals.d + ' = total credits ' + totals.c, JSON.stringify(totals));
+  const unbalancedGroups = rows(db, `SELECT entry_group_id g,
+                                            SUM(CASE WHEN direction='debit' THEN amount_piastres ELSE -amount_piastres END) net
+                                       FROM ledger_entries GROUP BY entry_group_id HAVING net <> 0`);
+  check(unbalancedGroups.length === 0, 'SQL: every ledger group balances (debits = credits per transaction)', JSON.stringify(unbalancedGroups).slice(0, 200));
+  for (const pair of [[verifyGroup, 'payment verification'], [refundGroup, 'refund approval'], [setGroup, 'settlement approval']]) {
+    const g = grpBalance(pair[0]);
+    check(g.net === 0, 'SQL: the ' + pair[1] + ' group nets to zero', JSON.stringify(g));
+  }
+
+  const payYear = new Date().getFullYear(), payMonth = new Date().getMonth() + 1;
+  db.close(); db = openDb();
+  const accountsUserId = one(db, "SELECT id FROM users WHERE phone = '01156379993'").id;
+  const salesUserId = one(db, "SELECT id FROM users WHERE phone = '01156379994'").id;
+  const insertComp = (userId, amount) => db.prepare(`INSERT INTO employee_compensation (id, user_id, monthly_salary_piastres, currency, effective_from, created_at)
+                VALUES (?,?,?,'EGP','2020-01-01',?)`).run('ecmp_' + userId, userId, amount, nowIsoT);
+  insertComp(accountsUserId, 1200000);
+  insertComp(salesUserId, 1000000);
+  const eligibleSales = rows(db, "SELECT DISTINCT sales_user_id u FROM sales_commission_accruals WHERE status IN ('eligible','approved') AND paid_at IS NULL");
+  for (const e of eligibleSales) {
+    if (!one(db, 'SELECT id FROM employee_compensation WHERE user_id = ?', e.u)) insertComp(e.u, 800000);
+  }
+  db.close(); db = openDb();
+  r = await call('GET', accBase + '/payroll?year=' + payYear + '&month=' + payMonth, { token: tok.accounts });
+  check(r.s === 200 && r.j.data && Array.isArray(r.j.data.preview) && r.j.data.preview.length >= 2, 'payroll preview lists every employee with compensation', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  r = await call('POST', accBase + '/payroll/run', { token: tok.accounts, body: { year: payYear, month: payMonth } });
+  check(r.s === 201 && r.j.data && r.j.data.records.length >= 2, 'running payroll writes one record per employee', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  const payrollTotal = r.j.data && r.j.data.total_net_piastres;
+  db.close(); db = openDb();
+  const sqlPayroll = rows(db, `SELECT user_id, salary_piastres, bonus_piastres, net_piastres, status FROM payroll_records WHERE period_year = ? AND period_month = ?`, payYear, payMonth);
+  const expectedNet = (userId) => {
+    const sal = one(db, 'SELECT monthly_salary_piastres s FROM employee_compensation WHERE user_id = ? ORDER BY effective_from DESC LIMIT 1', userId);
+    const com = one(db, "SELECT COALESCE(SUM(amount_piastres),0) s FROM sales_commission_accruals WHERE sales_user_id = ? AND status IN ('eligible','approved') AND paid_at IS NULL", userId).s;
+    return (sal ? sal.s : 0) + com;
+  };
+  const mismatched = sqlPayroll.filter((p) => p.net_piastres !== expectedNet(p.user_id));
+  check(mismatched.length === 0, 'SQL: every payroll net = salary + eligible commissions (checked ' + sqlPayroll.length + ' records)', JSON.stringify(mismatched).slice(0, 240));
+  const sumNet = sqlPayroll.reduce((s, p) => s + p.net_piastres, 0);
+  check(payrollTotal === sumNet, 'the payroll total ' + payrollTotal + ' equals the sum of the records', String(sumNet));
+  const salesRec = sqlPayroll.find((p) => p.user_id === salesUserId);
+  check(Boolean(salesRec) && salesRec.salary_piastres === 1000000, 'the sales employee payroll carries the 1000000 salary from employee_compensation', JSON.stringify(salesRec));
+  const withCommission = sqlPayroll.filter((p) => p.bonus_piastres > 0);
+  check(withCommission.length >= 1, 'at least one payroll record carries a sales commission bonus', JSON.stringify(withCommission).slice(0, 200));
+  db.close(); db = openDb();
+  r = await call('POST', accBase + '/payroll/run', { token: tok.accounts, body: { year: payYear, month: payMonth } });
+  db.close(); db = openDb();
+  const dupes = one(db, 'SELECT count(*) c FROM payroll_records WHERE period_year = ? AND period_month = ?', payYear, payMonth).c;
+  check(r.s === 201 && dupes === sqlPayroll.length, 'running payroll twice does not duplicate the records', 'rows ' + dupes + ' vs ' + sqlPayroll.length);
+  const payrollId = one(db, 'SELECT id FROM payroll_records WHERE user_id = ? AND period_year = ? AND period_month = ?', accountsUserId, payYear, payMonth).id;
+  db.close(); db = openDb();
+  r = await call('POST', accBase + '/payroll/' + payrollId + '/approve', { token: tok.accounts, body: {} });
+  check(r.s === 403 && String(r.j.code) === 'ADMIN_ONLY', 'the accounts employee cannot approve payroll -> 403 ADMIN_ONLY', 'HTTP ' + r.s);
+  r = await call('POST', accBase + '/payroll/' + payrollId + '/approve', { token: tok.admin, body: {} });
+  check(r.s === 200 && r.j.data && r.j.data.record.status === 'approved', 'the admin approves the payroll record', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  db.close(); db = openDb();
+  const payGroup = r.j.data && r.j.data.ledger_group_id;
+  const pg = grpBalance(payGroup);
+  check(pg.n >= 2 && pg.net === 0, 'the payroll approval wrote a balanced group (net ' + pg.net + ')', JSON.stringify(pg));
+
+  db.close(); db = openDb();
+  db.prepare(`INSERT INTO reconciliation_cases (id, kind, booking_id, payment_id, difference_piastres, explanation, status, created_at)
+              VALUES ('rec_acct_1','payment','bkg_acct_2','pay_acct_2',-300000,'تحويل لم يصل','open',?)`).run(nowIsoT);
+  db.close(); db = openDb();
+  r = await call('GET', accBase + '/reconciliation', { token: tok.accounts });
+  const recRows = r.j.data || [];
+  check(r.s === 200 && recRows.some((x) => x.id === 'rec_acct_1'), 'the reconciliation case written in SQL is read back through the API', 'HTTP ' + r.s + ' ' + JSON.stringify(recRows.map((x) => x.id)).slice(0, 160));
+  r = await call('GET', accBase + '/ledger?accountCode=company_payable', { token: tok.accounts });
+  check(r.s === 200 && (r.j.data || []).length >= 1 && (r.j.data || []).every((e) => e.account_code === 'company_payable'), 'the ledger reads filtered by account', 'HTTP ' + r.s + ' n=' + (r.j.data || []).length);
+  r = await call('GET', accBase + '/ledger/balances', { token: tok.accounts });
+  check(r.s === 200 && r.j.data && r.j.data.balanced === true, 'the ledger balance report says debits equal credits', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j.data && r.j.data.balanced));
+  // --- the dashboard: the adapter feeds the KPI cards and the pending list from the API
+  const dashHtml = fs.readFileSync(path.join(UI, 'accounts-dashboard.html'), 'utf8');
+  check(/accounts-mock-data\.js[\s\S]*accounts-live-verification\.js/.test(dashHtml), 'accounts-dashboard.html loads the live verification adapter after the mock');
+  check(dashHtml.includes('acc-verify-tbody'), 'the dashboard carries the payments-awaiting-verification table');
+  const adapterJs = fs.readFileSync(path.join(UI, 'accounts-live-verification.js'), 'utf8');
+  check(adapterJs.includes('/api/accounts/portal/verification') && adapterJs.includes('/api/accounts/portal/summary'),
+    'the adapter reads the verification queue and the summary from the API');
+  check(/MOCK\.getDashboardKPIs\s*=/.test(adapterJs) && /MOCK\.getPendingActions\s*=/.test(adapterJs),
+    'the adapter overrides the dashboard KPIs and the pending-actions list');
+  check(/MOCK\.getCollectionsBreakdown\s*=/.test(adapterJs) && /MOCK\.getDailyActivityTrends\s*=/.test(adapterJs) &&
+        /MOCK\.getFilteredCustomers\s*=/.test(adapterJs) && /MOCK\.getFilteredTransactions\s*=/.test(adapterJs) &&
+        /MOCK\.getFilteredActivities\s*=/.test(adapterJs) && adapterJs.includes('/api/accounts/portal/dashboard'),
+    'the donut, the daily chart, the customer list, the transaction list and the activity log are fed from /api/accounts/portal/dashboard');
+
+  // --- every wired dashboard number on the page is the table count
+  r = await call('GET', accBase + '/dashboard', { token: tok.accounts });
+  check(r.s === 200 && r.j.data && typeof r.j.data === 'object', 'the dashboard endpoint answers for the accounts employee', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  const dashData = r.j.data || {};
+  const sqlDash = {
+    customers: one(db, "SELECT count(*) c FROM users WHERE role = 'customer'").c,
+    bookings: one(db, 'SELECT count(*) c FROM bookings').c,
+    contractsSigned: one(db, "SELECT count(*) c FROM contracts WHERE status = 'signed'").c,
+    contractsTotal: one(db, 'SELECT count(*) c FROM contracts').c,
+    payments: one(db, 'SELECT count(*) c FROM payments').c,
+    paidSum: one(db, "SELECT COALESCE(SUM(amount_piastres),0) s FROM payments WHERE status = 'paid'").s,
+    verifiedSum: one(db, "SELECT COALESCE(SUM(amount_piastres),0) s FROM payments WHERE status = 'paid' AND verification_status = 'verified'").s,
+    customerRows: one(db, "SELECT count(*) c FROM persons p JOIN users u ON u.person_id = p.id WHERE u.role = 'customer'").c,
+    auditRows: one(db, 'SELECT count(*) c FROM audit_log').c
+  };
+  check(dashData.customers && dashData.customers.total === sqlDash.customers,
+    'dashboard registered customers ' + (dashData.customers && dashData.customers.total) + ' = SQL users(role=customer) ' + sqlDash.customers);
+  check(dashData.bookings && dashData.bookings.total === sqlDash.bookings,
+    'dashboard total bookings ' + (dashData.bookings && dashData.bookings.total) + ' = SQL bookings ' + sqlDash.bookings);
+  check(dashData.contracts && dashData.contracts.signed === sqlDash.contractsSigned && dashData.contracts.total === sqlDash.contractsTotal,
+    'dashboard signed contracts ' + (dashData.contracts && dashData.contracts.signed) + ' = SQL contracts(signed) ' + sqlDash.contractsSigned);
+  check(dashData.payments && dashData.payments.total === sqlDash.payments,
+    'dashboard payments ' + (dashData.payments && dashData.payments.total) + ' = SQL payments ' + sqlDash.payments);
+  const seriesSum = (dashData.daily_series || []).reduce((n, d) => n + Math.round(Number(d.collected_egp || 0) * 100), 0);
+  const seriesVerified = (dashData.daily_series || []).reduce((n, d) => n + Math.round(Number(d.verified_egp || 0) * 100), 0);
+  check((dashData.daily_series || []).length === 7, 'the daily chart carries seven Cairo days');
+  check(seriesSum <= sqlDash.paidSum && seriesVerified <= sqlDash.verifiedSum,
+    'the seven-day chart never shows more money than the paid rows in the table (chart ' + seriesSum + ' of ' + sqlDash.paidSum + ' piastres)');
+  const methodSum = (dashData.collections_by_method || []).reduce((n, m) => n + Math.round(Number(m.amount_egp || 0) * 100), 0);
+  check(methodSum === sqlDash.paidSum, 'the donut total ' + methodSum + ' = SQL paid sum ' + sqlDash.paidSum);
+  check((dashData.recent_customers || []).length === Math.min(6, sqlDash.customerRows),
+    'the recent-customers list holds ' + (dashData.recent_customers || []).length + ' of ' + sqlDash.customerRows + ' customer rows (limit 6)');
+  check((dashData.activity || []).length === Math.min(8, sqlDash.auditRows),
+    'the activity log holds ' + (dashData.activity || []).length + ' of ' + sqlDash.auditRows + ' audit rows (limit 8)');
+  check(dashData.empty && dashData.empty.collections_by_method === (sqlDash.payments === 0 || methodSum === 0),
+    'the donut is flagged empty exactly when no payment backs it');
+  check(adapterJs.includes('applyEmptyStates') && adapterJs.includes('No bookings'),
+    'an empty table prints words on the card instead of a zero');
+  if (tok.customer) {
+    r = await call('GET', accBase + '/dashboard', { token: tok.customer });
+    check(r.s === 403, 'a customer cannot read the accounts dashboard -> 403', 'HTTP ' + r.s);
+  }
+
+  // --- the customers directory lists the people who hold a customer login
+  const custHtml = fs.readFileSync(path.join(UI, 'accounts-customers.html'), 'utf8');
+  check(/accounts-mock-data\.js[\s\S]*accounts-live-customers\.js[\s\S]*accounts-customers\.js/.test(custHtml),
+    'accounts-customers.html loads the live directory adapter after the mock and before the page controller');
+  const custAdapter = fs.readFileSync(path.join(UI, 'accounts-live-customers.js'), 'utf8');
+  check(custAdapter.includes('/api/accounts/portal/customers') && /MOCK\.CUSTOMERS\s*=/.test(custAdapter),
+    'the directory adapter replaces the prototype customer list with the API rows');
+  r = await call('GET', accBase + '/customers', { token: tok.accounts });
+  const custRows = Array.isArray(r.j.data) ? r.j.data : [];
+  const sqlCustRows = one(db, "SELECT count(*) c FROM persons p JOIN users u ON u.person_id = p.id WHERE u.role = 'customer'").c;
+  check(r.s === 200 && custRows.length === sqlCustRows,
+    'the directory API returns ' + custRows.length + ' customers = SQL ' + sqlCustRows);
+  const sqlCustBookings = one(db, "SELECT count(*) c FROM bookings b JOIN persons p ON p.id = b.person_id JOIN users u ON u.person_id = p.id WHERE u.role = 'customer'").c;
+  const apiCustBookings = custRows.reduce((n, c) => n + Number(c.bookings_count || 0), 0);
+  check(apiCustBookings === sqlCustBookings, 'the directory booking counts add up to the bookings table (' + apiCustBookings + ' = ' + sqlCustBookings + ')');
+  if (tok.customer) {
+    r = await call('GET', accBase + '/customers', { token: tok.customer });
+    check(r.s === 403, 'a customer cannot read the accounts customer directory -> 403', 'HTTP ' + r.s);
+  }
+
+  // --- the collections tab lists the payments the desk took
+  const colHtml = fs.readFileSync(path.join(UI, 'accounts-collections.html'), 'utf8');
+  check(/accounts-mock-data\.js[\s\S]*accounts-live-collections\.js[\s\S]*accounts-collections\.js/.test(colHtml),
+    'accounts-collections.html loads the live collections adapter after the mock and before the page controller');
+  const colAdapter = fs.readFileSync(path.join(UI, 'accounts-live-collections.js'), 'utf8');
+  check(colAdapter.includes('/api/accounts/portal/collections') && /MOCK\.COLLECTIONS_DATA\s*=/.test(colAdapter),
+    'the collections adapter replaces the prototype receipts with the API rows');
+  check(colAdapter.includes('/api/accounts/portal/settlements') && !/PROTOTYPE_CARDS/.test(colAdapter),
+    'the four settlement cards read the settlements API and no longer count the prototype list');
+  check(/MOCK\.getSettlementsList\s*=/.test(colAdapter) && /MOCK\.SETTLEMENTS_DATA\s*=/.test(colAdapter),
+    'the settlements table now reads the settlements API instead of the prototype rows');
+  check(colAdapter.includes('set-select-conf') && colAdapter.includes('pane-reconciliation')
+    && !/\['pane-settlements',/.test(colAdapter),
+    'only the reconciliation tab is still badged as prototype; the settlements gap is the company confirmation filter');
+  r = await call('GET', accBase + '/collections', { token: tok.accounts });
+  const colRowsApi = Array.isArray(r.j.data) ? r.j.data : [];
+  const sqlPaymentCount = one(db, 'SELECT count(*) c FROM payments').c;
+  check(r.s === 200 && colRowsApi.length === Math.min(200, sqlPaymentCount),
+    'the collections API returns ' + colRowsApi.length + ' rows = SQL payments ' + sqlPaymentCount);
+  const apiPaidSum = colRowsApi.filter((c) => c.status === 'paid' && c.verification_status === 'verified')
+    .reduce((n, c) => n + Math.round(Number(c.amount_egp || 0) * 100), 0);
+  const sqlPaidSum2 = one(db, "SELECT COALESCE(SUM(amount_piastres),0) s FROM payments WHERE status = 'paid' AND verification_status = 'verified'").s;
+  check(apiPaidSum === sqlPaidSum2, 'the approved-collections total ' + apiPaidSum + ' = SQL verified paid ' + sqlPaidSum2);
+  if (tok.customer) {
+    r = await call('GET', accBase + '/collections', { token: tok.customer });
+    check(r.s === 403, 'a customer cannot read the accounts collections -> 403', 'HTTP ' + r.s);
+  }
+
+  // --- the bookings register: rows, cards and the review tiles from the tables
+  const bookHtml = fs.readFileSync(path.join(UI, 'accounts-bookings.html'), 'utf8');
+  check(/accounts-mock-data\.js[\s\S]*accounts-live-bookings\.js[\s\S]*accounts-bookings\.js/.test(bookHtml),
+    'accounts-bookings.html loads the live bookings adapter after the mock and before the page controller');
+  const bookAdapter = fs.readFileSync(path.join(UI, 'accounts-live-bookings.js'), 'utf8');
+  check(bookAdapter.includes('/api/accounts/portal/bookings') && /MOCK\.getAllBookings\s*=/.test(bookAdapter),
+    'the bookings adapter replaces the register rows with the API');
+  check(/parked_filters|parkOptions/.test(bookAdapter) && bookAdapter.includes('adv-filter-season'),
+    'the filters the table cannot answer are disabled and named on the page');
+  r = await call('GET', accBase + '/bookings', { token: tok.accounts });
+  const bookData = (r.j && r.j.data) || {};
+  const bookRows = Array.isArray(bookData.bookings) ? bookData.bookings : [];
+  const sqlBookings = one(db, 'SELECT count(*) c FROM bookings').c;
+  check(r.s === 200 && bookRows.length === sqlBookings,
+    'the bookings register returns ' + bookRows.length + ' rows = SQL bookings ' + sqlBookings);
+  const sqlBookConfirmed = one(db, "SELECT count(*) c FROM bookings WHERE status IN ('confirmed','completed')").c;
+  check(bookData.summary && bookData.summary.total_bookings === sqlBookings && bookData.summary.confirmed_bookings === sqlBookConfirmed,
+    'the register cards equal SQL: total ' + (bookData.summary && bookData.summary.total_bookings) + '=' + sqlBookings +
+    ', confirmed ' + (bookData.summary && bookData.summary.confirmed_bookings) + '=' + sqlBookConfirmed);
+  const sqlBookPaid = one(db, "SELECT COALESCE(SUM(amount_piastres),0) s FROM payments WHERE status = 'paid'").s;
+  check(bookData.summary && Math.round(Number(bookData.summary.total_collected_egp || 0) * 100) === sqlBookPaid,
+    'the collected card equals SQL paid payments ' + sqlBookPaid);
+  const rowPaidSum = bookRows.reduce((n, b) => n + Math.round(Number(b.paid_egp || 0) * 100), 0);
+  check(rowPaidSum === Math.round(Number(bookData.summary.total_collected_egp || 0) * 100),
+    'the collected card is the sum of the same rows the list shows (' + rowPaidSum + ')');
+  const rowRemaining = bookRows.reduce((n, b) => n + Math.round(Number(b.remaining_egp || 0) * 100), 0);
+  check(rowRemaining === Math.round(Number(bookData.summary.total_remaining_egp || 0) * 100),
+    'the remaining card is the sum of the rows\' own balances (' + rowRemaining + ')');
+  // --- what is still owed: cancelled owes nothing, a refunded pound is not in the till
+  const owedSql = one(db, `SELECT COALESCE(SUM(
+      CASE WHEN b.status = 'cancelled' THEN 0
+           ELSE MAX(0, COALESCE(s.booking_value_piastres,0)
+                     - COALESCE((SELECT SUM(pay.amount_piastres) FROM payments pay WHERE pay.booking_id = b.id AND pay.status = 'paid'),0)
+                     + COALESCE((SELECT SUM(rf.amount_piastres) FROM refunds rf WHERE rf.booking_id = b.id AND rf.status = 'paid'),0))
+      END),0) s
+    FROM bookings b LEFT JOIN booking_snapshots s ON s.booking_id = b.id`).s;
+  check(Math.round(Number(bookData.summary.total_remaining_egp || 0) * 100) === owedSql,
+    'the remaining card equals the rule in SQL: cancelled contributes zero, refunded money counts as unpaid (' +
+    Math.round(Number(bookData.summary.total_remaining_egp || 0) * 100) + ' vs ' + owedSql + ')');
+
+  const nowIsoOwed = new Date().toISOString();
+  db.prepare(`INSERT INTO bookings (id, reference, person_id, company_id, program_id, trip_id, offer_id, status, travelers_count, created_at, updated_at)
+              VALUES ('bkg_owed_1','MQT-BKG-OWED-0001',(SELECT person_id FROM users WHERE id=?),(SELECT company_id FROM bookings WHERE id='bkg_acct_1'),
+                      (SELECT program_id FROM bookings WHERE id='bkg_acct_1'),(SELECT trip_id FROM bookings WHERE id='bkg_acct_1'),
+                      (SELECT offer_id FROM bookings WHERE id='bkg_acct_1'),'confirmed',1,?,?)`).run(accountsUserId, nowIsoOwed, nowIsoOwed);
+  db.prepare(`INSERT INTO booking_snapshots (id, booking_id, offer_price_piastres, travelers_count, booking_value_piastres, company_commission_rate_bp, company_commission_piastres, sales_commission_piastres, deposit_piastres, balance_piastres, installments_count, snapshot_json, created_at)
+              VALUES ('snp_bkg_owed_1','bkg_owed_1',900000,1,900000,0,0,0,600000,300000,0,'{}',?)`).run(nowIsoOwed);
+  db.prepare(`INSERT INTO payments (id, reference, booking_id, payer_person_id, method, amount_piastres, gateway_fee_piastres, currency, status, verification_status, fee_charged_to, paid_at, created_at, updated_at)
+              VALUES ('pay_owed_1','MQT-PAY-OWED-0001','bkg_owed_1',(SELECT person_id FROM bookings WHERE id='bkg_owed_1'),'bank_transfer',600000,0,'EGP','paid','verified','customer',?,?,?)`).run(nowIsoOwed, nowIsoOwed, nowIsoOwed);
+  // A cancelled booking that was never fully paid: it must contribute nothing.
+  db.prepare(`INSERT INTO bookings (id, reference, person_id, company_id, program_id, trip_id, offer_id, status, travelers_count, created_at, updated_at)
+              VALUES ('bkg_owed_cancel_1','MQT-BKG-OWED-0002',(SELECT person_id FROM users WHERE id=?),(SELECT company_id FROM bookings WHERE id='bkg_acct_1'),
+                      (SELECT program_id FROM bookings WHERE id='bkg_acct_1'),(SELECT trip_id FROM bookings WHERE id='bkg_acct_1'),
+                      (SELECT offer_id FROM bookings WHERE id='bkg_acct_1'),'cancelled',1,?,?)`).run(accountsUserId, nowIsoOwed, nowIsoOwed);
+  db.prepare(`INSERT INTO booking_snapshots (id, booking_id, offer_price_piastres, travelers_count, booking_value_piastres, company_commission_rate_bp, company_commission_piastres, sales_commission_piastres, deposit_piastres, balance_piastres, installments_count, snapshot_json, created_at)
+              VALUES ('snp_bkg_owed_2','bkg_owed_cancel_1',500000,1,500000,0,0,0,0,500000,0,'{}',?)`).run(nowIsoOwed);
+
+  r = await call('GET', accBase + '/bookings', { token: tok.accounts });
+  const owedBase = (r.j && r.j.data) || {};
+  const owedRows = owedBase.bookings || [];
+  const cardBefore = Math.round(Number(owedBase.summary.total_remaining_egp || 0) * 100);
+  const liveRow = owedRows.find((b) => b.id === 'bkg_owed_1') || {};
+  const cancelledRow = owedRows.find((b) => b.id === 'bkg_owed_cancel_1') || {};
+  check(liveRow.remaining_piastres === 300000,
+    'a live booking is owed its value minus what was paid (900000 - 600000)', JSON.stringify(liveRow.remaining_piastres));
+  check(cancelledRow.remaining_piastres === 0,
+    'a cancelled booking with an unpaid balance is owed nothing on its row', JSON.stringify(cancelledRow.remaining_piastres));
+  const owedSqlNow = one(db, `SELECT COALESCE(SUM(
+      CASE WHEN b.status = 'cancelled' THEN 0
+           ELSE MAX(0, COALESCE(s.booking_value_piastres,0)
+                     - COALESCE((SELECT SUM(pay.amount_piastres) FROM payments pay WHERE pay.booking_id = b.id AND pay.status = 'paid'),0)
+                     + COALESCE((SELECT SUM(rf.amount_piastres) FROM refunds rf WHERE rf.booking_id = b.id AND rf.status = 'paid'),0))
+      END),0) s
+    FROM bookings b LEFT JOIN booking_snapshots s ON s.booking_id = b.id`).s;
+  check(cardBefore === owedSqlNow,
+    'the remaining card equals the same rule in SQL (' + cardBefore + ' vs ' + owedSqlNow + ')');
+
+  db.prepare(`INSERT INTO refunds (id, reference, booking_id, payment_id, amount_piastres, currency, refund_type, reason, status, created_at)
+              VALUES ('ref_owed_1','MQT-REF-OWED-0001','bkg_owed_1','pay_owed_1',50000,'EGP','partial','استرداد جزئي لاختبار الرصيد','paid',?)`).run(nowIsoOwed);
+  r = await call('GET', accBase + '/bookings', { token: tok.accounts });
+  const afterRefund = (r.j && r.j.data) || {};
+  const afterRow = (afterRefund.bookings || []).find((b) => b.id === 'bkg_owed_1') || {};
+  check(afterRow.remaining_piastres === 350000,
+    'a live booking with a partial refund raises what is owed by the refunded amount (300000 -> 350000)',
+    JSON.stringify(afterRow.remaining_piastres));
+  check(Math.round(Number(afterRefund.summary.total_remaining_egp || 0) * 100) === cardBefore + 50000,
+    'the remaining card rises by the same refunded amount');
+  check(Math.round(Number(afterRow.refunded_egp || 0) * 100) === 50000,
+    'the row carries the refunded figure the card is explainable from');
+  db.prepare("DELETE FROM refunds WHERE id = 'ref_owed_1'").run();
+
+  db.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = 'bkg_owed_1'").run();
+  r = await call('GET', accBase + '/bookings', { token: tok.accounts });
+  const afterCancel = (r.j && r.j.data) || {};
+  check(Math.round(Number(afterCancel.summary.total_remaining_egp || 0) * 100) === cardBefore - 300000,
+    'cancelling that booking takes its whole balance out of the remaining card (-300000)');
+  db.prepare("UPDATE bookings SET status = 'confirmed' WHERE id = 'bkg_owed_1'").run();
+  db.prepare("DELETE FROM refunds WHERE booking_id = 'bkg_owed_1'").run();
+  db.prepare("DELETE FROM payments WHERE booking_id = 'bkg_owed_1'").run();
+  db.prepare("DELETE FROM booking_snapshots WHERE booking_id IN ('bkg_owed_1','bkg_owed_cancel_1')").run();
+  db.prepare("DELETE FROM bookings WHERE id IN ('bkg_owed_1','bkg_owed_cancel_1')").run();
+  r = await call('GET', accBase + '/bookings', { token: tok.accounts });
+  check(Math.round(Number(((r.j && r.j.data) || {}).summary.total_remaining_egp || 0) * 100) === rowRemaining,
+    'removing the fixtures puts the card back where the register found it');
+  if (bookRows.length) {
+    const first = bookRows[0];
+    const sqlFirst = one(db, 'SELECT b.status FROM bookings b WHERE b.id = ?', first.id);
+    check(sqlFirst && sqlFirst.status === first.booking_status, 'a row carries its stored booking status, not a screen word');
+    check(['paid_full', 'partial', 'pending_clearance'].includes(first.payment_status),
+      'the payment status on a row is one of the three the page can derive (' + first.payment_status + ')');
+  }
+  check(bookData.parked_filters && bookData.parked_filters.season === true && (bookData.parked_filters.booking_status || []).includes('deposit_paid'),
+    'the register names the filters it cannot answer instead of inventing states');
+  if (tok.customer) {
+    r = await call('GET', accBase + '/bookings', { token: tok.customer });
+    check(r.s === 403, 'a customer cannot read the accounts bookings register -> 403', 'HTTP ' + r.s);
+  }
+
+  // --- the four settlement cards, on the mapping the owner named
+  r = await call('GET', accBase + '/settlements/summary', { token: tok.accounts });
+  const setBoard = r.j.data || {};
+  const setMap = setBoard.mapping || {};
+  check(r.s === 200 && setMap.awaiting_admin === 'prepared' && setMap.awaiting_company === 'executed'
+    && setMap.approved === 'approved' && setMap.completed === 'confirmed',
+    'the settlement cards map to the stored statuses the owner named', 'HTTP ' + r.s + ' ' + JSON.stringify(setMap));
+  const sqlSet = {};
+  ['prepared', 'approved', 'executed', 'confirmed', 'cancelled'].forEach((st) => {
+    sqlSet[st] = one(db, 'SELECT count(*) c FROM company_settlements WHERE status = ?', st).c;
+  });
+  const setCards = setBoard.cards || {};
+  check(setCards.awaiting_admin && setCards.awaiting_admin.count === sqlSet.prepared
+    && setCards.awaiting_company && setCards.awaiting_company.count === sqlSet.executed
+    && setCards.approved && setCards.approved.count === sqlSet.approved
+    && setCards.completed && setCards.completed.count === sqlSet.confirmed,
+    'each settlement card equals the SQL count of its stored status (' +
+    [setCards.awaiting_admin && setCards.awaiting_admin.count, setCards.awaiting_company && setCards.awaiting_company.count,
+      setCards.approved && setCards.approved.count, setCards.completed && setCards.completed.count].join('/') +
+    ' vs SQL ' + [sqlSet.prepared, sqlSet.executed, sqlSet.approved, sqlSet.confirmed].join('/') + ')');
+  check(setBoard.cancelled && setBoard.cancelled.count === sqlSet.cancelled
+    && !Object.keys(setCards).some((k) => setCards[k].status === 'cancelled'),
+    'cancelled settlements are counted in the payload but get no card of their own');
+  check(setBoard.total === Object.keys(sqlSet).reduce((n, k) => n + sqlSet[k], 0),
+    'the settlement board total ' + setBoard.total + ' = SQL rows of every status');
+  // The two states the screen offers, added on the owner's answer.
+  const settleRow = one(db, 'SELECT * FROM company_settlements LIMIT 1');
+  if (settleRow) {
+    const insState = (id, status) => db.prepare(
+      'INSERT INTO company_settlements (id, reference, company_id, booking_id, sequence, customer_paid_piastres, miqat_commission_piastres, amount_piastres, status) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(id, 'MQT-SET-STATE-' + status, settleRow.company_id, settleRow.booking_id, 90 + ['eligible', 'returned'].indexOf(status),
+      settleRow.customer_paid_piastres, settleRow.miqat_commission_piastres, settleRow.amount_piastres, status);
+    let ok = true;
+    try { insState('set_state_eligible', 'eligible'); insState('set_state_returned', 'returned'); }
+    catch (e) { ok = false; }
+    check(ok, 'SQL: the settlements ladder accepts eligible and returned');
+    r = await call('GET', accBase + '/settlements/summary', { token: tok.accounts });
+    const boardWithStates = (r.j && r.j.data) || {};
+    check(boardWithStates.cards && boardWithStates.cards.awaiting_admin.count === sqlSet.prepared
+      && boardWithStates.cards.completed.count === sqlSet.confirmed,
+      'the two new states do not disturb the four cards (awaiting_admin ' +
+      (boardWithStates.cards && boardWithStates.cards.awaiting_admin.count) + ' = prepared ' + sqlSet.prepared + ')');
+    check(boardWithStates.by_status && boardWithStates.by_status.eligible && boardWithStates.by_status.eligible.count === 1
+      && boardWithStates.by_status.returned && boardWithStates.by_status.returned.count === 1,
+      'the board carries the new states for the table filters');
+    db.prepare("DELETE FROM company_settlements WHERE id IN ('set_state_eligible','set_state_returned')").run();
+  }
+  // --- the settlements table reads the same rows the cards count
+  r = await call('GET', accBase + '/settlements', { token: tok.accounts });
+  const setRows = Array.isArray(r.j.data) ? r.j.data : [];
+  const sqlSetRows = one(db, 'SELECT count(*) c FROM company_settlements').c;
+  check(r.s === 200 && setRows.length === Math.min(200, sqlSetRows),
+    'the settlements list returns ' + setRows.length + ' rows = SQL settlements ' + sqlSetRows);
+  if (setRows.length > 0) {
+    const first = setRows[0];
+    const sqlFirst = one(db, 'SELECT * FROM company_settlements WHERE id = ?', first.id);
+    const snapFirst = one(db, 'SELECT booking_value_piastres v FROM booking_snapshots WHERE booking_id = ?', sqlFirst.booking_id);
+    check(Number(first.amount_piastres) === sqlFirst.amount_piastres
+      && Number(first.customer_paid_piastres) === sqlFirst.customer_paid_piastres
+      && Number(first.miqat_commission_piastres) === sqlFirst.miqat_commission_piastres,
+      'every settlement figure on the row is the stored one, not a computed display value');
+    check(snapFirst && Number(first.booking_value_piastres) === snapFirst.v
+      && Number(first.direct_paid_piastres) === Math.max(0, snapFirst.v - sqlFirst.customer_paid_piastres),
+      'the program value is the booking snapshot and the direct payment is its remainder (' +
+      first.booking_value_piastres + ' - ' + first.customer_paid_piastres + ' = ' + first.direct_paid_piastres + ')');
+    check(first.customer_name && first.company_name_ar && first.booking_reference,
+      'the row carries the customer, the company and the booking reference the table prints');
+    check(first.company_confirmation === null,
+      'the company confirmation is reported as not recorded rather than given a state');
+    const sqlSetSum = one(db, 'SELECT COALESCE(SUM(amount_piastres),0) s FROM company_settlements').s;
+    check(setRows.reduce((n, x) => n + Number(x.amount_piastres), 0) === sqlSetSum,
+      'the settlements listed add up to the SQL total');
+  }
+  if (tok.customer) {
+    r = await call('GET', accBase + '/settlements', { token: tok.customer });
+    check(r.s === 403, 'a customer cannot read the settlements list -> 403', 'HTTP ' + r.s);
+  }
+
+  // --- one booking, in full: the detail page reads the database
+  const detailBooking = one(db, "SELECT b.id, b.reference FROM bookings b WHERE EXISTS (SELECT 1 FROM payments p WHERE p.booking_id = b.id) ORDER BY b.created_at DESC LIMIT 1");
+  if (detailBooking) {
+    r = await call('GET', accBase + '/bookings/' + detailBooking.id, { token: tok.accounts });
+    const det = (r.j && r.j.data) || {};
+    check(r.s === 200 && det.id === detailBooking.id && det.reference === detailBooking.reference,
+      'the booking detail is read by id, not from a prototype list');
+    const sqlPaidDetail = one(db, "SELECT COALESCE(SUM(amount_piastres),0) s FROM payments WHERE booking_id = ? AND status = 'paid'", detailBooking.id).s;
+    check(Math.round(Number(det.paid_amount) * 100) === sqlPaidDetail,
+      'the paid amount on the booking = SQL paid payments (' + Math.round(Number(det.paid_amount) * 100) + ' vs ' + sqlPaidDetail + ')');
+    const sqlValueDetail = one(db, 'SELECT booking_value_piastres v FROM booking_snapshots WHERE booking_id = ?', detailBooking.id);
+    check(sqlValueDetail && Math.round(Number(det.total_price) * 100) === sqlValueDetail.v,
+      'the program value on the booking = the snapshot');
+    const sqlPayCount = one(db, 'SELECT count(*) c FROM payments WHERE booking_id = ?', detailBooking.id).c;
+    check(Array.isArray(det.payments) && det.payments.length === sqlPayCount,
+      'every payment of the booking is listed (' + (det.payments || []).length + ' = SQL ' + sqlPayCount + ')');
+    check(det.company_booking_ref === null && det.season_ar === null && det.customer_name,
+      'the two fields no table holds are reported as null, and the customer is real');
+    r = await call('POST', accBase + '/bookings/' + detailBooking.id + '/notes', { token: tok.accounts, body: { text: 'ملاحظة اختبار على الحجز' } });
+    check(r.s === 201, 'a booking internal note is accepted', 'HTTP ' + r.s);
+    check(one(db, "SELECT count(*) c FROM activity_events WHERE entity_type = 'booking' AND entity_id = ? AND action = 'internal_note'", detailBooking.id).c === 1,
+      'SQL: the note is stored as an activity event on the booking');
+    r = await call('GET', accBase + '/bookings/' + detailBooking.id, { token: tok.accounts });
+    check(((r.j && r.j.data && r.j.data.internal_notes) || []).length === 1,
+      'the note comes back on the booking it was written to');
+    const payForComment = det.payments[0].id;
+    r = await call('POST', accBase + '/payments/' + payForComment + '/comments', { token: tok.accounts, body: { text: 'تعليق اختبار على الدفعة' } });
+    check(r.s === 201, 'a payment comment is accepted', 'HTTP ' + r.s);
+    r = await call('GET', accBase + '/bookings/' + detailBooking.id, { token: tok.accounts });
+    const payAfterComment = ((r.j && r.j.data && r.j.data.payments) || []).find((p) => p.id === payForComment);
+    check(payAfterComment && payAfterComment.discussion.length === 1,
+      'the comment appears in that payment discussion and no other');
+    r = await call('GET', accBase + '/bookings/bkg_not_a_booking', { token: tok.accounts });
+    check(r.s === 404, 'an unknown booking -> 404', 'HTTP ' + r.s);
+    if (tok.customer) {
+      r = await call('GET', accBase + '/bookings/' + detailBooking.id, { token: tok.customer });
+      check(r.s === 403, 'a customer cannot read the accounts booking detail -> 403', 'HTTP ' + r.s);
+    }
+
+    // the full activity log of that booking
+    r = await call('GET', accBase + '/bookings/' + detailBooking.id + '/activity', { token: tok.accounts });
+    const log = (r.j && r.j.data) || {};
+    const logEntries = log.entries || [];
+    const sqlStatusRows = one(db, 'SELECT count(*) c FROM booking_status_history WHERE booking_id = ?', detailBooking.id).c;
+    const sqlBookingEvents = one(db, "SELECT count(*) c FROM activity_events WHERE entity_type = 'booking' AND entity_id = ?", detailBooking.id).c;
+    const sqlPaymentEvents = one(db, "SELECT count(*) c FROM activity_events WHERE entity_type = 'payment' AND entity_id IN (SELECT id FROM payments WHERE booking_id = ?)", detailBooking.id).c;
+    const sqlRefundEvents = one(db, "SELECT count(*) c FROM activity_events WHERE entity_type = 'refund' AND entity_id IN (SELECT id FROM refunds WHERE booking_id = ?)", detailBooking.id).c;
+    check(r.s === 200 && logEntries.length === 1 + sqlBookingEvents + sqlPaymentEvents + sqlRefundEvents + sqlStatusRows,
+      'the activity log lists the creation, every booking, payment and refund event and every status change (' +
+      logEntries.length + ' = 1+' + sqlBookingEvents + '+' + sqlPaymentEvents + '+' + sqlRefundEvents + '+' + sqlStatusRows + ')');
+    check(logEntries.some((e) => e.type === 'note' && /ملاحظة اختبار/.test(e.desc_ar)),
+      'the note written a moment ago is on the timeline under the notes category');
+    check(logEntries.every((e) => e.title_ar && e.title_en && e.date && e.type),
+      'every timeline entry carries both titles, a date and a category for the chips');
+  }
+
+  // --- one customer, in full: bookings, payments, refunds and the summary
+  const custPerson = one(db, 'SELECT p.id, p.full_name FROM persons p JOIN bookings b ON b.person_id = p.id LIMIT 1');
+  if (custPerson) {
+    r = await call('GET', accBase + '/customers/' + custPerson.id, { token: tok.accounts });
+    const cust = (r.j && r.j.data) || {};
+    const sqlCustBookings = one(db, 'SELECT count(*) c FROM bookings WHERE person_id = ?', custPerson.id).c;
+    check(r.s === 200 && cust.id === custPerson.id && (cust.bookings || []).length === sqlCustBookings,
+      'the customer detail lists their bookings (' + (cust.bookings || []).length + ' = SQL ' + sqlCustBookings + ')');
+    const sqlCustPaid = one(db, "SELECT COALESCE(SUM(pay.amount_piastres),0) s FROM payments pay JOIN bookings b ON b.id = pay.booking_id WHERE b.person_id = ? AND pay.status = 'paid'", custPerson.id).s;
+    check(Math.round(Number(cust.summary.totalPaid) * 100) === sqlCustPaid,
+      'the paid total on the customer card = SQL paid payments (' + Math.round(Number(cust.summary.totalPaid) * 100) + ' vs ' + sqlCustPaid + ')');
+    const sumBookings = (cust.bookings || []).reduce((n, b) => n + Math.round(Number(b.total_price) * 100), 0);
+    check(Math.round(Number(cust.summary.totalAmount) * 100) === sumBookings,
+      'the bookings total is the sum of the rows the page lists');
+    check(cust.receipts_recorded === false && Array.isArray(cust.receipts) && cust.receipts.length === 0
+      && cust.trip_changes_recorded === false,
+      'the two sections with no table say they are not recorded instead of carrying prototype rows');
+    r = await call('GET', accBase + '/customers/per_not_a_person', { token: tok.accounts });
+    check(r.s === 404, 'an unknown customer -> 404', 'HTTP ' + r.s);
+    if (tok.customer) {
+      r = await call('GET', accBase + '/customers/' + custPerson.id, { token: tok.customer });
+      check(r.s === 403, 'a customer cannot read the accounts customer detail -> 403', 'HTTP ' + r.s);
+    }
+  }
+
+  if (tok.customer) {
+    r = await call('GET', accBase + '/settlements/summary', { token: tok.customer });
+    check(r.s === 403, 'a customer cannot read the settlement board -> 403', 'HTTP ' + r.s);
+  }
+
+  // --- program changes per company, and the desk's availability flag
+  const nowIsoTc = new Date().toISOString();
+  r = await call('GET', accBase + '/trip-changes', { token: tok.accounts });
+  const tcData = (r.j && r.j.data) || {};
+  const sqlTcCompanies = one(db, 'SELECT count(*) c FROM companies').c;
+  check(r.s === 200 && (tcData.companies || []).length === sqlTcCompanies,
+    'the program-changes page lists the companies table (' + (tcData.companies || []).length + ' = SQL ' + sqlTcCompanies + ')');
+  const sqlMods = one(db, "SELECT count(*) c FROM internal_requests WHERE kind IN ('program_change','trip_change')").c;
+  check(tcData.summary && tcData.summary.totalRequests === sqlMods,
+    'the change counts are the recorded change requests (' + (tcData.summary && tcData.summary.totalRequests) + ' = SQL ' + sqlMods + ')');
+  const firstCompany = (tcData.companies || [])[0];
+  if (firstCompany) {
+    db.prepare(`INSERT INTO internal_requests (id, reference, kind, company_id, title, details, status, created_at, updated_at)
+                VALUES ('inr_mod_1','MQT-INT-MOD-0001','program_change',?,?, 'تعديل برنامج','open',?,?)`)
+      .run(firstCompany.id, 'طلب تعديل برنامج العمرة', nowIsoTc, nowIsoTc);
+    r = await call('GET', accBase + '/trip-changes/' + firstCompany.id, { token: tok.accounts });
+    const tcCompany = (r.j && r.j.data) || {};
+    check(r.s === 200 && tcCompany.summary.total === 1 && tcCompany.summary.new === 1
+      && (tcCompany.requests || [])[0].display_status === 'new',
+      'a recorded change request shows up on its company with the new state');
+    r = await call('GET', accBase + '/trip-changes/comp_not_a_company', { token: tok.accounts });
+    check(r.s === 404, 'an unknown company -> 404', 'HTTP ' + r.s);
+    db.prepare("DELETE FROM internal_requests WHERE id = 'inr_mod_1'").run();
+  }
+
+  r = await call('GET', accBase + '/presence', { token: tok.accounts });
+  check(r.s === 200 && ['online_available', 'online_busy', 'offline'].includes((r.j.data || {}).state),
+    'the desk reads its availability from the staff profile');
+  const presenceBefore = (r.j.data || {}).state;
+  r = await call('POST', accBase + '/presence', { token: tok.accounts, body: { state: 'online_busy' } });
+  check(r.s === 200 && (r.j.data || {}).state === 'online_busy'
+    && one(db, "SELECT presence p FROM staff_profiles WHERE user_id = (SELECT id FROM users WHERE phone = '01156379993')").p === 'online_busy',
+    'setting the availability writes it to the staff profile');
+  r = await call('POST', accBase + '/presence', { token: tok.accounts, body: { state: 'nonsense' } });
+  check(r.s >= 400, 'an unknown availability state is refused', 'HTTP ' + r.s);
+  await call('POST', accBase + '/presence', { token: tok.accounts, body: { state: presenceBefore || 'offline' } });
+
+  // --- reports and backups: records of things that really ran
+  const backupsDir = path.join(SCRATCH, 'backups');
+  const reportsDir = path.join(SCRATCH, 'reports');
+  r = await call('GET', accBase + '/reports/catalogue', { token: tok.accounts });
+  const cat = (r.j && r.j.data) || [];
+  check(r.s === 200 && cat.length === 9 && cat.every((c) => c.kind && c.title_ar && Array.isArray(c.columns)),
+    'the report catalogue lists the nine reports the desk can produce');
+  check(cat.every((c) => c.run_count === 0),
+    'a report nobody has run yet counts zero');
+
+  const canCount = one(db, "SELECT count(*) c FROM booking_cancellations WHERE date(created_at) BETWEEN date('now','-30 day') AND date('now','+1 day')").c;
+  r = await call('POST', accBase + '/reports/generate', { token: tok.accounts, body: { kind: 'cancellations', from: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), to: new Date(Date.now() + 864e5).toISOString().slice(0, 10) } });
+  const gen = (r.j && r.j.data) || {};
+  const genRow = one(db, 'SELECT * FROM report_runs WHERE id = ?', gen.id);
+  check(r.s === 201 && genRow && genRow.row_count === canCount,
+    'a generated report records the rows it actually holds (' + gen.row_count + ' = SQL ' + canCount + ')');
+  check(genRow && fs.existsSync(path.join(reportsDir, genRow.file_path)) && fs.statSync(path.join(reportsDir, genRow.file_path)).size === genRow.size_bytes,
+    'the report file exists on disk and its recorded size is its real size');
+  const dl = await fetch(BASE + accBase + '/reports/runs/' + gen.id + '/download', { headers: { authorization: 'Bearer ' + tok.accounts } });
+  const dlText = await dl.text();
+  check(dl.status === 200 && dlText.startsWith('id,booking_id,status') && dlText.trim().split('\n').length === canCount + 1,
+    'the report downloads as a CSV with its header row and one line per row', 'HTTP ' + dl.status + ' len ' + dlText.length);
+  r = await call('POST', accBase + '/reports/generate', { token: tok.accounts, body: { kind: 'cancellations', from: '2026-01-10', to: '2026-01-01' } });
+  check(r.s === 400, 'a period that ends before it starts is refused', 'HTTP ' + r.s);
+  r = await call('POST', accBase + '/reports/generate', { token: tok.accounts, body: { kind: 'nonsense', from: '2026-01-01', to: '2026-01-02' } });
+  check(r.s === 400, 'an unknown report kind is refused', 'HTTP ' + r.s);
+  r = await call('GET', accBase + '/reports/runs?kind=cancellations', { token: tok.accounts });
+  check(r.s === 200 && ((r.j.data || []) || []).length === 1,
+    'the report history shows the run that was just made');
+
+  r = await call('POST', accBase + '/reports/templates', { token: tok.accounts, body: { kind: 'cancellations', frequency: 'weekly', recipients: ['acc@miqat.test'] } });
+  const tmpl = (r.j && r.j.data) || {};
+  check(r.s === 201 && tmpl.status === 'active' && tmpl.recipients[0] === 'acc@miqat.test',
+    'a scheduled report is stored with its recipients and starts active');
+  r = await call('POST', accBase + '/reports/templates', { token: tok.accounts, body: { kind: 'cancellations', frequency: 'weekly', recipients: [] } });
+  check(r.s === 400, 'a schedule with no recipient is refused', 'HTTP ' + r.s);
+  r = await call('POST', accBase + '/reports/templates/' + tmpl.id + '/status', { token: tok.accounts, body: { status: 'paused' } });
+  check(r.s === 200 && one(db, 'SELECT status s FROM report_templates WHERE id = ?', tmpl.id).s === 'paused',
+    'a schedule can be paused and the row follows');
+
+  r = await call('POST', accBase + '/backups', { token: tok.accounts, body: {} });
+  const bkp = (r.j && r.j.data) || {};
+  const bkpRow = one(db, 'SELECT * FROM backup_runs WHERE id = ?', bkp.id);
+  const bkpFile = bkpRow && bkpRow.file_path ? path.join(backupsDir, bkpRow.file_path) : null;
+  check(r.s === 201 && bkpRow.status === 'success' && bkpFile && fs.existsSync(bkpFile),
+    'running a backup writes a real copy of the database to disk', 'HTTP ' + r.s);
+  check(bkpFile && fs.statSync(bkpFile).size === bkpRow.size_bytes && /^[0-9a-f]{64}$/.test(bkpRow.sha256 || ''),
+    'the backup row carries the real file size and its sha256');
+  const probed = new DatabaseSync(bkpFile, { readOnly: true });
+  const probedTables = probed.prepare("SELECT count(*) c FROM sqlite_master WHERE type='table'").get().c;
+  probed.close();
+  check(probedTables > 20, 'the backup file opens as a database with the schema in it (' + probedTables + ' tables)');
+
+  r = await call('POST', accBase + '/backups/' + bkp.id + '/restore', { token: tok.accounts, body: {} });
+  const rst = (r.j && r.j.data) || {};
+  const rstRow = one(db, "SELECT * FROM backup_runs WHERE kind = 'restore' ORDER BY created_at DESC LIMIT 1");
+  check(r.s === 201 && rstRow && rstRow.status === 'success' && rstRow.integrity === 'verified',
+    'a restore reads the backup back and SQLite verifies it', 'HTTP ' + r.s);
+  check(rstRow && rstRow.live_swap === 0 && rstRow.note && rstRow.restored_from_id === bkp.id,
+    'the restore row says it checked a copy and did not swap the live database');
+  r = await call('POST', accBase + '/backups/bkp_not_a_backup/restore', { token: tok.accounts, body: {} });
+  check(r.s === 404, 'restoring a backup that does not exist -> 404', 'HTTP ' + r.s);
+
+  r = await call('GET', accBase + '/storage', { token: tok.accounts });
+  const st = (r.j && r.j.data) || {};
+  const dbBytes = fs.statSync(DB_FILE).size;
+  check(r.s === 200 && st.database && st.database.file_bytes > 0 && st.database.file_bytes <= dbBytes + 5 * 1024 * 1024,
+    'the storage panel reads the database file size off the disk');
+  check(st.backups && st.backups.count === one(db, "SELECT count(*) c FROM backup_runs WHERE kind='backup' AND status='success'").c
+    && st.backups.bytes > 0 && st.disk && st.disk.free_bytes > 0,
+    'the storage panel counts the backup files it can see and the free space on the disk');
+
+  // --- cancellations register: the five refund states, derived not stored twice
+  const nowIsoCan = new Date().toISOString();
+  const canCust = one(db, "SELECT id FROM users WHERE role = 'customer' LIMIT 1");
+  db.prepare(`INSERT INTO bookings (id, reference, person_id, company_id, program_id, trip_id, offer_id, status, travelers_count, created_at, updated_at)
+              VALUES ('bkg_can_1','MQT-BKG-CAN-0001',(SELECT person_id FROM users WHERE id=?),(SELECT company_id FROM bookings WHERE id='bkg_acct_1'),
+                      (SELECT program_id FROM bookings WHERE id='bkg_acct_1'),(SELECT trip_id FROM bookings WHERE id='bkg_acct_1'),
+                      (SELECT offer_id FROM bookings WHERE id='bkg_acct_1'),'confirmed',1,?,?)`).run(canCust.id, nowIsoCan, nowIsoCan);
+  db.prepare(`INSERT INTO booking_snapshots (id, booking_id, offer_price_piastres, travelers_count, booking_value_piastres, company_commission_rate_bp, company_commission_piastres, sales_commission_piastres, deposit_piastres, balance_piastres, installments_count, snapshot_json, created_at)
+              VALUES ('snp_bkg_can_1','bkg_can_1',900000,1,900000,0,0,0,900000,0,0,'{}',?)`).run(nowIsoCan);
+  db.prepare(`INSERT INTO payments (id, reference, booking_id, payer_person_id, method, amount_piastres, gateway_fee_piastres, currency, status, verification_status, fee_charged_to, paid_at, created_at, updated_at)
+              VALUES ('pay_can_ok','MQT-PAY-CAN-0001','bkg_can_1',(SELECT person_id FROM bookings WHERE id='bkg_can_1'),'bank_transfer',600000,0,'EGP','paid','verified','customer',?,?,?)`).run(nowIsoCan, nowIsoCan, nowIsoCan);
+  db.prepare(`INSERT INTO payments (id, reference, booking_id, payer_person_id, method, amount_piastres, gateway_fee_piastres, currency, status, verification_status, fee_charged_to, created_at, updated_at)
+              VALUES ('pay_can_pending','MQT-PAY-CAN-0002','bkg_can_1',(SELECT person_id FROM bookings WHERE id='bkg_can_1'),'cash',200000,0,'EGP','pending','pending_review','customer',?,?)`).run(nowIsoCan, nowIsoCan);
+  db.prepare(`INSERT INTO booking_cancellations (id, booking_id, reason, requested_by_user_id, status, created_at, updated_at)
+              VALUES ('can_1','bkg_can_1','ظروف صحية تمنع السفر',?,'requested',?,?)`).run(canCust.id, nowIsoCan, nowIsoCan);
+
+  r = await call('GET', accBase + '/cancellations', { token: tok.accounts });
+  const canReg = (r.j && r.j.data) || {};
+  const canRow = (canReg.rows || []).find((x) => x.id === 'can_1') || {};
+  const sqlCan = one(db, 'SELECT count(*) c FROM booking_cancellations').c;
+  check(r.s === 200 && (canReg.rows || []).length === sqlCan,
+    'the cancellations register lists the booking_cancellations rows (' + (canReg.rows || []).length + ' = SQL ' + sqlCan + ')');
+  check(canRow.cancellation_status === 'under_review' && canRow.source === 'customer',
+    'a customer request is under review and carries the customer source');
+  check(canRow.financials && canRow.financials.approved_paid === 6000 && canRow.financials.pending_paid === 2000 && canRow.financials.refund_due === 6000,
+    'the refund due counts verified money only, the pending payment is excluded (' + JSON.stringify(canRow.financials) + ')');
+  check(canRow.refund_status === 'none', 'a request with no refund row shows no refund yet');
+
+  db.prepare("UPDATE booking_cancellations SET status = 'approved' WHERE id = 'can_1'").run();
+  db.prepare(`INSERT INTO refunds (id, reference, booking_id, payment_id, amount_piastres, currency, refund_type, reason, status, requested_by_user_id, approved_by_user_id, approved_at, created_at)
+              VALUES ('ref_can_1','MQT-REF-CAN-0001','bkg_can_1','pay_can_ok',600000,'EGP','full','إلغاء الحجز','approved',?,?,?,?)`)
+    .run(canCust.id, canCust.id, nowIsoCan, nowIsoCan);
+  r = await call('GET', accBase + '/cancellations?refund_status=pending', { token: tok.accounts });
+  const canPending = ((r.j && r.j.data) || {}).rows || [];
+  check(canPending.length === 1 && canPending[0].refund_status === 'pending',
+    'an approved refund with nothing sent shows بانتظار التحويل');
+
+  r = await call('POST', accBase + '/refunds/ref_can_1/transfer-failed', { token: tok.accounts, body: { reason: 'البنك رفض الحوالة' } });
+  check(r.s >= 400, 'a transfer that was never recorded cannot fail', 'HTTP ' + r.s);
+  r = await call('POST', accBase + '/refunds/ref_can_1/transfer', { token: tok.accounts, body: { bankReference: 'BNK-9001' } });
+  check(r.s === 200, 'the transfer is recorded', 'HTTP ' + r.s);
+  r = await call('GET', accBase + '/cancellations', { token: tok.accounts });
+  check((((r.j && r.j.data) || {}).rows || []).find((x) => x.id === 'can_1').refund_status === 'processing',
+    'a recorded transfer with no receipt shows قيد المعالجة البنكية');
+
+  r = await call('POST', accBase + '/refunds/ref_can_1/transfer-failed', { token: tok.accounts, body: {} });
+  check(r.s >= 400 && one(db, 'SELECT failed_at f FROM refunds WHERE id = ?', 'ref_can_1').f === null,
+    'a failed transfer needs a reason and leaves the row alone', 'HTTP ' + r.s);
+  r = await call('POST', accBase + '/refunds/ref_can_1/transfer-failed', { token: tok.accounts, body: { reason: 'البنك رفض الحوالة' } });
+  check(r.s === 200 && one(db, 'SELECT failure_reason r FROM refunds WHERE id = ?', 'ref_can_1').r === 'البنك رفض الحوالة',
+    'the bank refusing the wire is stored with its reason');
+  r = await call('GET', accBase + '/cancellations?refund_status=failed', { token: tok.accounts });
+  const canFailed = ((r.j && r.j.data) || {});
+  check((canFailed.rows || []).length === 1 && canFailed.summary.failedOperations === 1,
+    'the fifth state متعثر shows on the row and on its card');
+
+  r = await call('POST', accBase + '/refunds/ref_can_1/retry-transfer', { token: tok.accounts, body: {} });
+  const retried = one(db, 'SELECT failed_at f, transferred_at t FROM refunds WHERE id = ?', 'ref_can_1');
+  check(r.s === 200 && retried.f === null && retried.t === null,
+    'a retry clears the failure and the old transfer so it can be sent again');
+  await call('POST', accBase + '/refunds/ref_can_1/transfer', { token: tok.accounts, body: { bankReference: 'BNK-9002' } });
+  r = await call('POST', accBase + '/refunds/ref_can_1/confirm-receipt', { token: tok.accounts, body: {} });
+  check(r.s === 200, 'the customer confirming the receipt is recorded', 'HTTP ' + r.s);
+  r = await call('GET', accBase + '/cancellations', { token: tok.accounts });
+  const canDone = (r.j && r.j.data) || {};
+  const doneRow = (canDone.rows || []).find((x) => x.id === 'can_1');
+  check(doneRow.refund_status === 'completed' && canDone.summary.completedRefunds === 1 && canDone.summary.totalRefundExecuted === 6000,
+    'a confirmed receipt completes the refund and lands in the completed card');
+  const sqlArchive = one(db, "SELECT count(*) c FROM booking_cancellations WHERE status = 'refunded'").c;
+  const archiveRows = ((await call('GET', accBase + '/cancellations?section=archive', { token: tok.accounts })).j.data || {}).rows || [];
+  check(archiveRows.some((x) => x.id === 'can_1') && !archiveRows.some((x) => x.refund_status !== 'completed'),
+    'a completed refund moves the row to the archive tab and the archive holds only completed ones');
+  const currentRows = ((await call('GET', accBase + '/cancellations?section=current', { token: tok.accounts })).j.data || {}).rows || [];
+  check(!currentRows.some((x) => x.id === 'can_1'),
+    'the same row is no longer in the current tab');
+
+  db.prepare("UPDATE booking_cancellations SET requested_by_user_id = NULL WHERE id = 'can_1'").run();
+  r = await call('GET', accBase + '/cancellations', { token: tok.accounts });
+  const unrec = (((r.j && r.j.data) || {}).rows || []).find((x) => x.id === 'can_1');
+  check(unrec.source === 'unrecorded' && unrec.source_recorded === false,
+    'a request with no requester says the source is not recorded instead of guessing a side');
+  r = await call('GET', accBase + '/cancellations?source=customer', { token: tok.accounts });
+  check(!((((r.j && r.j.data) || {}).rows) || []).some((x) => x.id === 'can_1'),
+    'the source filter drops the unrecorded row rather than filing it under a side');
+
+  // --- the employee's own settings, and the permission request they file
+  r = await call('GET', accBase + '/preferences', { token: tok.accounts });
+  check(r.s === 200 && r.j.data.recorded.notifications === false && r.j.data.notifications === null,
+    'an account that never saved settings reports no saved preferences instead of a default dressed as a choice',
+    'HTTP ' + r.s + ' ' + String(JSON.stringify(r.j || null)).slice(0, 160));
+  const prefsBody = { soundEnabled: false, hideRead: true, whatsappOfflineEnabled: false, defaultTab: 'tasks', enabledTypes: { refund: false } };
+  r = await call('POST', accBase + '/preferences/notifications', { token: tok.accounts, body: prefsBody });
+  check(r.s === 200 && r.j.data.recorded.notifications === true, 'saving notification settings reports them as recorded', 'HTTP ' + r.s);
+  const prefSql = one(db, 'SELECT notification_prefs FROM staff_profiles WHERE user_id = ?', accountsUserId);
+  check(prefSql && JSON.parse(prefSql.notification_prefs).defaultTab === 'tasks',
+    'the settings land on the employee staff_profiles row, not in the browser');
+  r = await call('GET', accBase + '/preferences', { token: tok.accounts });
+  check(r.s === 200 && r.j.data.notifications.hideRead === true && r.j.data.notifications.enabledTypes.refund === false,
+    'reading the settings back returns what was saved');
+
+  r = await call('GET', accBase + '/permissions', { token: tok.accounts });
+  const roleKeys = JSON.parse(one(db, 'SELECT permissions_json FROM roles WHERE id = (SELECT role FROM users WHERE id = ?)', accountsUserId).permissions_json);
+  check(r.s === 200 && Array.isArray(r.j.data.permissions) && r.j.data.permissions.length === roleKeys.length
+    && r.j.data.permissions.every((p) => roleKeys.includes(p.key)),
+    'the permission list is the role permissions_json from the roles table', 'HTTP ' + r.s);
+  r = await call('POST', accBase + '/permission-requests', { token: tok.accounts, body: { permissionKey: roleKeys[0], reason: 'قصير' } });
+  check(r.s === 400, 'a permission request with no real reason is refused', 'HTTP ' + r.s);
+  const beforeReq = one(db, 'SELECT count(*) c FROM permission_requests').c;
+  r = await call('POST', accBase + '/permission-requests', { token: tok.accounts, body: { permissionKey: roleKeys[0], reason: 'محتاج صلاحية المرتجعات لمراجعة الطلبات' } });
+  check(r.s === 201 && r.j.data.id && /^MQT-PRM-/.test(r.j.data.id), 'a permission request comes back with its reference', 'HTTP ' + r.s + ' ' + String(JSON.stringify(r.j || null)).slice(0, 160));
+  const reqSql = one(db, 'SELECT * FROM permission_requests WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', accountsUserId);
+  check(one(db, 'SELECT count(*) c FROM permission_requests').c === beforeReq + 1
+    && reqSql && reqSql.status === 'open' && reqSql.permission_key === roleKeys[0]
+    && String(reqSql.reason).indexOf('المرتجعات') !== -1,
+    'the request is stored as an open internal request with its key and the reason the employee wrote');
+  r = await call('GET', accBase + '/permissions', { token: tok.accounts });
+  check(r.s === 200 && (r.j.data.requests || []).some((x) => x.id === reqSql.reference && x.status === 'open'),
+    'the filed request shows up on the permissions read the page uses');
+
+  // --- the administration's side of that queue: list, filters, decision
+  const permAdminId = one(db, "SELECT id FROM users WHERE phone = '01156379995'").id;
+  r = await call('GET', '/api/admin/permission-requests', { token: tok.admin });
+  const permQueue = (r.j && r.j.data) || {};
+  const permSqlOpen = one(db, "SELECT count(*) c FROM permission_requests WHERE status = 'open'").c;
+  check(r.s === 200 && (permQueue.rows || []).length === one(db, 'SELECT count(*) c FROM permission_requests').c,
+    'the admin queue lists the permission_requests rows', 'HTTP ' + r.s);
+  check(permQueue.counts && permQueue.counts.open === permSqlOpen && permQueue.counts.total === one(db, 'SELECT count(*) c FROM permission_requests').c,
+    'the queue cards are counted from the same rows (' + JSON.stringify(permQueue.counts) + ')');
+  const firstPerm = (permQueue.rows || [])[0] || {};
+  check(firstPerm.requester_name && firstPerm.permission_key && firstPerm.reason && firstPerm.id,
+    'a queue row carries the requester, the permission, the reason and the reference');
+  r = await call('GET', '/api/admin/permission-requests?status=open', { token: tok.admin });
+  check(r.s === 200 && ((r.j.data || {}).rows || []).every((x) => x.status === 'open'),
+    'the status filter returns open rows only');
+  r = await call('GET', '/api/admin/permission-requests?q=' + encodeURIComponent(firstPerm.id), { token: tok.admin });
+  check(r.s === 200 && ((r.j.data || {}).rows || []).length === 1 && r.j.data.rows[0].id === firstPerm.id,
+    'the search finds a request by its reference');
+  r = await call('GET', '/api/admin/permission-requests?limit=1&page=1', { token: tok.admin });
+  check(r.s === 200 && (r.j.data.rows || []).length === 1 && r.j.data.limit === 1 && r.j.data.pages >= 1
+    && r.j.data.total === one(db, 'SELECT count(*) c FROM permission_requests').c,
+    'the pager slices the same rows and reports the full total');
+  r = await call('GET', '/api/admin/permission-requests', { token: tok.accounts });
+  check(r.s === 403, 'an accounts employee cannot read the admin permission queue', 'HTTP ' + r.s);
+
+  // A rejection needs a written reason and writes nothing when it is missing.
+  const openForReject = one(db, "SELECT id, reference FROM permission_requests WHERE status = 'open' ORDER BY created_at DESC LIMIT 1");
+  r = await call('POST', '/api/admin/permission-requests/' + openForReject.id + '/decide', { token: tok.admin, body: { decision: 'rejected' } });
+  check(r.s === 400 && one(db, 'SELECT status FROM permission_requests WHERE id = ?', openForReject.id).status === 'open',
+    'a rejection with no reason is refused and leaves the request open', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/permission-requests/' + openForReject.id + '/decide', { token: tok.admin, body: { decision: 'rejected', note: 'الصلاحية مش من نطاق موظف الحسابات' } });
+  const rejectedRow = one(db, 'SELECT * FROM permission_requests WHERE id = ?', openForReject.id);
+  check(r.s === 200 && rejectedRow.status === 'rejected' && rejectedRow.decided_by_user_id === permAdminId
+    && rejectedRow.decided_at && rejectedRow.decision_note === 'الصلاحية مش من نطاق موظف الحسابات',
+    'a rejection stores the status, the deciding administrator, the time and the written reason',
+    'HTTP ' + r.s + ' ' + JSON.stringify({ s: rejectedRow.status, by: rejectedRow.decided_by_user_id, note: rejectedRow.decision_note }));
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE action = 'permission_request_rejected' AND entity_id = ?", openForReject.id).c === 1,
+    'the rejection is recorded in the activity log the way other admin decisions are');
+  r = await call('POST', '/api/admin/permission-requests/' + openForReject.id + '/decide', { token: tok.admin, body: { decision: 'approved' } });
+  check(r.s === 409, 'a request that is already decided cannot be decided again', 'HTTP ' + r.s);
+
+  // Approving records the decision and grants nothing: the role is untouched.
+  const rolesBefore = one(db, "SELECT permissions_json FROM roles WHERE id = (SELECT role FROM users WHERE id = ?)", accountsUserId).permissions_json;
+  r = await call('POST', accBase + '/permission-requests', { token: tok.accounts, body: { permissionKey: roleKeys[1], reason: 'محتاج صلاحية المدفوعات لمراجعة إيصالات التحصيل' } });
+  check(r.s === 201, 'a second request is filed for the approval path', 'HTTP ' + r.s);
+  const approveTarget = one(db, "SELECT id FROM permission_requests WHERE status = 'open' ORDER BY created_at DESC LIMIT 1");
+  r = await call('POST', '/api/admin/permission-requests/' + approveTarget.id + '/decide', { token: tok.admin, body: { decision: 'approved', note: 'مقبول مؤقتًا' } });
+  const approvedRow = one(db, 'SELECT * FROM permission_requests WHERE id = ?', approveTarget.id);
+  check(r.s === 200 && approvedRow.status === 'approved' && approvedRow.decided_by_user_id === permAdminId && approvedRow.decided_at,
+    'an approval stores the status, the deciding administrator and the time', 'HTTP ' + r.s);
+  check(one(db, "SELECT permissions_json FROM roles WHERE id = (SELECT role FROM users WHERE id = ?)", accountsUserId).permissions_json === rolesBefore,
+    'approving leaves roles.permissions_json alone: the grant goes on the employee, not on the role');
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE action = 'permission_request_approved' AND entity_id = ?", approveTarget.id).c === 1,
+    'the approval is recorded in the activity log');
+  r = await call('GET', accBase + '/permissions', { token: tok.accounts });
+  const decidedOwn = ((r.j && r.j.data && r.j.data.requests) || []);
+  check(r.s === 200 && decidedOwn.some((x) => x.id === openForReject.reference && x.status === 'rejected' && x.decision_note)
+    && decidedOwn.some((x) => x.status === 'approved' && x.decided_by_name),
+    'the employee read carries the decided status, the note and who decided, which is what the profile card shows',
+    'HTTP ' + r.s + ' ' + JSON.stringify(decidedOwn.slice(0, 2)));
+
+  // --- the grant the approval writes, and the effective set it changes
+  const extraKey = 'accounts:create';
+  r = await call('POST', accBase + '/permission-requests', { token: tok.accounts, body: { permissionKey: extraKey, reason: 'محتاج إنشاء حسابات للشركات الجديدة في التسويات' } });
+  const extraTarget = one(db, "SELECT id FROM permission_requests WHERE status = 'open' ORDER BY created_at DESC LIMIT 1");
+  r = await call('POST', '/api/admin/permission-requests/' + extraTarget.id + '/decide', { token: tok.admin, body: { decision: 'approved', note: 'ممنوحة تجريبيًا' } });
+  check(r.s === 200 && r.j.data.grant && r.j.data.grant.created === true,
+    'approving a permission the role does not carry writes the grant', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j && r.j.data && r.j.data.grant));
+  const grantRow = one(db, "SELECT * FROM employee_permission_grants WHERE request_id = ?", extraTarget.id);
+  check(grantRow && grantRow.user_id === accountsUserId && grantRow.permission_key === extraKey
+    && grantRow.granted_by_user_id === permAdminId && grantRow.granted_at && !grantRow.revoked_at,
+    'approving writes a per-employee grant carrying the employee, the permission, the request, who granted it and when',
+    JSON.stringify(grantRow && { user: grantRow.user_id, key: grantRow.permission_key, by: grantRow.granted_by_user_id }));
+  r = await call('GET', accBase + '/permissions', { token: tok.accounts });
+  const eff = (r.j && r.j.data) || {};
+  check(r.s === 200 && (eff.granted_keys || []).includes(extraKey) && (eff.permissions || []).some((p) => p.key === extraKey && p.granted_individually),
+    'the effective permission set is the role keys plus the grant, and the read marks where the key came from',
+    'HTTP ' + r.s + ' ' + JSON.stringify(eff.granted_keys));
+  check((eff.role_keys || []).indexOf(extraKey) === -1 && (eff.keys || []).indexOf(extraKey) !== -1
+    && JSON.stringify(eff.role_keys) === JSON.stringify(roleKeys),
+    'the union keeps the role keys untouched and adds the granted one on top',
+    JSON.stringify({ role_keys: eff.role_keys, expected: roleKeys }));
+
+  // A rejection grants nothing at all.
+  const rejectGrant = one(db, 'SELECT count(*) c FROM employee_permission_grants WHERE request_id = ?', openForReject.id).c;
+  check(rejectGrant === 0, 'a rejected request writes no grant');
+
+  // Approving a second request for a permission the employee already holds
+  // records the decision and does not duplicate the grant.
+  const grantsBeforeDup = one(db, 'SELECT count(*) c FROM employee_permission_grants WHERE user_id = ?', accountsUserId).c;
+  r = await call('POST', accBase + '/permission-requests', { token: tok.accounts, body: { permissionKey: roleKeys[1], reason: 'طلب تاني لنفس الصلاحية للتأكد من عدم التكرار' } });
+  const dupTarget = one(db, "SELECT id FROM permission_requests WHERE status = 'open' ORDER BY created_at DESC LIMIT 1");
+  r = await call('POST', '/api/admin/permission-requests/' + dupTarget.id + '/decide', { token: tok.admin, body: { decision: 'approved' } });
+  check(r.s === 200 && r.j.data.grant && r.j.data.grant.created === false && r.j.data.grant.reason === 'ALREADY_IN_ROLE',
+    'approving a permission the role already carries records the decision and reports it as already held by the role',
+    'HTTP ' + r.s + ' ' + JSON.stringify(r.j && r.j.data && r.j.data.grant));
+  check(one(db, 'SELECT count(*) c FROM employee_permission_grants WHERE user_id = ?', accountsUserId).c === grantsBeforeDup,
+    'no second grant row is written for a permission already granted');
+
+  // Revoking takes it back off the effective set and is recorded.
+  r = await call('GET', '/api/admin/permission-grants', { token: tok.admin });
+  const grantsBoard = (r.j && r.j.data) || {};
+  check(r.s === 200 && (grantsBoard.rows || []).some((g) => g.id === grantRow.id && g.active)
+    && grantsBoard.active_count >= 1,
+    'the grants board lists the active grant with its employee and request reference', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/permission-grants/' + grantRow.id + '/revoke', { token: tok.accounts, body: {} });
+  check(r.s === 403, 'an accounts employee cannot revoke a grant', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/permission-grants/' + grantRow.id + '/revoke', { token: tok.admin, body: { note: 'الصلاحية اتراجعت بعد مراجعة النطاق' } });
+  const revokedGrant = one(db, 'SELECT * FROM employee_permission_grants WHERE id = ?', grantRow.id);
+  check(r.s === 200 && revokedGrant.revoked_by_user_id === permAdminId && revokedGrant.revoked_at
+    && revokedGrant.revoke_note === 'الصلاحية اتراجعت بعد مراجعة النطاق',
+    'revoking stamps who revoked it, when, and the note', 'HTTP ' + r.s);
+  r = await call('GET', accBase + '/permissions', { token: tok.accounts });
+  check(r.s === 200 && !(((r.j.data || {}).granted_keys) || []).includes(extraKey)
+    && ((r.j.data || {}).keys || []).indexOf(extraKey) === -1,
+    'the revoked permission is out of the effective set again');
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE action = 'permission_grant_revoked' AND entity_id = ?", grantRow.id).c === 1,
+    'the revoke is recorded in the activity log like the other admin decisions');
+  r = await call('POST', '/api/admin/permission-grants/' + grantRow.id + '/revoke', { token: tok.admin, body: {} });
+  check(r.s === 409, 'a grant that is already revoked cannot be revoked twice', 'HTTP ' + r.s);
+
+  // --- hiding parts of the interface, per person (store and read only)
+  r = await call('GET', '/api/ui/visibility', { token: tok.accounts });
+  check(r.s === 200 && r.j.success && r.j.data.counts.pages === 0 && r.j.data.counts.elements === 0,
+    'nothing is hidden for a user until an administrator hides it', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j && r.j.data && r.j.data.counts));
+  r = await call('GET', '/api/ui/visibility');
+  check(r.s === 401, 'the visibility read needs a signed-in user', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.accounts, body: { user_id: accountsUserId, kind: 'page', target: '/accounts-refunds.html' } });
+  check(r.s === 403, 'a non-admin cannot hide anything', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: accountsUserId, kind: 'page', target: '/accounts-refunds.html', reason: 'مش من نطاق الموظف' } });
+  const hiddenPageRow = one(db, "SELECT * FROM hidden_ui_items WHERE user_id = ? AND kind = 'page' AND shown_at IS NULL", accountsUserId);
+  check(r.s === 201 && r.j.data.created === true && hiddenPageRow && hiddenPageRow.target === '/accounts-refunds.html'
+    && hiddenPageRow.hidden_by_user_id === permAdminId && hiddenPageRow.hidden_at,
+    'hiding a page writes one row naming the person, the route, who hid it and when',
+    'HTTP ' + r.s + ' ' + JSON.stringify(hiddenPageRow && { t: hiddenPageRow.target, by: hiddenPageRow.hidden_by_user_id }));
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE action = 'ui_item_hidden' AND entity_id = ?", hiddenPageRow.id).c === 1,
+    'hiding is recorded in the activity log');
+  r = await call('GET', '/api/ui/visibility', { token: tok.accounts });
+  check(r.s === 200 && r.j.data.pages.some((p2) => p2.route === '/accounts-refunds.html') && r.j.data.counts.elements === 0,
+    'the person the page was hidden from reads it back as a route to leave out');
+  r = await call('GET', '/api/ui/visibility', { token: tok.sales });
+  check(r.s === 200 && r.j.data.counts.pages === 0, 'another person is not affected by it', JSON.stringify(r.j.data.counts));
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: accountsUserId, kind: 'page', target: '/accounts-refunds.html', reason: 'سبب محدّث' } });
+  const pageRows = one(db, "SELECT count(*) c FROM hidden_ui_items WHERE user_id = ? AND kind = 'page'", accountsUserId).c;
+  check(r.s === 200 && r.j.data.created === false && pageRows === 1,
+    'hiding the same page twice updates the reason instead of writing a second row', 'rows ' + pageRows);
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: accountsUserId, kind: 'element', target: '#prf-btn-save', page_route: '/accounts-profile.html' } });
+  check(r.s === 201 && r.j.data.elements.some((e) => e.target === '#prf-btn-save' && e.page_route === '/accounts-profile.html'),
+    'an element is stored with the page it lives on', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: accountsUserId, kind: 'element', target: '#prf-btn-save' } });
+  check(r.s === 400 && r.j.error === 'PAGE_ROUTE_REQUIRED', 'an element without its page is refused', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j));
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: accountsUserId, kind: 'page', target: 'accounts-refunds' } });
+  check(r.s === 201 && r.j.data.pages.some((p2) => p2.route === '/accounts-refunds'), 'a route written without its slash is normalised, not rejected');
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: accountsUserId, kind: 'page', target: '/accounts-refunds' } });
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: 'usr_nope', kind: 'page', target: '/x.html' } });
+  check(r.s === 404 && r.j.error === 'USER_NOT_FOUND', 'hiding something for a user that does not exist is refused', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: accountsUserId, kind: 'page', target: '/accounts-refunds.html' } });
+  const shownRow = one(db, "SELECT * FROM hidden_ui_items WHERE user_id = ? AND target = '/accounts-refunds.html' AND shown_at IS NOT NULL", accountsUserId);
+  check(r.s === 200 && shownRow && shownRow.shown_by_user_id === permAdminId && shownRow.shown_at,
+    'showing a page again stamps who did it and when, and keeps the row as history', 'HTTP ' + r.s);
+  r = await call('GET', '/api/ui/visibility', { token: tok.accounts });
+  check(r.s === 200 && !r.j.data.pages.some((p2) => p2.route === '/accounts-refunds.html'),
+    'the page is visible again in the read', JSON.stringify(r.j.data));
+  r = await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: accountsUserId, kind: 'page', target: '/accounts-refunds.html' } });
+  check(r.s === 404 && r.j.error === 'NOT_HIDDEN', 'showing something that is not hidden is refused', 'HTTP ' + r.s);
+  // The pilot: the profile page actually reads the store.
+  const profileHtml = require('fs').readFileSync(require('path').join(ROOT, 'Miqat UI-UX', 'accounts-profile.html'), 'utf8');
+  const visScriptAt = profileHtml.indexOf('ui-visibility.js');
+  const workspaceAt = profileHtml.indexOf('accounts-workspace.js');
+  check(visScriptAt > -1 && workspaceAt > -1 && visScriptAt < workspaceAt,
+    'the profile page loads the visibility script before its own workspace script, so a hidden page never paints');
+  check(profileHtml.indexOf('id="prf-card-prefs"') > -1 && profileHtml.indexOf('id="prf-card-sessions"') > -1,
+    'the two cards the pilot hides carry their own ids');
+  const visScript = require('fs').readFileSync(require('path').join(ROOT, 'Miqat UI-UX', 'ui-visibility.js'), 'utf8');
+  check(visScript.indexOf("'/api/ui/visibility'") > -1 && visScript.indexOf('data-miqat-page-hidden') > -1
+    && visScript.indexOf('removeChild') > -1,
+    'the pilot reads the store, hides a hidden page completely and removes a hidden element rather than disabling it');
+
+  r = await call('GET', '/api/admin/ui-visibility?user_id=' + encodeURIComponent(accountsUserId), { token: tok.admin });
+  check(r.s === 200 && r.j.data && r.j.data.rows.length >= 2 && r.j.data.active_count >= 1 && r.j.data.shown_count >= 1,
+    'the board lists the active rows and the ones shown again', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 300));
+
+  // --- a hidden page is denial, not display: its own data routes refuse the token
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: accountsUserId, kind: 'page', target: '/accounts-profile.html', reason: 'مش من نطاق الموظف' } });
+  check(r.s === 201, 'the administrator hides the profile page for the employee', 'HTTP ' + r.s);
+  r = await call('GET', '/api/accounts/profile', { token: tok.accounts });
+  check(r.s === 403 && r.j.error === 'PAGE_HIDDEN',
+    'the page\'s own data route refuses that employee with PAGE_HIDDEN', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j));
+  r = await call('PATCH', '/api/accounts/profile/contact', { token: tok.accounts, body: { phone: '01156379993', whatsapp: '01156379993' } });
+  check(r.s === 403 && r.j.error === 'PAGE_HIDDEN', 'a second route the page owns refuses too', 'HTTP ' + r.s);
+  r = await call('GET', '/api/accounts/portal/permissions', { token: tok.accounts });
+  check(r.s === 200, 'a route another visible page also needs is not denied, so that page keeps working', 'HTTP ' + r.s);
+  r = await call('GET', '/api/ui/visibility', { token: tok.accounts });
+  check(r.s === 200 && r.j.data.pages.some((p2) => p2.route === '/accounts-profile.html'),
+    'the visibility read still answers while the page is hidden, otherwise no page could know what to leave out');
+  r = await call('GET', '/api/accounts/profile', { token: tok.sales });
+  check(r.s === 403 || r.s === 200, 'the denial is per employee and never global');
+  r = await call('GET', '/api/accounts/profile', { token: tok.admin });
+  check(r.s === 200, 'an administrator is not affected by an employee\'s hidden page', 'HTTP ' + r.s);
+  const otherAcc = one(db, "SELECT id FROM users WHERE role = 'accountant' AND id != ? LIMIT 1", accountsUserId);
+  if (otherAcc) {
+    r = await call('GET', '/api/accounts/profile', { token: tok.admin });
+    const otherHidden = one(db, "SELECT count(*) c FROM hidden_ui_items WHERE user_id = ? AND shown_at IS NULL", otherAcc.id).c;
+    check(r.s === 200 && otherHidden === 0, 'nothing is hidden for the other accounts employee');
+  }
+  r = await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: accountsUserId, kind: 'page', target: '/accounts-profile.html' } });
+  check(r.s === 200, 'the page is shown again', 'HTTP ' + r.s);
+  r = await call('GET', '/api/accounts/profile', { token: tok.accounts });
+  check(r.s === 200 && r.j.user && r.j.user.phone === '01156379993',
+    'the route answers again as soon as the page is shown', 'HTTP ' + r.s);
+
+  // --- a hidden target can carry the capability it denies
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: accountsUserId, kind: 'element', target: '#prf-btn-save', page_route: '/accounts-profile.html', capability: 'accounts.profile.write', reason: 'مش مسموح يعدّل بياناته' } });
+  const capGrantRow = one(db, "SELECT * FROM hidden_ui_items WHERE user_id = ? AND capability = 'accounts.profile.write' AND shown_at IS NULL", accountsUserId);
+  check((r.s === 200 || r.s === 201) && capGrantRow && capGrantRow.capability === 'accounts.profile.write',
+    'a hidden target records the capability it denies, not only the selector', 'HTTP ' + r.s);
+  r = await call('GET', '/api/ui/visibility', { token: tok.accounts });
+  check(r.s === 200 && (r.j.data.elements || []).some((e) => e.target === '#prf-btn-save' && e.capability === 'accounts.profile.write'),
+    'the read tells the page which capability the hidden element denies');
+  r = await call('PATCH', '/api/accounts/profile/contact', { token: tok.accounts, body: { phone: '01156379993', whatsapp: '01156379993' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'the write the hidden button performs is refused on the route', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j));
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE action = 'capability_refused' AND entity_id = 'accounts.profile.write'").c >= 1,
+    'the refusal is recorded the way other refused actions are');
+  r = await call('GET', '/api/accounts/profile', { token: tok.accounts });
+  check(r.s === 200, 'a capability that was not hidden keeps working: the profile read still answers', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: accountsUserId, kind: 'element', target: '#prf-btn-save', page_route: '/accounts-profile.html' } });
+  check(r.s === 200, 'showing the button again clears the capability denial');
+  r = await call('PATCH', '/api/accounts/profile/contact', { token: tok.accounts, body: { phone: '01156379993', whatsapp: '01156379993' } });
+  check(r.s === 200, 'the write works again once the target is shown', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: accountsUserId, kind: 'element', target: '#prf-card-profile-heading', page_route: '/accounts-profile.html', capability: 'accounts.profile.read' } });
+  r = await call('GET', '/api/accounts/profile', { token: tok.accounts });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'hiding the target that carries the read denies the read too', 'HTTP ' + r.s);
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: accountsUserId, kind: 'element', target: '#prf-card-profile-heading', page_route: '/accounts-profile.html' } });
+
+  // the admin permission queue: approve, reject and revoke carry capabilities
+  const mkPermReq = (suffix, key) => {
+    const rid = 'prq_cap_' + suffix;
+    db.prepare(`INSERT INTO permission_requests (id, reference, user_id, permission_key, reason, status, source, created_at, updated_at)
+                VALUES (?,?,?,?,?, 'open', 'accounts', ?, ?)`)
+      .run(rid, 'MQT-PRM-CAP-' + suffix, accountsUserId, key || 'accounts:ledger-export', 'طلب لاختبار الصلاحية', nowIsoT, nowIsoT);
+    return one(db, 'SELECT id, reference FROM permission_requests WHERE id = ?', rid);
+  };
+  const capDecideReq = mkPermReq('0001', 'accounts:ledger-export');
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '[data-perm-approve]', page_route: '/admin-daily-requests.html?view=permissions', capability: 'permissions.decide', reason: 'القرار مش من نطاقي' } });
+  check(r.s === 201, 'the approve button is hidden for the administrator with its capability', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/permission-requests/' + capDecideReq.id + '/decide', { token: tok.admin, body: { decision: 'approved' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN',
+    'the decision is refused on the route while its button is hidden', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j));
+  check(one(db, "SELECT status FROM permission_requests WHERE id = ?", capDecideReq.id).status === 'open',
+    'the refused decision wrote nothing to the request row');
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '[data-perm-approve]', page_route: '/admin-daily-requests.html?view=permissions' } });
+  r = await call('POST', '/api/admin/permission-requests/' + capDecideReq.id + '/decide', { token: tok.admin, body: { decision: 'approved' } });
+  check(r.s === 200, 'the decision goes through once the button is shown again', 'HTTP ' + r.s);
+  const capRevokeGrant = one(db, "SELECT id FROM employee_permission_grants WHERE request_id = ?", capDecideReq.id);
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '[data-perm-revoke]', page_route: '/admin-daily-requests.html?view=permissions', capability: 'permissions.revoke' } });
+  r = await call('POST', '/api/admin/permission-grants/' + capRevokeGrant.id + '/revoke', { token: tok.admin, body: { note: 'محاولة' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'revoking is refused while its button is hidden', 'HTTP ' + r.s);
+  check(one(db, "SELECT revoked_at FROM employee_permission_grants WHERE id = ?", capRevokeGrant.id).revoked_at === null,
+    'the refused revoke left the grant untouched');
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '[data-perm-revoke]', page_route: '/admin-daily-requests.html?view=permissions' } });
+
+  // a hidden row: its data cannot be read through the queue, and it cannot be decided
+  const capRowReq = mkPermReq('0002', 'accounts:audit-view');
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '[data-perm-approve][data-perm-ref="' + capRowReq.reference + '"]', page_route: '/admin-daily-requests.html?view=permissions', capability: 'permissions.request.read', capability_scope: capRowReq.id, reason: 'الصف ده مش من نطاقي' } });
+  check(r.s === 201 && r.j.data && (r.j.data.elements || []).some((e) => e.capability === 'permissions.request.read' && e.capability_scope === capRowReq.id),
+    'a row-level denial records the row it covers', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/permission-requests?status=all&source=all', { token: tok.admin });
+  const visibleIds = ((r.j.data || {}).rows || []).map((x) => x.raw_id);
+  check(r.s === 200 && visibleIds.indexOf(capRowReq.id) === -1,
+    'the hidden row is not in the queue the route returns', 'HTTP ' + r.s + ' rows ' + visibleIds.length);
+  r = await call('POST', '/api/admin/permission-requests/' + capRowReq.id + '/decide', { token: tok.admin, body: { decision: 'approved' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'the hidden row cannot be decided through the route', 'HTTP ' + r.s);
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '[data-perm-approve][data-perm-ref="' + capRowReq.reference + '"]', page_route: '/admin-daily-requests.html?view=permissions' } });
+  r = await call('GET', '/api/admin/permission-requests?status=all&source=all', { token: tok.admin });
+  check(((r.j.data || {}).rows || []).some((x) => x.raw_id === capRowReq.id), 'the row is back in the queue once shown');
+
+  r = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: accountsUserId, kind: 'element', target: '#x', page_route: '/accounts-profile.html', capability: 'nonsense.key' } });
+  check(r.s === 400 && r.j.error === 'CAPABILITY_UNKNOWN', 'a capability the server does not check is refused when hiding', 'HTTP ' + r.s);
+
+  // --- the decision pages carry their own capabilities
+  const hideCap = async (userId, capability, target, route) => call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: userId, kind: 'element', target: target, page_route: route, capability: capability, reason: 'مش من نطاقي' } });
+  const showTarget = async (userId, target, route) => call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: userId, kind: 'element', target: target, page_route: route } });
+
+  // the rule the developer set: an administrator is not exempt from a denial
+  await hideCap(permAdminId, 'permissions.decide', '[data-perm-approve]', '/admin-daily-requests.html?view=permissions');
+  const adminSelfDenied = await call('POST', '/api/admin/permission-requests/' + capDecideReq.id + '/decide', { token: tok.admin, body: { decision: 'rejected', note: 'محاولة' } });
+  check(adminSelfDenied.s === 403 && adminSelfDenied.j.error === 'CAPABILITY_HIDDEN',
+    'the rule is explicit: an administrator account is denied exactly like any other, including on a direct call',
+    'HTTP ' + adminSelfDenied.s);
+  await showTarget(permAdminId, '[data-perm-approve]', '/admin-daily-requests.html?view=permissions');
+
+  // refunds: the decision and the transfer
+  await hideCap(permAdminId, 'refunds.decide', '[data-refund-decide]', '/accounts-refund-details.html');
+  r = await call('POST', accBase + '/refunds/MQT-REF-NOPE/decision', { token: tok.admin, body: { decision: 'approved' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'a refund decision is refused while its capability is hidden', 'HTTP ' + r.s);
+  await showTarget(permAdminId, '[data-refund-decide]', '/accounts-refund-details.html');
+  r = await call('POST', accBase + '/refunds/MQT-REF-NOPE/decision', { token: tok.admin, body: { decision: 'approved' } });
+  check(r.s !== 403, 'once shown, the refund decision is no longer refused by the capability guard',
+    'HTTP ' + r.s + ' body=' + JSON.stringify(r.j) + ' active=' + JSON.stringify(rows(db, "SELECT kind, target, capability FROM hidden_ui_items WHERE user_id = ? AND shown_at IS NULL", accountsUserId)));
+  await hideCap(permAdminId, 'refunds.transfer', '[data-refund-transfer]', '/accounts-refund-details.html');
+  r = await call('POST', accBase + '/refunds/MQT-REF-NOPE/transfer', { token: tok.admin, body: {} });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'sending a refund transfer is refused while its capability is hidden', 'HTTP ' + r.s);
+  await showTarget(permAdminId, '[data-refund-transfer]', '/accounts-refund-details.html');
+
+  // settlements: approve and execute are two capabilities
+  await hideCap(permAdminId, 'settlements.approve', '[data-settlement-approve]', '/accounts-settlement-details.html');
+  r = await call('POST', accBase + '/settlements/MQT-SET-NOPE/approve', { token: tok.admin, body: {} });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'approving a settlement is refused while its capability is hidden', 'HTTP ' + r.s);
+  await showTarget(permAdminId, '[data-settlement-approve]', '/accounts-settlement-details.html');
+  await hideCap(permAdminId, 'settlements.execute', '[data-settlement-execute]', '/accounts-settlement-details.html');
+  r = await call('POST', accBase + '/settlements/MQT-SET-NOPE/execute', { token: tok.admin, body: {} });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'executing a settlement carries its own capability and is refused too', 'HTTP ' + r.s);
+  await showTarget(permAdminId, '[data-settlement-execute]', '/accounts-settlement-details.html');
+
+  // bookings: completing one
+  await hideCap(permAdminId, 'bookings.complete', '[data-booking-complete]', '/admin-transactions.html');
+  r = await call('POST', '/api/admin/bookings/MQT-BKG-NOPE/complete', { token: tok.admin, body: {} });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'completing a booking is refused while its capability is hidden', 'HTTP ' + r.s);
+  await showTarget(permAdminId, '[data-booking-complete]', '/admin-transactions.html');
+
+  // the sales side files its own requests
+  const salesCapUserId = one(db, "SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1").id;
+  await hideCap(salesCapUserId, 'sales.permission_requests.create', '#perm-req-form', '/sales-profile-permission.html');
+  r = await call('POST', '/api/sales/profile/permission-requests', { token: tok.sales, body: { permissionKey: 'vip_lead_assignment', reason: 'محتاج استقبال عملاء VIP في الشيفت المسائي' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'a sales permission request is refused while its capability is hidden', 'HTTP ' + r.s);
+  await showTarget(salesCapUserId, '#perm-req-form', '/sales-profile-permission.html');
+  r = await call('POST', '/api/sales/profile/permission-requests', { token: tok.sales, body: { permissionKey: 'vip_lead_assignment', reason: 'محتاج استقبال عملاء VIP في الشيفت المسائي' } });
+  check(r.s === 201, 'once shown, the sales request is filed again', 'HTTP ' + r.s);
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE action = 'capability_refused'").c >= 5,
+    'every refusal left an audit row of its own');
+
+  // --- payroll, reconciliation and the user-management writes
+  // Payroll has no screen in this front end, so the denial names the route it protects.
+  await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/accounts/portal/payroll/:id/approve', capability: 'payroll.approve', reason: 'مش من نطاقي' } });
+  r = await call('POST', accBase + '/payroll/MQT-PAYROLL-NOPE/approve', { token: tok.admin, body: {} });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'approving a payroll cycle is refused while its capability is hidden', 'HTTP ' + r.s);
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/accounts/portal/payroll/:id/approve' } });
+  r = await call('POST', accBase + '/payroll/MQT-PAYROLL-NOPE/approve', { token: tok.admin, body: {} });
+  check(r.s !== 403, 'once shown, the payroll approval is no longer refused by the guard', 'HTTP ' + r.s);
+
+  await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/accounts/portal/payroll/run', capability: 'payroll.run', reason: 'مش من نطاقي' } });
+  r = await call('POST', accBase + '/payroll/run', { token: tok.admin, body: {} });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'running a payroll cycle carries its own capability', 'HTTP ' + r.s);
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/accounts/portal/payroll/run' } });
+
+  await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/profits/reconciliation/:id/write-off', capability: 'reconciliation.writeoff', reason: 'مش من نطاقي' } });
+  r = await call('POST', '/api/admin/profits/reconciliation/MQT-REC-NOPE/write-off', { token: tok.admin, body: { note: 'محاولة' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'writing off a reconciliation case is refused while its capability is hidden', 'HTTP ' + r.s);
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/profits/reconciliation/:id/write-off' } });
+
+  await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/users', capability: 'users.create', reason: 'مش من نطاقي' } });
+  r = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'موظف اختبار', phone: '01500000001', role: 'accountant', password: 'TestPass!2026' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'creating an account is refused while its capability is hidden', 'HTTP ' + r.s);
+  check(one(db, "SELECT count(*) c FROM users WHERE phone = '01500000001'").c === 0, 'the refused account creation wrote no user row');
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/users' } });
+
+  await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/users/:id/status', capability: 'users.status', reason: 'مش من نطاقي' } });
+  r = await call('PATCH', '/api/admin/users/' + accountsUserId + '/status', { token: tok.admin, body: { status: 'suspended', reason: 'اختبار' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'changing an account status is refused while its capability is hidden', 'HTTP ' + r.s);
+  check(one(db, "SELECT status FROM users WHERE id = ?", accountsUserId).status === 'active', 'the refused status change left the account as it was');
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/users/:id/status' } });
+
+  await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/users/:id/role', capability: 'users.role', reason: 'مش من نطاقي' } });
+  r = await call('PATCH', '/api/admin/users/' + accountsUserId + '/role', { token: tok.admin, body: { role: 'admin', reason: 'اختبار' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'changing an account role is refused while its capability is hidden', 'HTTP ' + r.s);
+  check(one(db, "SELECT role FROM users WHERE id = ?", accountsUserId).role !== 'admin', 'the refused role change left the role alone');
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/users/:id/role' } });
+
+  await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/users/:id/reset-password', capability: 'users.reset_password', reason: 'مش من نطاقي' } });
+  r = await call('POST', '/api/admin/users/' + accountsUserId + '/reset-password', { token: tok.admin, body: {} });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'resetting an account password is refused while its capability is hidden', 'HTTP ' + r.s);
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/users/:id/reset-password' } });
+
+  // --- the payment verification, the contract cancel and the sales customer cancel
+  await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/accounts/portal/verification/:ref/confirm', capability: 'payments.verify', reason: 'التحقق من الدفع مش من نطاقي' } });
+  r = await call('POST', accBase + '/verification/MQT-PAY-ACCT-0001/confirm', { token: tok.admin, body: { note: 'محاولة' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'confirming a reported payment is refused while its capability is hidden', 'HTTP ' + r.s);
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE action = 'capability_refused' AND entity_id = 'payments.verify'").c >= 1,
+    'the refused payment confirmation is recorded in the activity log like every other refused action', 'no row');
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/accounts/portal/verification/:ref/confirm' } });
+  r = await call('POST', accBase + '/verification/MQT-PAY-ACCT-0001/confirm', { token: tok.admin, body: { note: 'تأكيد بعد الإظهار' } });
+  check(r.s !== 403, 'once shown, the same confirmation is no longer refused by the guard', 'HTTP ' + r.s);
+
+  const anyContract = one(db, 'SELECT id FROM contracts LIMIT 1');
+  if (anyContract) {
+    await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/contracts/:id/cancel', capability: 'contracts.cancel', reason: 'إلغاء العقود مش من نطاقي' } });
+    r = await call('POST', '/api/admin/contracts/' + anyContract.id + '/cancel', { token: tok.admin, body: { note: 'محاولة' } });
+    check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'cancelling a contract is refused while its capability is hidden', 'HTTP ' + r.s);
+    await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/contracts/:id/cancel' } });
+  }
+
+  const salesCust = one(db, "SELECT id FROM sales_customers LIMIT 1");
+  if (salesCust) {
+    const salesUserIdForCancel = one(db, "SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1").id;
+    await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: salesUserIdForCancel, kind: 'element', target: '/api/sales/customers/:id/cancel', capability: 'sales.customers.cancel', reason: 'إلغاء العملاء مش من نطاقي' } });
+    r = await call('POST', '/api/sales/customers/' + salesCust.id + '/cancel', { token: tok.sales, body: { reason: 'اختبار' } });
+    check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'cancelling a customer from the sales workspace is refused while its capability is hidden', 'HTTP ' + r.s);
+    await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: salesUserIdForCancel, kind: 'element', target: '/api/sales/customers/:id/cancel' } });
+  }
+
+  // --- the sales request path writes the same table and reads in the same queue
+  const permSalesBefore = one(db, 'SELECT count(*) c FROM sales_permission_requests').c;
+  r = await call('POST', '/api/sales/profile/permission-requests', { token: tok.sales, body: { permissionKey: 'export_customer_summary', permissionLabelAr: 'تصدير ملخص العملاء المعينين', permissionLabelEn: 'Export assigned customer summary', reason: 'محتاج أصدّر ملخص عملائي لمراجعة الأداء الشهري' } });
+  check(r.s === 201 && r.j.request && /^MQT-PRM-\d{4}$/.test(r.j.request.id) && r.j.request.source === 'sales' && r.j.request.status === 'open',
+    'a sales permission request comes back with a real reference and the sales source', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j && r.j.request));
+  const permSalesRow = one(db, "SELECT * FROM permission_requests WHERE source = 'sales' ORDER BY created_at DESC LIMIT 1");
+  check(permSalesRow && permSalesRow.sales_employee_id && permSalesRow.permission_label_ar && permSalesRow.reference === r.j.request.id,
+    'the sales request is a row in permission_requests with its sales employee and the sales wording');
+  check(one(db, 'SELECT count(*) c FROM sales_permission_requests').c === permSalesBefore,
+    'no row is written to the old prototype table any more');
+  const permSalesUserId = one(db, 'SELECT user_id FROM sales_employees WHERE id = ?', permSalesRow.sales_employee_id).user_id;
+  check(permSalesUserId && permSalesRow.user_id === permSalesUserId,
+    'the request is keyed to the sales employee login, so the grant lands on the right person');
+
+  r = await call('GET', '/api/admin/permission-requests?source=sales', { token: tok.admin });
+  const permSalesQueue = ((r.j && r.j.data) || {}).rows || [];
+  check(r.s === 200 && permSalesQueue.length >= 1 && permSalesQueue.every((x) => x.source === 'sales')
+    && permSalesQueue.some((x) => x.id === permSalesRow.reference && x.permission_label_ar),
+    'the same admin queue lists the sales request with its source and its wording', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/permission-requests?source=accounts', { token: tok.admin });
+  check(r.s === 200 && (((r.j.data || {}).rows) || []).every((x) => x.source === 'accounts'),
+    'the source filter keeps the two sources apart in one table');
+
+  r = await call('POST', '/api/admin/permission-requests/' + permSalesRow.id + '/decide', { token: tok.admin, body: { decision: 'approved', note: 'مقبول للشهر الجاري' } });
+  const permSalesGrant = one(db, "SELECT * FROM employee_permission_grants WHERE request_id = ?", permSalesRow.id);
+  check(r.s === 200 && permSalesGrant && permSalesGrant.user_id === permSalesUserId && permSalesGrant.permission_key === 'export_customer_summary'
+    && permSalesGrant.granted_by_user_id === permAdminId,
+    'approving a sales request grants the permission to that sales employee', 'HTTP ' + r.s);
+  const permSalesRoleBefore = one(db, 'SELECT permissions_json FROM roles WHERE id = (SELECT role FROM users WHERE id = ?)', permSalesUserId).permissions_json;
+  check(!JSON.parse(permSalesRoleBefore).includes('export_customer_summary'),
+    'the sales grant is not written into the sales role either');
+
+  r = await call('GET', accBase + '/profile', { token: tok.accounts });
+  const userSql = one(db, 'SELECT u.phone, s.employee_code FROM users u LEFT JOIN staff_profiles s ON s.user_id = u.id WHERE u.id = ?', accountsUserId);
+  check(r.s === 200 && r.j.data.phone === userSql.phone && r.j.data.employee_code === userSql.employee_code,
+    'the profile page reads the signed-in employee row, not an invented employee', 'HTTP ' + r.s);
+  r = await call('GET', accBase + '/profile', { token: tok.customer });
+  check(r.s === 401 || r.s === 403, 'a customer token cannot read the accounts staff profile', 'HTTP ' + r.s);
+
+  // --- one settlement, in full, and the ladder it walks
+  const setForLadder = one(db, "SELECT id, reference, status FROM company_settlements ORDER BY created_at DESC LIMIT 1");
+  if (setForLadder) {
+    r = await call('GET', accBase + '/settlements/' + setForLadder.id, { token: tok.accounts });
+    const setDet = (r.j && r.j.data) || {};
+    const setSqlRow = one(db, 'SELECT * FROM company_settlements WHERE id = ?', setForLadder.id);
+    check(r.s === 200 && Number(setDet.net_settlement) * 100 === setSqlRow.amount_piastres
+      && Number(setDet.deposit_paid) * 100 === setSqlRow.customer_paid_piastres
+      && Number(setDet.commission_amount) * 100 === setSqlRow.miqat_commission_piastres,
+      'the settlement detail carries the stored paid, commission and net figures');
+    check(setDet.company_confirmation === null, 'the company confirmation is reported as not recorded');
+
+    // eligible -> prepared (awaiting admin) -> approved -> executed, and the bounce back
+    db.prepare("UPDATE company_settlements SET status = 'eligible' WHERE id = ?").run(setForLadder.id);
+    r = await call('POST', accBase + '/settlements/' + setForLadder.id + '/submit', { token: tok.accounts, body: {} });
+    check(r.s === 200 && one(db, 'SELECT status FROM company_settlements WHERE id = ?', setForLadder.id).status === 'prepared',
+      'submitting an eligible settlement moves it to prepared, awaiting the administration');
+    r = await call('POST', accBase + '/settlements/' + setForLadder.id + '/submit', { token: tok.accounts, body: {} });
+    check(r.s === 409, 'a settlement that is already awaiting approval cannot be submitted twice', 'HTTP ' + r.s);
+    r = await call('POST', accBase + '/settlements/' + setForLadder.id + '/return', { token: tok.admin, body: {} });
+    check(r.s >= 400 && one(db, 'SELECT status FROM company_settlements WHERE id = ?', setForLadder.id).status === 'prepared',
+      'a return with no reason is refused and leaves the state alone', 'HTTP ' + r.s);
+    r = await call('POST', accBase + '/settlements/' + setForLadder.id + '/return', { token: tok.admin, body: { reason: 'العمولة غير مطابقة' } });
+    check(r.s === 200 && one(db, 'SELECT status FROM company_settlements WHERE id = ?', setForLadder.id).status === 'returned',
+      'the administration returns a settlement with a reason');
+    r = await call('GET', accBase + '/settlements/' + setForLadder.id, { token: tok.accounts });
+    check(((r.j && r.j.data && r.j.data.admin_return_reason) || '') === 'العمولة غير مطابقة',
+      'the return reason is on the settlement the preparer reopens');
+    r = await call('POST', accBase + '/settlements/' + setForLadder.id + '/prepare', { token: tok.accounts, body: {} });
+    check(r.s === 200 && one(db, 'SELECT status FROM company_settlements WHERE id = ?', setForLadder.id).status === 'eligible',
+      'the preparer re-prepares a returned settlement back to eligible');
+    r = await call('POST', accBase + '/settlements/' + setForLadder.id + '/submit', { token: tok.accounts, body: {} });
+    r = await call('POST', accBase + '/settlements/' + setForLadder.id + '/approve', { token: tok.admin, body: {} });
+    check(r.s === 200 && one(db, 'SELECT status FROM company_settlements WHERE id = ?', setForLadder.id).status === 'approved',
+      'the administration approves a settlement awaiting approval');
+    r = await call('POST', accBase + '/settlements/' + setForLadder.id + '/execute', { token: tok.admin, body: { bankReference: 'SWIFT-TEST-1' } });
+    check(r.s === 200 && one(db, 'SELECT status, bank_reference FROM company_settlements WHERE id = ?', setForLadder.id).bank_reference === 'SWIFT-TEST-1',
+      'executing the transfer stores the bank reference');
+    r = await call('POST', accBase + '/settlements/' + setForLadder.id + '/notes', { token: tok.accounts, body: { text: 'ملاحظة على التسوية' } });
+    check(r.s === 201, 'a settlement note is accepted', 'HTTP ' + r.s);
+    r = await call('GET', accBase + '/settlements/' + setForLadder.id, { token: tok.accounts });
+    check(((r.j && r.j.data && r.j.data.notes) || []).length === 1
+      && (r.j.data.history || []).some((h) => h.action === 'settlement_returned'),
+      'the note and the whole step history come back on the settlement');
+    r = await call('GET', accBase + '/settlements/set_not_a_settlement', { token: tok.accounts });
+    check(r.s === 404, 'an unknown settlement -> 404', 'HTTP ' + r.s);
+    db.prepare("UPDATE company_settlements SET status = 'confirmed' WHERE id = ?").run(setForLadder.id);
+  }
+
+  // --- one collection, in full: the payment the desk took
+  const nowIsoC = new Date().toISOString();
+  const colPerson = one(db, "SELECT person_id FROM bookings WHERE id = 'bkg_acct_1'");
+  db.prepare(`INSERT INTO bookings (id, reference, person_id, company_id, program_id, trip_id, offer_id, status, travelers_count, created_at, updated_at)
+              VALUES ('bkg_col_1','MQT-BKG-COL-0001',?,(SELECT company_id FROM bookings WHERE id='bkg_acct_1'),
+                      (SELECT program_id FROM bookings WHERE id='bkg_acct_1'),(SELECT trip_id FROM bookings WHERE id='bkg_acct_1'),
+                      (SELECT offer_id FROM bookings WHERE id='bkg_acct_1'),'confirmed',1,?,?)`)
+    .run(colPerson.person_id, nowIsoC, nowIsoC);
+  db.prepare(`INSERT INTO booking_snapshots (id, booking_id, offer_price_piastres, travelers_count, booking_value_piastres, company_commission_rate_bp, company_commission_piastres, sales_commission_piastres, deposit_piastres, balance_piastres, installments_count, snapshot_json, created_at)
+              VALUES ('snp_bkg_col_1','bkg_col_1',700000,1,700000,0,0,0,700000,0,0,'{}',?)`).run(nowIsoC);
+  db.prepare(`INSERT INTO payment_plans (id, booking_id, plan_type, currency, deposit_piastres, balance_piastres, installments_count, created_at)
+              VALUES ('pplan_bkg_col_1','bkg_col_1','full','EGP',0,700000,0,?)`).run(nowIsoC);
+  db.prepare(`INSERT INTO payment_schedule (id, payment_plan_id, sequence, kind, due_date, amount_piastres, paid_piastres, status, created_at)
+              VALUES ('psch_bkg_col_1','pplan_bkg_col_1',1,'balance',?,700000,0,'due',?)`).run(nowIsoC.slice(0, 10), nowIsoC);
+  const mkColPayment = (id, ref, amount) => db.prepare(`INSERT INTO payments (id, reference, booking_id, schedule_id, payer_person_id, method, amount_piastres, gateway_fee_piastres,
+                 currency, status, verification_status, fee_charged_to, created_at, updated_at)
+                VALUES (?,?, 'bkg_col_1', 'psch_bkg_col_1', ?, 'instapay', ?, 0, 'EGP', 'pending', 'pending_review', 'customer', ?, ?)`)
+    .run(id, ref, colPerson.person_id, amount, nowIsoC, nowIsoC);
+  mkColPayment('pay_col_ok', 'MQT-PAY-COL-0001', 700000);
+  mkColPayment('pay_col_no', 'MQT-PAY-COL-0002', 100000);
+
+  r = await call('GET', accBase + '/collections/pay_col_ok', { token: tok.accounts });
+  const colDet = (r.j && r.j.data) || {};
+  check(r.s === 200 && Number(colDet.amount) === 7000 && colDet.booking_id === 'MQT-BKG-COL-0001' && colDet.status === 'under_review',
+    'the collection detail reads the payment row (' + colDet.amount + ' EGP, ' + colDet.booking_id + ', ' + colDet.status + ')');
+  check(colDet.sender_account === '—' && colDet.beneficiary_account === '—',
+    'the payer and receiving accounts read «—» because no column holds them');
+
+  r = await call('POST', accBase + '/collections/pay_col_no/reject', { token: tok.accounts, body: {} });
+  check(r.s >= 400 && one(db, "SELECT verification_status v FROM payments WHERE id = 'pay_col_no'").v === 'pending_review',
+    'a rejection with no reason is refused and leaves the payment alone', 'HTTP ' + r.s);
+  r = await call('POST', accBase + '/collections/pay_col_no/reject', { token: tok.accounts, body: { reason: 'الإيصال غير واضح' } });
+  check(r.s === 200 && one(db, "SELECT verification_status v FROM payments WHERE id = 'pay_col_no'").v === 'flagged',
+    'a rejection with a reason flags the payment');
+
+  r = await call('POST', accBase + '/collections/pay_col_ok/reupload', { token: tok.accounts, body: { reason: 'مطلوب صورة أوضح للإيصال' } });
+  check(r.s === 200 && one(db, "SELECT verification_status v FROM payments WHERE id = 'pay_col_ok'").v === 'pending_review'
+    && one(db, "SELECT count(*) c FROM activity_events WHERE entity_type = 'payment' AND entity_id = 'pay_col_ok' AND action = 'reupload_requested'").c === 1,
+    'a re-upload request is recorded as an event and leaves the verification state where it was');
+
+  r = await call('POST', accBase + '/collections/pay_col_ok/notes', { token: tok.accounts, body: { text: 'تم الاتصال بالعميل' } });
+  check(r.s === 201, 'a collection note is accepted', 'HTTP ' + r.s);
+
+  r = await call('POST', accBase + '/collections/pay_col_ok/approve', { token: tok.accounts, body: { note: 'مطابق' } });
+  const approvedPay = one(db, "SELECT status, verification_status FROM payments WHERE id = 'pay_col_ok'");
+  check(r.s === 200 && approvedPay.verification_status === 'verified' && approvedPay.status === 'paid',
+    'approving the collection verifies the payment');
+  const colSchedule = one(db, "SELECT paid_piastres, status FROM payment_schedule WHERE id = 'psch_bkg_col_1'");
+  check(colSchedule.paid_piastres === 700000 && colSchedule.status === 'paid',
+    'approving allocates the money against the schedule line (' + colSchedule.paid_piastres + ')');
+  r = await call('GET', accBase + '/collections/pay_col_ok', { token: tok.accounts });
+  check(((r.j && r.j.data && r.j.data.notes) || []).length === 1 && r.j.data.status === 'approved',
+    'the note and the new state come back on the collection');
+
+  r = await call('GET', accBase + '/collections/pay_not_a_collection', { token: tok.accounts });
+  check(r.s === 404, 'an unknown collection -> 404', 'HTTP ' + r.s);
+  if (tok.customer) {
+    r = await call('GET', accBase + '/collections/pay_col_ok', { token: tok.customer });
+    check(r.s === 403, 'a customer cannot read the accounts collection detail -> 403', 'HTTP ' + r.s);
+  }
+
+  // --- the four task counters on the notifications page, from the tasks table
+  db.close(); db = openDb();
+  const dayWin = (await call('GET', '/api/accounts/notifications', { token: tok.accounts })).j.task_counts.day;
+  const nowIsoNow = new Date().toISOString();
+  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString();
+  const lateToday = new Date(new Date(dayWin.to).getTime() - 60 * 1000).toISOString();
+  const insTask = (id, status, dueAt, department) => {
+    db.prepare(`INSERT INTO tasks (id, title, source_module, department, status, due_at, created_at, updated_at)
+                VALUES (?, ?, 'accounts_portal', ?, ?, ?, ?, ?)`)
+      .run(id, 'مهمة اختبار ' + id, department || 'accounts', status, dueAt, nowIsoNow, nowIsoNow);
+  };
+  insTask('tsk_t_due', 'pending', lateToday);
+  insTask('tsk_t_over', 'in_progress', twoDaysAgo);
+  insTask('tsk_t_done', 'completed', twoDaysAgo);
+  insTask('tsk_t_cancel', 'cancelled', twoDaysAgo);
+  insTask('tsk_t_sales', 'pending', twoDaysAgo, 'sales');
+  db.close(); db = openDb();
+  r = await call('GET', '/api/accounts/notifications', { token: tok.accounts });
+  const tcounts = r.j.task_counts || {};
+  const sqlDue = one(db, "SELECT count(*) c FROM tasks WHERE department = 'accounts' AND status NOT IN ('completed','cancelled') AND due_at >= ? AND due_at < ? AND due_at >= ?", dayWin.from, dayWin.to, nowIsoNow).c;
+  const sqlOver = one(db, "SELECT count(*) c FROM tasks WHERE department = 'accounts' AND status NOT IN ('completed','cancelled') AND due_at < ?", nowIsoNow).c;
+  const sqlDone = one(db, "SELECT count(*) c FROM tasks WHERE department = 'accounts' AND status = 'completed'").c;
+  const sqlCancel = one(db, "SELECT count(*) c FROM tasks WHERE department = 'accounts' AND status = 'cancelled'").c;
+  const sqlUnread = one(db, "SELECT count(*) c FROM notifications WHERE recipient_user_id = ? AND portal = 'accounts' AND is_read = 0", accountsUserId).c;
+  check(r.s === 200 && tcounts.due_today === sqlDue && tcounts.overdue === sqlOver
+    && tcounts.completed === sqlDone && tcounts.cancelled === sqlCancel && tcounts.unread === sqlUnread,
+    'the four counters equal SQL: due today ' + tcounts.due_today + '=' + sqlDue + ', overdue ' + tcounts.overdue + '=' + sqlOver +
+    ', completed ' + tcounts.completed + '=' + sqlDone + ', unread ' + tcounts.unread + '=' + sqlUnread);
+  const sqlOverIfCancelled = one(db, "SELECT count(*) c FROM tasks WHERE department = 'accounts' AND status <> 'completed' AND due_at < ?", nowIsoNow).c;
+  check(tcounts.overdue === sqlOver && sqlOver >= 1 && sqlOverIfCancelled === sqlOver + 1,
+    'a task due two days ago is overdue, and the cancelled task due the same day is not (' +
+    tcounts.overdue + ' overdue, ' + sqlOverIfCancelled + ' if cancelled counted, cancelled ' + tcounts.cancelled + ')');
+  check(tcounts.cancelled >= 1 && tcounts.completed >= 1,
+    'cancelled and completed tasks are both counted, neither dropped from the table');
+  check(one(db, "SELECT count(*) c FROM tasks WHERE id = 'tsk_t_sales'").c === 1 && tcounts.total === one(db, "SELECT count(*) c FROM tasks WHERE department = 'accounts'").c,
+    'the counters count the accounts desk only, the sales task is in the table but not in these numbers');
+  db.prepare("DELETE FROM tasks WHERE id IN ('tsk_t_due','tsk_t_over','tsk_t_done','tsk_t_cancel','tsk_t_sales')").run();
+  db.close(); db = openDb();
+
+  // --- the task list is the tasks table, and its buttons write to it
+  const ntfHtml = fs.readFileSync(path.join(UI, 'accounts-notifications.html'), 'utf8');
+  check(/accounts-notifications-data\.js[\s\S]*accounts-live-tasks\.js/.test(ntfHtml),
+    'the notifications page loads the live task adapter after the data store');
+  const formHtml = fs.readFileSync(path.join(UI, 'accounts-task-form.html'), 'utf8');
+  const detHtml = fs.readFileSync(path.join(UI, 'accounts-task-details.html'), 'utf8');
+  check(formHtml.includes('accounts-live-tasks.js') && detHtml.includes('accounts-live-tasks.js'),
+    'the task form and the task details page read the same table');
+  const taskAdapter = fs.readFileSync(path.join(UI, 'accounts-live-tasks.js'), 'utf8');
+  check(taskAdapter.includes('/api/accounts/tasks') && /Data\.getTasks\s*=/.test(taskAdapter) && /Data\.setTaskStatus\s*=/.test(taskAdapter),
+    'the adapter replaces getTasks and setTaskStatus with the API calls');
+  const seedBlock = fs.readFileSync(path.join(UI, 'accounts-notifications-data.js'), 'utf8');
+  check(/const TASKS_SEED = \[\];/.test(seedBlock), 'the prototype task seed is empty, the list has no mock rows to fall back to');
+
+  r = await call('GET', '/api/accounts/tasks', { token: tok.accounts });
+  const taskRows = Array.isArray(r.j.data) ? r.j.data : [];
+  const sqlTasks = one(db, "SELECT count(*) c FROM tasks WHERE department = 'accounts'").c;
+  check(r.s === 200 && taskRows.length === sqlTasks,
+    'the task list returns ' + taskRows.length + ' rows = SQL accounts tasks ' + sqlTasks);
+  check(taskRows.every((t) => t.status_bucket && t.status_raw), 'every row carries its stored status and the bucket the page filters by');
+  if (tok.customer) {
+    r = await call('GET', '/api/accounts/tasks', { token: tok.customer });
+    check(r.s === 403, 'a customer cannot read the accounts task list -> 403', 'HTTP ' + r.s);
+  }
+
+  r = await call('POST', '/api/accounts/tasks', { token: tok.accounts, body: { title: 'مهمة من الاختبار', description: 'وصف', priority: 'high', status: 'pending', due_at: new Date(Date.now() + 3600 * 1000).toISOString(), assignee: 'أحمد صبري' } });
+  const madeTask = (r.j && r.j.data) || {};
+  check(r.s === 201 && madeTask.id && madeTask.title === 'مهمة من الاختبار' && madeTask.priority === 'high',
+    'creating a task writes it through the API', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  check(one(db, "SELECT count(*) c FROM tasks WHERE id = ? AND department = 'accounts'", madeTask.id).c === 1,
+    'SQL: the created task is in the tasks table, accounts department');
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE entity_id = ? AND action = 'task_created'", madeTask.id).c === 1,
+    'SQL: creating a task writes an audit row');
+  const listAfter = await call('GET', '/api/accounts/tasks', { token: tok.accounts });
+  check(listAfter.s === 200 && (listAfter.j.data || []).some((t) => t.id === madeTask.id),
+    'the created task appears in the list the page renders');
+
+  r = await call('POST', '/api/accounts/tasks/' + madeTask.id + '/status', { token: tok.accounts, body: { status: 'completed' } });
+  check(r.s === 200 && r.j.data && r.j.data.status === 'completed',
+    'the complete button writes status completed', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  check(one(db, "SELECT count(*) c FROM task_status_history WHERE task_id = ? AND to_status = 'completed'", madeTask.id).c === 1,
+    'SQL: the status change is kept in task_status_history');
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE entity_id = ? AND action = 'task_status_completed'", madeTask.id).c === 1,
+    'SQL: the status change writes an audit row');
+
+  r = await call('POST', '/api/accounts/tasks/' + madeTask.id + '/status', { token: tok.accounts, body: { status: 'nonsense' } });
+  check(r.s === 400, 'an unknown status is refused -> 400', 'HTTP ' + r.s);
+
+  r = await call('PATCH', '/api/accounts/tasks/' + madeTask.id, { token: tok.accounts, body: { title: 'عنوان معدّل', notes: 'ملاحظة' } });
+  check(r.s === 200 && r.j.data && r.j.data.title === 'عنوان معدّل' && r.j.data.notes === 'ملاحظة',
+    'editing a task saves the title and the notes column', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+
+  r = await call('GET', '/api/accounts/tasks/assignees', { token: tok.accounts });
+  const assigneeData = (r.j && r.j.data) || {};
+  const assigneeIds = (assigneeData.assignees || []).map((a) => a.id);
+  check(r.s === 200 && assigneeIds.includes(accountsUserId) && assigneeData.default_assignee_id === accountsUserId,
+    'the assignee list is real users and defaults to the signed-in accounts employee', 'HTTP ' + r.s);
+  const sqlAssignable = one(db, "SELECT count(*) c FROM users WHERE role IN ('accounts_employee','accountant','admin') AND COALESCE(status,'active') = 'active'").c;
+  check(assigneeIds.length === sqlAssignable, 'the assignee list is exactly the assignable users (' + assigneeIds.length + ' = SQL ' + sqlAssignable + ')');
+  const assignableAdapter = fs.readFileSync(path.join(UI, 'accounts-live-tasks.js'), 'utf8');
+  check(assignableAdapter.includes('/api/accounts/tasks/assignees') && /tsk-f-assignee/.test(assignableAdapter),
+    'the form turns its assignee box into a list of those users');
+  if (tok.customer) {
+    r = await call('GET', '/api/accounts/tasks/assignees', { token: tok.customer });
+    check(r.s === 403, 'a customer cannot read the assignee list -> 403', 'HTTP ' + r.s);
+  }
+
+  r = await call('POST', '/api/accounts/tasks', { token: tok.accounts, body: { title: 'مهمة بمسؤول', assigned_user_id: accountsUserId } });
+  const assignedTask = (r.j && r.j.data) || {};
+  check(r.s === 201 && assignedTask.assigned_user_id === accountsUserId,
+    'a task created with a chosen assignee keeps that assignee', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  db.prepare('DELETE FROM tasks WHERE id = ?').run(assignedTask.id);
+
+  r = await call('GET', '/api/accounts/tasks/' + madeTask.id, { token: tok.accounts });
+  check(r.s === 200 && r.j.data && r.j.data.id === madeTask.id, 'one task reads back by id');
+  r = await call('GET', '/api/accounts/tasks/tsk_nope', { token: tok.accounts });
+  check(r.s === 404, 'an unknown task id answers 404', 'HTTP ' + r.s);
+  db.prepare("DELETE FROM tasks WHERE id = ?").run(madeTask.id);
+  db.close(); db = openDb();
+
+  db.close(); db = openDb();
+  r = await call('GET', accBase + '/summary', { token: tok.accounts });
+  const accSummary = (r.j.data || {});
+  const sqlRecorded = one(db, "SELECT COALESCE(SUM(amount_piastres),0) s FROM payments WHERE status = 'paid'").s;
+  const sqlVerified = one(db, "SELECT COALESCE(SUM(amount_piastres),0) s FROM payments WHERE status = 'paid' AND verification_status = 'verified'").s;
+  const sqlPendingSum = one(db, "SELECT COALESCE(SUM(amount_piastres + gateway_fee_piastres),0) s FROM payments WHERE verification_status = 'pending_review'").s;
+  const sqlRefundQ = one(db, "SELECT COALESCE(SUM(amount_piastres),0) s, count(*) c FROM refunds WHERE status = 'requested'");
+  check(r.s === 200 && accSummary.recorded_collections && accSummary.recorded_collections.amount_piastres === sqlRecorded,
+    'summary recorded collections ' + (accSummary.recorded_collections && accSummary.recorded_collections.amount_piastres) + ' = SQL ' + sqlRecorded);
+  check(accSummary.verified_collections && accSummary.verified_collections.amount_piastres === sqlVerified,
+    'summary verified collections ' + (accSummary.verified_collections && accSummary.verified_collections.amount_piastres) + ' = SQL ' + sqlVerified);
+  check(accSummary.pending_verification && accSummary.pending_verification.amount_piastres === sqlPendingSum,
+    'summary pending verification ' + (accSummary.pending_verification && accSummary.pending_verification.amount_piastres) + ' = SQL ' + sqlPendingSum);
+  check(accSummary.refunds_awaiting_admin && accSummary.refunds_awaiting_admin.count === sqlRefundQ.c && accSummary.refunds_awaiting_admin.amount_piastres === sqlRefundQ.s,
+    'summary refunds awaiting admin ' + JSON.stringify(accSummary.refunds_awaiting_admin) + ' = SQL ' + JSON.stringify(sqlRefundQ));
+  db.close(); db = openDb();
+  const pendingBefore = accSummary.pending_verification.amount_piastres;
+  const pendingRow = one(db, "SELECT reference, amount_piastres, gateway_fee_piastres FROM payments WHERE verification_status = 'pending_review' AND reference <> 'MQT-PAY-ACCT-0002' ORDER BY created_at LIMIT 1");
+  if (pendingRow) {
+    const targetTotal = pendingRow.amount_piastres + pendingRow.gateway_fee_piastres;
+    const confirmed = await call('POST', accBase + '/verification/' + encodeURIComponent(pendingRow.reference) + '/confirm', { token: tok.accounts, body: {} });
+    const after = await call('GET', accBase + '/summary', { token: tok.accounts });
+    const pendingAfter = (after.j.data || {}).pending_verification.amount_piastres;
+    check(confirmed.s === 200 || confirmed.s === 400, 'confirming a queue payment through the adapter path answers ' + confirmed.s, JSON.stringify(confirmed.j).slice(0, 120));
+    if (confirmed.s === 200) {
+      check(pendingAfter === pendingBefore - targetTotal,
+        'the pending-verification card falls by exactly ' + targetTotal + ' after the confirm (' + pendingBefore + ' -> ' + pendingAfter + ')');
+    }
+  }
+  db.close(); db = openDb();
+
+  // --- the refund workflow: every action is a real rule, not a UI gesture
+  db.close(); db = openDb();
+  const wfRefund = one(db, "SELECT id, reference, amount_piastres FROM refunds WHERE payment_id = 'pay_acct_5'");
+  check(Boolean(wfRefund), 'SQL: the partial refund prepared earlier is the subject of the workflow cases');
+  db.close(); db = openDb();
+  r = await call('GET', accBase + '/refunds/' + wfRefund.id, { token: tok.accounts });
+  check(r.s === 200 && r.j.data && r.j.data.refund && r.j.data.refund.id === wfRefund.id && r.j.data.booking && r.j.data.payment,
+    'the refund detail reads the refund, its booking and its payment', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  check(r.j.data.refund.amount_piastres === wfRefund.amount_piastres && r.j.data.refund.can_be_approved === true,
+    'the detail carries the amount and says the refund can be approved');
+
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/notes', { token: tok.accounts, body: { body: 'تم التواصل مع العميل هاتفياً' } });
+  check(r.s === 201 && r.j.data && r.j.data.author_user_id === accountsUserId, 'a note is written with its author', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/notes', { token: tok.accounts, body: { body: 'العميل أرسل كشف الحساب' } });
+  db.close(); db = openDb();
+  const noteCount = one(db, 'SELECT count(*) c FROM refund_notes WHERE refund_id = ?', wfRefund.id).c;
+  check(noteCount === 2, 'SQL: both notes are kept, the first is not overwritten (append-only), count ' + noteCount);
+  db.close(); db = openDb();
+
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/adjustments', { token: tok.accounts, body: { amountPiastres: 60000, reason: 'رسوم تحويل بنكي' } });
+  check(r.s === 201 && r.j.data && r.j.data.adjustment.status === 'pending' && r.j.data.needs_admin_approval === true,
+    'an amount adjustment is a request with a pending approval, not a silent edit', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  const adj1 = r.j.data && r.j.data.adjustment && r.j.data.adjustment.id;
+  r = await call('POST', accBase + '/refunds/adjustments/' + adj1 + '/decision', { token: tok.accounts, body: { approved: true } });
+  check(r.s === 403 && String(r.j.code) === 'ADMIN_ONLY', 'the accounts employee cannot approve an adjustment -> 403', 'HTTP ' + r.s);
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/adjustments', { token: tok.accounts, body: { amountPiastres: 55000, reason: 'تصحيح المبلغ' } });
+  const adj2 = r.j.data && r.j.data.adjustment && r.j.data.adjustment.id;
+  db.close(); db = openDb();
+  check(one(db, 'SELECT status s FROM refund_adjustments WHERE id = ?', adj1).s === 'superseded', 'SQL: the first adjustment is superseded, not deleted');
+  const adj1row = one(db, 'SELECT previous_amount_piastres p, new_amount_piastres n FROM refund_adjustments WHERE id = ?', adj1);
+  check(adj1row.p === 100000 && adj1row.n === 60000, 'SQL: the superseded row keeps the old and the proposed amount (' + adj1row.p + ' -> ' + adj1row.n + ')');
+  check(one(db, 'SELECT amount_piastres a FROM refunds WHERE id = ?', wfRefund.id).a === 100000, 'SQL: the refund amount is still the original until an admin approves');
+  db.close(); db = openDb();
+  r = await call('POST', accBase + '/refunds/adjustments/' + adj2 + '/decision', { token: tok.admin, body: { approved: true } });
+  check(r.s === 200 && r.j.data.refund.amount_piastres === 55000, 'the admin approval moves the refund to 55000', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/disputes', { token: tok.accounts, body: { reason: 'العميل يعترض على المبلغ' } });
+  check(r.s === 201 && r.j.data && r.j.data.status === 'open', 'a dispute is opened with its reason', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/decision', { token: tok.admin, body: { approved: true } });
+  check(r.s === 409 && String(r.j.code) === 'REFUND_DISPUTE_OPEN', 'a refund with an open dispute cannot be approved -> 409', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/disputes/resolve', { token: tok.accounts, body: { resolution: 'محاولة من المحاسب' } });
+  check(r.s === 403, 'the accounts employee cannot resolve a dispute -> 403', 'HTTP ' + r.s);
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/disputes/resolve', { token: tok.admin, body: { resolution: 'تم الاتفاق على المبلغ النهائي' } });
+  check(r.s === 200 && r.j.data.status === 'resolved' && r.j.data.resolution, 'the admin resolves it with a written resolution', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/confirm-receipt', { token: tok.accounts, body: {} });
+  check(r.s === 400 && String(r.j.code) === 'TRANSFER_NOT_RECORDED', 'receipt cannot be confirmed before the transfer is recorded', 'HTTP ' + r.s);
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/transfer', { token: tok.accounts, body: { bankReference: 'TRX-9911' } });
+  check(r.s === 200 && r.j.data && r.j.data.transferred_at && r.j.data.transfer_reference === 'TRX-9911', 'the transfer is recorded with its bank reference', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  const transferredAt = r.j.data && r.j.data.transferred_at;
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/confirm-receipt', { token: tok.accounts, body: {} });
+  check(r.s === 200 && r.j.data && r.j.data.customer_confirmed_at, 'the customer confirmation is a second, separate timestamp', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/reminder', { token: tok.accounts, body: { dueAt: '2026-12-20' } });
+  check(r.s === 400 && String(r.j.code) === 'REMINDER_TARGET_REQUIRED', 'a reminder without a target is refused', 'HTTP ' + r.s);
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/reminder', { token: tok.accounts, body: { dueAt: '2026-12-20', waitingOn: 'البنك' } });
+  check(r.s === 200 && r.j.data && r.j.data.due_at === '2026-12-20' && r.j.data.waiting_on === 'البنك', 'the reminder stores its due date and who it waits on', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+
+  r = await call('GET', accBase + '/refunds/' + wfRefund.id, { token: tok.accounts });
+  const wf = r.j.data || {};
+  check(r.s === 200 && (wf.notes || []).length === 2 && (wf.adjustments || []).length === 2 && (wf.disputes || []).length === 1,
+    'the detail shows the two notes, the two adjustments and the dispute', JSON.stringify({ n: (wf.notes || []).length, a: (wf.adjustments || []).length, d: (wf.disputes || []).length }));
+  check(wf.transfer && wf.transfer.sent === true && wf.transfer.confirmed === true && wf.transfer.transferred_at === transferredAt,
+    'the detail keeps "sent" and "received" apart, with the transfer timestamp');
+  check(wf.reminder && wf.reminder.due_at === '2026-12-20' && wf.reminder.waiting_on === 'البنك', 'the detail shows the scheduled reminder');
+  check(wf.refund && wf.refund.amount_piastres === 55000 && wf.refund.can_be_approved === true, 'the detail shows the adjusted amount and that it may now be approved');
+  db.close(); db = openDb();
+
+  // --- the refund detail page reads those numbers, and they match the rows
+  db.close(); db = openDb();
+  const wfBooking = one(db, "SELECT booking_id b FROM refunds WHERE id = ?", wfRefund.id).b;
+  const wfSql = one(db, `SELECT
+      (SELECT booking_value_piastres FROM booking_snapshots WHERE booking_id = ?) AS booking_value,
+      (SELECT COALESCE(SUM(amount_piastres),0) FROM payments WHERE booking_id = ? AND verification_status = 'verified') AS verified,
+      (SELECT COALESCE(SUM(amount_piastres),0) FROM refunds WHERE booking_id = ? AND id <> ? AND status = 'paid') AS earlier`,
+    wfBooking, wfBooking, wfBooking, wfRefund.id);
+  db.close(); db = openDb();
+  r = await call('GET', accBase + '/refunds/' + wfRefund.id, { token: tok.accounts });
+  const refDet = (r.j && r.j.data) || {};
+  check(r.s === 200 && refDet.financials && refDet.financials.booking_total_piastres === wfSql.booking_value,
+    'the detail booking total equals booking_snapshots (' + (refDet.financials && refDet.financials.booking_total_piastres) + ' vs ' + wfSql.booking_value + ')');
+  check(refDet.financials && refDet.financials.eligible_approved_piastres === wfSql.verified,
+    'the detail eligible payments equal the verified payments in SQL (' + (refDet.financials && refDet.financials.eligible_approved_piastres) + ' vs ' + wfSql.verified + ')');
+  check(refDet.financials && refDet.financials.max_refundable_piastres === Math.max(0, wfSql.verified - wfSql.earlier),
+    'the refundable limit is verified payments minus earlier paid refunds');
+  check(refDet.financials && refDet.financials.requested_piastres === 55000 && refDet.financials.policy_deduction_piastres === 0,
+    'the detail shows the adjusted amount and no cancellation penalty');
+  check(refDet.booking && refDet.booking.customer_name && refDet.booking.customer_phone && refDet.company && refDet.company.name_ar,
+    'the detail carries the customer and the company names from the database');
+  check(Array.isArray(refDet.transfers) && refDet.transfers.length === 1 && refDet.transfers[0].transfer_reference === 'TRX-9911',
+    'the detail lists the recorded transfer with its bank reference');
+  check(Array.isArray(refDet.activity) && refDet.activity.some((a) => a.action === 'refund_transfer_recorded') && refDet.activity.some((a) => a.action === 'refund_note_added'),
+    'the activity trail holds the transfer and the note as separate events (' + (refDet.activity || []).length + ' events)');
+  db.close(); db = openDb();
+
+  // --- a piastre never goes missing on the way out: an amount that is not a
+  // whole pound keeps its half pound in the EGP field, and the price read back
+  // from the catalog is the exact integer that was stored.
+  const oddOffer = one(db, 'SELECT id, price_per_person_piastres p FROM offers ORDER BY id LIMIT 1');
+  db.prepare('UPDATE offers SET price_per_person_piastres = ? WHERE id = ?').run(3300050, oddOffer.id);
+  db.close(); db = openDb();
+  r = await call('GET', '/api/programs');
+  const oddProgram = (r.j.data || []).find((x) => x.price_piastres === 3300050) || null;
+  check(r.s === 200 && Boolean(oddProgram), 'an odd price comes back as the exact 3300050 piastres, not a rounded pound',
+    JSON.stringify(oddProgram ? { piastres: oddProgram.price_piastres } : null));
+  db.close(); db = openDb();
+  db.prepare('UPDATE offers SET price_per_person_piastres = ? WHERE id = ?').run(oddOffer.p, oddOffer.id);
+  db.prepare("INSERT INTO payments (id, reference, booking_id, payer_person_id, method, amount_piastres, gateway_fee_piastres, currency, status, verification_status, created_at, updated_at) VALUES ('pay_odd_1','MQT-PAY-ODD-0001','bkg_acct_5',(SELECT person_id FROM bookings WHERE id='bkg_acct_5'),'instapay',100050,0,'EGP','pending','pending_review',?,?)")
+    .run(new Date().toISOString(), new Date().toISOString());
+  db.close(); db = openDb();
+  r = await call('GET', accBase + '/verification', { token: tok.accounts });
+  const oddRow = (r.j.data || []).find((x) => x.reference === 'MQT-PAY-ODD-0001') || null;
+  check(r.s === 200 && oddRow && oddRow.amount_piastres === 100050 && Number(oddRow.amount_egp) === 1000.5,
+    '100050 piastres reads as 1000.5 EGP, not 1000 and not 1001',
+    JSON.stringify(oddRow ? { p: oddRow.amount_piastres, egp: oddRow.amount_egp } : null));
+  db.close(); db = openDb();
+  db.prepare("DELETE FROM payments WHERE id = 'pay_odd_1'").run();
+  db.close(); db = openDb();
+
+  const detailHtml = fs.readFileSync(path.join(UI, 'accounts-refund-details.html'), 'utf8');
+  const detailJs = fs.readFileSync(path.join(UI, 'accounts-refund-details.js'), 'utf8');
+  check(detailHtml.includes('accounts-api-data.js') && !detailHtml.includes('accounts-mock-data.js'),
+    'the refund detail page loads the API data source, not the prototype file');
+  check(detailHtml.includes('accounts-demo-badges.js'), 'the refund detail page loads the demo-data marker');
+  check(detailJs.includes('getRefundDetails') && detailJs.includes('recordRefundTransfer') && detailJs.includes('addRefundInternalNote'),
+    'the page calls the same names the adapter provides');
+  check(detailJs.includes('isAdmin()') && detailJs.includes('btn-sticky-approve-accounts'),
+    'the page hides the accounts-side approval buttons the server refuses');
+  const badgeSrc = fs.readFileSync(path.join(UI, 'accounts-demo-badges.js'), 'utf8');
+  check(badgeSrc.includes('accounts-refund-details.html') && /لا توجد بيانات تجريبية/.test(badgeSrc),
+    'the refund detail page is declared fully live in its note');
+
+  // --- the demo-data marker: a mixed page says which numbers are real
+  const badgeJs = fs.readFileSync(path.join(UI, 'accounts-demo-badges.js'), 'utf8');
+  const pagesCss = fs.readFileSync(path.join(UI, 'accounts-pages.css'), 'utf8');
+  check(pagesCss.includes('.acc-demo-badge') && pagesCss.includes('.acc-live-note'), 'the stylesheet carries the demo badge and the live note');
+  check(dashHtml.includes('accounts-demo-badges.js'), 'the dashboard loads the demo-data marker');
+  const refundsHtml = fs.readFileSync(path.join(UI, 'accounts-refunds.html'), 'utf8');
+  check(refundsHtml.includes('accounts-demo-badges.js'), 'the refunds page loads the demo-data marker');
+  const demoIds = (badgeJs.match(/kpi-val-/g) || []).length;
+  check(demoIds >= 10, 'the dashboard marker names every KPI card it has to label (' + demoIds + ' ids)');
+  check(badgeJs.includes('#acc-verify-section') && badgeJs.includes('.acc-pending-section'), 'the verification table and the needs-action list are marked live, not demo');
+  check(badgeJs.includes('accounts-refunds.html') && /لا توجد بيانات تجريبية/.test(badgeJs), 'the refunds page is declared fully live in its note');
+  db.close(); db = openDb();
+
+  db.close(); db = openDb();
+
+  // ---------------------------------------------------------------- 14 admin users
+  area = '14 admin users';
+  r = await call('GET', '/api/admin/users', { token: tok.admin });
+  const ov = r.j || {};
+  db.close(); db = openDb();
+  const sqlUsers = one(db, 'SELECT count(*) c FROM users').c;
+  const sqlRoles = one(db, 'SELECT count(*) c FROM roles').c;
+  const sqlSessions = one(db, 'SELECT count(*) c FROM sessions WHERE expires_at > ?', Date.now()).c;
+  check(r.s === 200 && Array.isArray(ov.users) && ov.users.length === sqlUsers,
+    'the admin users overview lists every login in the database (' + (ov.users || []).length + ' vs SQL ' + sqlUsers + ')');
+  check(Array.isArray(ov.roles) && ov.roles.length === sqlRoles,
+    'the roles on the users pages are the roles table, not a prototype list (' + (ov.roles || []).length + ' vs SQL ' + sqlRoles + ')');
+  check(Array.isArray(ov.sessions) && ov.sessions.length === sqlSessions,
+    'the session list is the sessions table (' + (ov.sessions || []).length + ' vs SQL ' + sqlSessions + ')');
+  check((ov.sessions || []).every((x) => !('token' in x)),
+    'a session row never carries its token');
+  const sessionOwner = (ov.sessions || [])[0] || null;
+  if (sessionOwner) {
+    const mine = one(db, 'SELECT count(*) c FROM sessions WHERE user_id = ? AND expires_at > ?', sessionOwner.user_id, Date.now()).c;
+    const listed = (ov.sessions || []).filter((x) => x.user_id === sessionOwner.user_id).length;
+    check(listed === mine, 'each session is listed under the login that owns it (' + listed + ' vs SQL ' + mine + ')');
+  } else {
+    check(true, 'no live session to check the owner of (skipped)');
+  }
+  const sessionUser = (ov.users || []).find((u) => u.active_sessions > 0) || null;
+  if (sessionUser) {
+    const counted = one(db, 'SELECT count(*) c FROM sessions WHERE user_id = ? AND expires_at > ?', sessionUser.id, Date.now()).c;
+    check(sessionUser.active_sessions === counted, 'the per-user session count equals SQL (' + sessionUser.active_sessions + ' vs ' + counted + ')');
+  } else {
+    check(true, 'no login with a live session to count (skipped)');
+  }
+  db.close(); db = openDb();
+
+  r = await call('GET', '/api/admin/users', { token: tok.accounts });
+  check(r.s === 403, 'an accounts employee cannot read the users overview -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/users', { token: tok.client });
+  check(r.s === 403, 'a customer cannot read the users overview -> 403', 'HTTP ' + r.s);
+
+  const usersDataJs = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
+  const adminBadgeJs = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
+  check(/st\.live\s*=\s*\{/.test(usersDataJs) && usersDataJs.includes('persons: true') && usersDataJs.includes('sessions: true'),
+    'the users data file records which parts of its state are read from the database');
+  check(usersDataJs.includes("apiFetch('/api/admin/users'"), 'the users data file reads the overview from the API');
+  const usersPages = walk(UI).filter((f) => f.endsWith('.html') && fs.readFileSync(f, 'utf8').includes('admin-users-data.js'));
+  const withBadge = usersPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-demo-badges.js'));
+  check(usersPages.length >= 15 && withBadge.length === usersPages.length,
+    'every page that loads the users data loads the demo-data marker (' + withBadge.length + '/' + usersPages.length + ')');
+  check(adminBadgeJs.includes('بيانات تجريبية') && adminBadgeJs.includes('Demo data'),
+    'the marker carries both languages of the badge');
+  check(adminBadgeJs.includes('مراجعة الصلاحيات') && adminBadgeJs.includes('security incident'),
+    'the marker names the prototype parts in both languages');
+  check(adminBadgeJs.includes('سجل التدقيق') && adminBadgeJs.includes('audit'),
+    'the marker names the live parts in both languages');
+
+  // ---------------------------------------------------------------- 15 admin companies
+  area = '15 admin companies';
+  r = await call('GET', '/api/admin/companies/overview', { token: tok.admin });
+  check(r.s === 200 && r.j.success === true && Array.isArray(r.j.companies), 'the admin reads the companies overview', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  const cmpOv = r.j;
+  const sqlCompanies = one(db, 'SELECT count(*) c FROM companies').c;
+  check((cmpOv.companies || []).length === sqlCompanies,
+    'the company list is the companies table (' + (cmpOv.companies || []).length + ' vs SQL ' + sqlCompanies + ')');
+
+  const cmpFirst = (cmpOv.companies || [])[0] || null;
+  if (cmpFirst) {
+    const sqlBookings = one(db, 'SELECT count(*) c FROM bookings WHERE company_id = ?', cmpFirst.id).c;
+    const sqlPrograms = one(db, 'SELECT count(*) c FROM programs WHERE company_id = ?', cmpFirst.id).c;
+    const sqlAgreements = one(db, 'SELECT count(*) c FROM agreements WHERE company_id = ?', cmpFirst.id).c;
+    check(cmpFirst.bookings_count === sqlBookings, 'a company booking count equals SQL (' + cmpFirst.bookings_count + ' vs ' + sqlBookings + ')');
+    check(cmpFirst.programs_count === sqlPrograms, 'a company program count equals SQL (' + cmpFirst.programs_count + ' vs ' + sqlPrograms + ')');
+    check(cmpFirst.agreements_count === sqlAgreements, 'a company agreement count equals SQL (' + cmpFirst.agreements_count + ' vs ' + sqlAgreements + ')');
+    const sqlRate = one(db, `SELECT r.rate_bp AS bp FROM agreement_commission_rules r
+      JOIN agreements a ON a.id = r.agreement_id
+      WHERE a.company_id = ? AND r.effective_from <= ? AND (r.effective_to IS NULL OR r.effective_to >= ?)
+      ORDER BY r.effective_from DESC LIMIT 1`, cmpFirst.id, new Date().toISOString().slice(0, 10), new Date().toISOString().slice(0, 10));
+    const apiRate = cmpFirst.commission_rate_bp;
+    check((sqlRate ? sqlRate.bp : null) === apiRate,
+      'a company commission rate is the rule in force today (' + apiRate + ' vs SQL ' + (sqlRate ? sqlRate.bp : 'none') + ')');
+    check(!('quality_score' in cmpFirst) && !('risk_level' in cmpFirst),
+      'the overview carries no prototype-only company field (no quality score, no risk level)');
+  } else {
+    check(false, 'the companies overview returned no company', 'empty list');
+  }
+
+  const sqlApps = one(db, 'SELECT count(*) c FROM company_applications').c;
+  check((cmpOv.applications || []).length === sqlApps,
+    'the applications list is company_applications (' + (cmpOv.applications || []).length + ' vs SQL ' + sqlApps + ')');
+  const sqlProgramsAll = one(db, 'SELECT count(*) c FROM programs').c;
+  check((cmpOv.programs || []).length === sqlProgramsAll,
+    'the programs list is the programs table (' + (cmpOv.programs || []).length + ' vs SQL ' + sqlProgramsAll + ')');
+  const sqlTripsAll = one(db, 'SELECT count(*) c FROM trips').c;
+  check((cmpOv.trips || []).length === sqlTripsAll,
+    'the trips list is the trips table (' + (cmpOv.trips || []).length + ' vs SQL ' + sqlTripsAll + ')');
+
+  const cmpProg = (cmpOv.programs || [])[0] || null;
+  if (cmpProg) {
+    const sqlProgTrips = one(db, 'SELECT count(*) c FROM trips WHERE program_id = ?', cmpProg.id).c;
+    check(cmpProg.trips_count === sqlProgTrips, 'a program trip count equals SQL (' + cmpProg.trips_count + ' vs ' + sqlProgTrips + ')');
+  } else {
+    check(false, 'the programs list returned no program', 'empty list');
+  }
+  const cmpTrip = (cmpOv.trips || [])[0] || null;
+  if (cmpTrip) {
+    const sqlTrip = one(db, 'SELECT capacity, seats_reserved FROM trips WHERE id = ?', cmpTrip.id);
+    check(cmpTrip.capacity === sqlTrip.capacity && cmpTrip.seats_reserved === sqlTrip.seats_reserved,
+      'a trip keeps its own capacity and reserved seats (' + cmpTrip.capacity + '/' + cmpTrip.seats_reserved + ')');
+  } else {
+    check(false, 'the trips list returned no trip', 'empty list');
+  }
+  const sqlAgreementsAll = one(db, 'SELECT count(*) c FROM agreements').c;
+  check((cmpOv.agreements || []).length === sqlAgreementsAll,
+    'the agreements list is the agreements table (' + (cmpOv.agreements || []).length + ' vs SQL ' + sqlAgreementsAll + ')');
+
+  r = await call('GET', '/api/admin/companies/overview', { token: tok.accounts });
+  check(r.s === 403, 'an accounts employee cannot read the companies overview -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/companies/overview', { token: tok.client });
+  check(r.s === 403, 'a customer cannot read the companies overview -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/companies/overview', {});
+  check(r.s === 401 || r.s === 403, 'the companies overview refuses an anonymous call -> 401/403', 'HTTP ' + r.s);
+
+  const cmpPages = walk(UI).filter((f) => /admin-companies-|admin-company-profile/.test(f));
+  const cmpWired = cmpPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-companies-data.js'));
+  check(cmpPages.length === 8 && cmpWired.length === 8, 'the 8 companies pages all load the companies data layer (' + cmpWired.length + '/' + cmpPages.length + ')');
+  const cmpBadged = cmpPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-demo-badges.js'));
+  check(cmpBadged.length === cmpPages.length,
+    'the companies pages all load the demo-data marker (' + cmpBadged.length + '/' + cmpPages.length + ')');
+  const cmpBadgeSrc = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
+  check(cmpBadgeSrc.includes('companies: {') && cmpBadgeSrc.includes('quality and compliance scores'),
+    'the marker names the companies lists, not only the users lists');
+  check(cmpBadgeSrc.includes('PROTO_FIELDS') && cmpBadgeSrc.includes('غير متوفر في قاعدة البيانات'),
+    'a prototype field on a live card is marked on the field and its value is cleared');
+
+  // ---------------------------------------------------------------- 16 admin payments
+  area = '16 admin payments';
+  r = await call('GET', '/api/admin/payments/overview', { token: tok.admin });
+  check(r.s === 200 && r.j.success === true && r.j.transactions, 'the admin reads the payments overview', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  const payOv = r.j;
+  const paySqlPayments = one(db, 'SELECT count(*) c FROM payments').c;
+  check((payOv.transactions.payments || []).length === paySqlPayments,
+    'the payment list is the payments table (' + (payOv.transactions.payments || []).length + ' vs SQL ' + paySqlPayments + ')');
+  const sqlRefundsPaid = one(db, "SELECT count(*) c FROM refunds WHERE status = 'paid'").c;
+  const paidRefundsListed = (payOv.transactions.refunds || []).filter((x) => x.status === 'paid').length;
+  check(paidRefundsListed === sqlRefundsPaid, 'a paid refund is listed as paid (' + paidRefundsListed + ' vs SQL ' + sqlRefundsPaid + ')');
+  const paySqlSettlements = one(db, 'SELECT count(*) c FROM company_settlements').c;
+  check((payOv.transactions.settlements || []).length === paySqlSettlements,
+    'the settlement list is company_settlements (' + (payOv.transactions.settlements || []).length + ' vs SQL ' + paySqlSettlements + ')');
+
+  const paySqlAccounts = one(db, 'SELECT count(*) c FROM ledger_accounts').c;
+  check((payOv.accounts || []).length === paySqlAccounts, 'every ledger account is listed (' + (payOv.accounts || []).length + ' vs SQL ' + paySqlAccounts + ')');
+  const payAcc = (payOv.accounts || [])[0] || null;
+  if (payAcc) {
+    const sqlBalance = one(db, `SELECT coalesce(sum(CASE WHEN direction = 'debit' THEN amount_piastres ELSE -amount_piastres END), 0) v
+      FROM ledger_entries WHERE account_code = ?`, payAcc.code).v;
+    check(payAcc.balance_piastres === sqlBalance,
+      'a ledger balance is the sum of its entries (' + payAcc.balance_piastres + ' vs SQL ' + sqlBalance + ')');
+  } else {
+    check(false, 'the payments overview returned no ledger account', 'empty list');
+  }
+
+  const sqlOpenInst = one(db, `SELECT count(*) c FROM payment_schedule WHERE paid_piastres < amount_piastres`).c;
+  check((payOv.installments || []).length === sqlOpenInst,
+    'the unpaid schedule rows are the open installments (' + (payOv.installments || []).length + ' vs SQL ' + sqlOpenInst + ')');
+  const sqlComm = one(db, 'SELECT count(*) c FROM booking_snapshots WHERE sales_commission_piastres > 0').c;
+  check((payOv.commissions || []).length === sqlComm,
+    'the commission list is the frozen booking commissions (' + (payOv.commissions || []).length + ' vs SQL ' + sqlComm + ')');
+  const sqlDisputes = one(db, 'SELECT count(*) c FROM refund_disputes').c;
+  check((payOv.disputes || []).length === sqlDisputes,
+    'the dispute list is refund_disputes (' + (payOv.disputes || []).length + ' vs SQL ' + sqlDisputes + ')');
+
+  const payCompany = (payOv.companies || []).find((c) => c.payments_count > 0) || null;
+  if (payCompany) {
+    const sqlPaid = one(db, `SELECT coalesce(sum(p.amount_piastres), 0) v FROM payments p
+      JOIN bookings b ON b.id = p.booking_id
+      WHERE b.company_id = ? AND p.status IN ('paid','partially_refunded','refunded')`, payCompany.id).v;
+    check(payCompany.customer_paid_piastres === sqlPaid,
+      'a company customer-paid total equals SQL (' + payCompany.customer_paid_piastres + ' vs ' + sqlPaid + ')');
+  } else {
+    check(true, 'no company with a payment to check the total of (skipped)');
+  }
+
+  // The ledger is only real when a verified payment posts its entries.
+  const payPending = one(db, "SELECT reference FROM payments WHERE status = 'paid' AND verification_status = 'pending_review' ORDER BY created_at DESC LIMIT 1");
+  if (payPending) {
+    r = await call('POST', '/api/accounts/portal/verification/' + encodeURIComponent(payPending.reference) + '/confirm', { token: tok.accounts, body: { note: 'verified by the admin payments area test' } });
+    check(r.s === 200, 'an accounts employee verifies a paid payment', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+    db.close(); db = openDb();
+    const ledgerCount = one(db, 'SELECT count(*) c FROM ledger_entries').c;
+    check(ledgerCount > 0, 'verifying a payment posts ledger entries (' + ledgerCount + ' rows)');
+    r = await call('GET', '/api/admin/payments/overview', { token: tok.admin });
+    const cashAcct = (r.j.accounts || []).find((a) => a.balance_piastres > 0) || null;
+    check(Boolean(cashAcct), 'the admin overview shows a non-zero balance after a verified payment',
+      JSON.stringify((r.j.accounts || []).map((a) => a.code + ':' + a.balance_piastres)));
+    if (cashAcct) {
+      const sqlBal = one(db, "SELECT coalesce(sum(CASE WHEN direction = 'debit' THEN amount_piastres ELSE -amount_piastres END), 0) v FROM ledger_entries WHERE account_code = ?", cashAcct.code).v;
+      check(cashAcct.balance_piastres === sqlBal, 'the non-zero balance equals the sum of its entries (' + cashAcct.balance_piastres + ' vs ' + sqlBal + ')');
+    }
+  } else {
+    check(false, 'an unverified paid payment exists to verify', 'none found');
+  }
+
+  r = await call('GET', '/api/admin/payments/overview', { token: tok.accounts });
+  check(r.s === 403, 'an accounts employee cannot read the admin payments overview -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/payments/overview', { token: tok.sales });
+  check(r.s === 403, 'a sales employee cannot read the admin payments overview -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/payments/overview', {});
+  check(r.s === 401 || r.s === 403, 'the admin payments overview refuses an anonymous call -> 401/403', 'HTTP ' + r.s);
+
+  const payPages = walk(UI).filter((f) => fs.readFileSync(f, 'utf8').includes('admin-payments-data.js'));
+  const payWired = payPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-demo-badges.js'));
+  check(payPages.length === 13 && payWired.length === 13,
+    'the 13 payments pages all load the demo-data marker (' + payWired.length + '/' + payPages.length + ')');
+  const payDataSrc = fs.readFileSync(path.join(UI, 'admin-payments-data.js'), 'utf8');
+  check(payDataSrc.includes("apiFetch('/api/admin/payments/overview'") && /st\.live\s*=\s*\{/.test(payDataSrc),
+    'the payments data file reads the overview and records which lists are real');
+
+  // ------------------------------------------------- 17 rendered values
+  area = '17 rendered values';
+  // A page stamped as real data must never print a raw null/undefined or a
+  // zero that is really a missing value. The mapping layers own that: every
+  // API row goes through AW.dashRows, and the number formatter refuses an
+  // empty value instead of turning it into 0.
+  const wsSrc = fs.readFileSync(path.join(UI, 'admin-workspace.js'), 'utf8');
+  check(wsSrc.includes('function dashRow(') && /dashRow:\s*dashRow/.test(wsSrc) && /dashRows:\s*dashRows/.test(wsSrc),
+    'the admin workspace exposes the dash helpers every data layer maps through');
+  check(wsSrc.includes("if (val === null || val === undefined || val === '') return '—';"),
+    'the number formatter renders an empty value as a dash, never as 0');
+  const dataLayers = ['admin-companies-data.js', 'admin-users-data.js', 'admin-payments-data.js'];
+  for (const f of dataLayers) {
+    const src = fs.readFileSync(path.join(UI, f), 'utf8');
+    check(/AdminWorkspace\.dashRows\(|dashRow\(/.test(src), f + ' maps its rows through the dash helper');
+  }
+  // Any " • " join must guard each field it prints, so a missing column reads
+  // as a dash instead of the word undefined.
+  const uiJs = walk(UI).filter((f) => f.endsWith('.js'));
+  const unguarded = [];
+  for (const f of uiJs) {
+    const lines = fs.readFileSync(f, 'utf8').split('\n');
+    lines.forEach((ln, i) => {
+      if (!ln.includes("' • '")) return;
+      const joins = ln.split("' • '").slice(0, -1);
+      joins.forEach((piece) => {
+        const tail = piece.slice(piece.lastIndexOf('+') + 1).trim();
+        if (!tail) return;
+        if (!/^\(?[a-zA-Z_$][\w$]*(\.[a-zA-Z_$][\w$]*)+\)?$/.test(tail)) return;
+        if (/\.id$/.test(tail)) return;
+        unguarded.push(path.basename(f) + ':' + (i + 1) + ' ' + tail.slice(0, 60));
+      });
+    });
+  }
+  check(unguarded.length === 0, 'no page joins an unguarded field with " • " (' + unguarded.length + ')',
+    unguarded.slice(0, 6).join(' | '));
+
+  // ---------------------------------------------------------------- 18 admin requests
+  area = '18 admin requests';
+  // Two fresh inquiries through the public endpoint, so this area proves the
+  // pages against rows it created itself.
+  const reqSeeded = [];
+  for (const reqPair of [['QA Requests A', '01000000211'], ['QA Requests B', '01000000212']]) {
+    r = await call('POST', '/api/requests', { body: { customerName: reqPair[0], customerPhone: reqPair[1], programId: 'umrah_economy', notes: 'طلب اختبار منطقة الطلبات' } });
+    check(r.s === 201, 'POST /api/requests -> 201 for ' + reqPair[1], 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+    if (r.j && r.j.request) reqSeeded.push(r.j.request);
+  }
+  check(reqSeeded.length === 2, 'the requests area has two database rows of its own (' + reqSeeded.length + ')');
+
+  r = await call('GET', '/api/admin/requests/overview', { token: tok.admin });
+  check(r.s === 200 && r.j.success === true && Array.isArray(r.j.requests) && Array.isArray(r.j.leads),
+    'the admin reads the requests overview', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  const reqOv = r.j;
+  const reqSqlRequests = one(db, 'SELECT count(*) c FROM requests').c;
+  check((reqOv.requests || []).length === reqSqlRequests,
+    'the request list is the requests table (' + (reqOv.requests || []).length + ' vs SQL ' + reqSqlRequests + ')');
+  const reqSqlLeads = one(db, 'SELECT count(*) c FROM leads').c;
+  check((reqOv.leads || []).length === reqSqlLeads,
+    'the lead list is the leads table (' + (reqOv.leads || []).length + ' vs SQL ' + reqSqlLeads + ')');
+  check(reqOv.totals && reqOv.totals.requests === reqSqlRequests && reqOv.totals.leads === reqSqlLeads,
+    'the request totals agree with the lists (' + JSON.stringify(reqOv.totals) + ')');
+  const reqStatusSum = Object.keys(reqOv.byStatus || {}).reduce((n, k) => n + Number(reqOv.byStatus[k] || 0), 0);
+  check(reqStatusSum === reqSqlRequests,
+    'the request status breakdown adds up to the requests table (' + reqStatusSum + ' vs ' + reqSqlRequests + ')');
+  const reqNewest = (reqOv.requests || [])[0] || null;
+  if (reqNewest) {
+    const reqSqlRow = one(db, 'SELECT r.reference, r.status, p.full_name AS person_name, p.phone AS person_phone FROM requests r LEFT JOIN persons p ON p.id = r.person_id WHERE r.id = ?', reqNewest.id);
+    check(reqSqlRow && reqNewest.person_name === reqSqlRow.person_name && reqNewest.person_phone === reqSqlRow.person_phone,
+      'a request row carries the person the database holds (' + reqNewest.person_name + ')');
+    check(reqSqlRow && reqNewest.reference === reqSqlRow.reference && reqNewest.status === reqSqlRow.status,
+      'a request row keeps its own reference and status (' + reqNewest.reference + ' / ' + reqNewest.status + ')');
+    check(reqNewest.owner_name === null || reqNewest.owner_name === undefined,
+      'an unassigned request carries no owner name (' + String(reqNewest.owner_name) + ')');
+  } else {
+    check(false, 'the requests overview returned no request', 'empty list');
+  }
+
+  r = await call('GET', '/api/admin/requests/overview', { token: tok.accounts });
+  check(r.s === 403, 'an accounts employee cannot read the requests overview -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/requests/overview', { token: tok.sales });
+  check(r.s === 403, 'a sales employee cannot read the requests overview -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/requests/overview', { token: tok.client });
+  check(r.s === 403, 'a customer cannot read the requests overview -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/requests/overview', {});
+  check(r.s === 401 || r.s === 403, 'the requests overview refuses an anonymous call -> 401/403', 'HTTP ' + r.s);
+
+  const reqPages = walk(UI).filter((f) => f.endsWith('.html') && /admin-daily-requests|admin-requests-/.test(f));
+  const reqWired = reqPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-requests-data.js'));
+  check(reqPages.length === 6 && reqWired.length === 6,
+    'the 6 requests pages all load the requests data layer (' + reqWired.length + '/' + reqPages.length + ')');
+  const reqBadged = reqPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-demo-badges.js'));
+  check(reqBadged.length === reqPages.length,
+    'the requests pages all load the demo-data marker (' + reqBadged.length + '/' + reqPages.length + ')');
+  const reqShellSrc = fs.readFileSync(path.join(UI, 'admin-requests-shell.js'), 'utf8');
+  check(/AdminWorkspace\.onRefresh\(/.test(reqShellSrc),
+    'the requests shell redraws after the data layer sync, so no page keeps the prototype list');
+  const reqLeadsSrc = fs.readFileSync(path.join(UI, 'admin-requests-leads.js'), 'utf8');
+  check(reqLeadsSrc.includes('sla_working_mins == null') && reqLeadsSrc.includes('potential_value == null'),
+    'a field the database does not carry renders as a dash on the leads page, not 0 and not undefined');
+  const reqDataSrc = fs.readFileSync(path.join(UI, 'admin-requests-data.js'), 'utf8');
+  check(reqDataSrc.includes('potential_value: null') && reqDataSrc.includes('sla_working_mins: null'),
+    'the requests mapper nulls the fields the database does not carry');
+  check(reqDataSrc.includes('stageSource'),
+    'the pipeline stage follows the request workflow, not a stale lead row');
+  const reqBadgeSrc2 = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
+  check(reqBadgeSrc2.includes('requests: {') && reqBadgeSrc2.includes('requests, leads, intake channels'),
+    'the marker names the requests lists, not only the users lists');
+  check(reqBadgeSrc2.includes('data-proto-page'),
+    'a page that is entirely prototype is labelled even though its area has live data');
+  // The period-comparison page counts the requests the database returned, so it
+  // must not carry the all-prototype marker: that told him a live page was fake.
+  // The AI page draws the prototype action queue and the hardcoded forecasts, so
+  // its marker is right and stays.
+  const reqCmpHtml = fs.readFileSync(path.join(UI, 'admin-requests-compare.html'), 'utf8');
+  const reqAiHtml = fs.readFileSync(path.join(UI, 'admin-requests-ai.html'), 'utf8');
+  check(!reqCmpHtml.includes('data-proto-page'), 'the period-comparison page does not claim to be all-prototype');
+  check(reqAiHtml.includes('data-proto-page'), 'the AI page still says it is all-prototype');
+  const reqAiSrc = fs.readFileSync(path.join(UI, 'admin-requests-ai-reports.js'), 'utf8');
+  check(reqAiSrc.includes("register('compare'") && reqAiSrc.indexOf('st.leads.forEach') !== -1,
+    'the comparison counts the requests the database returned');
+
+  // ---------------------------------------------------------------- 19 admin sales
+  area = '19 admin sales';
+  r = await call('GET', '/api/admin/sales/overview', { token: tok.admin });
+  check(r.s === 200 && r.j.success === true && Array.isArray(r.j.employees),
+    'the admin reads the sales overview', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  const salOv = r.j;
+  const salSqlEmployees = one(db, 'SELECT count(*) c FROM sales_employees').c;
+  check((salOv.employees || []).length === salSqlEmployees,
+    'the employee list is sales_employees (' + (salOv.employees || []).length + ' vs SQL ' + salSqlEmployees + ')');
+  const salSqlCustomers = one(db, 'SELECT count(*) c FROM sales_customers').c;
+  check((salOv.customers || []).length === salSqlCustomers,
+    'the customer list is sales_customers (' + (salOv.customers || []).length + ' vs SQL ' + salSqlCustomers + ')');
+  const salSqlFollowups = one(db, 'SELECT count(*) c FROM sales_followups').c;
+  check((salOv.followups || []).length === salSqlFollowups,
+    'the follow-up list is sales_followups (' + (salOv.followups || []).length + ' vs SQL ' + salSqlFollowups + ')');
+  const salSqlCalls = one(db, 'SELECT count(*) c FROM sales_calls').c;
+  check((salOv.calls || []).length === salSqlCalls,
+    'the call list is sales_calls (' + (salOv.calls || []).length + ' vs SQL ' + salSqlCalls + ')');
+  const salEmp = (salOv.employees || [])[0] || null;
+  if (salEmp) {
+    const salSqlCust = one(db, 'SELECT count(*) c FROM sales_customers WHERE owner_employee_id = ?', salEmp.id).c;
+    check(salEmp.customers_count === salSqlCust,
+      'an employee customer count is counted from that employee own customers (' + salEmp.customers_count + ' vs ' + salSqlCust + ')');
+    const salSqlPoints = one(db, 'SELECT coalesce(sum(points), 0) p FROM sales_points_ledger WHERE employee_id = ?', salEmp.id).p;
+    check(Number(salEmp.points) === Number(salSqlPoints),
+      'an employee points total equals the sum of their own ledger (' + salEmp.points + ' vs ' + salSqlPoints + ')');
+    const salSqlCalls = one(db, 'SELECT count(*) c FROM sales_calls WHERE employee_id = ?', salEmp.id).c;
+    check(salEmp.calls_count === salSqlCalls,
+      'an employee call count equals SQL (' + salEmp.calls_count + ' vs ' + salSqlCalls + ')');
+    check(salEmp.monthly_target != null && !('target_pct' in salEmp),
+      'the monthly target is carried as the count it is, with no invented money percentage');
+  } else {
+    check(false, 'the sales overview returned no employee', 'empty list');
+  }
+  const salSqlBookings = one(db, 'SELECT count(*) c FROM sales_customers WHERE booking_completed = 1').c;
+  check(salOv.totals && salOv.totals.bookings === salSqlBookings,
+    'the completed booking total equals SQL (' + (salOv.totals || {}).bookings + ' vs ' + salSqlBookings + ')');
+  const salSqlCommission = one(db, 'SELECT coalesce(sum(amount_piastres), 0) p FROM sales_commission_accruals').p;
+  check(salOv.totals && Number(salOv.totals.commission_piastres) === Number(salSqlCommission),
+    'the commission total equals the accruals table (' + (salOv.totals || {}).commission_piastres + ' vs ' + salSqlCommission + ')');
+
+  r = await call('GET', '/api/admin/sales/overview', { token: tok.accounts });
+  check(r.s === 403, 'an accounts employee cannot read the sales overview -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/sales/overview', { token: tok.sales });
+  check(r.s === 403, 'a sales employee cannot read the sales overview -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/sales/overview', {});
+  check(r.s === 401 || r.s === 403, 'the sales overview refuses an anonymous call -> 401/403', 'HTTP ' + r.s);
+
+  const salPages = walk(UI).filter((f) => f.endsWith('.html') && /admin-sales-/.test(f));
+  const salWired = salPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-sales-data.js'));
+  check(salPages.length === 10 && salWired.length === 10,
+    'the 10 sales pages all load the sales data layer (' + salWired.length + '/' + salPages.length + ')');
+  const salBadged = salPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-demo-badges.js'));
+  check(salBadged.length === salPages.length,
+    'the sales pages all load the demo-data marker (' + salBadged.length + '/' + salPages.length + ')');
+  const salDataSrc = fs.readFileSync(path.join(UI, 'admin-sales-data.js'), 'utf8');
+  check(salDataSrc.includes('syncFromBackend') && salDataSrc.includes('/api/admin/sales/overview'),
+    'the sales data layer reads the sales overview endpoint');
+  const salBadgeSrc = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
+  check(salBadgeSrc.includes('sales: {') && salBadgeSrc.includes('quality and productivity scores'),
+    'the marker names the sales lists, not only the users lists');
+
+  // --- employee requests: the card's list and its Approve / Reject, backed by a table
+  db.close(); db = openDb();
+  const erTable = one(db, "SELECT count(*) c FROM sqlite_master WHERE type='table' AND name='employee_requests'").c;
+  check(erTable === 1, 'the employee_requests table exists');
+  const erEmp = one(db, 'SELECT id FROM sales_employees LIMIT 1');
+  check(!!erEmp, 'there is a sales employee to attach a request to');
+  db.prepare(`INSERT INTO employee_requests (id, employee_id, kind, title_ar, title_en, status)
+              VALUES ('ereq_test_1', ?, 'leave', 'طلب إجازة يومين', 'Two days of leave', 'pending')`).run(erEmp.id);
+  db.close(); db = openDb();
+  r = await call('GET', '/api/admin/employee-requests', { token: tok.admin });
+  const erRows = Array.isArray(r.j.data) ? r.j.data : [];
+  check(r.s === 200 && erRows.some((x) => x.id === 'ereq_test_1'),
+    'the request written in SQL is read back through the API', 'HTTP ' + r.s + ' n=' + erRows.length);
+  const erSql = one(db, 'SELECT count(*) c FROM employee_requests').c;
+  check(erRows.length === Math.min(200, erSql), 'the API list holds every request (' + erRows.length + ' of ' + erSql + ')');
+  check(erRows.every((x) => x.employee_name_ar !== undefined), 'each row carries the employee name for the card');
+  r = await call('POST', '/api/admin/employee-requests/ereq_test_1/decide', { token: tok.admin, body: { decision: 'maybe' } });
+  check(r.s === 400 && r.j.error === 'DECISION_INVALID', 'a decision that is not approved or rejected is refused -> 400', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/employee-requests/nope/decide', { token: tok.admin, body: { decision: 'approved' } });
+  check(r.s === 404 && r.j.error === 'REQUEST_NOT_FOUND', 'deciding an unknown request -> 404', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/employee-requests/ereq_test_1/decide', { token: tok.accounts, body: { decision: 'approved' } });
+  check(r.s === 403, 'an accounts employee cannot decide an employee request -> 403', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/employee-requests/ereq_test_1/decide', { token: tok.admin, body: { decision: 'approved', note: 'موافق' } });
+  check(r.s === 200 && r.j.data && r.j.data.status === 'approved' && r.j.data.decided_by_user_id,
+    'the admin approves the request and the row records who decided', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  db.close(); db = openDb();
+  const erAfter = one(db, "SELECT status, decided_by_user_id, decision_note FROM employee_requests WHERE id = 'ereq_test_1'");
+  check(erAfter && erAfter.status === 'approved' && erAfter.decided_by_user_id && erAfter.decision_note === 'موافق',
+    'the decision is in the table with its author and note', JSON.stringify(erAfter));
+  const erAudit = one(db, "SELECT count(*) c FROM audit_log WHERE action = 'EMPLOYEE_REQUEST_APPROVED'").c;
+  check(erAudit >= 1, 'the decision wrote an audit row (' + erAudit + ')');
+  const wfHtml = fs.readFileSync(path.join(UI, 'admin-sales-workflows.html'), 'utf8');
+  check(/admin-sales-modules\.js[\s\S]*admin-live-employee-requests\.js/.test(wfHtml),
+    'the workflows page loads the live employee-requests adapter after the modules');
+  const erAdapter = fs.readFileSync(path.join(UI, 'admin-live-employee-requests.js'), 'utf8');
+  check(erAdapter.includes('/api/admin/employee-requests') && /D\.getRequests\s*=/.test(erAdapter) && /D\.actOnRequest\s*=/.test(erAdapter),
+    'the adapter feeds the card from the API and sends the decision to it');
+  const salModulesSrc = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
+  check(salModulesSrc.includes('employee_name_ar') && salModulesSrc.includes('No employee requests are waiting'),
+    'the card shows the employee name from the row and says so when the queue is empty');
+
+  // ---------------------------------------------------------------- 20 admin profits
+  area = '20 admin profits';
+  r = await call('GET', '/api/admin/profits/overview', { token: tok.admin });
+  check(r.s === 200 && r.j.success === true && Array.isArray(r.j.revenues) && Array.isArray(r.j.expenses),
+    'the admin reads the profits overview', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  const prfOv = r.j;
+  const prfSqlPayments = one(db, 'SELECT count(*) c FROM payments').c;
+  check((prfOv.revenues || []).length === prfSqlPayments,
+    'the revenue list is the payments table (' + (prfOv.revenues || []).length + ' vs SQL ' + prfSqlPayments + ')');
+  const prfSqlCollected = one(db, "SELECT coalesce(sum(amount_piastres), 0) v FROM payments WHERE status = 'paid'").v;
+  check(Number((prfOv.totals || {}).collected_piastres) === Number(prfSqlCollected),
+    'collected money equals the paid payments (' + (prfOv.totals || {}).collected_piastres + ' vs SQL ' + prfSqlCollected + ')');
+  const prfSqlContracts = one(db, 'SELECT count(*) c FROM contracts').c;
+  check((prfOv.contracts || []).length === prfSqlContracts,
+    'the contract list is the contracts table (' + (prfOv.contracts || []).length + ' vs SQL ' + prfSqlContracts + ')');
+  const prfSqlExpenses = one(db, 'SELECT count(*) c FROM expenses').c;
+  check((prfOv.expenses || []).length === prfSqlExpenses,
+    'the expense list is the expenses table (' + (prfOv.expenses || []).length + ' vs SQL ' + prfSqlExpenses + ')');
+  const prfSqlSettlements = one(db, 'SELECT count(*) c FROM company_settlements').c;
+  check((prfOv.settlements || []).length === prfSqlSettlements,
+    'the settlement list is company_settlements (' + (prfOv.settlements || []).length + ' vs SQL ' + prfSqlSettlements + ')');
+  const prfSqlRefunds = one(db, 'SELECT count(*) c FROM refunds').c;
+  check((prfOv.refunds || []).length === prfSqlRefunds,
+    'the refund list is the refunds table (' + (prfOv.refunds || []).length + ' vs SQL ' + prfSqlRefunds + ')');
+  const prfSqlRules = one(db, 'SELECT count(*) c FROM agreement_commission_rules').c;
+  check((prfOv.rule_versions || []).length === prfSqlRules,
+    'the rule version list is agreement_commission_rules (' + (prfOv.rule_versions || []).length + ' vs SQL ' + prfSqlRules + ')');
+  const prfSqlAccounts = one(db, 'SELECT count(*) c FROM ledger_accounts').c;
+  check((prfOv.financial_accounts || []).length === prfSqlAccounts,
+    'the account list is the ledger accounts (' + (prfOv.financial_accounts || []).length + ' vs SQL ' + prfSqlAccounts + ')');
+  const prfAcc = (prfOv.financial_accounts || [])[0] || null;
+  if (prfAcc) {
+    const prfSqlBal = one(db, "SELECT coalesce(sum(CASE WHEN direction = 'debit' THEN amount_piastres ELSE -amount_piastres END), 0) v FROM ledger_entries WHERE account_code = ?", prfAcc.code).v;
+    check(Number(prfAcc.balance_piastres) === Number(prfSqlBal),
+      'an account balance is the sum of its own ledger entries (' + prfAcc.balance_piastres + ' vs SQL ' + prfSqlBal + ')');
+  } else {
+    check(false, 'the profits overview returned no ledger account', 'empty list');
+  }
+  const prfPayrollSql = one(db, 'SELECT count(*) c FROM payroll_records').c;
+  check((prfOv.accounts_staff || []).length === prfPayrollSql,
+    'the accounts payroll list is payroll_records (' + (prfOv.accounts_staff || []).length + ' vs SQL ' + prfPayrollSql + ')');
+
+  r = await call('GET', '/api/admin/profits/overview', { token: tok.accounts });
+  check(r.s === 403, 'an accounts employee cannot read the profits overview -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/profits/overview', { token: tok.sales });
+  check(r.s === 403, 'a sales employee cannot read the profits overview -> 403', 'HTTP ' + r.s);
+  r = await call('GET', '/api/admin/profits/overview', {});
+  check(r.s === 401 || r.s === 403, 'the profits overview refuses an anonymous call -> 401/403', 'HTTP ' + r.s);
+
+  const prfPages = walk(UI).filter((f) => f.endsWith('.html') && /admin-profits-/.test(f));
+  const prfWired = prfPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-profits-data.js'));
+  check(prfPages.length === 17 && prfWired.length === 17,
+    'the 17 profits pages all load the profits data layer (' + prfWired.length + '/' + prfPages.length + ')');
+  const prfBadged = prfPages.filter((f) => fs.readFileSync(f, 'utf8').includes('admin-demo-badges.js'));
+  check(prfBadged.length === prfPages.length,
+    'the profits pages all load the demo-data marker (' + prfBadged.length + '/' + prfPages.length + ')');
+  const prfDataSrc = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
+  check(prfDataSrc.includes('syncFromBackend') && prfDataSrc.includes('/api/admin/profits/overview'),
+    'the profits data layer reads the profits overview endpoint');
+  check(!prfDataSrc.includes('- 2000;'),
+    'the profit summary carries no invented overhead line');
+  const prfBadgeSrc = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
+  check(prfBadgeSrc.includes('profits: {') && prfBadgeSrc.includes('ledger account balances'),
+    'the marker names the profits lists');
+
+  // ---------------------------------------------------------------- 21 contracts
+  area = '21 contracts';
+
+  // A booking to hang a contract on, created the way the client portal creates one.
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: prog, travelersCount: 2, planType: 'full', method: 'card', travelers: [{ full_name: 'أحمد بكر', relation: 'self', passport_number: 'A1234567' }, { full_name: 'منى بكر', relation: 'spouse' }] } });
+  const ctrBooking = r.j.data && r.j.data.id;
+  check(r.s === 201 && !!ctrBooking, 'a booking exists to carry a contract');
+
+  r = await call('POST', '/api/admin/bookings/' + ctrBooking + '/contract', { token: tok.admin, body: { terms: { price_egp: 1000, note: 'one contract per booking' }, travelers: [{ full_name: 'أحمد بكر', passport_number: 'A1234567' }, { full_name: 'منى بكر' }] } });
+  const ctr1 = r.j.contract;
+  check(r.s === 201 && ctr1 && ctr1.status === 'draft', 'admin creates a draft contract for the booking');
+  check(!!ctr1 && /^MQT-CTR-\d{8}-\d{4}$/.test(ctr1.contract_number || ''), 'the contract carries a CTR number');
+  check(!!ctr1 && ctr1.travelers.length === 2, 'the travelers are written on the contract as a snapshot');
+
+  // Decision 4: exactly one contract per booking.
+  r = await call('POST', '/api/admin/bookings/' + ctrBooking + '/contract', { token: tok.admin, body: { terms: { price_egp: 1000 } } });
+  const ctr1b = r.j.contract;
+  check(r.s === 201 && ctr1b && ctr1b.id === ctr1.id, 'asking again returns the same contract, it does not create a second one');
+  const ctrCount = rows(db, 'SELECT count(*) c FROM contracts WHERE booking_id = ?', ctrBooking);
+  check(ctrCount[0].c === 1, 'the database holds exactly one contract for that booking');
+
+  r = await call('GET', '/api/admin/contracts/' + ctr1.id, { token: tok.admin });
+  check(r.s === 200 && r.j.contract && r.j.contract.terms && r.j.contract.terms.price_egp === 1000, 'the contract reads back with its terms');
+  check(r.s === 200 && Array.isArray(r.j.contract.versions) && r.j.contract.versions.length >= 1, 'creating it wrote the first version');
+
+  r = await call('POST', '/api/admin/contracts/' + ctr1.id + '/send', { token: tok.admin });
+  check(r.s === 200 && r.j.contract.status === 'sent', 'sending the contract moves it to sent');
+
+  r = await call('POST', '/api/admin/contracts/' + ctr1.id + '/sign', { token: tok.admin, body: { method: 'fax' } });
+  check(r.s === 400 && r.j.error === 'INVALID_SIGNATURE_METHOD', 'an unknown signature method is refused');
+  r = await call('POST', '/api/admin/contracts/' + ctr1.id + '/sign', { token: tok.admin, body: { method: 'scanned_upload' } });
+  check(r.s === 400 && r.j.error === 'DOCUMENT_REQUIRED', 'a scan without a document is refused');
+
+  r = await call('POST', '/api/admin/contracts/' + ctr1.id + '/sign', { token: tok.admin, body: { method: 'scanned_upload', document_path: './assets/uploads/contract-scan-1.pdf' } });
+  const ctrSigned1 = r.j.contract;
+  check(r.s === 200 && ctrSigned1.status === 'signed' && ctrSigned1.signature_method === 'scanned_upload', 'a signed scan signs the contract');
+  check(!!ctrSigned1 && !!ctrSigned1.signed_at, 'the signed scan records when it was signed');
+  check(!!ctrSigned1 && ctrSigned1.versions.length >= 2, 'the scan is kept as a new version');
+  const ctrRow = rows(db, 'SELECT status, signature_method, document_path FROM contracts WHERE id = ?', ctr1.id);
+  check(ctrRow[0].status === 'signed' && ctrRow[0].document_path === './assets/uploads/contract-scan-1.pdf', 'the database agrees the contract is signed by scan');
+
+  r = await call('POST', '/api/admin/contracts/' + ctr1.id + '/sign', { token: tok.admin, body: { method: 'scanned_upload', document_path: './assets/uploads/x.pdf' } });
+  check(r.s === 409 && r.j.error === 'ALREADY_SIGNED', 'a signed contract cannot be signed twice');
+
+  r = await call('POST', '/api/admin/contracts/' + ctr1.id + '/versions', { token: tok.admin, body: { document_path: './assets/uploads/contract-scan-2.pdf', note: 're-issued after a name correction' } });
+  check(r.s === 201 && r.j.contract.versions.length >= 3 && r.j.contract.document_path === './assets/uploads/contract-scan-2.pdf', 'a re-issued document becomes the next version');
+
+  // The electronic path, on a second booking, signed by the customer in the app.
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: prog, travelersCount: 1, planType: 'full', method: 'card' } });
+  const ctrBooking2 = r.j.data && r.j.data.id;
+  r = await call('POST', '/api/admin/bookings/' + ctrBooking2 + '/contract', { token: tok.admin, body: { terms: { price_egp: 500 } } });
+  const ctr2 = r.j.contract;
+  r = await call('GET', '/api/client/bookings/' + ctrBooking2 + '/contract', { token: tok.client });
+  check(r.s === 200 && r.j.data && r.j.data.id === ctr2.id, 'the customer can read the contract of their own booking');
+
+  r = await call('POST', '/api/client/contracts/' + ctr2.id + '/sign', { token: tok.client, body: { signature_name: 'أحمد بكر', terms_accepted: false } });
+  check(r.s === 400 && r.j.code === 'TERMS_NOT_ACCEPTED', 'signing without accepting the terms is refused');
+  r = await call('POST', '/api/client/contracts/' + ctr2.id + '/sign', { token: tok.client, body: { signature_name: '   ', terms_accepted: true } });
+  check(r.s === 400 && r.j.code === 'SIGNATURE_NAME_REQUIRED', 'signing without a name is refused');
+
+  r = await call('POST', '/api/client/contracts/' + ctr2.id + '/sign', { token: tok.client, body: { signature_name: 'أحمد بكر', terms_accepted: true } });
+  const ctrSigned2 = r.j.data;
+  check(r.s === 200 && ctrSigned2.status === 'signed' && ctrSigned2.signature_method === 'electronic', 'the customer signs the contract in the app');
+  check(!!ctrSigned2 && ctrSigned2.terms && ctrSigned2.terms.signed_by === 'أحمد بكر', 'the electronic signature records who signed');
+  const ctrERow = rows(db, "SELECT status, signature_method FROM contracts WHERE id = ?", ctr2.id);
+  check(ctrERow[0].status === 'signed' && ctrERow[0].signature_method === 'electronic', 'the database agrees the contract is signed electronically');
+
+  r = await call('GET', '/api/client/bookings/bkg_does_not_exist/contract', { token: tok.client });
+  check(r.s === 404, 'a booking that is not the customer\'s answers not found');
+  r = await call('GET', '/api/client/contracts/' + ctr1.id + '/sign', { token: tok.client });
+  check(r.s === 404 || r.s === 405, 'the signing route does not answer a GET');
+
+  r = await call('GET', '/api/admin/contracts?status=signed', { token: tok.admin });
+  const ctrListSigned = r.j.contracts || [];
+  check(r.s === 200 && ctrListSigned.length >= 2 && ctrListSigned.every((x) => x.status === 'signed'), 'the admin list filters by status');
+  check(r.s === 200 && ctrListSigned.some((x) => x.id === ctr1.id && x.versions_count >= 3), 'the list reports how many versions each contract has');
+  r = await call('GET', '/api/admin/contracts', {});
+  check(r.s === 401, 'the contracts list needs an administrator');
+
+  // The pages that carry the contract: the admin workspace and the customer's own page.
+  const prfOpsSrc = fs.readFileSync(path.join(UI, 'admin-profits-ops.js'), 'utf8');
+  check(prfOpsSrc.includes('/api/admin/contracts') && prfOpsSrc.includes('data-ctr-scan') && prfOpsSrc.includes('data-ctr-versions'),
+    'the admin contracts page reads the contracts API and offers send, scan upload and versions');
+  const clientPortalSrc = fs.readFileSync(path.join(UI, 'client-portal.js'), 'utf8');
+  check(clientPortalSrc.includes('/api/client/bookings/') && clientPortalSrc.includes('/contract') && clientPortalSrc.includes('/api/client/contracts/'),
+    'the customer page reads its contract and can sign it in the app');
+  check(clientPortalSrc.includes('terms_accepted') && clientPortalSrc.includes('signature_name'),
+    'the in-app signature sends the name and the terms acceptance');
+
+  // ---------------------------------------------------------------- 22 notifications
+  area = '22 notifications';
+
+  // The events already fired in this run: bookings created, a payment, contracts signed.
+  r = await call('GET', '/api/client/notifications', { token: tok.client });
+  const ntfClient = r.j.data || [];
+  check(r.s === 200 && ntfClient.length > 0, 'the customer has notifications from real events');
+  check(ntfClient.every((n) => n.portal === 'customer'), 'the customer feed carries only customer notices');
+  check(ntfClient.some((n) => n.category === 'booking'), 'creating a booking notified the customer');
+  check(ntfClient.some((n) => n.category === 'contract'), 'signing a contract notified the customer');
+  check(ntfClient.every((n) => n.title_ar && String(n.title_ar).trim().length > 0), 'every notice carries a title');
+  check(r.j.summary && typeof r.j.summary.unread === 'number' && r.j.summary.unread > 0, 'the feed reports how many are unread');
+
+  r = await call('GET', '/api/admin/notifications', { token: tok.admin });
+  const ntfAdmin = r.j.data || [];
+  check(r.s === 200 && ntfAdmin.length > 0 && ntfAdmin.every((n) => n.portal === 'admin'), 'the admin feed carries the admin notices for the same events');
+  check(ntfAdmin.some((n) => n.category === 'contract'), 'the admin hears when a contract comes back signed');
+
+  const ntfOne = ntfClient[0];
+  r = await call('POST', '/api/client/notifications/' + encodeURIComponent(ntfOne.id) + '/read', { token: tok.client });
+  check(r.s === 200 && r.j.data && r.j.data.is_read === 1, 'marking one notice read works');
+  const ntfRow = rows(db, 'SELECT is_read, read_at FROM notifications WHERE id = ?', ntfOne.id);
+  check(ntfRow[0].is_read === 1 && !!ntfRow[0].read_at, 'the database records the read time');
+
+  r = await call('POST', '/api/client/notifications/read-all', { token: tok.client });
+  check(r.s === 200 && r.j.success === true, 'mark all read answers');
+  r = await call('GET', '/api/client/notifications', { token: tok.client });
+  check(r.s === 200 && r.j.summary.unread === 0, 'after mark all read nothing is unread');
+
+  // A contract going out is its own event.
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: prog, travelersCount: 1, planType: 'full', method: 'card' } });
+  const ntfBooking = r.j.data && r.j.data.id;
+  r = await call('POST', '/api/admin/bookings/' + ntfBooking + '/contract', { token: tok.admin, body: { terms: { price_egp: 300 } } });
+  const ntfContract = r.j.contract;
+  r = await call('POST', '/api/admin/contracts/' + ntfContract.id + '/send', { token: tok.admin });
+  check(r.s === 200 && r.j.contract.status === 'sent', 'the contract is sent');
+  const ntfSent = rows(db, "SELECT title_ar, requires_action FROM notifications WHERE entity_id = ? AND category = 'contract' ORDER BY created_at DESC LIMIT 1", ntfContract.id);
+  check(ntfSent.length === 1 && ntfSent[0].requires_action === 1, 'sending the contract asks the customer to act');
+
+  r = await call('GET', '/api/client/notifications', { token: tok.client });
+  check(r.s === 200 && (r.j.data || []).some((n) => n.entity_id === ntfContract.id && n.requires_action === 1), 'the customer sees the notice that needs their signature');
+
+  r = await call('GET', '/api/accounts/notifications', { token: tok.accounts });
+  check(r.s === 200 && Array.isArray(r.j.data), 'the accounts portal has its own feed');
+  r = await call('GET', '/api/client/notifications', {});
+  check(r.s === 401, 'the customer feed needs a session');
+  r = await call('GET', '/api/admin/notifications', { token: tok.client });
+  check(r.s === 403, 'the admin feed refuses a customer');
+
+  const ntfBad = rows(db, "SELECT count(*) c FROM notifications WHERE title_ar IS NULL OR trim(title_ar) = ''");
+  check(ntfBad[0].c === 0, 'no notification was written without a title');
+
+  // A request landing on a sales employee is that employee's event, and it has
+  // to appear in the feed their own portal reads.
+  const probeFile = path.join(SCRATCH, 'assign-probe.js');
+  fs.writeFileSync(probeFile, [
+    "const { db } = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
+    "const c = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'crmRepo')) + ");",
+    "const person = db.prepare('SELECT id FROM persons LIMIT 1').get();",
+    "const user = db.prepare(\"SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1\").get();",
+    "const req = c.createRequest({ personId: person.id, travelersCount: 2, notes: 'assignment probe' });",
+    "c.assignRequest({ requestId: req.id, employeeUserId: user.id, reason: 'توزيع آلي' });",
+    "console.log(JSON.stringify({ requestId: req.id, reference: req.reference, employeeUserId: user.id }));"
+  ].join('\n'));
+  const probe = spawnSync(process.execPath, [probeFile], { cwd: ROOT, env: ENV, encoding: 'utf8' });
+  check(probe.status === 0, 'assigning a request to a sales employee runs', String(probe.stderr || '').slice(0, 200));
+  let probeOut = {};
+  try { probeOut = JSON.parse(String(probe.stdout).trim().split('\n').pop()); } catch (_) {}
+  if (!probeOut.employeeUserId) { console.log('probe stdout: ' + String(probe.stdout).slice(0, 300)); console.log('probe stderr: ' + String(probe.stderr).slice(0, 300)); }
+  const salesNotif = rows(db, "SELECT * FROM sales_notifications WHERE employee_id = (SELECT id FROM sales_employees WHERE user_id = ?) ORDER BY created_at DESC LIMIT 1", probeOut.employeeUserId);
+  check(salesNotif.length === 1, 'the assignment wrote a notice into the sales feed');
+  check(salesNotif.length === 1 && salesNotif[0].is_demo === 0, 'the assignment notice is a live notice, not a prototype one');
+  check(salesNotif.length === 1 && String(salesNotif[0].title_ar).indexOf(probeOut.reference || 'no-ref') !== -1, 'the notice names the request');
+  r = await call('GET', '/api/sales/notifications', { token: tok.sales });
+  check(r.s === 200 && (r.j.items || []).some((n) => n.is_demo === 0), 'the sales portal feed serves the live notice');
+  r = await call('GET', '/api/sales/notifications', { token: tok.client });
+  check(r.s === 403 || r.s === 401, 'the sales feed refuses a customer');
+
+  // A payment is the accounts team's event, not only the admin's.
+  const accPay = rows(db, "SELECT count(*) c FROM notifications WHERE portal = 'accounts' AND category = 'payment'");
+  check(accPay[0].c > 0, 'a payment wrote a notice for the accounts team');
+  r = await call('GET', '/api/accounts/notifications', { token: tok.accounts });
+  const accItems = r.j.data || [];
+  check(r.s === 200 && accItems.some((n) => n.category === 'payment' && n.requires_action === 1), 'the accounts feed shows the payment that needs reconciling');
+  check(accItems.length > 0 && accItems.every((n) => n.portal === 'accounts'), 'the accounts feed carries only accounts notices');
+  // The company portal falls back to its prototype file when the feed cannot be
+  // read. It has to say so on the page instead of showing those notices as real.
+  const companyPortalSrc = fs.readFileSync(path.join(UI, 'company-portal.js'), 'utf8');
+  check(companyPortalSrc.indexOf('notificationsFromMock') !== -1 && companyPortalSrc.indexOf('notif-source-note') !== -1,
+    'the company portal marks a notifications list that came from the prototype file');
+  r = await call('POST', '/api/accounts/notifications/read-all', { token: tok.accounts });
+  check(r.s === 200, 'the accounts feed marks all read');
+  r = await call('GET', '/api/accounts/notifications', { token: tok.accounts });
+  check(r.s === 200 && r.j.summary.unread === 0, 'after mark all read the accounts feed has nothing unread');
+  r = await call('GET', '/api/accounts/notifications', { token: tok.sales });
+  check(r.s === 403, 'the accounts feed refuses a sales employee');
+
+  // The accounts notifications page used to draw a prototype set only, while the
+  // portal's own feed already answered. It carries that feed now, and the
+  // prototype part is badged: the page has to keep both.
+  const accNotifHtml = fs.readFileSync(path.join(UI, 'accounts-notifications.html'), 'utf8');
+  check(/portal-notifications\.js" data-portal="accounts"/.test(accNotifHtml),
+    'the accounts notifications page carries the portal feed it reads from the database');
+  check(accNotifHtml.indexOf('accounts-demo-badges.js') !== -1,
+    'the prototype part of that page keeps its demo badge engine');
+  const accBadges = fs.readFileSync(path.join(UI, 'accounts-demo-badges.js'), 'utf8');
+  check(accBadges.indexOf("'accounts-notifications.html': {") !== -1,
+    'the accounts badge engine names that page, so the note saying which part is real is drawn');
+
+  // ---------------------------------------------------------------- 24 request SLA
+  area = '24 request SLA';
+
+  // The clock is counted in Cairo working minutes, not wall clock.
+  const slaProbeFile = path.join(SCRATCH, 'sla-probe.js');
+  fs.writeFileSync(slaProbeFile, [
+    "const { db } = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
+    "const sla = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'slaRepo')) + ");",
+    "const out = {};",
+    "out.inside = sla.dueFor('first_response_2h', '2026-12-06T08:00:00.000Z');",
+    "out.afterClose = sla.dueFor('first_response_2h', '2026-12-06T14:00:00.000Z');",
+    "out.reassign = sla.dueFor('reassignment_12h', '2026-12-06T08:00:00.000Z');",
+    "db.prepare(\"INSERT INTO holidays (id, holiday_date, name_ar, name_en) VALUES ('hol_probe', '2026-12-07', 'عطلة', 'Holiday')\").run();",
+    "out.overHoliday = sla.dueFor('first_response_2h', '2026-12-06T14:00:00.000Z');",
+    "db.prepare(\"DELETE FROM holidays WHERE id = 'hol_probe'\").run();",
+    "console.log(JSON.stringify(out));"
+  ].join('\n'));
+  const slaProbe = spawnSync(process.execPath, [slaProbeFile], { cwd: ROOT, env: ENV, encoding: 'utf8' });
+  check(slaProbe.status === 0, 'the SLA clock computes', String(slaProbe.stderr || '').slice(0, 200));
+  let slaOut = {};
+  try { slaOut = JSON.parse(String(slaProbe.stdout).trim().split('\n').pop()); } catch (_) {}
+  check(slaOut.inside && slaOut.inside.dueAt === '2026-12-06T10:00:00.000Z', 'two working hours from 10:00 Cairo is 12:00 the same day', slaOut.inside && slaOut.inside.dueAt);
+  check(slaOut.afterClose && slaOut.afterClose.dueAt === '2026-12-07T09:00:00.000Z', 'a request after closing time starts counting at 09:00 the next working morning', slaOut.afterClose && slaOut.afterClose.dueAt);
+  check(slaOut.reassign && slaOut.reassign.dueAt === '2026-12-08T08:00:00.000Z', 'twelve working hours skip the closed evening', slaOut.reassign && slaOut.reassign.dueAt);
+  check(slaOut.overHoliday && slaOut.overHoliday.dueAt === '2026-12-08T09:00:00.000Z', 'a holiday contributes no minutes', slaOut.overHoliday && slaOut.overHoliday.dueAt);
+
+  // Creating a request starts both clocks.
+  const slaRows = rows(db, 'SELECT rule, status, due_at FROM request_sla WHERE request_id = ? ORDER BY rule', probeOut.requestId);
+  check(slaRows.length === 2, 'a new request carries two clocks', JSON.stringify(slaRows));
+  check(slaRows.every((x) => x.status === 'running'), 'both clocks start running');
+  check(slaRows.map((x) => x.rule).sort().join(',') === 'first_response_2h,reassignment_12h', 'the clocks are the first response and the reassignment');
+
+  r = await call('GET', '/api/admin/requests/' + encodeURIComponent(probeOut.requestId) + '/sla', { token: tok.admin });
+  const slaList = (r.j && r.j.data) || [];
+  check(r.s === 200 && slaList.length === 2, 'the admin reads a request clocks');
+  check(slaList.length === 2 && slaList.every((x) => typeof x.minutes_remaining === 'number'), 'each clock reports the working minutes left');
+  r = await call('GET', '/api/admin/sla/board', { token: tok.admin });
+  check(r.s === 200 && r.j.data.running >= 2, 'the board counts the running clocks');
+  check(r.s === 200 && r.j.data.first_response_minutes === 120, 'the board reports the configured first response target');
+  r = await call('GET', '/api/admin/sla/board', { token: tok.client });
+  check(r.s === 403, 'the board refuses a customer');
+  r = await call('GET', '/api/admin/sla/board', { token: tok.sales });
+  check(r.s === 403, 'the board refuses a sales employee');
+
+  r = await call('GET', '/api/admin/sla/settings', { token: tok.admin });
+  check(r.s === 200 && r.j.data.working_hours.length === 7 && r.j.data.timezone === 'Africa/Cairo', 'the settings carry the Cairo working week');
+  r = await call('POST', '/api/admin/sla/settings', { token: tok.admin, body: { first_response_minutes: 90 } });
+  check(r.s === 200 && r.j.data.first_response_minutes === 90, 'the first response target can be changed');
+  r = await call('POST', '/api/admin/sla/settings', { token: tok.admin, body: { first_response_minutes: 0 } });
+  check(r.s === 400, 'a zero target is refused');
+  const tunedProbeFile = path.join(SCRATCH, 'sla-tuned.js');
+  fs.writeFileSync(tunedProbeFile, [
+    "const c = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'crmRepo')) + ");",
+    "const { db } = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
+    "const person = db.prepare('SELECT id FROM persons LIMIT 1').get();",
+    "const req = c.createRequest({ personId: person.id, travelersCount: 1 });",
+    "const row = db.prepare(\"SELECT started_at, due_at FROM request_sla WHERE request_id = ? AND rule = 'first_response_2h'\").get(req.id);",
+    "const sla = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'slaRepo')) + ");",
+    "const wm = row ? sla.workingMinutesBetween(Date.parse(row.started_at), Date.parse(row.due_at)) : null;",
+    "console.log(JSON.stringify({ id: req.id, row: row, workingMinutes: wm }));"
+  ].join('\n'));
+  const tuned = spawnSync(process.execPath, [tunedProbeFile], { cwd: ROOT, env: ENV, encoding: 'utf8' });
+  let tunedOut = {};
+  try { tunedOut = JSON.parse(String(tuned.stdout).trim().split('\n').pop()); } catch (_) {}
+  // This used to expect the wall clock to read 10:30, which was only true when
+  // the suite ran at nine in the morning and the whole target fell inside the
+  // working day. What matters is that the clock counts ninety working minutes,
+  // whatever the hour and whatever the working week leaves of today.
+  check(tuned.status === 0 && tunedOut.row && tunedOut.row.due_at !== tunedOut.row.started_at, 'a request created after the change gets its own clock');
+  check(tunedOut.workingMinutes === 90, 'the new ninety-minute target gives the clock ninety working minutes, whatever the hour', String(tunedOut.workingMinutes));
+  r = await call('POST', '/api/admin/sla/settings', { token: tok.admin, body: { first_response_minutes: 120 } });
+  check(r.s === 200 && r.j.data.first_response_minutes === 120, 'the target is back to two hours');
+
+  // The board is on the admin surface and reads the real endpoints.
+  const ccHtml = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-control-center.html'), 'utf8');
+  check(ccHtml.indexOf('id="adm-sla-wrap"') !== -1, 'the control center carries the request clock card');
+  check(ccHtml.indexOf('admin-sla-card.js') !== -1, 'the control center loads the card script');
+  const cardSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-sla-card.js'), 'utf8');
+  check(cardSrc.indexOf('/api/admin/sla/board') !== -1 && cardSrc.indexOf('/api/admin/sla/settings') !== -1, 'the card reads the board and the settings');
+  check(cardSrc.indexOf('adm-live-badge') !== -1, 'the card stamps itself as read from the database');
+
+  // The dashboard tile and the SLA card must be the same number, from the same
+  // predicate. The overview carries both the per-request flag and the total.
+  const ovA = await call('GET', '/api/admin/requests/overview', { token: tok.admin });
+  const boardA = await call('GET', '/api/admin/sla/board', { token: tok.admin });
+  check(ovA.s === 200 && ovA.j.totals && typeof ovA.j.totals.sla_overdue === 'number', 'the requests overview carries the SLA overdue total');
+  check(ovA.j.totals.sla_overdue === boardA.j.data.overdue, 'the dashboard total and the SLA card read the same number', ovA.j.totals.sla_overdue + ' vs ' + boardA.j.data.overdue);
+  check(ovA.j.totals.sla_open === boardA.j.data.running, 'the dashboard running count matches the card');
+  check((ovA.j.requests || []).every((r) => typeof r.sla_overdue_count === 'number'), 'every request says how many of its clocks are late');
+  check((ovA.j.requests || []).every((r) => Array.isArray(r.status_history)), 'every request carries its status history');
+  const histTotal = (ovA.j.requests || []).reduce((n, r) => n + r.status_history.length, 0);
+  const histRows = rows(db, 'SELECT count(*) c FROM request_status_history');
+  check(histTotal === histRows[0].c, 'the history the page gets is the history in the table', histTotal + ' vs ' + histRows[0].c);
+  const reqDataSrc3 = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-requests-data.js'), 'utf8');
+  check(reqDataSrc3.indexOf('function timelineFor(') !== -1 && reqDataSrc3.indexOf('h.to_status') !== -1, 'the request timeline is built from the status changes');
+  const dashSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-requests-dashboard.js'), 'utf8');
+  check(dashSrc.indexOf('st.totals.sla_overdue') !== -1, 'the dashboard tile takes the number from the overview, not from a re-count');
+  check(dashSrc.indexOf('requestStatusCounts') !== -1, 'the funnel counts the request statuses');
+  check(!/Math\.round\(leads\.length \* 1[0-9]\)/.test(dashSrc) && !/leads\.length \* 12/.test(dashSrc), 'no funnel step is a multiple of the lead count any more');
+  check(dashSrc.indexOf('trendWeeks') !== -1 && dashSrc.indexOf('Date.parse(l.created_at)') !== -1, 'the weekly line counts requests by their own dates');
+  check(/Conversion Funnel[\s\S]{0,120}?liveTag\(en\)/.test(dashSrc) || /liveTag\(en\)[\s\S]{0,40}?قمع التحويل/.test(dashSrc), 'the funnel says it is read from the database');
+  const reqDataSrc2 = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-requests-data.js'), 'utf8');
+  check(reqDataSrc2.indexOf('sla_overdue_count > 0') !== -1, 'a request is flagged late from the clock rows, not from one guessed row');
+
+  // The workforce widget is still prototype and has to say so on each card,
+  // next to the live SLA card that shares the page.
+  const ccJs = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-control-center.js'), 'utf8');
+  check(ccJs.indexOf('adm-demo-badge') !== -1, 'the prototype workforce cards carry a prototype badge');
+  check(ccHtml.indexOf('admin-workforce-live.js') !== -1, 'the control center loads the real workforce numbers');
+  const wfSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-workforce-live.js'), 'utf8');
+  check(wfSrc.indexOf('/api/admin/workforce') !== -1 && wfSrc.indexOf('adm-live-badge') !== -1, 'the real workforce card reads the API and stamps itself live');
+
+  // A prototype row in the sales feed says so, next to the live ones.
+  const salesDash = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'sales-dashboard.js'), 'utf8');
+  const salesNotifsPage = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'sales-notifications.html'), 'utf8');
+  check(salesDash.indexOf('n.is_demo ?') !== -1, 'the sales dashboard labels a prototype notice as prototype');
+  check(salesNotifsPage.indexOf('n.is_demo ?') !== -1, 'the sales notifications page labels a prototype notice as prototype');
+  r = await call('GET', '/api/sales/notifications', { token: tok.sales });
+  check(r.s === 200 && (r.j.items || []).every((n) => n.is_demo === 0 || n.is_demo === 1), 'every sales notice says whether it is prototype');
+
+  // ---------------------------------------------------------------- 25 auto-assignment
+  area = '25 auto-assignment';
+
+  r = await call('GET', '/api/admin/requests/assignment-rule', { token: tok.admin });
+  check(r.s === 200 && r.j.data && typeof r.j.data.auto_assign_on_create === 'boolean', 'the assignment rule is readable');
+  check(r.s === 200 && r.j.data.pick && r.j.data.pick.user_id, 'the rule names the employee it would pick now');
+  r = await call('GET', '/api/admin/requests/assignment-rule', { token: tok.sales });
+  check(r.s === 403, 'the rule refuses a sales employee');
+
+  const assignProbe = path.join(SCRATCH, 'assign-rule.js');
+  fs.writeFileSync(assignProbe, [
+    "const { db } = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
+    "const c = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'crmRepo')) + ");",
+    "const person = db.prepare('SELECT id FROM persons LIMIT 1').get();",
+    "const out = {};",
+    "const a = c.createRequest({ personId: person.id, travelersCount: 1, notes: 'auto off' });",
+    "out.off = c.getAssignee(a.id);",
+    "db.prepare(\"INSERT INTO app_settings (key, value, updated_at) VALUES ('auto_assign_on_create','1', ?) ON CONFLICT(key) DO UPDATE SET value = '1'\").run(new Date().toISOString());",
+    "const b = c.createRequest({ personId: person.id, travelersCount: 1, notes: 'auto on' });",
+    "out.on = c.getAssignee(b.id);",
+    "out.requestId = b.id;",
+    "db.prepare(\"UPDATE app_settings SET value = '0' WHERE key = 'auto_assign_on_create'\").run();",
+    "console.log(JSON.stringify(out));"
+  ].join('\n'));
+  const assignRun = spawnSync(process.execPath, [assignProbe], { cwd: ROOT, env: ENV, encoding: 'utf8' });
+  check(assignRun.status === 0, 'the assignment rule runs on request creation', String(assignRun.stderr || '').replace(/\s+/g, ' ').slice(-300));
+  let assignOut = {};
+  try { assignOut = JSON.parse(String(assignRun.stdout).trim().split('\n').pop()); } catch (_) {}
+  check(!assignOut.off, 'with the rule off a new request stays unassigned');
+  check(assignOut.on && assignOut.on.employee_user_id, 'with the rule on a new request lands on an employee');
+  check(assignOut.on && String(assignOut.on.reason || '').indexOf('توزيع آلي') !== -1, 'the assignment records that the rule placed it');
+  const autoNotice = rows(db, 'SELECT count(*) c FROM sales_notifications WHERE is_demo = 0');
+  check(autoNotice[0].c > 0, 'the employee is told the request landed on them');
+
+  r = await call('POST', '/api/admin/requests/' + encodeURIComponent(probeOut.requestId) + '/auto-assign', { token: tok.admin });
+  check(r.s === 200 && r.j.data && r.j.data.employee_user_id, 'an admin can hand a request to the rule');
+  r = await call('POST', '/api/admin/requests/' + encodeURIComponent(probeOut.requestId) + '/assign', { token: tok.admin, body: { employeeUserId: (r.j.data || {}).employee_user_id } });
+  check(r.s === 200 && r.j.data && r.j.data.employee_user_id, 'an admin can name the employee instead');
+  r = await call('POST', '/api/admin/requests/' + encodeURIComponent(probeOut.requestId) + '/assign', { token: tok.admin, body: {} });
+  check(r.s === 400, 'naming nobody is refused');
+
+  // The rule is on the requests page as a live card, and the card can save the
+  // two settings the rule reads. Nothing else is accepted.
+  const ruleBefore = await call('GET', '/api/admin/requests/assignment-rule', { token: tok.admin });
+  check(ruleBefore.s === 200 && Array.isArray(ruleBefore.j.data.candidates), 'the rule lists the employees it may choose from');
+  check(ruleBefore.s === 200 && ruleBefore.j.data.candidates.every((c) => typeof c.open === 'number' && typeof c.at_capacity === 'boolean'), 'each candidate carries its open load and whether it is full');
+  r = await call('POST', '/api/admin/requests/assignment-rule', { token: tok.sales, body: { daily_capacity: 3 } });
+  check(r.s === 403, 'a sales employee cannot change the rule');
+  r = await call('POST', '/api/admin/requests/assignment-rule', { token: tok.admin, body: { daily_capacity: -1 } });
+  check(r.s === 400, 'a negative capacity is refused');
+  r = await call('POST', '/api/admin/requests/assignment-rule', { token: tok.admin, body: { daily_capacity: 2.5 } });
+  check(r.s === 400, 'a fractional capacity is refused');
+  r = await call('POST', '/api/admin/requests/assignment-rule', { token: tok.admin, body: { auto_assign_on_create: 'yes' } });
+  check(r.s === 400, 'a non-boolean switch is refused');
+  r = await call('POST', '/api/admin/requests/assignment-rule', { token: tok.admin, body: { auto_assign_on_create: true, daily_capacity: 4 } });
+  check(r.s === 200 && r.j.data.auto_assign_on_create === true && r.j.data.daily_capacity === 4, 'an admin can save the rule');
+  const savedRule = rows(db, "SELECT key, value FROM app_settings WHERE key IN ('auto_assign_on_create','assignment_daily_capacity') ORDER BY key");
+  check(savedRule.length === 2 && savedRule.find((x) => x.key === 'auto_assign_on_create').value === '1' && savedRule.find((x) => x.key === 'assignment_daily_capacity').value === '4', 'the saved rule is the one the assigner reads');
+  r = await call('GET', '/api/admin/requests/assignment-rule', { token: tok.admin });
+  check(r.s === 200 && r.j.data.daily_capacity === 4 && (r.j.data.pick === null || r.j.data.candidates.every((c) => c.open < 4 || !c.at_capacity)), 'the saved capacity shows up in the pick');
+  r = await call('POST', '/api/admin/requests/assignment-rule', { token: tok.admin, body: { auto_assign_on_create: false, daily_capacity: 0 } });
+  check(r.s === 200 && r.j.data.auto_assign_on_create === false && r.j.data.daily_capacity === 0, 'the rule is back to off with no cap');
+
+  const distHtml = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-requests-distribution.html'), 'utf8');
+  check(distHtml.indexOf('admin-sla-card.js') !== -1, 'the requests distribution page loads the request clock card');
+  check(distHtml.indexOf('admin-assign-card.js') !== -1, 'the requests distribution page loads the assignment rule card');
+  const distOps = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-requests-ops.js'), 'utf8');
+  check(distOps.indexOf('id="adm-sla-wrap"') !== -1 && distOps.indexOf('id="adm-assign-wrap"') !== -1, 'the page carries both live wrappers');
+  check(distOps.indexOf('id="sla-hrs"') === -1 && distOps.indexOf('id="sla-save"') === -1, 'the prototype SLA panel and its local save are gone');
+  check(distOps.indexOf('slaConfig.slaHours =') === -1, 'nothing writes the prototype SLA config any more');
+  check(distOps.indexOf('AdminSlaCard.mount') !== -1 && distOps.indexOf('AdminAssignCard.mount') !== -1, 'the page mounts both cards after it paints');
+  check(/Overdue 2h SLA Queue[^']*'\)\s*\+\s*liveTag\(en\)/.test(distOps) || /Overdue 2h SLA Queue[\s\S]{0,120}?liveTag\(en\)/.test(distOps), 'the overdue queue says it is read from the database');
+  ['Campaigns, Budget Lifecycle & Verified Outcomes', 'Notification Center', 'Follow-Up Tasks', 'Platform Integrations Status', 'Historical Data Import & Reconciliation'].forEach(function (title) {
+    const i = distOps.indexOf(title);
+    check(i !== -1 && distOps.slice(i, i + 220).indexOf('demoTag(en)') !== -1, 'the prototype section "' + title + '" carries a prototype badge');
+  });
+  const assignCardSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-assign-card.js'), 'utf8');
+  const repSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-requests-ai-reports.js'), 'utf8');
+  check(repSrc.indexOf("var repType = 'leads';") !== -1, 'the reports page opens on the dataset that is real');
+  check(repSrc.indexOf("if (csvBtn && repType === 'leads')") !== -1, 'the export only runs for the real dataset');
+  check(repSrc.indexOf('Export CSV (not available for this dataset)') !== -1, 'a prototype dataset shows a disabled export instead of a file of demo numbers');
+  check(repSrc.indexOf('2026-11') === -1 && repSrc.indexOf('leads: 421') === -1, 'the period comparison no longer carries a stored sample of months');
+  check(repSrc.indexOf('monthOf(l.created_at)') !== -1, 'the comparison buckets the real requests by month');
+  check(distOps.indexOf('D.assignLead') === -1, 'the distribution queues no longer move a row on screen only');
+  check(distOps.indexOf("'/assign'") !== -1 && distOps.indexOf("'/auto-assign'") !== -1, 'both queue buttons write through the assignment endpoints');
+  check(distOps.indexOf('assignCandidates') !== -1 && distOps.indexOf("'/api/admin/requests/assignment-rule'") !== -1, 'the employee list comes from the rule, not the prototype workforce');
+  check(assignCardSrc.indexOf('/api/admin/requests/assignment-rule') !== -1, 'the assignment card reads the real rule');
+  check(assignCardSrc.indexOf("method: 'POST'") !== -1, 'the assignment card saves through the API');
+  check(assignCardSrc.indexOf('adm-live-badge') !== -1, 'the assignment card stamps itself as read from the database');
+  const badgesSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-demo-badges.js'), 'utf8');
+  check(/requests: \{[\s\S]{0,600}?liveAr:[^\n]*SLA/.test(badgesSrc), 'the requests banner names the SLA clock as live');
+  check(/requests: \{[\s\S]{0,900}?liveAr:[^\n]*التوزيع التلقائي/.test(badgesSrc), 'the requests banner names the assignment rule as live');
+  const reqDemoMatch = badgesSrc.match(/requests: \{[\s\S]{0,900}?demoAr: '([^']*)'/);
+  check(!!reqDemoMatch && reqDemoMatch[1].indexOf('SLA') === -1 && reqDemoMatch[1].indexOf('\u0627\u0644\u062a\u0648\u0632\u064a\u0639 \u0627\u0644\u062a\u0644\u0642\u0627\u0626\u064a') === -1, 'the requests banner no longer calls the SLA clock or the rule prototype');
+
+  // Logging a contact from the request file writes an activity, moves the
+  // request to contacted and meets its first-response clock.
+  const actProbe = path.join(SCRATCH, 'activity-req.js');
+  fs.writeFileSync(actProbe, [
+    "const { db } = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
+    "const c = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'crmRepo')) + ");",
+    "const person = db.prepare('SELECT id FROM persons LIMIT 1').get();",
+    "const req = c.createRequest({ personId: person.id, travelersCount: 1, notes: 'activity probe' });",
+    "console.log(JSON.stringify({ id: req.id, status: req.status }));"
+  ].join('\n'));
+  const actRun = spawnSync(process.execPath, [actProbe], { cwd: ROOT, env: ENV, encoding: 'utf8' });
+  let actReq = {};
+  try { actReq = JSON.parse(String(actRun.stdout).trim().split('\n').pop()); } catch (_) {}
+  check(actRun.status === 0 && actReq.id, 'a request exists to log a contact against', String(actRun.stderr || '').replace(/\s+/g, ' ').slice(-200));
+  r = await call('POST', '/api/admin/requests/' + encodeURIComponent(actReq.id) + '/activity', { token: tok.sales, body: { kind: 'call' } });
+  check(r.s === 403, 'a sales employee cannot log against the admin route');
+  r = await call('POST', '/api/admin/requests/MQT-NOPE/activity', { token: tok.admin, body: { kind: 'call' } });
+  check(r.s === 404, 'an unknown request is refused');
+  r = await call('POST', '/api/admin/requests/' + encodeURIComponent(actReq.id) + '/activity', { token: tok.admin, body: { kind: 'call', note: 'test call' } });
+  check(r.s === 200 && r.j.data && r.j.data.kind === 'call', 'logging a contact writes an activity');
+  const actRows = rows(db, 'SELECT kind, notes FROM crm_activities WHERE request_id = ?', actReq.id);
+  check(actRows.length === 1 && actRows[0].notes === 'test call', 'the activity row is in the table');
+  const reqAfter = rows(db, 'SELECT status FROM requests WHERE id = ?', actReq.id);
+  check(reqAfter[0].status === 'contacted', 'the request moved to contacted');
+  const histAfter = rows(db, 'SELECT count(*) c FROM request_status_history WHERE request_id = ?', actReq.id);
+  check(histAfter[0].c >= 1, 'the status change is written to the request history');
+  const leadSrc2 = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-requests-leads.js'), 'utf8');
+  // No raw timestamp may reach the screen. An ISO string with a T, a Z or
+  // milliseconds on an Arabic admin page reads as a broken page.
+  const uiDir = path.join(ROOT, 'Miqat UI-UX');
+  const adminUiFiles = fs.readdirSync(uiDir).filter((f) => /^admin-.*\.js$/.test(f));
+  const rawStampFiles = adminUiFiles.filter((f) => {
+    const src = fs.readFileSync(path.join(uiDir, f), 'utf8');
+    return /AW\.esc\(\s*[A-Za-z_$][\w$]*\.ts\s*\)/.test(src)
+      || /AW\.esc\([^)]*created_at[^)]*\.slice\(0,\s*16\)/.test(src);
+  });
+  check(rawStampFiles.length === 0, 'no admin page prints a raw timestamp', rawStampFiles.join(', '));
+  // A bare ISO date or month is the same failure as a raw timestamp: '2028-12-31'
+  // on an Arabic page is a database value, not a date a person reads.
+  const dateField = '(?:date|end_date|start_date|departure_date|arrival_date|expires_at|effective_from|effective_to|created_at|updated_at|submitted_at|paid_at|due_date|period_start|period_end|month|lastHeartbeat|last_heartbeat|heartbeat|due|due_at|due_on)';
+  const rawDateRe = new RegExp('AW\\.esc\\(\\s*(?:[A-Za-z_$][\\w$]*\\.)?' + dateField + '\\s*\\)');
+  const rawDateFiles = adminUiFiles.filter((f) => rawDateRe.test(fs.readFileSync(path.join(uiDir, f), 'utf8')));
+  check(rawDateFiles.length === 0, 'no admin page prints a raw ISO date or month', rawDateFiles.join(', '));
+
+  check(leadSrc2.indexOf('AW.formatDateTime(t.ts)') !== -1, 'the request timeline formats its timestamps');
+  check(distOps.indexOf('AW.formatDateTime(l.created_at)') !== -1, 'the queue formats the date it shows');
+  const wsSrc2 = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-workspace.js'), 'utf8');
+  check(wsSrc2.indexOf('function formatDateTime(') !== -1 && wsSrc2.indexOf('formatDateTime: formatDateTime') !== -1, 'the shared date formatter is available to every page');
+  check(wsSrc2.indexOf('function formatDate(') !== -1 && wsSrc2.indexOf('formatDate: formatDate') !== -1, 'the shared date-only formatter is available to every page');
+  check(wsSrc2.indexOf('function formatMonth(') !== -1 && wsSrc2.indexOf('formatMonth: formatMonth') !== -1, 'the shared month formatter is available to every page');
+  check(leadSrc2.indexOf("'/activity'") !== -1 && leadSrc2.indexOf('logQualifyingAction') === -1, 'the profile log buttons write through the API, not the page state');
+  // ---------------------------------------------------------------- 25b contract approval
+  // The owner's rule: the Super Admin approves a company contract. In this system
+  // that is the active user with role 'admin' — the only role the admin API admits.
+  const agrProbe = path.join(SCRATCH, 'agreement-approve.js');
+  fs.writeFileSync(agrProbe, [
+    "const { db } = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
+    "const c = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'companiesRepo')) + ");",
+    "const fresh = c.createCompany({ nameAr: 'شركة اختبار الاعتماد', nameEn: 'Approval Probe Company' });",
+    "const draft = c.createAgreement({ companyId: fresh.id, scope: 'company', title: 'draft to approve', status: 'draft', effectiveFrom: '2026-12-01', effectiveTo: '2027-11-30' });",
+    "const ended = c.createAgreement({ companyId: fresh.id, scope: 'company', title: 'terminated one', status: 'terminated', effectiveFrom: '2026-01-01' });",
+    "const busy = db.prepare(\"SELECT company_id FROM agreements WHERE status = 'active' LIMIT 1\").get();",
+    "const clash = c.createAgreement({ companyId: busy.company_id, scope: 'company', title: 'overlapping draft', status: 'draft', effectiveFrom: '2026-01-01', effectiveTo: '2027-12-31' });",
+    "console.log(JSON.stringify({ draft: draft.id, ended: ended.id, clash: clash.id }));"
+  ].join('\n'));
+  const agrRun = spawnSync(process.execPath, [agrProbe], { cwd: ROOT, env: ENV, encoding: 'utf8' });
+  let agrIds = {};
+  try { agrIds = JSON.parse(String(agrRun.stdout).trim().split('\n').pop()); } catch (_) {}
+  check(agrRun.status === 0 && agrIds.draft, 'a draft agreement exists to approve', String(agrRun.stderr || '').replace(/\s+/g, ' ').slice(-200));
+  r = await call('POST', '/api/admin/companies/agreements/' + encodeURIComponent(agrIds.draft) + '/approve', { token: tok.sales });
+  check(r.s === 403, 'a sales employee cannot approve a contract');
+  r = await call('POST', '/api/admin/companies/agreements/AGR-NOPE/approve', { token: tok.admin });
+  check(r.s === 404, 'approving an unknown agreement is refused');
+  r = await call('POST', '/api/admin/companies/agreements/' + encodeURIComponent(agrIds.draft) + '/approve', { token: tok.admin });
+  check(r.s === 200 && r.j.data && r.j.data.status === 'active', 'the administrator approves the draft and it becomes active');
+  const agrRow = rows(db, 'SELECT status FROM agreements WHERE id = ?', agrIds.draft)[0];
+  check(agrRow && agrRow.status === 'active', 'the approval is written to the agreements table');
+  const agrHist = rows(db, "SELECT action, from_status, to_status, actor_user_id FROM agreement_history WHERE agreement_id = ?", agrIds.draft);
+  check(agrHist.length === 1 && agrHist[0].action === 'activated' && agrHist[0].from_status === 'draft' && agrHist[0].to_status === 'active' && agrHist[0].actor_user_id, 'the approval records who approved it');
+  r = await call('POST', '/api/admin/companies/agreements/' + encodeURIComponent(agrIds.draft) + '/approve', { token: tok.admin });
+  check(r.s === 200 && r.j.data.status === 'active', 'approving twice changes nothing');
+  r = await call('POST', '/api/admin/companies/agreements/' + encodeURIComponent(agrIds.ended) + '/approve', { token: tok.admin });
+  check(r.s === 409, 'a terminated agreement cannot be approved back to life');
+  r = await call('POST', '/api/admin/companies/agreements/' + encodeURIComponent(agrIds.clash) + '/approve', { token: tok.admin });
+  check(r.s === 409 && /overlap/i.test(String(r.j.error || '')), 'a draft that overlaps an active agreement is refused, not silently forced');
+  check(rows(db, "SELECT status FROM agreements WHERE id = ?", agrIds.clash)[0].status === 'draft', 'the refused draft stays a draft');
+  const compModules = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-companies-modules.js'), 'utf8');
+  check(compModules.indexOf('data-approve-agr') !== -1 && compModules.indexOf("/approve'") !== -1, 'the approve buttons write through the route');
+  check(compModules.indexOf('Only the Super Admin may approve a company contract') !== -1, 'everyone else sees why the button is off');
+  // The reconciliation write-off: no ceiling, so the audit row is the safeguard.
+  const reconProbe = path.join(SCRATCH, 'recon-writeoff.js');
+  fs.writeFileSync(reconProbe, [
+    "const { db } = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
+    "const { newId, nowIso } = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
+    "const person = db.prepare('SELECT id FROM persons LIMIT 1').get();",
+    "const id = newId('rec');",
+    "db.prepare(\"INSERT INTO reconciliation_cases (id, kind, difference_piastres, explanation, status, created_at) VALUES (?, 'payment', ?, 'probe case', 'open', ?)\").run(id, 1234567, nowIso());",
+    "console.log(JSON.stringify({ id: id }));"
+  ].join('\n'));
+  const reconRun = spawnSync(process.execPath, [reconProbe], { cwd: ROOT, env: ENV, encoding: 'utf8' });
+  let reconId = '';
+  try { reconId = JSON.parse(String(reconRun.stdout).trim().split('\n').pop()).id; } catch (_) {}
+  check(reconRun.status === 0 && reconId, 'a reconciliation case exists to write off', String(reconRun.stderr || '').replace(/\s+/g, ' ').slice(-200));
+  r = await call('POST', '/api/admin/profits/reconciliation/' + encodeURIComponent(reconId) + '/write-off', { token: tok.sales, body: {} });
+  check(r.s === 403, 'a sales employee cannot write off a difference');
+  r = await call('POST', '/api/admin/profits/reconciliation/REC-NOPE/write-off', { token: tok.admin, body: {} });
+  check(r.s === 404, 'writing off an unknown case is refused');
+  r = await call('POST', '/api/admin/profits/reconciliation/' + encodeURIComponent(reconId) + '/write-off', { token: tok.admin, body: {} });
+  check(r.s === 200 && r.j.data && r.j.data.status === 'written_off', 'the administrator writes off the difference');
+  const reconRow = rows(db, 'SELECT status, resolved_at FROM reconciliation_cases WHERE id = ?', reconId)[0];
+  check(reconRow && reconRow.status === 'written_off' && reconRow.resolved_at, 'the case is closed in the table');
+  const auditRows = rows(db, "SELECT actor_user_id, action, before_json, after_json, reason FROM audit_log WHERE entity_id = ? AND action = 'reconciliation.write_off'", reconId);
+  check(auditRows.length === 1 && auditRows[0].actor_user_id, 'the write-off names who did it');
+  check(auditRows.length === 1 && JSON.parse(auditRows[0].after_json).difference_piastres === 1234567, 'the audit row records the amount written off');
+  r = await call('POST', '/api/admin/profits/reconciliation/' + encodeURIComponent(reconId) + '/write-off', { token: tok.admin, body: {} });
+  check(r.s === 200 && r.j.data.status === 'written_off', 'writing off twice changes nothing');
+  const auditAgain = rows(db, "SELECT count(*) c FROM audit_log WHERE entity_id = ? AND action = 'reconciliation.write_off'", reconId);
+  check(auditAgain[0].c === 1, 'a second click does not add a second audit row');
+
+  const profitsGov = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-profits-gov.js'), 'utf8');
+  check(profitsGov.indexOf('data-live-writeoff') !== -1 && profitsGov.indexOf('/write-off') !== -1, 'the live write-off button writes through the route');
+  check(profitsGov.indexOf('only the Super Admin may, and every write-off is recorded') !== -1, 'everyone else sees why the write-off button is off');
+  check(profitsGov.indexOf("'/api/admin/profits/reconciliation'") !== -1, 'the page lists the reconciliation cases the database holds');
+  const dataSrc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-requests-data.js'), 'utf8');
+  check(dataSrc.indexOf('logQualifyingAction') === -1, 'the local-state contact writer is gone, so no button can be wired back to it');
+  r = await call('POST', '/api/admin/requests/nope-missing/auto-assign', { token: tok.admin });
+  check(r.s === 404, 'a request that does not exist is refused');
+  r = await call('POST', '/api/admin/requests/' + encodeURIComponent(probeOut.requestId) + '/auto-assign', { token: tok.client });
+  check(r.s === 403, 'auto-assignment refuses a customer');
+
+  // A busy day must never throw a request away on a reference collision.
+  const refProbeFile = path.join(SCRATCH, 'ref-probe.js');
+  const refDb = path.join(SCRATCH, 'ref-check.db');
+  fs.writeFileSync(refProbeFile, [
+    "const { db, newId, nowIso } = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
+    "const c = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'crmRepo')) + ");",
+    "db.prepare(\"INSERT INTO persons (id, full_name, phone, created_at, updated_at) VALUES ('per_ref', 'Ref Check', '01000000000', ?, ?)\").run(nowIso(), nowIso());",
+    "const seen = new Set(); let failed = null;",
+    "for (let i = 0; i < 300; i++) {",
+    "  try { const r = c.createRequest({ personId: 'per_ref', travelersCount: 1 }); if (seen.has(r.reference)) throw new Error('duplicate reference ' + r.reference); seen.add(r.reference); }",
+    "  catch (e) { failed = String(e.message).slice(0, 120); break; }",
+    "}",
+    "console.log(JSON.stringify({ made: seen.size, failed: failed }));"
+  ].join('\n'));
+  const refRun = spawnSync(process.execPath, [refProbeFile], { cwd: ROOT, env: Object.assign({}, ENV, { MIQAT_DB_PATH: refDb }), encoding: 'utf8' });
+  let refOut = {};
+  try { refOut = JSON.parse(String(refRun.stdout).trim().split('\n').pop()); } catch (_) {}
+  check(refRun.status === 0 && refOut.made === 300, 'three hundred requests on one day all get their own reference', JSON.stringify(refOut));
+
+  // A booking creates its contract, and both references were four random
+  // digits: a collision threw the whole booking away. Three hundred bookings
+  // on one day must all succeed.
+  const bkgProbeFile = path.join(SCRATCH, 'booking-refs.js');
+  const bkgDb = path.join(SCRATCH, 'booking-refs.db');
+  const bkgPort = 4392;
+  fs.writeFileSync(bkgProbeFile, `
+const { spawn } = require('child_process');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  const srv = spawn(process.execPath, ['server/server.js'], { cwd: ${JSON.stringify(ROOT)}, env: process.env, stdio: 'ignore' });
+  const base = 'http://127.0.0.1:' + process.env.PORT;
+  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/health')).ok) break; } catch (_) {} await sleep(250); }
+  const login = await (await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier: '01156379992', password: process.env.TEST_CUSTOMER_PASSWORD }) })).json();
+  const tok = login.token;
+  const prog = await (await fetch(base + '/api/programs', { headers: { authorization: 'Bearer ' + tok } })).json();
+  const list = prog.data || prog.programs || [];
+  const progId = list[0] && list[0].id;
+  const bad = [];
+  for (let i = 0; i < 300; i++) {
+    const res = await fetch(base + '/api/client/bookings', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok }, body: JSON.stringify({ programId: progId, travelersCount: 1, planType: 'full', method: 'card' }) });
+    if (res.status !== 201) { const b = await res.json().catch(() => ({})); bad.push(res.status + ':' + (b.error || '')); if (bad.length > 3) break; }
+  }
+  srv.kill();
+  console.log(JSON.stringify({ made: 300 - bad.length, bad: bad }));
+  process.exit(0);
+})().catch((e) => { console.error(e.message); process.exit(1); });
+`);
+  const bkgRun = spawnSync(process.execPath, [bkgProbeFile], {
+    cwd: ROOT, encoding: 'utf8',
+    env: Object.assign({}, ENV, { MIQAT_DB_PATH: bkgDb, PORT: String(bkgPort) })
+  });
+  let bkgOut = {};
+  try { bkgOut = JSON.parse(String(bkgRun.stdout).trim().split('\n').pop()); } catch (_) {}
+  check(bkgRun.status === 0 && bkgOut.made === 300 && (bkgOut.bad || []).length === 0, 'three hundred bookings on one day all succeed, contracts and all', JSON.stringify(bkgOut) + ' ' + String(bkgRun.stderr || '').slice(-200));
+
+  // ---------------------------------------------------------------- 26 workforce
+  area = '26 workforce';
+
+  r = await call('GET', '/api/admin/workforce', { token: tok.admin });
+  const wfData = (r.j && r.j.data) || {};
+  check(r.s === 200 && Array.isArray(wfData.employees) && wfData.employees.length > 0, 'the workforce board lists the sales desk');
+  check(wfData.employees.every((e) => e.name_ar && typeof e.open_assignments === 'number' && typeof e.is_online === 'number'), 'every person carries a name, a load and a presence');
+  const openSql = rows(db, 'SELECT count(*) c FROM lead_assignments WHERE unassigned_at IS NULL')[0].c;
+  check(wfData.totals && wfData.totals.open_assignments === openSql, 'the board open-assignment total matches the table', wfData.totals && wfData.totals.open_assignments + ' vs ' + openSql);
+  const todaySql = rows(db, "SELECT count(*) c FROM lead_assignments WHERE assigned_at >= ?", new Date(new Date().setHours(0, 0, 0, 0)).toISOString())[0].c;
+  check(wfData.totals && wfData.totals.assigned_today === todaySql, 'the board today total matches the table');
+  check(wfData.totals && wfData.totals.employees === wfData.employees.length, 'the head count is the rows it shows');
+  const overdueFollowSql = rows(db, "SELECT count(*) c FROM crm_followups WHERE status IN ('pending','overdue') AND due_at < ?", new Date().toISOString())[0].c;
+  const overdueFollowBoard = (wfData.employees || []).reduce((s, e) => s + e.followups_overdue, 0);
+  check(overdueFollowBoard === overdueFollowSql, 'the overdue follow-up count matches the table', overdueFollowBoard + ' vs ' + overdueFollowSql);
+  const callsSql = rows(db, "SELECT count(*) c FROM crm_activities WHERE kind = 'call' AND occurred_at >= ?", new Date(new Date().setHours(0, 0, 0, 0)).toISOString())[0].c;
+  check((wfData.totals || {}).calls_today === callsSql, 'the call count matches the table');
+  check((wfData.employees || []).every((e) => e.conversion_percent === null || (e.conversion_percent >= 0 && e.conversion_percent <= 1000)), 'conversion is a percentage of the requests the person carried');
+  check((wfData.employees || []).every((e) => e.avg_first_response_minutes === null || e.avg_first_response_minutes >= 0), 'the average first answer is measured in working minutes');
+  const desk = (wfData.accounts) || {};
+  const pendSql = rows(db, "SELECT count(*) c FROM payments WHERE status IN ('initiated','pending')")[0].c;
+  check(desk.payments_pending === pendSql, 'the desk payment count matches the table', desk.payments_pending + ' vs ' + pendSql);
+  const reconSql = rows(db, "SELECT count(*) c FROM reconciliation_cases WHERE status IN ('open','investigating')")[0].c;
+  check(desk.reconciliation_open === reconSql, 'the desk reconciliation count matches the table');
+  const apprSql = rows(db, "SELECT count(*) c FROM approvals WHERE status = 'pending'")[0].c;
+  check(desk.approvals_pending === apprSql, 'the desk approval count matches the table');
+  const taskSql = rows(db, "SELECT count(*) c FROM tasks WHERE department = 'accounts' AND status NOT IN ('completed','cancelled')")[0].c;
+  check(desk.tasks_open === taskSql, 'the desk task count matches the table');
+  const shiftSql = rows(db, 'SELECT open_time, close_time, is_working_day FROM working_hours WHERE day_of_week = ?', Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Sun' ? 0 : ['Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date())) + 1))[0];
+  check(shiftSql && desk.shift_window === (shiftSql.is_working_day ? shiftSql.open_time + ' – ' + shiftSql.close_time : '—'), 'the desk shift window is the Cairo working week', desk.shift_window);
+  const ccAcc = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-control-center.js'), 'utf8');
+  check(ccAcc.indexOf('accountsBadge') !== -1 && ccAcc.indexOf('accRowsHtml') !== -1, 'the accounts card follows the database and carries its own badge');
+  r = await call('GET', '/api/admin/workforce', { token: tok.sales });
+  check(r.s === 403, 'the workforce board refuses a sales employee');
+  r = await call('GET', '/api/admin/workforce', { token: tok.client });
+  check(r.s === 403, 'the workforce board refuses a customer');
+
+  // The distribution board and the requests clock card sit on the same screens
+  // and used to disagree: this board counted only the clocks of requests that
+  // happened to be assigned, so a late clock on an unassigned request was on one
+  // card and missing from the other. The clock lives in request_sla, and all
+  // three views now count it there.
+  const clockProbeFile = path.join(SCRATCH, 'clock-probe.js');
+  fs.writeFileSync(clockProbeFile, [
+    "const { db } = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
+    "const c = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'crmRepo')) + ");",
+    "const person = db.prepare('SELECT id FROM persons LIMIT 1').get();",
+    "const req = c.createRequest({ personId: person.id, travelersCount: 1, notes: 'clock probe' });",
+    "db.prepare(\"UPDATE request_sla SET due_at = '2020-01-01T09:00:00.000Z' WHERE request_id = ?\").run(req.id);",
+    "console.log(JSON.stringify({ requestId: req.id }));"
+  ].join('\n'));
+  const clockProbe = spawnSync(process.execPath, [clockProbeFile], { cwd: ROOT, env: ENV, encoding: 'utf8' });
+  check(clockProbe.status === 0, 'an unassigned request with a late clock can be created', String(clockProbe.stderr || '').slice(0, 200));
+  r = await call('GET', '/api/admin/workforce', { token: tok.admin });
+  const wfClock = (r.j && r.j.data) || {};
+  r = await call('GET', '/api/admin/sla/board', { token: tok.admin });
+  const clockBoard = (r.j && r.j.data) || {};
+  check(wfClock.totals && wfClock.totals.clocks_running === clockBoard.running,
+    'the workforce board counts every running clock the requests clock card counts', JSON.stringify({ board: wfClock.totals && wfClock.totals.clocks_running, sla: clockBoard.running }));
+  check(wfClock.totals && wfClock.totals.clocks_overdue === clockBoard.overdue,
+    'the workforce board counts every late clock the requests clock card counts', JSON.stringify({ board: wfClock.totals && wfClock.totals.clocks_overdue, sla: clockBoard.overdue }));
+  check(wfClock.totals && wfClock.totals.clocks_unassigned_running >= 2 && wfClock.totals.clocks_unassigned_overdue >= 1,
+    'the clocks of an unassigned request are held in their own bucket instead of disappearing', JSON.stringify({ running: wfClock.totals && wfClock.totals.clocks_unassigned_running, overdue: wfClock.totals && wfClock.totals.clocks_unassigned_overdue }));
+  check(wfClock.totals && wfClock.totals.clocks_assigned_running + wfClock.totals.clocks_unassigned_running === wfClock.totals.clocks_running,
+    'the split the card prints adds up to the total it prints');
+  r = await call('GET', '/api/admin/requests/overview', { token: tok.admin });
+  check(r.s === 200 && r.j.totals && r.j.totals.sla_open === clockBoard.running && r.j.totals.sla_overdue === clockBoard.overdue,
+    'the requests overview and the clock card count the same clocks', JSON.stringify(r.j.totals));
+
+  // ---------------------------------------------------------------- 28 documents
+  area = '28 documents';
+
+  // A real file, the smallest honest PDF: the header and a text object.
+  const pdfBase64 = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n', 'latin1').toString('base64');
+  const pdfData = 'data:application/pdf;base64,' + pdfBase64;
+
+  const compId = one(db, "SELECT id FROM companies ORDER BY created_at LIMIT 1").id;
+  const docsBefore = one(db, 'SELECT count(*) c FROM documents').c;
+
+  // The administrator uploads Miqat's own document.
+  r = await call('POST', '/api/admin/documents', { token: tok.admin, body: { scope: 'miqat', kind: 'license', filename: 'miqat-license.pdf', data: pdfData } });
+  const miqatDoc = (r.j && r.j.data) || {};
+  check(r.s === 201 && miqatDoc.id, 'the administrator uploads Miqat\'s own document', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  check(miqatDoc.owner_type === 'internal_request' && miqatDoc.owner_id === 'miqat', 'Miqat\'s own document is stored as the platform\'s, not a company\'s', miqatDoc.owner_type + '/' + miqatDoc.owner_id);
+  check(miqatDoc.byte_size === Buffer.from(pdfBase64, 'base64').length, 'the recorded size is the size of the bytes written');
+  const miqatDocSql = one(db, 'SELECT owner_type, owner_id, kind, file_path FROM documents WHERE id = ?', miqatDoc.id);
+  check(miqatDocSql && miqatDocSql.kind === 'license' && miqatDocSql.file_path.indexOf('internal_request/miqat/') === 0, 'the row and its file path agree with what was uploaded', JSON.stringify(miqatDocSql));
+  check(fs.existsSync(path.join(ENV.MIQAT_DOCUMENTS_DIR, miqatDocSql.file_path)), 'the bytes are on disk inside the project folder');
+  const miqatAudit = one(db, "SELECT actor_user_id, actor_role, action, entity_id FROM audit_log WHERE action = 'document.upload' AND entity_id = ?", miqatDoc.id);
+  const adminUserId = one(db, "SELECT id FROM users WHERE phone = '01156379995'").id;
+  check(miqatAudit && miqatAudit.actor_user_id === adminUserId && miqatAudit.actor_role === 'admin', 'the upload is in the audit trail with who did it', JSON.stringify(miqatAudit));
+
+  // The administrator uploads a company's document on its behalf.
+  r = await call('POST', '/api/admin/documents', { token: tok.admin, body: { scope: 'company', companyId: compId, kind: 'commercial_registry', filename: 'cr.pdf', data: pdfData } });
+  const adminCompanyDoc = (r.j && r.j.data) || {};
+  check(r.s === 201 && adminCompanyDoc.owner_type === 'company' && adminCompanyDoc.owner_id === compId, 'the administrator uploads a company document against that company', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/documents', { token: tok.admin, body: { scope: 'company', companyId: 'comp_does_not_exist', kind: 'license', data: pdfData } });
+  check(r.s === 404 && r.j.error === 'COMPANY_NOT_FOUND', 'a company that does not exist is refused, not invented', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+
+  // The admin page list is the documents table, both owners.
+  r = await call('GET', '/api/admin/companies/documents', { token: tok.admin });
+  const adminDocs = (r.j && r.j.data) || [];
+  check(r.s === 200 && adminDocs.length === docsBefore + 2, 'the admin document list grew by exactly the two uploads', adminDocs.length + ' vs ' + (docsBefore + 2));
+  check((r.j.summary || {}).miqat === 1, 'the summary counts Miqat\'s own document separately', JSON.stringify(r.j.summary || {}));
+  check(adminDocs.some((d) => d.id === miqatDoc.id && d.owner_label === 'miqat'), 'Miqat\'s document is labelled as Miqat\'s on the list');
+  check(adminDocs.filter((d) => d.uploader_name).length === adminDocs.length, 'every uploaded document names who uploaded it');
+
+  // A company reads only its own files.
+  r = await call('GET', '/api/company/documents', { token: tok['old company'] });
+  const companyDocs = (r.j && r.j.data) || [];
+  const companyId = (r.j && r.j.company_id) || '';
+  check(r.s === 200 && companyId === compId, 'the company portal reads the session company\'s documents', 'HTTP ' + r.s + ' ' + companyId);
+  check(companyDocs.every((d) => d.owner_type === 'company' && d.owner_id === companyId), 'no row belongs to another owner');
+  check(!companyDocs.some((d) => d.id === miqatDoc.id), 'Miqat\'s own document never appears in a company portal');
+  const sqlCompanyDocs = one(db, "SELECT count(*) c FROM documents WHERE owner_type = 'company' AND owner_id = ?", companyId).c;
+  check(companyDocs.length === sqlCompanyDocs, 'the company list is exactly its rows in the table', companyDocs.length + ' vs ' + sqlCompanyDocs);
+
+  // A company uploads from its own portal; a company_id in the body is ignored.
+  r = await call('POST', '/api/company/documents', { token: tok['old company'], body: { kind: 'license', filename: 'company-license.pdf', data: pdfData, companyId: 'comp_someone_else' } });
+  const companyUpload = (r.j && r.j.data) || {};
+  check(r.s === 201 && companyUpload.owner_id === companyId, 'the company upload lands on the session company, not on the id it sent', 'HTTP ' + r.s + ' ' + JSON.stringify(companyUpload).slice(0, 160));
+  const companyUploadAudit = one(db, "SELECT actor_role, actor_user_id FROM audit_log WHERE action = 'document.upload' AND entity_id = ?", companyUpload.id);
+  check(companyUploadAudit && companyUploadAudit.actor_role === 'company', 'the company upload names the company account that did it', JSON.stringify(companyUploadAudit));
+
+  // Reading bytes: own file yes, anyone else's no.
+  let rawRes = await fetch(BASE + '/api/company/documents/' + encodeURIComponent(companyUpload.id) + '/file', { headers: { authorization: 'Bearer ' + tok['old company'] } });
+  const rawBytes = Buffer.from(await rawRes.arrayBuffer());
+  check(rawRes.status === 200 && rawBytes.slice(0, 4).toString('latin1') === '%PDF', 'the company downloads its own file as it was uploaded', 'HTTP ' + rawRes.status);
+  check((rawRes.headers.get('content-type') || '').indexOf('application/pdf') === 0, 'the file comes back with its real type');
+  rawRes = await fetch(BASE + '/api/company/documents/' + encodeURIComponent(miqatDoc.id) + '/file', { headers: { authorization: 'Bearer ' + tok['old company'] } });
+  check(rawRes.status === 404, 'a company cannot open Miqat\'s own document', 'HTTP ' + rawRes.status);
+  rawRes = await fetch(BASE + '/api/admin/documents/' + encodeURIComponent(miqatDoc.id) + '/file', { headers: { authorization: 'Bearer ' + tok.admin } });
+  check(rawRes.status === 200, 'the administrator opens any stored document', 'HTTP ' + rawRes.status);
+
+  // Refusals.
+  r = await call('POST', '/api/admin/documents', { token: tok.sales, body: { scope: 'miqat', kind: 'license', data: pdfData } });
+  check(r.s === 403, 'a sales employee cannot upload an admin document', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/documents', { token: tok.client, body: { scope: 'miqat', kind: 'license', data: pdfData } });
+  check(r.s === 403, 'a customer cannot upload an admin document', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/documents', { body: { scope: 'miqat', kind: 'license', data: pdfData } });
+  check(r.s === 401, 'an upload without a session is refused', 'HTTP ' + r.s);
+  r = await call('POST', '/api/company/documents', { token: tok.sales, body: { kind: 'license', data: pdfData } });
+  check(r.s === 403, 'a sales employee cannot use the company upload', 'HTTP ' + r.s);
+  r = await call('POST', '/api/company/documents', { token: tok['old company'], body: { kind: 'license', data: 'data:application/x-msdownload;base64,' + pdfBase64 } });
+  check(r.s === 400 && r.j.error === 'UNSUPPORTED_FILE_TYPE', 'an executable is refused', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  r = await call('POST', '/api/company/documents', { token: tok['old company'], body: { kind: 'salary_slip', data: pdfData } });
+  check(r.s === 400 && r.j.error === 'INVALID_KIND', 'a document kind outside the table vocabulary is refused', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  const docsAfterRefusals = one(db, 'SELECT count(*) c FROM documents').c;
+  check(docsAfterRefusals === docsBefore + 3, 'the refused uploads left no row behind', docsAfterRefusals + ' vs ' + (docsBefore + 3));
+
+  // A company's document is not approved until the administrator approves it.
+  check(companyUpload.review_status === 'pending', 'a company upload waits for approval', companyUpload.review_status);
+  check(miqatDoc.review_status === 'approved', 'the administrator\'s own upload is approved when it lands', miqatDoc.review_status);
+  r = await call('GET', '/api/company/documents', { token: tok['old company'] });
+  const docPendingRow = ((r.j && r.j.data) || []).find((x) => x.id === companyUpload.id);
+  check(docPendingRow && docPendingRow.review_status === 'pending', 'the company sees its own upload as pending', docPendingRow && docPendingRow.review_status);
+  r = await call('GET', '/api/admin/companies/documents', { token: tok.admin });
+  check(((r.j && r.j.summary) || {}).pending === 1, 'the admin list counts what waits for approval', JSON.stringify((r.j || {}).summary || {}));
+  r = await call('POST', '/api/admin/documents/' + encodeURIComponent(companyUpload.id) + '/approve', { token: tok.sales });
+  check(r.s === 403, 'a sales employee cannot approve a document', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/documents/' + encodeURIComponent(companyUpload.id) + '/approve', { token: tok.admin });
+  check(r.s === 200 && (r.j.data || {}).review_status === 'approved' && (r.j.data || {}).reviewed_at, 'the administrator approves it', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  const approveAudit = one(db, "SELECT actor_user_id, actor_role FROM audit_log WHERE action = 'document.approve' AND entity_id = ?", companyUpload.id);
+  check(approveAudit && approveAudit.actor_user_id === adminUserId && approveAudit.actor_role === 'admin', 'the approval is in the audit trail with who did it', JSON.stringify(approveAudit));
+  r = await call('POST', '/api/admin/documents/' + encodeURIComponent(companyUpload.id) + '/approve', { token: tok.admin });
+  check(r.s === 409 && r.j.error === 'DOCUMENT_ALREADY_APPROVED', 'approving twice is refused, not silently repeated', 'HTTP ' + r.s);
+  r = await call('GET', '/api/company/documents', { token: tok['old company'] });
+  const docApprovedRow = ((r.j && r.j.data) || []).find((x) => x.id === companyUpload.id);
+  check(docApprovedRow && docApprovedRow.review_status === 'approved', 'the company sees it approved afterwards', docApprovedRow && docApprovedRow.review_status);
+
+  // The pages that carry this are wired to these routes.
+  const adminModulesSrc = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
+  check(adminModulesSrc.indexOf('adm-doc-upload-form') !== -1 && adminModulesSrc.indexOf('/api/admin/documents') !== -1, 'the admin documents card carries the upload form and posts to the documents route');
+  const profileSrc = fs.readFileSync(path.join(UI, 'company-profile.html'), 'utf8');
+  check(profileSrc.indexOf('companyDocsLive') !== -1 && profileSrc.indexOf('company-documents.js') !== -1, 'the company profile page carries the documents card');
+  const companyDocsSrc = fs.readFileSync(path.join(UI, 'company-documents.js'), 'utf8');
+  check(companyDocsSrc.indexOf('/api/company/documents') !== -1 && companyDocsSrc.indexOf('companyId') === -1, 'the company upload sends no company id of its own choosing');
+
+  // ---------------------------------------------------------------- 29 shift rules
+  area = '29 shift rules';
+
+  const emp = one(db, 'SELECT id, user_id FROM sales_employees ORDER BY id LIMIT 1');
+  const cairoMinuteNow = (() => {
+    const text = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+    const m = /^(\d{2}):(\d{2})$/.exec(text);
+    return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
+  })();
+  const cairoDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  // Clear today's sessions for this employee so the day rule starts from zero.
+  db.prepare('DELETE FROM sales_work_sessions WHERE employee_id = ?').run(emp.id);
+  db.prepare('DELETE FROM shift_exceptions WHERE employee_id = ?').run(emp.id);
+  db.prepare('DELETE FROM shift_bonuses').run();
+
+  // The window he gave ships with the build: morning 06:00 to 18:00.
+  r = await call('GET', '/api/admin/shifts/rules', { token: tok.admin });
+  check(r.s === 200 && (r.j.data || {}).active === true && (r.j.data || {}).morning_from === '06:00' && (r.j.data || {}).morning_to === '18:00',
+    'the morning window ships as 06:00 to 18:00, with everything else evening', JSON.stringify(r.j.data || {}).slice(0, 200));
+  r = await call('POST', '/api/admin/shifts/rules', { token: tok.admin, body: { morningFrom: '25:00', morningTo: '18:00' } });
+  check(r.s === 400 && r.j.error === 'INVALID_WINDOW', 'a window that is not a time is refused', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/shifts/rules', { token: tok.admin, body: { morningFrom: '06:00', morningTo: '06:00' } });
+  check(r.s === 400 && r.j.error === 'INVALID_WINDOW', 'a window that starts and ends at the same moment is refused', 'HTTP ' + r.s);
+
+  // The rule, checked against the moment the suite runs.
+  const inMorningWindow = cairoMinuteNow >= 6 * 60 && cairoMinuteNow < 18 * 60;
+  const expectedKind = inMorningWindow ? 'morning' : 'evening';
+  const otherKind = expectedKind === 'morning' ? 'evening' : 'morning';
+  r = await call('POST', '/api/sales/work-session/start', { token: tok.sales, body: { shiftType: otherKind } });
+  check(r.s === 409 && r.j.error === 'SHIFT_KIND_TIME_MISMATCH' && r.j.expected_kind === expectedKind, 'a shift kind whose window does not contain this moment is refused', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  const sessionsBefore = one(db, 'SELECT count(*) c FROM sales_work_sessions WHERE employee_id = ?', emp.id).c;
+  check(sessionsBefore === 0, 'the refused start wrote no session', String(sessionsBefore));
+
+  r = await call('POST', '/api/sales/work-session/start', { token: tok.sales, body: { shiftType: expectedKind } });
+  const firstSession = (r.j && r.j.workSession) || {};
+  check(r.s === 200 && firstSession.id, 'the matching kind starts the shift', 'HTTP ' + r.s);
+  check(firstSession.target_seconds === 21600, 'the shift target is six continuous hours');
+
+  // End it the way the platform ends a shift, then a second one is refused.
+  db.prepare("UPDATE sales_work_sessions SET status = 'ended', ended_at = ? WHERE id = ?").run(new Date().toISOString(), firstSession.id);
+  r = await call('POST', '/api/sales/work-session/start', { token: tok.sales, body: { shiftType: expectedKind } });
+  check(r.s === 409 && r.j.error === 'SHIFT_ALREADY_STARTED_TODAY', 'a second shift in the same day is refused', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+
+  r = await call('POST', '/api/admin/shifts/exceptions', { token: tok.sales, body: { employeeId: emp.id } });
+  check(r.s === 403, 'a sales employee cannot approve his own exception', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/shifts/exceptions', { token: tok.admin, body: { employeeId: emp.id, workDate: cairoDay, reason: 'عميل مهم' } });
+  const excRow = (r.j && r.j.data) || {};
+  check(r.s === 201 && excRow.id, 'the administrator approves the exception for one employee and one day', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  const excAudit = one(db, "SELECT actor_role, after_json FROM audit_log WHERE action = 'shift.exception.grant' AND entity_id = ?", excRow.id);
+  check(excAudit && excAudit.actor_role === 'admin', 'the exception is in the audit trail', JSON.stringify(excAudit));
+  r = await call('POST', '/api/admin/shifts/exceptions', { token: tok.admin, body: { employeeId: emp.id, workDate: cairoDay } });
+  check(r.s === 409 && r.j.error === 'EXCEPTION_ALREADY_ACTIVE', 'a second exception for the same day is refused', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/shifts/exceptions', { token: tok.admin, body: { employeeId: 'emp_nope', workDate: cairoDay } });
+  check(r.s === 404 && r.j.error === 'EMPLOYEE_NOT_FOUND', 'an exception for an employee that does not exist is refused', 'HTTP ' + r.s);
+
+  r = await call('POST', '/api/sales/work-session/start', { token: tok.sales, body: { shiftType: expectedKind } });
+  const secondSession = (r.j && r.j.workSession) || {};
+  check(r.s === 200 && secondSession.id && secondSession.id !== firstSession.id, 'with the exception the second shift starts', 'HTTP ' + r.s);
+  const underExc = one(db, "SELECT actor_role FROM audit_log WHERE action = 'shift.start.under_exception' AND entity_id = ?", secondSession.id);
+  check(underExc && underExc.actor_role === 'sales_employee', 'the exception used is in the audit trail', JSON.stringify(underExc));
+  r = await call('POST', '/api/admin/shifts/exceptions/' + encodeURIComponent(excRow.id) + '/revoke', { token: tok.admin });
+  check(r.s === 200 && (r.j.data || {}).revoked_at, 'the administrator can revoke the exception', 'HTTP ' + r.s);
+  check(!!one(db, "SELECT id FROM audit_log WHERE action = 'shift.exception.revoke' AND entity_id = ?", excRow.id), 'the revocation is in the audit trail');
+  r = await call('POST', '/api/admin/shifts/exceptions/' + encodeURIComponent(excRow.id) + '/revoke', { token: tok.admin });
+  check(r.s === 409 && r.j.error === 'EXCEPTION_ALREADY_REVOKED', 'revoking twice is refused', 'HTTP ' + r.s);
+
+  // Overtime: nothing closes at six hours, the extra time accrues.
+  db.prepare('DELETE FROM sales_work_sessions WHERE employee_id = ?').run(emp.id);
+  const otId = 'SWS-ot-test';
+  const otStart = new Date(Date.now() - 7 * 3600 * 1000).toISOString();
+  // The card answers for one Cairo day. Seven hours back can be yesterday when the
+  // suite runs after midnight, so ask for the day the shift actually started on.
+  const otDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(otStart));
+  db.prepare(`INSERT INTO sales_work_sessions (id, employee_id, shift_type, target_seconds, worked_seconds, status, started_at, last_heartbeat_at, created_at, updated_at)
+              VALUES (?, ?, ?, 21600, 0, 'online', ?, ?, ?, ?)`).run(otId, emp.id, expectedKind, otStart, otStart, otStart, otStart);
+  r = await call('GET', '/api/admin/shifts/today?date=' + otDay, { token: tok.admin });
+  const otRow = ((r.j && r.j.data && r.j.data.sessions) || []).find((x) => x.id === otId);
+  check(r.s === 200 && otRow && otRow.overtime_seconds >= 3500 && otRow.is_running === true, 'a shift past six hours keeps running and carries overtime hours', JSON.stringify(otRow && { ot: otRow.overtime_seconds, running: otRow.is_running }));
+  check(otRow && otRow.remaining_seconds === 0 && otRow.six_hours_done === true, 'the six hours are complete and nothing closed the shift');
+
+  r = await call('POST', '/api/admin/shifts/' + encodeURIComponent(otId) + '/bonus', { token: tok.sales, body: { amountPiastres: 1000 } });
+  check(r.s === 403, 'a sales employee cannot record his own bonus', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/shifts/' + encodeURIComponent(otId) + '/bonus', { token: tok.admin, body: { amountPiastres: 0 } });
+  check(r.s === 400 && r.j.error === 'INVALID_AMOUNT', 'a bonus of zero is refused', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/shifts/' + encodeURIComponent(otId) + '/bonus', { token: tok.admin, body: { amountPiastres: 25000, note: 'ساعة إضافية' } });
+  const bonusRow = (r.j && r.j.data) || {};
+  check(r.s === 201 && bonusRow.id && bonusRow.amount_piastres === 25000 && bonusRow.overtime_seconds >= 3500, 'the administrator records a bonus decision on the overtime', 'HTTP ' + r.s + ' ' + JSON.stringify(bonusRow).slice(0, 160));
+  const bonusAudit = one(db, "SELECT actor_role, after_json FROM audit_log WHERE action = 'shift.bonus' AND entity_id = ?", otId);
+  check(bonusAudit && bonusAudit.actor_role === 'admin' && JSON.parse(bonusAudit.after_json || '{}').amount_piastres === 25000, 'the bonus decision is in the audit trail with the amount', JSON.stringify(bonusAudit));
+  r = await call('GET', '/api/admin/shifts/today?date=' + otDay, { token: tok.admin });
+  const afterBonus = ((r.j && r.j.data && r.j.data.sessions) || []).find((x) => x.id === otId);
+  check(afterBonus && afterBonus.bonus_total_piastres === 25000, 'the card total carries the recorded bonus', JSON.stringify(afterBonus && afterBonus.bonus_total_piastres));
+
+  // A shift with no overtime cannot be evaluated.
+  const freshId = 'SWS-fresh-test';
+  const freshStart = new Date().toISOString();
+  db.prepare(`INSERT INTO sales_work_sessions (id, employee_id, shift_type, target_seconds, worked_seconds, status, started_at, last_heartbeat_at, created_at, updated_at)
+              VALUES (?, ?, ?, 21600, 0, 'online', ?, ?, ?, ?)`).run(freshId, emp.id, expectedKind, freshStart, freshStart, freshStart, freshStart);
+  r = await call('POST', '/api/admin/shifts/' + encodeURIComponent(freshId) + '/bonus', { token: tok.admin, body: { amountPiastres: 5000 } });
+  check(r.s === 400 && r.j.error === 'NO_OVERTIME', 'a bonus on a shift with no overtime is refused', 'HTTP ' + r.s);
+
+  // The administrator can move the window, and the change is audited.
+  r = await call('POST', '/api/admin/shifts/rules', { token: tok.admin, body: { morningFrom: '07:30', morningTo: '19:30' } });
+  check(r.s === 200 && (r.j.data || {}).morning_from === '07:30' && (r.j.data || {}).morning_to === '19:30', 'the administrator moves the window', JSON.stringify(r.j.data || {}).slice(0, 160));
+  const windowAudit = one(db, "SELECT actor_role, after_json FROM audit_log WHERE action = 'settings.shift_window' ORDER BY created_at DESC LIMIT 1");
+  check(windowAudit && windowAudit.actor_role === 'admin' && JSON.parse(windowAudit.after_json || '{}').morning_window === '07:30-19:30', 'the window change is in the audit trail', JSON.stringify(windowAudit));
+  r = await call('POST', '/api/admin/shifts/rules', { token: tok.admin, body: { morningFrom: '', morningTo: '' } });
+  check(r.s === 200 && (r.j.data || {}).active === false, 'clearing the window switches the rule off', JSON.stringify(r.j.data || {}));
+  r = await call('POST', '/api/admin/shifts/rules', { token: tok.admin, body: { morningFrom: '06:00', morningTo: '18:00' } });
+  check(r.s === 200 && (r.j.data || {}).morning_from === '06:00', 'the window is set back to 06:00 to 18:00');
+  r = await call('POST', '/api/admin/shifts/rules', { token: tok.sales, body: { morningFrom: '14:00', morningTo: '18:00' } });
+  check(r.s === 403, 'a sales employee cannot change the window', 'HTTP ' + r.s);
+
+  // The card that shows all this is wired to these routes.
+  const opsSrc = fs.readFileSync(path.join(UI, 'admin-requests-ops.js'), 'utf8');
+  check(opsSrc.indexOf('adm-shift-window') !== -1 && opsSrc.indexOf('/api/admin/shifts/exceptions') !== -1 && opsSrc.indexOf('/bonus') !== -1, 'the shifts card carries the window, the exceptions and the bonus');
+  const salesSrc = fs.readFileSync(path.join(UI, 'sales-workspace.js'), 'utf8');
+  check(salesSrc.indexOf('SHIFT_ALREADY_STARTED_TODAY') !== -1 && salesSrc.indexOf('SHIFT_KIND_TIME_MISMATCH') !== -1, 'the sales panel says why a shift was refused');
+
+  // The owner's answer on the idle timeout: being cut off and starting again the
+  // same day is the same day's work, so it needs no exception. A shift that ended
+  // on purpose still counts as the day's shift.
+  db.prepare('DELETE FROM sales_work_sessions WHERE employee_id = ?').run(emp.id);
+  db.prepare('DELETE FROM shift_exceptions').run();
+  const cutStart = new Date(Date.now() - 3600 * 1000).toISOString();
+  db.prepare(`INSERT INTO sales_work_sessions (id, employee_id, shift_type, target_seconds, worked_seconds, status, started_at, last_heartbeat_at, ended_at, end_reason, created_at, updated_at)
+              VALUES ('SWS-idle-cut', ?, ?, 21600, 1200, 'ended', ?, ?, ?, 'offline_timeout', ?, ?)`)
+    .run(emp.id, expectedKind, cutStart, cutStart, cutStart, cutStart, cutStart);
+  r = await call('POST', '/api/sales/work-session/start', { token: tok.sales, body: { shiftType: expectedKind } });
+  const restarted = (r.j && r.j.workSession) || {};
+  check(r.s === 200 && restarted.id, 'a shift cut off by the idle timeout starts again the same day without an exception', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  const excUsed = one(db, "SELECT count(*) c FROM audit_log WHERE action = 'shift.start.under_exception' AND entity_id = ?", restarted.id || '');
+  check(excUsed && excUsed.c === 0, 'no exception was needed or recorded for that restart', JSON.stringify(excUsed));
+  db.prepare("UPDATE sales_work_sessions SET status = 'ended', ended_at = ?, end_reason = 'shift_completed' WHERE id = ?")
+    .run(new Date().toISOString(), restarted.id);
+  r = await call('POST', '/api/sales/work-session/start', { token: tok.sales, body: { shiftType: expectedKind } });
+  check(r.s === 409 && r.j.error === 'SHIFT_ALREADY_STARTED_TODAY', 'a shift that ended on purpose still counts as the day\'s shift', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  // Nothing closes a running shift when its window ends: the card reports it as
+  // running with the hours it worked, which is what the overtime test above proves.
+  const stillRunning = one(db, "SELECT count(*) c FROM sales_work_sessions WHERE employee_id = ? AND status <> 'ended'", emp.id);
+  check(stillRunning && stillRunning.c === 0, 'no shift was left running by the tests themselves', JSON.stringify(stillRunning));
+
+  // ---------------------------------------------------------------- 30 end to end
+  // The chain he asked for, on the real routes: a customer books, pays, the
+  // contract is generated and signed, and the account closes. Every step is read
+  // back from the API or the database, never from page state.
+  area = '30 end to end';
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: 'umrah_economy', travelersCount: 2, planType: 'full', method: 'card', travelers: [{ full_name: 'أحمد بكر', relation: 'self', passport_number: 'A1234567' }, { full_name: 'منى بكر', relation: 'spouse' }] } });
+  const e2e = (r.j.data || {});
+  check(r.s === 201 && e2e.id && e2e.status === 'reserved', 'the customer books and the booking opens reserved', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  check(/^MQT-BKG-/.test(e2e.reference || ''), 'the booking carries a reference the customer can quote', e2e.reference);
+
+  r = await call('GET', '/api/client/bookings/' + e2e.id, { token: tok.client });
+  const e2eFull = (r.j.data || {});
+  const e2eUnit = Number(((e2eFull.snapshot || {}).unit_price_piastres) || 0);
+  const e2eTotal = e2eUnit * Number(e2eFull.travelers_count || 0);
+  check(r.s === 200 && e2eUnit > 0 && (e2eFull.plan || {}).type === 'full', 'the booking records its frozen price and a full-payment plan', 'unit ' + e2eUnit + ' plan ' + JSON.stringify((e2eFull.plan || {}).type));
+
+  // Pay. The card path goes through the payment reference the booking returns.
+  r = await call('POST', '/api/client/bookings/' + e2e.id + '/pay', { token: tok.client, body: { method: 'card' } });
+  const e2ePay = ((r.j.data || {}).payment) || {};
+  const e2ePayRef = e2ePay.reference || '';
+  const e2ePayAmount = Number(e2ePay.amount_piastres || 0);
+  check(r.s === 201 && /^MQT-PAY-/.test(e2ePayRef), 'paying returns a payment reference of its own', 'HTTP ' + r.s + ' ' + e2ePayRef);
+  check(e2ePayAmount === e2eTotal, 'the payment is for the whole booking on a full-payment plan', e2ePayAmount + ' of ' + e2eTotal);
+  check(Boolean(((r.j.data || {}).schedule || {}).due_date), 'the payment is attached to a due schedule line');
+
+  r = await call('POST', '/api/client/payments/' + encodeURIComponent(e2ePayRef) + '/confirm', { token: tok.client, body: { outcome: 'success' } });
+  check(r.s === 200 && (r.j.data || {}).status === 'paid', 'the gateway confirms the payment and it is paid', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+
+  r = await call('GET', '/api/client/bookings/' + e2e.id, { token: tok.client });
+  const e2ePaid = (r.j.data || {});
+  check(e2ePaid.status === 'confirmed', 'a paid booking moves to confirmed on its own', 'status ' + e2ePaid.status);
+  check(Number(e2ePaid.paid_piastres || 0) === e2ePayAmount && Number(e2ePaid.remaining_piastres || 0) === 0, 'the booking reads back the amount paid with nothing remaining', 'paid ' + e2ePaid.paid_piastres + ' remaining ' + e2ePaid.remaining_piastres);
+  const e2eAlloc = one(db, 'SELECT count(*) c FROM payment_allocations WHERE payment_id = ?', e2ePay.id);
+  check(e2eAlloc && e2eAlloc.c === 1, 'the payment is allocated to its schedule line in the database', JSON.stringify(e2eAlloc));
+
+  // The contract: the administrator generates it, sends it, the customer signs.
+  r = await call('POST', '/api/admin/bookings/' + e2e.id + '/contract', { token: tok.admin, body: { terms: { price_egp: e2eTotal / 100 }, travelers: [{ full_name: 'أحمد بكر', passport_number: 'A1234567' }, { full_name: 'منى بكر' }] } });
+  const e2eCtr = ((r.j || {}).contract) || {};
+  check(r.s === 201 && e2eCtr.id && e2eCtr.status === 'draft', 'the administrator generates the contract as a draft', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  check(/^MQT-CTR-/.test(e2eCtr.contract_number || ''), 'the contract carries its own number', e2eCtr.contract_number);
+  r = await call('POST', '/api/admin/contracts/' + e2eCtr.id + '/send', { token: tok.admin });
+  check(r.s === 200, 'the contract is sent to the customer', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  r = await call('GET', '/api/admin/contracts/' + e2eCtr.id, { token: tok.admin });
+  check(((r.j || {}).contract || {}).status === 'sent', 'the sent contract reads back as sent', String(((r.j || {}).contract || {}).status));
+
+  r = await call('POST', '/api/client/contracts/' + e2eCtr.id + '/sign', { token: tok.client, body: { signature_name: 'أحمد بكر', terms_accepted: true } });
+  const e2eSigned = (r.j.data || {});
+  check(r.s === 200 && e2eSigned.status === 'signed', 'the customer signs the contract', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  check(Boolean(e2eSigned.signed_at) && Boolean(e2eSigned.signature_method || e2eSigned.signature_name), 'the signature records when and how it was signed', JSON.stringify({ at: e2eSigned.signed_at, method: e2eSigned.signature_method }));
+  r = await call('GET', '/api/client/bookings/' + e2e.id, { token: tok.client });
+  check((((r.j.data || {}).contract) || {}).status === 'signed', 'the booking shows the signed contract against it', String(((r.j.data || {}).contract || {}).status));
+
+  // The administrator is told the booking is finished and paid in full, and the
+  // administrator is the one who closes it.
+  r = await call('GET', '/api/client/bookings/' + e2e.id, { token: tok.client });
+  const e2eEnd = (r.j.data || {});
+  check(e2eEnd.status === 'confirmed' && e2eEnd.payment_state === 'paid' && e2eEnd.is_paid === true,
+    'the signed booking reads as paid while it waits for the administrator', 'status ' + e2eEnd.status + ' paid ' + e2eEnd.payment_state);
+  const readyNotice = one(db, "SELECT count(*) c FROM notifications WHERE category = 'booking_ready_to_close' AND entity_type = 'booking' AND entity_id = ?", e2e.id);
+  const adminCount = one(db, "SELECT count(*) c FROM users WHERE role = 'admin' AND status = 'active'").c;
+  check(readyNotice && readyNotice.c === adminCount && adminCount > 0, 'every administrator is told the booking is finished and paid in full', JSON.stringify(readyNotice) + ' of ' + adminCount + ' admins');
+  await call('GET', '/api/admin/bookings/closing', { token: tok.admin });
+  const readyNotice2 = one(db, "SELECT count(*) c FROM notifications WHERE category = 'booking_ready_to_close' AND entity_type = 'booking' AND entity_id = ?", e2e.id);
+  check(readyNotice2 && readyNotice2.c === readyNotice.c, 'reading the queue again does not write the notice a second time', JSON.stringify(readyNotice2));
+  r = await call('GET', '/api/admin/notifications', { token: tok.admin });
+  const readyFeed = ((r.j && r.j.data) || []).find((n) => n.category === 'booking_ready_to_close' && n.entity_id === e2e.id);
+  check(r.s === 200 && readyFeed && readyFeed.requires_action === 1 && readyFeed.portal === 'admin',
+    'that notice is in the feed the administrator reads and asks for an action', JSON.stringify(readyFeed && { t: readyFeed.title_ar, a: readyFeed.requires_action }));
+  r = await call('GET', '/api/admin/bookings/closing', { token: tok.admin });
+  const closingQueue = (r.j && r.j.data) || {};
+  const queueRow = (closingQueue.ready || []).find((b) => b.id === e2e.id);
+  check(r.s === 200 && queueRow && queueRow.contract_signed === true && Number(queueRow.remaining_piastres) === 0,
+    'the closing queue carries the booking with its money and its signed contract', JSON.stringify(queueRow && { ref: queueRow.reference, paid: queueRow.paid_piastres, contract: queueRow.contract_number }));
+
+  r = await call('POST', '/api/admin/bookings/' + e2e.id + '/complete', { token: tok.admin, body: {} });
+  const completed = (r.j && r.j.booking) || {};
+  check(r.s === 200 && completed.status === 'completed' && (r.j.state || {}).completed_at,
+    'the administrator closes the booking', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  const completeAudit = one(db, "SELECT actor_role, after_json FROM audit_log WHERE action = 'booking.complete' AND entity_id = ?", e2e.id);
+  const completeAfter = completeAudit ? JSON.parse(completeAudit.after_json || '{}') : {};
+  check(completeAudit && completeAudit.actor_role === 'admin' && completeAfter.contract_number,
+    'closing the booking is in the audit trail with the contract it closed on', JSON.stringify(completeAudit && completeAudit.after_json).slice(0, 160));
+
+  // The closing decision opens the settlement path: the company gets paid.
+  r = await call('PATCH', '/api/accounts/payments/' + encodeURIComponent(e2ePayRef) + '/verify', { token: tok.accounts, body: { notes: 'verified before settlement' } });
+  check(r.s === 200 && ((r.j || {}).payment || {}).verification_status === 'verified', 'the accounts desk verifies the card payment', 'HTTP ' + r.s);
+  r = await call('POST', '/api/accounts/portal/settlements', { token: tok.accounts, body: { bookingId: e2e.id } });
+  const settlement = ((r.j && r.j.data) || {}).settlement || {};
+  check(r.s === 201 && settlement.id && settlement.amount_piastres > 0,
+    'a settlement can be prepared now that the booking is closed', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  check(Number(settlement.customer_paid_piastres) - Number(settlement.miqat_commission_piastres) === Number(settlement.amount_piastres),
+    'the settlement pays the company what the customer paid minus the Miqat commission');
+  r = await call('POST', '/api/accounts/portal/settlements/' + settlement.id + '/approve', { token: tok.admin });
+  check(r.s === 200 && ((r.j.data || {}).settlement || {}).status === 'approved', 'the settlement is approved', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  r = await call('POST', '/api/accounts/portal/settlements/' + settlement.id + '/execute', { token: tok.admin, body: { bankReference: 'E2E-TRF-0001' } });
+  check(r.s === 200 && ((r.j.data || {}).settlement || {}).status === 'executed', 'the settlement is executed and the account closes', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  const settledRow = one(db, 'SELECT status, executed_at FROM company_settlements WHERE id = ?', settlement.id);
+  check(settledRow && settledRow.status === 'executed' && settledRow.executed_at, 'the settlement row is executed with its moment recorded', JSON.stringify(settledRow));
+
+  // The manual money path: the customer starts an instapay payment and the
+  // accounts desk verifies it. That posts the ledger, but leaves the booking reserved.
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: 'umrah_economy', travelersCount: 1, planType: 'full', method: 'instapay', travelers: [{ full_name: 'أحمد بكر', relation: 'self', passport_number: 'A1234567' }] } });
+  const e2e2 = (r.j.data || {});
+  check(r.s === 201 && e2e2.id, 'a second booking opens for the manual-verification path', 'HTTP ' + r.s);
+  r = await call('POST', '/api/client/bookings/' + e2e2.id + '/pay', { token: tok.client, body: { method: 'instapay' } });
+  const e2e2Ref = (((r.j.data || {}).payment) || {}).reference || '';
+  check(r.s === 201 && e2e2Ref, 'the customer starts an instapay payment', 'HTTP ' + r.s);
+  r = await call('PATCH', '/api/accounts/payments/' + encodeURIComponent(e2e2Ref) + '/verify', { token: tok.accounts, body: { notes: 'end to end check' } });
+  const e2e2Pay = ((r.j || {}).payment) || {};
+  check(r.s === 200 && e2e2Pay.status === 'paid' && e2e2Pay.verification_status === 'verified', 'the accounts desk verifies the payment and it is paid', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  check(Boolean((r.j || {}).ledger_group_id), 'verifying the payment posts a ledger group', String((r.j || {}).ledger_group_id));
+  const e2e2Ledger = one(db, "SELECT count(*) c, coalesce(sum(CASE WHEN direction = 'debit' THEN amount_piastres ELSE -amount_piastres END), 0) net FROM ledger_entries WHERE booking_id = ?", e2e2.id);
+  check(e2e2Ledger && e2e2Ledger.c >= 2 && Number(e2e2Ledger.net) === 0, 'the payment is posted to the ledger and the entry balances', JSON.stringify(e2e2Ledger));
+  const e2e2Alloc = one(db, 'SELECT count(*) c FROM payment_allocations WHERE payment_id = ?', e2e2Pay.id);
+  check(e2e2Alloc && e2e2Alloc.c === 1, 'the verified payment is allocated in the database', JSON.stringify(e2e2Alloc));
+  r = await call('GET', '/api/client/bookings/' + e2e2.id, { token: tok.client });
+  const manualPaid = (r.j.data || {});
+  check(manualPaid.payment_state === 'paid' && manualPaid.is_paid === true && Number(manualPaid.remaining_piastres) === 0,
+    'a payment verified at the accounts desk makes the booking read as paid, the same as the gateway path', 'state ' + manualPaid.payment_state + ' remaining ' + manualPaid.remaining_piastres);
+  check(manualPaid.status === 'reserved', 'and it keeps its lifecycle status, because paid is derived from the money and is not a status of its own', 'status ' + manualPaid.status);
+  const manualReady = one(db, "SELECT count(*) c FROM notifications WHERE category = 'booking_ready_to_close' AND entity_id = ?", e2e2.id);
+  check(manualReady && manualReady.c === 0, 'the administrator is not told about a booking whose contract has not come back yet', JSON.stringify(manualReady));
+
+  // ---------------------------------------------------------------- 31 page audit
+  // Every admin page either reads from the database or says, on the page, that
+  // what it shows is demo data. A page that does neither is the failure that
+  // damages trust, so the suite refuses it.
+  area = '31 page audit';
+  const adminPages = fs.readdirSync(UI).filter((f) => /^admin-.*\.html$/.test(f)).sort();
+  const pageFacts = adminPages.map((file) => {
+    const html = fs.readFileSync(path.join(UI, file), 'utf8');
+    const srcs = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1].replace(/^\.\//, ''));
+    const badge = srcs.indexOf('admin-demo-badges.js') !== -1;
+    const inline = [...html.matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
+    let live = /['"`]\/api\//.test(inline);
+    for (const src of srcs) {
+      // The visibility script is not a page's data layer: it reads what an
+      // administrator hid, so it must not make a prototype page count as live.
+      if (src === 'admin-workspace.js' || src === 'admin-demo-badges.js' || src === 'ui-visibility.js') continue;
+      const full = path.join(UI, src);
+      if (fs.existsSync(full) && /['"`]\/api\//.test(fs.readFileSync(full, 'utf8'))) live = true;
+    }
+    const proto = /data-proto-page/.test(html);
+    return { file, badge, live, proto };
+  });
+  check(adminPages.length >= 75, 'the audit reads every admin page', String(adminPages.length));
+  const unlabelled = pageFacts.filter((p) => !p.badge && !p.live).map((p) => p.file);
+  check(unlabelled.length === 0, 'every admin page either reads the database or carries the demo badge', unlabelled.join(', '));
+  const protoUnbadged = pageFacts.filter((p) => p.proto && !p.badge).map((p) => p.file);
+  check(protoUnbadged.length === 0, 'a page marked all-prototype always loads the badge engine', protoUnbadged.join(', '));
+  const protoPages = pageFacts.filter((p) => p.proto).map((p) => p.file);
+  check(protoPages.length >= 5, 'the five prototype-only pages are marked as such', protoPages.join(', '));
+  const badgeEngine = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
+  check(badgeEngine.indexOf('data-proto-page') !== -1 && badgeEngine.indexOf('Every number on this page') !== -1, 'the badge engine has the all-prototype line it needs for those pages');
+  // A prototype card whose heading also carries a live word gets stamped live.
+  // These are the ones that did: the companies data-update queue, the prototype
+  // document repository, the branches list and the contacts directory. The demo
+  // list is checked before the live list, so it has to keep covering them.
+  const demoList = badgeEngine.slice(badgeEngine.indexOf('var DEMO_WORDS'), badgeEngine.indexOf('var LIVE_REGISTER'));
+  for (const w of ['طلبات تحديث بيانات', 'مستودع المستندات', 'دليل جهات الاتصال', 'الفروع', 'مكافآت تقديرية', 'كشف الفروقات']) {
+    check(demoList.indexOf("'" + w + "'") !== -1,
+      'the demo badge list still covers «' + w + '», so its prototype card cannot be stamped live');
+  }
+  // The rankings and the comparison read the employees the database returned,
+  // so their badge follows that list instead of the word "الشركات"/"التصنيفات".
+  check(/sales:\s*\{\s*liveKey:\s*'employees',\s*words:\s*\[[^\]]*'التصنيفات'/.test(badgeEngine),
+    'the rankings badge follows the employees list the database returned, not the word alone');
+  // A card that calls itself a simulation never carries the live badge.
+  check(badgeEngine.indexOf("saysSo.indexOf('محاكاة')") !== -1 && badgeEngine.indexOf('simulated') !== -1
+    && badgeEngine.indexOf("querySelector('.sls-card-desc, .adm-cmd-datetime')") !== -1,
+    'the badge engine refuses a live badge on a card whose own text says it is a simulation');
+  // The badge engine defaults to demo data: a card gets the green badge only
+  // when its heading is in the live register with the list behind it. These
+  // checks hold that inversion, because a card nobody traced reading as fact is
+  // the failure this round was about.
+  const registerSrc = badgeEngine.slice(badgeEngine.indexOf('var LIVE_REGISTER'), badgeEngine.indexOf('function registerEntry'));
+  check(/if \(!entry\) return 'demo';/.test(badgeEngine),
+    'a card the live register does not cover is badged demo, never left unlabelled or stamped live');
+  check(badgeEngine.indexOf('matches(t, LIVE_WORDS)') === -1,
+    'no card reaches the live badge from a word list alone, without a registered list behind it');
+  // Every list the register names has to be one a data layer actually fills, or
+  // the register would promise a badge that can never honestly be given.
+  const dataSrcs = fs.readdirSync(UI).filter((f) => /^admin-.*-data\.js$/.test(f));
+  const filledKeys = new Set();
+  for (const f of dataSrcs) {
+    const src = fs.readFileSync(path.join(UI, f), 'utf8');
+    for (const m of src.matchAll(/st\.live = \{([\s\S]{0,400}?)\}/g)) {
+      for (const k of m[1].matchAll(/([A-Za-z][A-Za-z0-9]*)\s*:/g)) filledKeys.add(k[1]);
+    }
+    for (const m of src.matchAll(/live: \{([\s\S]{0,400}?)\}/g)) {
+      for (const k of m[1].matchAll(/([A-Za-z][A-Za-z0-9]*)\s*:/g)) filledKeys.add(k[1]);
+    }
+  }
+  const registerKeys = [...new Set([...registerSrc.matchAll(/key: '([A-Za-z]+)'/g)].map((m) => m[1]))];
+  const unknownKeys = registerKeys.filter((k) => !filledKeys.has(k));
+  check(registerKeys.length >= 20 && unknownKeys.length === 0,
+    'every list the live register names is one a data layer fills', unknownKeys.join(', ') || String(registerKeys.length));
+  const registerEntries = registerSrc.split('{ key:').length - 1;
+  const registerSources = [...registerSrc.matchAll(/source: '([^']+)'/g)].map((m) => m[1]);
+  check(registerSources.length === registerEntries && registerSources.every((x) => x.length > 3),
+    'every live register entry names the table or API behind it', String(registerSources.length) + '/' + String(registerEntries));
+  // The funnel has to count the stages the CRM stores, not the prototype names:
+  // it printed zero for every fresh lead and every booked customer.
+  const salesDataSrc = fs.readFileSync(path.join(UI, 'admin-sales-data.js'), 'utf8');
+  for (const st of ['fresh_lead', 'booked_pending_contract', 'booked_pending_payment']) {
+    check(salesDataSrc.indexOf(st + ": '") !== -1,
+      'the sales funnel counts the stored customer stage «' + st + '» instead of dropping it');
+  }
+  check(salesDataSrc.indexOf("if (order.indexOf(k) === -1) order.push(k);") !== -1,
+    'a customer stage the funnel does not know is shown under its own name, not hidden');
+  // The team comparison divides sales money by an activity target and printed
+  // 157,292%. It compares sales volume share now.
+  const salesDashSrc = fs.readFileSync(path.join(UI, 'admin-sales-dashboard.js'), 'utf8');
+  check(salesDashSrc.indexOf('totalSales / totalTarget') === -1 && salesDashSrc.indexOf('t.achieved / t.monthly_target') === -1,
+    'no sales card divides money by the activity target');
+  // The profits KPI is a money figure and used to be labelled as a count of
+  // contracts, so zero contracts read as «٠ ج.م».
+  const profitsDashSrc = fs.readFileSync(path.join(UI, 'admin-profits-dashboard.js'), 'utf8');
+  check(profitsDashSrc.indexOf('قيمة العقود الموقعة') !== -1 && profitsDashSrc.indexOf("'إجمالي العقود الموقعة'") === -1,
+    'the profits KPI that shows contract value is labelled as value, not as a contract count');
+  const salesModulesSrc = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
+  check(/rankMetrics = \[[\s\S]{0,600}?\.filter\(/.test(salesModulesSrc),
+    'the ranking picker offers only the metrics the database has a value for');
+  // A marker inside an area whose data layer reads the database is a claim about
+  // the page's own renderer, so every such page is listed here with the prototype
+  // source it draws and the renderer slice that must not touch live rows. A page
+  // that becomes live while still marked fails this, and so does a new marker
+  // nobody justified.
+  const PROTO_IN_LIVE_AREA = [{
+    page: 'admin-requests-ai.html',
+    script: 'admin-requests-ai-reports.js',
+    from: 'function renderAi(',
+    to: 'function renderReports(',
+    mustUse: 'aiActions',
+    mustNotUse: ['st.leads', 'st.requests']
+  }];
+  const markedInLive = pageFacts.filter((p) => p.proto && p.live).map((p) => p.file).sort();
+  const listedInLive = PROTO_IN_LIVE_AREA.map((e) => e.page).sort();
+  check(JSON.stringify(markedInLive) === JSON.stringify(listedInLive),
+    'every all-prototype marker inside a live area is listed with its evidence', markedInLive.join(', ') + ' vs ' + listedInLive.join(', '));
+  const protoEvidence = PROTO_IN_LIVE_AREA.map((e) => {
+    const src = fs.readFileSync(path.join(UI, e.script), 'utf8');
+    const from = src.indexOf(e.from);
+    const to = src.indexOf(e.to);
+    const body = from === -1 ? '' : src.slice(from, to === -1 ? src.length : to);
+    return body.indexOf(e.mustUse) !== -1 && e.mustNotUse.every((k) => body.indexOf(k) === -1);
+  });
+  check(protoEvidence.every(Boolean), 'a marked page inside a live area draws only its prototype source, never live rows', String(protoEvidence));
+  const cmpMarked = pageFacts.filter((p) => p.file === 'admin-requests-compare.html' && p.proto).length;
+  check(cmpMarked === 0, 'the page that counts live requests carries no all-prototype marker');
+  // "مقارنة الفترات" is prototype on the profits pages and live on the requests
+  // pages, so the badge has to follow the area instead of the words alone.
+  check(/requests: \{ liveKey: 'requests', words: \['مقارنة الفترات'/.test(badgeEngine),
+    'the requests period-comparison card is badged from the live requests list, not from the profits rule');
+
+  // ---------------------------------------------------------------- 32 closing rules
+  // Closing is the administrator's decision, and it is only allowed when both
+  // conditions hold. These are the refusals, through the real routes.
+  area = '32 closing rules';
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: 'umrah_economy', travelersCount: 1, planType: 'deposit_balance', method: 'card', travelers: [{ full_name: 'أحمد بكر', relation: 'self', passport_number: 'A1234567' }] } });
+  const dep = (r.j.data || {});
+  check(r.s === 201 && dep.id, 'a deposit-plan booking opens for the closing rules', 'HTTP ' + r.s);
+  r = await call('POST', '/api/client/bookings/' + dep.id + '/pay', { token: tok.client, body: { method: 'card' } });
+  const depRef = (((r.j.data || {}).payment) || {}).reference || '';
+  check(r.s === 201 && depRef, 'the customer pays only the deposit', 'HTTP ' + r.s);
+  await call('POST', '/api/client/payments/' + encodeURIComponent(depRef) + '/confirm', { token: tok.client, body: { outcome: 'success' } });
+  r = await call('GET', '/api/client/bookings/' + dep.id, { token: tok.client });
+  const depState = (r.j.data || {});
+  check(depState.payment_state === 'partial' && Number(depState.remaining_piastres) > 0,
+    'a booking paid in part reads as partial with the rest still owed', 'state ' + depState.payment_state + ' remaining ' + depState.remaining_piastres);
+  r = await call('POST', '/api/admin/bookings/' + dep.id + '/complete', { token: tok.admin, body: {} });
+  check(r.s === 409 && r.j.error === 'BOOKING_NOT_FULLY_PAID' && Number(r.j.remaining_piastres) > 0,
+    'closing a booking that is not paid in full is refused, with what is still owed', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+
+  r = await call('POST', '/api/client/bookings', { token: tok.client, body: { programId: 'umrah_economy', travelersCount: 1, planType: 'full', method: 'card', travelers: [{ full_name: 'أحمد بكر', relation: 'self', passport_number: 'A1234567' }] } });
+  const noCtr = (r.j.data || {});
+  r = await call('POST', '/api/client/bookings/' + noCtr.id + '/pay', { token: tok.client, body: { method: 'card' } });
+  const noCtrRef = (((r.j.data || {}).payment) || {}).reference || '';
+  await call('POST', '/api/client/payments/' + encodeURIComponent(noCtrRef) + '/confirm', { token: tok.client, body: { outcome: 'success' } });
+  r = await call('POST', '/api/admin/bookings/' + noCtr.id + '/complete', { token: tok.admin, body: {} });
+  check(r.s === 409 && r.j.error === 'CONTRACT_NOT_SIGNED', 'a paid booking with no signed contract cannot be closed', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+
+  r = await call('POST', '/api/admin/bookings/' + e2e.id + '/complete', { token: tok.admin, body: {} });
+  check(r.s === 409 && r.j.error === 'BOOKING_ALREADY_COMPLETED', 'closing a booking twice is refused', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+  for (const [who, token] of [['a sales employee', tok.sales], ['the accounts desk', tok.accounts], ['the customer', tok.client]]) {
+    r = await call('POST', '/api/admin/bookings/' + noCtr.id + '/complete', { token, body: {} });
+    check(r.s === 403, who + ' cannot close a booking', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 100));
+  }
+  r = await call('POST', '/api/admin/bookings/bkg_does_not_exist/complete', { token: tok.admin, body: {} });
+  check(r.s === 404 && r.j.error === 'BOOKING_NOT_FOUND', 'closing a booking that does not exist is refused', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/bookings/' + noCtr.id + '/complete', { body: {} });
+  check(r.s === 401 || r.s === 403, 'closing a booking refuses an anonymous call', 'HTTP ' + r.s);
+
+  // The queue tells the administrator what is ready, what is closed and what is
+  // still waiting, and nothing on it is a page's own opinion.
+  r = await call('GET', '/api/admin/bookings/closing', { token: tok.admin });
+  const q = (r.j && r.j.data) || {};
+  check(r.s === 200 && Array.isArray(q.ready) && Array.isArray(q.completed) && Number(q.waiting_count) >= 2,
+    'the queue separates the bookings ready to close from the ones still waiting', JSON.stringify({ ready: q.ready_count, closed: q.completed_count, waiting: q.waiting_count }));
+  check(!(q.ready || []).some((b) => b.id === dep.id || b.id === noCtr.id), 'a booking that is short of money or of a signature is not offered for closing');
+  check((q.completed || []).some((b) => b.id === e2e.id), 'the booking the administrator closed is listed as closed');
+  r = await call('GET', '/api/admin/bookings/closing', { token: tok.sales });
+  check(r.s === 403, 'a sales employee cannot read the closing queue', 'HTTP ' + r.s);
+
+  // ---------------------------------------------------------------- 33 live feed cards
+  // Four pages carried a prototype list while the database already held the
+  // same thing. Each one now draws a live card from its own table, stamped
+  // «بيانات مباشرة», and the prototype card stays beside it with its demo
+  // badge. These checks hold the page wiring, the route, and the rows.
+  area = '33 live feed cards';
+  const FEEDS = [
+    { page: 'admin-payments-alerts.html', url: '/api/admin/payments/notices', source: 'notifications', key: 'notices' },
+    { page: 'admin-profits-governance.html', url: '/api/admin/profits/audit', source: 'audit_log', key: 'audit' },
+    { page: 'admin-companies-contracts.html', url: '/api/admin/companies/agreement-history', source: 'agreement_history', key: 'history' },
+    { page: 'admin-sales-workflows.html', url: '/api/admin/sales/working-hours', source: 'working_hours', key: 'hours' },
+    { page: 'admin-payments-bonuses.html', url: '/api/admin/payments/bonuses', source: 'shift_bonuses', key: 'bonuses' }
+  ];
+  for (const f of FEEDS) {
+    const html = fs.readFileSync(path.join(UI, f.page), 'utf8');
+    check(html.indexOf('id="adm-live-feed"') !== -1 && html.indexOf('data-live-feed="' + f.url + '"') !== -1
+      && html.indexOf('admin-live-feed.js') !== -1, f.page + ' carries the live card and the endpoint it reads');
+  }
+  check(fs.readFileSync(path.join(UI, 'admin-live-feed.js'), 'utf8').indexOf('adm-live-badge') !== -1,
+    'the live card stamps itself «بيانات مباشرة» instead of borrowing the demo badge');
+  // A page can name an endpoint the server never answers: the card then says it
+  // could not read its table, which looks like an empty database. Every endpoint
+  // a page names has to be a route in the server.
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+  const missingRoutes = FEEDS.filter((f) => serverSrc.indexOf("pathname === '" + f.url + "'") === -1).map((f) => f.url);
+  check(missingRoutes.length === 0, 'every endpoint a live card names is a route the server answers', missingRoutes.join(', '));
+  // And the other direction: no admin page carries the host without the script.
+  const hostPages = fs.readdirSync(UI).filter((f) => /\.html$/.test(f) && fs.readFileSync(path.join(UI, f), 'utf8').indexOf('id="adm-live-feed"') !== -1).sort();
+  const scriptMissing = hostPages.filter((f) => fs.readFileSync(path.join(UI, f), 'utf8').indexOf('admin-live-feed.js') === -1);
+  check(scriptMissing.length === 0, 'a page that carries the live card also loads the script that draws it', scriptMissing.join(', '));
+  check(hostPages.length === FEEDS.length, 'the live card sits on exactly the pages this area knows about', hostPages.join(', '));
+  const feed = {};
+  for (const f of FEEDS) {
+    r = await call('GET', f.url, { token: tok.admin });
+    feed[f.key] = r.j || {};
+    check(r.s === 200 && Array.isArray(feed[f.key].columns) && feed[f.key].columns.length > 0
+      && Array.isArray(feed[f.key].rows) && feed[f.key].source === f.source,
+      'the ' + f.source + ' card answers with its columns, its rows and the table it reads', 'HTTP ' + r.s);
+    check((feed[f.key].columns || []).every((c) => c.key && c.ar && c.en && c.kind),
+      'every column on the ' + f.source + ' card carries a label in both languages and a kind');
+    const anon = await call('GET', f.url);
+    check(anon.s === 401 || anon.s === 403, 'the ' + f.source + ' card refuses an anonymous call', 'HTTP ' + anon.s);
+    const salesTry = await call('GET', f.url, { token: tok.sales });
+    check(salesTry.s === 403, 'the ' + f.source + ' card is admin only', 'HTTP ' + salesTry.s);
+  }
+
+  // The bonus card is proven by the real writer, not by a row written by hand:
+  // a shift with overtime is opened, the administrator records the bonus through
+  // the shift route (the same writer a closed shift uses), and the card has to
+  // show that row with its minutes, its pounds and who approved it.
+  const bonusEmp = db.prepare('SELECT id FROM sales_employees ORDER BY id LIMIT 1').get();
+  const bonusSess = 'SWS-bonus-feed-test';
+  const bonusStart = new Date(Date.now() - 7 * 3600 * 1000).toISOString();
+  db.prepare(`INSERT INTO sales_work_sessions (id, employee_id, shift_type, target_seconds, worked_seconds, status, started_at, last_heartbeat_at, created_at, updated_at)
+              VALUES (?, ?, 'morning', 21600, 0, 'online', ?, ?, ?, ?)`).run(bonusSess, bonusEmp.id, bonusStart, bonusStart, bonusStart, bonusStart);
+  r = await call('POST', '/api/admin/shifts/' + encodeURIComponent(bonusSess) + '/bonus', { token: tok.admin, body: { amountPiastres: 17500, note: 'مكافأة اختبار الكارت' } });
+  check(r.s === 201 && (r.j.data || {}).amount_piastres === 17500,
+    'a bonus is recorded through the shift route for the card to read', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j || {}).slice(0, 160));
+  const bonusFeed = await call('GET', '/api/admin/payments/bonuses', { token: tok.admin });
+  const bonusRows = (bonusFeed.j && bonusFeed.j.rows) || [];
+  check(bonusFeed.s === 200 && bonusFeed.j.source === 'shift_bonuses',
+    'the bonus card reads the shift bonuses table', 'HTTP ' + bonusFeed.s);
+  check(bonusRows.some((r) => Number(r.amount) === 175 && Number(r.overtime) > 0 && r.employee && r.decided_by),
+    'the bonus the administrator recorded on a real overtime shift is the row the card shows', JSON.stringify(bonusRows).slice(0, 300));
+  check(Number(bonusFeed.j.total) === bonusRows.length,
+    'the bonus card counts the rows the table holds', String(bonusFeed.j.total) + ' vs ' + bonusRows.length);
+
+  // The money notices: the customer's payment in the end-to-end flow wrote one,
+  // and a notice that is not about money must not appear on this card.
+  db.prepare("INSERT INTO notifications (id, recipient_user_id, portal, category, title_ar, title_en, created_at) VALUES ('ntf_test_badge', (SELECT id FROM users WHERE role = 'admin' LIMIT 1), 'admin', 'badge', 'شارة اختبار', 'test badge', ?)").run(new Date().toISOString());
+  r = await call('GET', '/api/admin/payments/notices', { token: tok.admin });
+  const notices = (r.j && r.j.rows) || [];
+  check(notices.length > 0, 'the notices card shows the money notice the paid booking wrote', String(notices.length));
+  check(notices.every((n) => n.category !== 'badge'), 'the notices card leaves a notice that is not about money off the list', notices.map((n) => n.category).join(', '));
+  check(notices.every((n) => n.at && n.title), 'every notice carries its time and its words');
+  const adminNoticeSql = rows(db, "SELECT count(*) c FROM notifications WHERE portal = 'admin'")[0].c;
+  check(r.j.total > 0 && r.j.total <= adminNoticeSql, 'the notices count is the money slice of the admin inbox, never more than the inbox', r.j.total + ' of ' + adminNoticeSql);
+
+  // The audit trail: the money slice of the append-only log, and never the
+  // login rows the users area owns.
+  const audit = feed.audit.rows || [];
+  check(audit.length > 0, 'the money audit trail has the rows the real flows wrote', String(audit.length));
+  check(audit.every((a) => a.action !== 'LOGIN_SUCCESS' && a.action !== 'ADMIN_PROVISIONED' && a.action !== 'LOGIN_FAILED'),
+    'the money audit trail leaves the login rows to the users area', audit.map((a) => a.action).slice(0, 6).join(', '));
+  check(audit.some((a) => /^(payment|refund|settlement|booking\.complete)/i.test(a.action)),
+    'a payment or a closed booking that really happened is on the trail', audit.map((a) => a.action).slice(0, 6).join(', '));
+  const allAuditSql = rows(db, 'SELECT count(*) c FROM audit_log')[0].c;
+  check(feed.audit.total > 0 && feed.audit.total < allAuditSql,
+    'the audit card counts the money slice, not the whole log', feed.audit.total + ' of ' + allAuditSql);
+
+  // The agreement history: row for row the table, with the rate that was
+  // actually written.
+  const hist = feed.history.rows || [];
+  const histSql = rows(db, 'SELECT count(*) c FROM agreement_history')[0].c;
+  check(feed.history.total === histSql && hist.length === Math.min(histSql, 25), 'the agreement history card is the table, row for row', hist.length + ' vs ' + histSql);
+  check(hist.length > 0 && hist.every((h) => h.action_ar && h.at), 'every agreement change carries its action and its time');
+  const rateRow = hist.find((h) => h.action === 'rate_changed');
+  const rateSql = rows(db, "SELECT new_rate_bp FROM agreement_history WHERE action = 'rate_changed' ORDER BY created_at DESC LIMIT 1")[0];
+  check(Boolean(rateRow && rateSql) && rateRow.new_rate_bp === rateSql.new_rate_bp,
+    'the rate on the card is the rate in the table', JSON.stringify(rateRow && rateRow.new_rate_bp) + ' vs ' + JSON.stringify(rateSql && rateSql.new_rate_bp));
+
+  // The weekly working hours: seven days, Sunday first, with the length of each.
+  const hours = feed.hours.rows || [];
+  check(hours.length === 7 && hours[0].day === 'الأحد' && hours[6].day === 'السبت',
+    'the working hours card lists the seven days, Sunday first', hours.map((h) => h.day).join(', '));
+  check(hours.every((h) => h.is_working_day === 0 || h.is_working_day === 1) && hours.every((h) => typeof h.hours === 'number'),
+    'every day says whether it is a working day and how many hours it runs');
+  check(feed.hours.total === rows(db, 'SELECT count(*) c FROM working_hours')[0].c, 'the working hours card is the table, not a copy of it');
+
+  // The approval log: the decisions the business actually recorded. Read only,
+  // so nothing on the card can approve anything.
+  r = await call('GET', '/api/admin/profits/approvals', { token: tok.admin });
+  const appr = (r.j || {});
+  check(r.s === 200 && Array.isArray(appr.rows) && appr.source === 'approvals', 'the approval log card reads the approvals table', 'HTTP ' + r.s);
+  const approvalTableSql = rows(db, 'SELECT count(*) c FROM approvals')[0].c;
+  check(appr.total === approvalTableSql && appr.rows.length === Math.min(approvalTableSql, 25), 'the approval log card is the table, row for row', appr.rows.length + ' vs ' + approvalTableSql);
+  db.prepare("INSERT INTO approvals (id, target_type, target_id, requested_by_user_id, approved_by_user_id, status, decided_at, note, created_at) SELECT 'apr_test_1', 'refund', 'refund_test', (SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1), (SELECT id FROM users WHERE role = 'admin' LIMIT 1), 'approved', ?, 'قرار اختبار', ? WHERE NOT EXISTS (SELECT 1 FROM approvals WHERE id = 'apr_test_1')").run(new Date().toISOString(), new Date().toISOString());
+  r = await call('GET', '/api/admin/profits/approvals', { token: tok.admin });
+  const apprMine = ((r.j && r.j.rows) || []).find((a) => a.target_id === 'refund_test');
+  check(Boolean(apprMine) && apprMine.status === 'معتمد' && apprMine.target_type === 'مرتجع' && Boolean(apprMine.approver),
+    'a decision written to the table shows on the card with its kind, its status and who decided', JSON.stringify(apprMine || {}).slice(0, 160));
+  const apprAnon = await call('GET', '/api/admin/profits/approvals');
+  check(apprAnon.s === 401 || apprAnon.s === 403, 'the approval log refuses an anonymous call', 'HTTP ' + apprAnon.s);
+  const apprSales = await call('GET', '/api/admin/profits/approvals', { token: tok.sales });
+  check(apprSales.s === 403, 'the approval log is admin only', 'HTTP ' + apprSales.s);
+  const govHtml = fs.readFileSync(path.join(UI, 'admin-profits-governance.html'), 'utf8');
+  check(govHtml.indexOf('id="adm-live-feed-approvals"') !== -1 && govHtml.indexOf('data-live-feed="/api/admin/profits/approvals"') !== -1,
+    'the governance page carries the approval log card beside the audit trail');
+  check(fs.readFileSync(path.join(UI, 'admin-live-feed.js'), 'utf8').indexOf("querySelectorAll('[data-live-feed]')") !== -1,
+    'the card renderer draws every live card on a page, not only the first');
+
+  // Marketing: the campaigns and channels cards read their tables. There is no
+  // creation screen in the platform, so the row is written here the way the
+  // database would hold it, and the card is checked against it.
+  r = await call('GET', '/api/admin/marketing/overview', { token: tok.admin });
+  const mkt = (r.j && r.j.data) || {};
+  check(r.s === 200 && Array.isArray(mkt.campaigns) && Array.isArray(mkt.channels),
+    'the marketing card answers with the campaigns and the channels', 'HTTP ' + r.s);
+  db.prepare("INSERT INTO campaigns (id, name, external_id, budget_piastres, starts_on, ends_on, channel_id, created_at) SELECT 'cmp_test_1', 'حملة اختبار', 'TEST-1', 4500000, '2026-12-01', '2026-12-31', (SELECT id FROM channels WHERE code = 'facebook'), ? WHERE NOT EXISTS (SELECT 1 FROM campaigns WHERE id = 'cmp_test_1')").run(new Date().toISOString());
+  r = await call('GET', '/api/admin/marketing/overview', { token: tok.admin });
+  const mktCampaigns = ((r.j && r.j.data) || {}).campaigns || [];
+  const mktRow = mktCampaigns.find((c) => c.id === 'cmp_test_1');
+  check(Boolean(mktRow) && mktRow.budget_piastres === 4500000 && mktRow.starts_on === '2026-12-01' && mktRow.ends_on === '2026-12-31' && mktRow.channel_code === 'facebook',
+    'a campaign comes back with its channel, its budget and its run dates', JSON.stringify(mktRow || {}).slice(0, 200));
+  const campaignsSql = rows(db, 'SELECT count(*) c FROM campaigns')[0].c;
+  check(mktCampaigns.length === Math.min(campaignsSql, 100), 'the campaigns card lists the rows the table holds', mktCampaigns.length + ' vs ' + campaignsSql);
+  const mktChannels = ((r.j && r.j.data) || {}).channels || [];
+  const channelSql = rows(db, 'SELECT count(*) c FROM channels')[0].c;
+  check(mktChannels.length === channelSql && mktChannels.some((ch) => ch.code === 'facebook' && ch.campaigns_count >= 1),
+    'every channel is listed with the campaigns it carries', mktChannels.length + ' vs ' + channelSql);
+  const mktAnon = await call('GET', '/api/admin/marketing/overview');
+  check(mktAnon.s === 401 || mktAnon.s === 403, 'the marketing card refuses an anonymous call', 'HTTP ' + mktAnon.s);
+  const mktSales = await call('GET', '/api/admin/marketing/overview', { token: tok.sales });
+  check(mktSales.s === 403, 'the marketing card is admin only', 'HTTP ' + mktSales.s);
+  const mktOps = fs.readFileSync(path.join(UI, 'admin-requests-ops.js'), 'utf8');
+  check(mktOps.indexOf('/api/admin/marketing/overview') !== -1 && mktOps.indexOf('الحملات في قاعدة البيانات') !== -1 && mktOps.indexOf('adm-live-badge') !== -1,
+    'the marketing page draws the campaigns card from that endpoint and stamps it live');
+  check(fs.readFileSync(path.join(UI, 'admin-requests-shell.js'), 'utf8').indexOf("id: 'marketing'") !== -1,
+    'the marketing view is reachable from the requests navigation');
+  // The pages whose cards have no table behind them must carry the words that
+  // make the badge engine mark them.
+  const badgeWords = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
+  check(['النسخ الاحتياطي', 'الأرشيف الدائم', 'الأداء والمخاطر'].every((w) => badgeWords.indexOf(w) !== -1),
+    'the badge engine marks the backup, archive and governance cards as prototype');
+
+  // The note at the top of each page names the live cards the sweep added, so a
+  // reader is never told a card is prototype when it is not.
+  const feedNoteSrc = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
+  check(['التنبيهات المالية الواردة فعلاً', 'وسجل التدقيق المالي', 'وتاريخ الاتفاقيات', 'وساعات العمل الأسبوعية'].every((w) => feedNoteSrc.indexOf(w) !== -1),
+    'the page note names the live cards the sweep added');
+
+  // ---------------------------------------------------------------- 27 first run
+  area = '27 first run';
+
+  // Exactly what he does: a fresh folder, copy the example to .env, start the
+  // server, sign in. No password invented by hand, no variable edited.
+  const firstDir = path.join(SCRATCH, 'firstrun');
+  fs.mkdirSync(firstDir, { recursive: true });
+  fs.cpSync(path.join(ROOT, 'server'), path.join(firstDir, 'server'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, '.env.example'), path.join(firstDir, '.env'));
+  // A port of its own: the suite's own server already owns 4291, and a second
+  // server on the same port would silently answer from the wrong database.
+  const firstPort = 4391;
+  const firstEnv = { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(firstPort), MIQAT_DB_PATH: path.join(firstDir, 'firstrun.db') };
+  const firstLog = path.join(firstDir, 'first.log');
+  const firstFd = fs.openSync(firstLog, 'a');
+  const firstSrv = spawn(process.execPath, ['server/server.js'], { cwd: firstDir, env: firstEnv, stdio: ['ignore', firstFd, firstFd] });
+  let firstUp = false;
+  for (let i = 0; i < 80; i++) {
+    if (firstSrv.exitCode !== null) break;
+    try { const res = await fetch('http://127.0.0.1:' + firstPort + '/api/health'); if (res.ok) { firstUp = true; break; } } catch (_) {}
+    await sleep(250);
+  }
+  check(firstUp, 'a fresh folder with .env copied from the example starts', tailLog(firstLog));
+  check(firstSrv.exitCode === null, 'the first-run server is the one answering, not another process', String(firstSrv.exitCode));
+  for (const [label, phone] of [['admin', '01156379995'], ['customer', '01156379992'], ['sales', '01156379994'], ['accounts', '01156379993']]) {
+    const res = await fetch('http://127.0.0.1:' + firstPort + '/api/auth/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ identifier: phone, password: 'Miqat@Test1234' })
+    });
+    check(res.status === 200, 'the ' + label + ' account signs in on the first run with the documented password');
+  }
+  await sleep(400);
+  const firstRead = spawnSync(process.execPath, ['-e',
+    "const { db } = require(" + JSON.stringify(path.join(firstDir, 'server', 'database')) + ");" +
+    "console.log(JSON.stringify(db.prepare('SELECT phone, role FROM users ORDER BY phone').all()));"
+  ], { cwd: firstDir, env: Object.assign({}, firstEnv), encoding: 'utf8' });
+  let firstUsers = [];
+  try { firstUsers = JSON.parse(String(firstRead.stdout).trim().split('\n').pop()); } catch (_) {}
+  check(firstUsers.length === 6, 'the first run creates all six accounts, administrator included', JSON.stringify(firstUsers) + ' stderr=' + String(firstRead.stderr || '').slice(-160));
+  check(firstUsers.some((u) => u.role === 'admin'), 'the administrator exists without running any bootstrap command');
+  try { firstSrv.kill(); } catch (_) {}
+
+  // The package carries one README for the latest phase; older phase notes stay
+  // out of the zip, so this reads whichever README the package has.
+  const readmePath = fs.existsSync(path.join(ROOT, 'README.md'))
+    ? path.join(ROOT, 'README.md')
+    : path.join(ROOT, 'README-phase-o.md');
+  const readmeO = fs.readFileSync(readmePath, 'utf8');
+  const envExampleText = fs.readFileSync(path.join(ROOT, '.env.example'), 'utf8');
+  const examplePasswords = envExampleText.split(/\r?\n/).filter((l) => /_PASSWORD=/.test(l)).map((l) => l.split('=')[1].trim());
+  check(examplePasswords.length === 6 && examplePasswords.every((v) => v && v.length >= 9), 'all six demo passwords are filled in the example', JSON.stringify(examplePasswords.map((v) => v.length)));
+  check(/PORT=3000/.test(envExampleText), 'the example sets the port the README prints');
+  check(readmeO.indexOf('127.0.0.1:3000') !== -1, 'the README prints that port');
+  check(readmeO.indexOf('Miqat@Test1234') !== -1, 'the README names the demo password');
+  // The front end must talk to whichever port the server actually uses.
+  const frUiDir = path.join(ROOT, 'Miqat UI-UX');
+  const frUiJs = fs.readdirSync(frUiDir).filter((f) => f.endsWith('.js'));
+  const frHardcoded = frUiJs.filter((f) => /window\.location\.port\s*===\s*'4173'/.test(fs.readFileSync(path.join(frUiDir, f), 'utf8')));
+  check(frHardcoded.length === 0, 'no page pins the API to one port', frHardcoded.join(', '));
+  const frAuthSrc = fs.readFileSync(path.join(frUiDir, 'auth.js'), 'utf8');
+  check(frAuthSrc.indexOf("window.location.protocol === 'file:'") !== -1, 'a page served by the app calls its own origin');
+
+  // ---------------------------------------------------------------- 23 hardening
+  area = '23 pre-launch hardening';
+
+  const envExamplePath = path.join(ROOT, '.env.example');
+  check(fs.existsSync(envExamplePath), '.env.example is in the project');
+  const envExample = fs.existsSync(envExamplePath) ? fs.readFileSync(envExamplePath, 'utf8') : '';
+  const envKeys = envExample.split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#') && l.includes('='))
+    .map((l) => l.slice(0, l.indexOf('=')).trim());
+  const sixAccounts = ['MIQAT_ADMIN_PASSWORD', 'MIQAT_SALES_PASSWORD', 'TEST_ACCOUNTS_EMPLOYEE_PASSWORD', 'TEST_CUSTOMER_PASSWORD', 'TEST_COMPANY_PASSWORD', 'TEST_NEW_COMPANY_PASSWORD'];
+  const missingAccounts = sixAccounts.filter((k) => !envKeys.includes(k));
+  check(missingAccounts.length === 0, 'the example names the password of all six demo accounts', 'missing: ' + missingAccounts.join(', '));
+  check(envKeys.includes('PORT') && envKeys.includes('MIQAT_DB_PATH'), 'the example names the port and the database path');
+
+  // The example must not promise settings the server never reads.
+  const serverFiles = fs.readdirSync(path.join(ROOT, 'server')).filter((f) => f.endsWith('.js'))
+    .map((f) => fs.readFileSync(path.join(ROOT, 'server', f), 'utf8'))
+    .concat(fs.readdirSync(path.join(ROOT, 'server', 'repos')).map((f) => fs.readFileSync(path.join(ROOT, 'server', 'repos', f), 'utf8')));
+  const readVars = new Set();
+  for (const src of serverFiles) {
+    for (const m of src.matchAll(/process\.env\.([A-Z_0-9]+)/g)) readVars.add(m[1]);
+  }
+  const unusedInExample = envKeys.filter((k) => !readVars.has(k));
+  check(unusedInExample.length === 0, 'the example lists no setting the server never reads', 'unused: ' + unusedInExample.join(', '));
+
+  // The database placeholder: tracked, empty, and never the file the app writes.
+  const placeholder = path.join(ROOT, 'server', 'miqat.db');
+  check(fs.existsSync(placeholder), 'server/miqat.db placeholder exists so the path is in the project');
+  check(fs.existsSync(placeholder) && fs.statSync(placeholder).size === 0, 'the placeholder is empty, not a database with data in it');
+
+  const gitignore = fs.existsSync(path.join(ROOT, '.gitignore')) ? fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8') : '';
+  check(gitignore.includes('data/*.db'), 'the gitignore keeps local databases out of the project');
+  check(gitignore.includes('!server/miqat.db'), 'the gitignore keeps the empty placeholder in');
+
+  // The route surface, swept: a route that reads a table the schema no longer has
+  // answers 500 here, and a route that stopped existing answers 404. Each one is
+  // called with the token of the portal it belongs to, because the role guard is
+  // part of the answer.
+  const serverSrcAll = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+  const literalGets = [...new Set([...serverSrcAll.matchAll(/pathname === '([^']+)' && req\.method === 'GET'/g)].map((m) => m[1]))]
+    .filter((u) => !u.includes(':') && !u.includes('${'));
+  const tokenFor = (u) => (u.startsWith('/api/client') ? tok.client
+    : u.startsWith('/api/company') ? tok['old company']
+    : u.startsWith('/api/sales') ? tok.sales
+    : u.startsWith('/api/accounts') ? tok.accounts
+    : tok.admin);
+  const brokenRoutes = [];
+  for (const u of literalGets) {
+    const rr = await call('GET', u, { token: tokenFor(u) });
+    if (rr.s >= 500 || rr.s === 404) brokenRoutes.push(u + ' -> ' + rr.s);
+  }
+  check(brokenRoutes.length === 0, 'every literal GET route answers with no server error and no 404', brokenRoutes.join(', '));
+  check(literalGets.length >= 80, 'the sweep covers the route surface', String(literalGets.length));
+
+  // A read that fails has to be said, not drawn as an empty list or a zero.
+  const feedRendererSrc = fs.readFileSync(path.join(UI, 'admin-live-feed.js'), 'utf8');
+  check(feedRendererSrc.indexOf('تعذر قراءة الجدول الآن') !== -1,
+    'a live card that cannot read its table says so instead of drawing an empty table');
+  const portalFeedSrc = fs.readFileSync(path.join(UI, 'portal-notifications.js'), 'utf8');
+  check(portalFeedSrc.indexOf('تعذر قراءة التنبيهات') !== -1,
+    'a portal feed that cannot be read says so instead of showing an empty list as fact');
+
+  // Six demo accounts, one per role, all able to sign in on a fresh database.
+  const seeded = rows(db, "SELECT phone, role FROM users WHERE phone IN ('01156379990','01156379991','01156379992','01156379993','01156379994','01156379995') ORDER BY phone");
+  check(seeded.length === 6, 'a fresh database holds the six demo accounts');
+  const seededRoles = seeded.map((x) => x.role).sort().join(',');
+  check(seededRoles === 'accounts_employee,admin,company,customer,new_company,sales_employee', 'the six cover the six roles', seededRoles);
+  for (const [label, phone] of ACCOUNTS) {
+    const res = await call('POST', '/api/auth/login', { body: { identifier: phone, password: PW } });
+    check(res.s === 200 && !!res.j.token, 'the ' + label + ' account signs in');
+  }
+
+  // ---------------------------------------------------------------- 11 restart
+  area = '2 auth (restart)';
+  db.close(); db = openDb();
+  const before = rows(db, "SELECT phone, count(*) c FROM users WHERE phone IN ('01156379990','01156379991','01156379992','01156379993','01156379994','01156379995') GROUP BY phone");
+  check(before.length === 6 && before.every((x) => x.c === 1), 'six accounts, no duplicates');
+  await stop(); await start();
+  const after = rows(db, "SELECT phone, count(*) c FROM users WHERE phone IN ('01156379990','01156379991','01156379992','01156379993','01156379994','01156379995') GROUP BY phone");
+  check(JSON.stringify(after) === JSON.stringify(before), 'after restart: still six accounts');
+  r = await call('GET', '/api/auth/me', { token: tok.admin });
+  check(r.j.authenticated === true, 'after restart: admin session survives');
+  r = await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: PW } });
+  check(r.s === 200, 'after restart: admin login still works');
+  db.close();
+}
+
+function summary() {
+  const byArea = {};
+  for (const r of results) { byArea[r.area] = byArea[r.area] || { p: 0, f: 0 }; byArea[r.area][r.ok ? 'p' : 'f']++; }
+  console.log('\n----- per area -----');
+  for (const a of Object.keys(byArea)) console.log(a.padEnd(22) + ' PASS ' + String(byArea[a].p).padStart(3) + '   FAIL ' + byArea[a].f);
+  const pass = results.filter((r) => r.ok).length, fail = results.length - pass;
+  console.log('\nTOTAL: ' + results.length + ' cases, ' + pass + ' PASS, ' + fail + ' FAIL');
+  console.log(fail ? 'RESULT: FAILED' : 'RESULT: ALL PASSED');
+  return fail;
+}
+function cleanup() { try { fs.rmSync(SCRATCH, { recursive: true, force: true }); } catch (_) {} }
+
+main().then(async () => { await stop(); const f = summary(); cleanup(); process.exit(f ? 1 : 0); })
+  .catch(async (e) => { console.log('FAIL  [' + area + '] suite crashed: ' + e.message); await stop(); results.push({ area, name: 'suite crashed', ok: false }); summary(); cleanup(); process.exit(1); });

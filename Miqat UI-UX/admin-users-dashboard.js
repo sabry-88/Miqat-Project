@@ -375,4 +375,24 @@
   }
 
   window.AdminUsersShell.mountPage('admin-users-dashboard.html', render);
+
+  // Record where each card's figures came from, once, at load. Every card on this
+  // dashboard reads st.accounts, st.companies, st.persons, st.roles, st.sessions or
+  // st.auditLogs, which admin-users-data.js syncs from /api/admin/users and names in
+  // its live map.
+  if (window.MiqatCardSources) {
+    var USERS_LIVE = ['persons', 'accounts', 'companies', 'roles', 'sessions', 'auditLogs'];
+    [
+      'مؤشرات الأداء التنفيذية والتشغيلية', 'Executive & Operational KPIs',
+      'تحليلات الهويات والصلاحيات والأمن', 'Identity, Access & Security Analytics',
+      'المستخدمون حسب النوع', 'Users by Type',
+      'المستخدمون حسب حالة الحساب', 'Users by Account Status',
+      'الشركات حسب عدد الممثلين', 'Users by Company',
+      'تصنيفات المستخدمين ومساحات العمل', 'User Categories & Workspaces',
+      'سجل النشاط الحديث للهويات والصلاحيات', 'Recent Identity & Access Activity',
+      'طابور المراقبة والانتباه الإداري', 'Attention Queue'
+    ].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: USERS_LIVE, prototype: [] });
+    });
+  }
 })();

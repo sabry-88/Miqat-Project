@@ -154,4 +154,12 @@
   }
 
   window.AdminPaymentsShell.mountPage(route, dispatch);
+
+  // The employee profile's commission card reads st.commissions, which the payments
+  // module syncs from /api/admin/payments/overview.
+  if (window.MiqatCardSources) {
+    ['العمولات والمكافآت', 'Commissions & Bonuses', 'المكافآت (الحسابات'].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: ['commissions'], prototype: [] });
+    });
+  }
 })();

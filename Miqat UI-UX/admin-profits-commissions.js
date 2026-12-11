@@ -156,4 +156,13 @@
   }
 
   window.AdminProfitsShell.mountPage(route, dispatch);
+
+  // Both cards read st.commissions and st.ruleVersions, which admin-profits-data.js
+  // syncs from /api/admin/profits/overview and names in its live map.
+  if (window.MiqatCardSources) {
+    ['سجل العمولات ومصفوفة شروط الصرف الثلاثة', 'Commission Ledger',
+     'الإصدارات التاريخية لقواعد العمولات', 'Historical Commission Rule Versions'].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: ['commissions', 'ruleVersions'], prototype: [] });
+    });
+  }
 })();

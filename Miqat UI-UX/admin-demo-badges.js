@@ -760,6 +760,16 @@
       if (p.getAttribute('data-note') !== onlyDemo) { p.innerHTML = onlyDemo; p.setAttribute('data-note', onlyDemo); }
       return;
     }
+    // A page whose cards are all read from the database must not claim that some
+    // part of it is still prototype: that sentence names lists the page may not
+    // even show.
+    if (!demoBadges && !mixedBadges && liveBadges) {
+      var allLive = en
+        ? 'Every card on this page is read from the database (' + cardsEn(liveBadges) + '). Nothing on this page comes from a prototype list.'
+        : 'كل كارت في الصفحة دي مقروء من قاعدة البيانات (' + cardsAr(liveBadges) + '). مفيش حاجة هنا جاية من قائمة تجريبية.';
+      if (p.getAttribute('data-note') !== allLive) { p.innerHTML = allLive; p.setAttribute('data-note', allLive); }
+      return;
+    }
     var liveCount = liveListCount() || LIVE_KEYS.length;
     var A = AREAS[areaKey()] || AREAS.users;
     var html = en

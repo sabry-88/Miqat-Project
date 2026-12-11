@@ -568,4 +568,21 @@
   }
 
   window.AdminProfitsShell.mountPage('admin-profits-dashboard.html', render);
+
+  // Record where each card's figures came from, once, at load. Everything on this
+  // dashboard is computed over the lists admin-profits-data.js syncs from
+  // /api/admin/profits/overview, which it records in its own `live` map.
+  if (window.MiqatCardSources) {
+    var PROFIT_LIVE = ['revenues', 'contracts', 'commissions', 'payouts', 'accountsStaff',
+      'settlements', 'refunds', 'expenses', 'financialAccounts', 'ruleVersions', 'reconciliations'];
+    [
+      'محرك التصفية والتحليل المالي الشامل', 'Global Financial Filters',
+      'أولاً: مؤشرات الأداء المالي التنفيذية', 'Executive Financial KPIs',
+      'مقارنة الأداء المالي', 'Financial Performance Comparison',
+      'خامساً: المخاطر المالية والإجراءات المطلوبة', 'Financial Risks & Required Actions',
+      'سادساً: الرؤى التنفيذية والتوقعات التقديرية', 'Data-Derived Insights'
+    ].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: PROFIT_LIVE, prototype: [] });
+    });
+  }
 })();

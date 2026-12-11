@@ -256,7 +256,15 @@ const CAPABILITIES = {
   'users.create': 'Create an account',
   'users.status': 'Change an account\'s status',
   'users.role': 'Change an account\'s role',
-  'users.reset_password': 'Reset an account\'s password'
+  'users.reset_password': 'Reset an account\'s password',
+  'payments.verify': 'Confirm or reject a reported payment',
+  'contracts.cancel': 'Cancel a contract',
+  'sales.customers.cancel': 'Cancel a customer from the sales workspace',
+  'documents.approve': 'Approve a document a company uploaded',
+  'agreements.approve': 'Approve a company agreement',
+  'requests.assign': 'Assign a request to an employee',
+  'shifts.bonus': 'Record a shift bonus',
+  'contracts.sign': 'Sign a contract on the company side'
 };
 
 function isKnownCapability(key) {

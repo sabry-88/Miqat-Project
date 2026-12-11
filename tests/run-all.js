@@ -4875,6 +4875,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const hubHtml = fs.readFileSync(path.join(UI, 'new-company-overview.html'), 'utf8');
   const hubJs = fs.readFileSync(path.join(UI, 'partner-hub.js'), 'utf8');
   check(hubHtml.indexOf('MOCK') === -1, 'the overview carries no MOCK badge any more');
+  // A section that is live end to end must not sit under a demo disclaimer: the
+  // page would contradict itself on one screen.
+  check(hubHtml.indexOf('hub-demo-disclaimer-pill') === -1 && hubHtml.indexOf('بيانات توضيحية تجريبية') === -1,
+    'the live section carries no demo disclaimer pill');
+  check(hubHtml.indexOf('id="net-stats-note"') !== -1 && hubJs.indexOf('net-stats-note') !== -1,
+    'the section note says the figures come from the database, in both languages');
   check(['net-kpi-companies', 'net-kpi-reached', 'net-kpi-requests', 'net-kpi-directed', 'net-kpi-completed', 'net-kpi-agreements']
     .every((id) => hubHtml.indexOf('id="' + id + '"') !== -1), 'the six network cards carry the ids their loader fills');
   check(['net-month-chart', 'net-funnel-received', 'net-funnel-completed', 'net-regions-list', 'hubDocsGrid', 'hubFeaturedPartner']

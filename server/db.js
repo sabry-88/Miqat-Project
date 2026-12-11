@@ -274,12 +274,14 @@ function seedCompanies() {
     signedAt: '2024-12-20'
   });
   markDemoRows('agreements', agreement.id);
-  companiesRepo.addCommissionRule({
+  const rule = companiesRepo.addCommissionRule({
     agreementId: agreement.id,
     rateBp: 500,
     effectiveFrom: '2025-01-01',
     effectiveTo: '2026-12-31'
   });
+  if (rule && rule.id) markDemoRows('agreement_commission_rules', rule.id);
+  markDemoRowsWhere('agreement_history', 'agreement_id = ?', agreement.id);
 }
 
 function seedPrograms() {
@@ -369,7 +371,9 @@ function seedAdminAccount() {
     name: process.env.MIQAT_ADMIN_NAME || 'مدير النظام المعتمد',
     email: process.env.MIQAT_ADMIN_EMAIL || 'admin@miqat.test'
   });
-  if (adminUser && adminUser.id) markDemoRows('users', adminUser.id);
+  // The administrator is the operator who installed this, not demo content: the
+  // account is built from MIQAT_ADMIN_PASSWORD. Neither its user row nor its
+  // person row is flagged. The five test-account seeds below stay flagged.
   console.log('[seed] administrator account ' + cleanPhone);
 }
 
@@ -411,6 +415,7 @@ function seedTestCompany() {
   });
   markDemoRows('users', user.id);
   companiesRepo.linkUserToCompany('comp_aldorra_01', user.id, 'owner', 1);
+  markDemoRowsWhere('company_users', 'user_id = ?', user.id);
 }
 
 function seedNewCompanyTestAccount() {
@@ -472,6 +477,7 @@ function seedAccountsEmployeeTestAccount() {
     roleTitleEn: 'Financial Accounts Officer',
     whatsapp: phone
   });
+  markDemoRowsWhere('staff_profiles', 'user_id = ?', user.id);
 }
 
 function seedSalesEmployeeFromEnv() {
@@ -493,7 +499,14 @@ function seedSalesEmployeeFromEnv() {
       markDemoRows('users', res.user.id);
       if (personId) markDemoRows('persons', personId);
       const empRow = db.prepare('SELECT id FROM sales_employees WHERE user_id = ?').get(res.user.id);
-      markDemoRows('sales_employees', (res.employee && res.employee.id) || (empRow && empRow.id));
+      const empId = (res.employee && res.employee.id) || (empRow && empRow.id);
+      markDemoRows('sales_employees', empId);
+      // The demo block is planted here, by the seed that creates the demo
+      // employee, not by the repo: creating or reading a sales employee must not
+      // invent customers behind the operator's back.
+      if (empId) {
+        try { salesRepo.seedDemoDataFor(empId); } catch (err) { console.warn('[seed] sales demo block:', err.message); }
+      }
     }
   } catch (err) {
     console.warn('[seed] sales employee:', err.message);
@@ -2773,6 +2786,15 @@ const salesRepo = createSalesRepository({ db, normalizePhone, hashPassword });
 // Marking a row as planted by the installer. Only the seeding functions in this
 // file call this; no API route does, so a row a real user creates is never demo
 // however old or new it is.
+// The same idea for a table whose demo rows are found by a condition rather than
+// an id, where the row id is minted inside a repo call.
+function markDemoRowsWhere(table, where, value) {
+  try {
+    const stmt = db.prepare('UPDATE ' + table + ' SET is_demo = 1 WHERE ' + where);
+    return (value === null || value === undefined ? stmt.run() : stmt.run(value)).changes || 0;
+  } catch (_) { return 0; }
+}
+
 function markDemoRows(table, ids) {
   const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
   if (!list.length) return 0;
@@ -2812,6 +2834,28 @@ function backfillDemoFlags() {
   } catch (_) {}
 }
 
+// The rows the install seeds are demo content, and a database that already holds
+// them never runs the seed again. This flags them by the ids and keys the seed
+// uses, so an existing install ends up saying the same thing as a new one.
+function flagKnownSeedRows() {
+  const mark = (table, where, value) => markDemoRowsWhere(table, where, value);
+  mark('sales_work_sessions', "id IN ('SWS-D-01','SWS-D-02')", null);
+  mark('sales_points_ledger', "id = 'PTS-D-001'", null);
+  mark('sales_employee_badges', "id IN ('EB-D-001','EB-D-002')", null);
+  mark('agreement_commission_rules', "agreement_id = 'agr_aldorra_company'", null);
+  mark('agreement_history', "agreement_id = 'agr_aldorra_company'", null);
+  mark('company_users', "company_id = 'comp_aldorra_01'", null);
+  mark('staff_profiles', "user_id = 'usr_acc_01156379993'", null);
+  try {
+    db.prepare("UPDATE sales_employees SET is_demo = 1 WHERE phone = ?").run(normalizePhone(process.env.MIQAT_SALES_PHONE || '01156379994'));
+  } catch (_) {}
+  // An install that flagged the administrator before this change keeps that
+  // flag; clear it here, on the admin's own phone only.
+  try {
+    db.prepare('UPDATE users SET is_demo = 0 WHERE phone = ?').run(normalizePhone(process.env.MIQAT_ADMIN_PHONE || '01156379995'));
+  } catch (_) {}
+}
+
 function boot() {
   seedAdminAccount();
   seedCompanies();
@@ -2823,6 +2867,7 @@ function boot() {
   seedSalesEmployeeFromEnv();
   seedCompanyNotifications();
   backfillDemoFlags();
+  flagKnownSeedRows();
 }
 
 boot();

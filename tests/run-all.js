@@ -5228,6 +5228,113 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   freshSrv.kill();
   try { fs.closeSync(freshFd); } catch (_) {}
 
+  // ---------------------------------------------------------------- 45 demo flags
+  area = '45 demo flags';
+
+  // Every table the install seeds has to be able to say its rows are demo, and
+  // has to actually say it. The tables that could not carry the flag, and the
+  // two whose seeded rows were left unflagged, are checked by row count.
+  // Measured on a database of its own, where the only rows are the ones the
+  // install wrote: this suite's own tables hold real test rows as well. The
+  // probe boots twice on the same file, so it also proves flagKnownSeedRows is
+  // idempotent and never touches a row a user created.
+  const flagDir = path.join(SCRATCH, 'flag-probe');
+  fs.mkdirSync(flagDir, { recursive: true });
+  const flagDbPath = path.join(flagDir, 'fresh.db');
+  const flagProbeFile = path.join(flagDir, 'probe.js');
+  const seededTables = ['companies', 'programs', 'trips', 'offers', 'agreements',
+    'company_applications', 'company_notifications', 'sales_customers', 'sales_calls',
+    'sales_followups', 'sales_notifications', 'sales_activity_log', 'sales_work_sessions',
+    'sales_points_ledger', 'sales_employee_badges', 'agreement_commission_rules',
+    'agreement_history', 'company_users', 'staff_profiles', 'sales_employees',
+    'sales_program_changelog'];
+  fs.writeFileSync(flagProbeFile, [
+    "const phase = process.argv[2];",
+    'const { db } = require(' + JSON.stringify(path.join(ROOT, 'server', 'db')) + ');',
+    'const tables = ' + JSON.stringify(seededTables) + ';',
+    'const out = { phase, tables: {}, userRows: {} };',
+    'for (const t of tables) {',
+    '  try {',
+    "    const cols = db.prepare('PRAGMA table_info(' + t + ')').all().map((c) => c.name);",
+    "    if (cols.indexOf('is_demo') === -1) { out.tables[t] = 'no column'; continue; }",
+    "    out.tables[t] = { rows: db.prepare('SELECT COUNT(*) c FROM ' + t).get().c, unflagged: db.prepare('SELECT COUNT(*) c FROM ' + t + ' WHERE is_demo = 0').get().c, flagged: db.prepare('SELECT COUNT(*) c FROM ' + t + ' WHERE is_demo = 1').get().c };",
+    '  } catch (e) { out.tables[t] = e.message; }',
+    '}',
+    "out.usersUnflagged = db.prepare('SELECT phone FROM users WHERE is_demo = 0').all().map((r) => r.phone);",
+    "out.personsUnflagged = db.prepare('SELECT COUNT(*) c FROM persons WHERE is_demo = 0').get().c;",
+    "if (phase === 'first') {",
+    "  const emp = db.prepare('SELECT id FROM sales_employees LIMIT 1').get();",
+    "  db.prepare(\"INSERT INTO sales_points_ledger (id, employee_id, event_key, points, reason_ar, reason_en, is_demo, created_at) VALUES ('PTS-USER-1', ?, 'user_event', 10, 'x', 'x', 0, '2026-01-01T00:00:00.000Z')\").run(emp.id);",
+    "  db.prepare(\"INSERT INTO sales_work_sessions (id, employee_id, shift_type, target_seconds, worked_seconds, status, started_at, last_heartbeat_at, ended_at, end_reason, created_at, updated_at, is_demo) VALUES ('SWS-USER-1', ?, 'full', 28800, 100, 'ended', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.000Z', 'shift_completed', '2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.000Z', 0)\").run(emp.id);",
+    '}',
+    "out.userRows = { points: db.prepare(\"SELECT is_demo FROM sales_points_ledger WHERE id = 'PTS-USER-1'\").get(), sessions: db.prepare(\"SELECT is_demo FROM sales_work_sessions WHERE id = 'SWS-USER-1'\").get() };",
+    'console.log(JSON.stringify(out));'
+  ].join('\n'));
+  const runFlagProbe = (phase) => spawnSync(process.execPath, [flagProbeFile, phase], {
+    cwd: ROOT, encoding: 'utf8',
+    env: Object.assign({}, ENV, { MIQAT_DB_PATH: flagDbPath, PORT: String(Number(PORT) + 11) })
+  });
+  const firstBoot = runFlagProbe('first');
+  const secondBoot = runFlagProbe('second');
+  let firstOut = {}; let secondOut = {};
+  const lastJson = (out) => {
+    const lines = String(out || '').trim().split('\n').filter((l) => l.trim().startsWith('{'));
+    try { return JSON.parse(lines[lines.length - 1] || '{}'); } catch (_) { return {}; }
+  };
+  firstOut = lastJson(firstBoot.stdout);
+  secondOut = lastJson(secondBoot.stdout);
+  check(firstBoot.status === 0 && Boolean(firstOut.tables), 'the demo flag probe boots and reports', String(firstBoot.stderr || '').slice(0, 200));
+  const flagProblems = [];
+  for (const t of seededTables) {
+    const v = (firstOut.tables || {})[t];
+    if (!v || typeof v === 'string') { flagProblems.push(t + ': ' + (v || 'missing')); continue; }
+    if (v.rows === 0) { flagProblems.push(t + ': nothing seeded to check'); continue; }
+    if (v.unflagged > 0) flagProblems.push(t + ': ' + v.unflagged + ' of ' + v.rows + ' seeded row(s) unflagged');
+  }
+  check(flagProblems.length === 0, 'every table the install seeds can say its rows are demo, and does', flagProblems.join(' | '));
+  check(JSON.stringify(firstOut.usersUnflagged) === JSON.stringify(['01156379995']),
+    'the only unflagged user is the administrator, the operator who installed this', JSON.stringify(firstOut.usersUnflagged));
+  check(firstOut.personsUnflagged === 1, 'the only unflagged person is the administrator', String(firstOut.personsUnflagged));
+  const flaggedCounts = (out) => {
+    const map = {};
+    for (const t of seededTables) {
+      const v = (out.tables || {})[t];
+      map[t] = v && typeof v === 'object' ? v.flagged : null;
+    }
+    return map;
+  };
+  check(secondBoot.status === 0 && JSON.stringify(flaggedCounts(secondOut)) === JSON.stringify(flaggedCounts(firstOut)),
+    'a second boot changes no flag: the seed marking is idempotent',
+    JSON.stringify(flaggedCounts(secondOut)) + ' vs ' + JSON.stringify(flaggedCounts(firstOut)));
+  check(Boolean(secondOut.userRows) && secondOut.userRows.points && secondOut.userRows.points.is_demo === 0
+    && secondOut.userRows.sessions && secondOut.userRows.sessions.is_demo === 0,
+    'a second boot never flags a row a user created', JSON.stringify(secondOut.userRows));
+
+  // Creating a sales employee, or reading that employee's dashboard, must not
+  // invent customers: the demo block is planted only by the install seed.
+  const salesProbeFile = path.join(SCRATCH, 'sales-seed-probe.js');
+  fs.writeFileSync(salesProbeFile, [
+    'const DBM = require(' + JSON.stringify(path.join(ROOT, 'server', 'db')) + ');',
+    'const { db } = require(' + JSON.stringify(path.join(ROOT, 'server', 'database')) + ');',
+    'const repo = DBM.salesRepo;',
+    "const before = db.prepare('SELECT COUNT(*) c FROM sales_customers').get().c;",
+    "const res = repo.provisionSalesEmployee({ email: 'probe.sales@miqat.test', phone: '01156379966', password: 'Miqat@Test1234', nameAr: 'Probe Sales', nameEn: 'Probe Sales' });",
+    "const empId = (res.employee && res.employee.id) || (db.prepare('SELECT id FROM sales_employees WHERE user_id = ?').get(res.user.id) || {}).id;",
+    "const afterProvision = db.prepare('SELECT COUNT(*) c FROM sales_customers').get().c;",
+    "const emp = db.prepare('SELECT * FROM sales_employees WHERE id = ?').get(empId);",
+    'repo.getDashboardData(emp, {});',
+    "const afterRead = db.prepare('SELECT COUNT(*) c FROM sales_customers').get().c;",
+    "const mine = db.prepare('SELECT COUNT(*) c FROM sales_customers WHERE owner_employee_id = ?').get(empId).c;",
+    'console.log(JSON.stringify({ before, afterProvision, afterRead, mine }));'
+  ].join('\n'));
+  const salesProbe = spawnSync(process.execPath, [salesProbeFile], { cwd: ROOT, env: ENV, encoding: 'utf8' });
+  let salesProbeOut = {};
+  try { salesProbeOut = JSON.parse(String(salesProbe.stdout || '{}').trim()); } catch (_) { salesProbeOut = {}; }
+  check(salesProbe.status === 0, 'the sales seed probe runs', String(salesProbe.stderr || '').slice(0, 200));
+  check(salesProbeOut.afterProvision === salesProbeOut.before,
+    'creating a sales employee invents no customers', JSON.stringify(salesProbeOut));
+  check(salesProbeOut.afterRead === salesProbeOut.before && salesProbeOut.mine === 0,
+    'reading a new sales employee dashboard invents no customers', JSON.stringify(salesProbeOut));
   // ---------------------------------------------------------------- 44 seeded rows are flagged
   area = '44 seeded rows are flagged';
 

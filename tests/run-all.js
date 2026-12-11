@@ -3256,7 +3256,9 @@ async function main() {
   const reqCmpHtml = fs.readFileSync(path.join(UI, 'admin-requests-compare.html'), 'utf8');
   const reqAiHtml = fs.readFileSync(path.join(UI, 'admin-requests-ai.html'), 'utf8');
   check(!reqCmpHtml.includes('data-proto-page'), 'the period-comparison page does not claim to be all-prototype');
-  check(reqAiHtml.includes('data-proto-page'), 'the AI page still says it is all-prototype');
+  // The AI page's demand projection is now computed from the requests table, so
+  // the page is mixed rather than all-prototype and badges each card on its own.
+  check(!reqAiHtml.includes('data-proto-page'), 'the AI page no longer claims to be all-prototype');
   const reqAiSrc = fs.readFileSync(path.join(UI, 'admin-requests-ai-reports.js'), 'utf8');
   check(reqAiSrc.includes("register('compare'") && reqAiSrc.indexOf('st.leads.forEach') !== -1,
     'the comparison counts the requests the database returned');
@@ -4500,7 +4502,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const protoPages = pageFacts.filter((p) => p.proto).map((p) => p.file);
   // The accounts dashboard left this list when its KPI tiles started reading the
   // tables; it is a mixed page now and badges per card instead.
-  check(protoPages.length >= 4, 'every page that is still all prototype is marked as such', protoPages.join(', '));
+  check(protoPages.length >= 3, 'every page that is still all prototype is marked as such', protoPages.join(', '));
   const badgeEngine = fs.readFileSync(path.join(UI, 'admin-demo-badges.js'), 'utf8');
   check(badgeEngine.indexOf('data-proto-page') !== -1 && badgeEngine.indexOf('Every number on this page') !== -1, 'the badge engine has the all-prototype line it needs for those pages');
   // A prototype card whose heading also carries a live word gets stamped live.
@@ -4577,14 +4579,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // source it draws and the renderer slice that must not touch live rows. A page
   // that becomes live while still marked fails this, and so does a new marker
   // nobody justified.
-  const PROTO_IN_LIVE_AREA = [{
-    page: 'admin-requests-ai.html',
-    script: 'admin-requests-ai-reports.js',
-    from: 'function renderAi(',
-    to: 'function renderReports(',
-    mustUse: 'aiActions',
-    mustNotUse: ['st.leads', 'st.requests']
-  }];
+  // The AI page no longer carries the all-prototype marker: its demand
+  // projection is computed from the requests the database returned, so the page
+  // mixes live and prototype data and every card is badged on its own instead.
+  const PROTO_IN_LIVE_AREA = [];
   const markedInLive = pageFacts.filter((p) => p.proto && p.live).map((p) => p.file).sort();
   const listedInLive = PROTO_IN_LIVE_AREA.map((e) => e.page).sort();
   check(JSON.stringify(markedInLive) === JSON.stringify(listedInLive),

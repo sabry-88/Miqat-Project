@@ -2972,6 +2972,66 @@ const server = http.createServer(async (req, res) => {
     } catch (err) { return accountsFailure(res, err); }
   }
 
+  if (pathname === '/api/admin/company-quality' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    return sendJson(res, 200, { success: true, scores: db.getCompanyQualityScores() });
+  }
+
+  if (pathname === '/api/admin/employee-scores' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    return sendJson(res, 200, { success: true, scores: db.getEmployeeScores() });
+  }
+
+  if (pathname === '/api/admin/employee-evaluations' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const userId = searchParams.get('user_id') || null;
+    return sendJson(res, 200, { success: true, evaluations: db.getEmployeeEvaluations({ userId, limit: 200 }) });
+  }
+
+  if (pathname === '/api/admin/development-plans' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const userId = searchParams.get('user_id') || null;
+    return sendJson(res, 200, { success: true, plans: db.getDevelopmentPlans({ userId, limit: 200 }) });
+  }
+
+  if (pathname === '/api/admin/break-glass' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    return sendJson(res, 200, { success: true, entries: db.getBreakGlassLog({ limit: 50 }) });
+  }
+
+  if (pathname === '/api/admin/break-glass' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, entry: db.createBreakGlass(body || {}, adminUser) });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.code || err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/access-reviews' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    return sendJson(res, 200, { success: true, campaigns: db.getAccessReviewCampaigns() });
+  }
+
+  if (pathname === '/api/admin/access-reviews' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, campaign: db.createAccessReviewCampaign(body || {}, adminUser) });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.code || err.message });
+    }
+  }
+
   // The accounts team card and the operations queue read these two routes.
   // Every figure comes from staff_shift_windows, staff_task_timings or
   // accounts_operations; a metric with no rows behind it comes back null.

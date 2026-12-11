@@ -243,7 +243,7 @@
       '<div class="sls-card adm-usr-header">' +
         '<div>' +
           '<h1 class="acc-page-title">' + AW.esc(en ? 'My Profits — Executive Financial Command' : 'أرباحي — لوحة القيادة المالية والربحية') + '</h1>' +
-          '<p class="acc-page-subtitle">' + AW.esc(en ? 'Super Admin oversight: revenue, collections, commissions, employee profit contribution, and liquidity (Simulated data).' : 'مركز القيادة المالية للمشرف العام: متابعة الإيرادات والتحصيل والعمولات ومساهمة الموظفين في صافي الربح والسيولة (بيانات محاكاة).') + '</p>' +
+          '<p class="acc-page-subtitle">' + AW.esc(en ? 'Super Admin oversight: revenue, collections, commissions, employee and company profit contribution, and liquidity, read from the money tables. The only estimate on the page is labelled as a projection.' : 'مركز القيادة المالية للمشرف العام: متابعة الإيرادات والتحصيل والعمولات ومساهمة الموظفين والشركات في صافي الربح والسيولة، كلها مقروءة من جداول الفلوس. التقدير الوحيد في الصفحة مكتوب عليه إنه تقدير.') + '</p>' +
           '<div class="adm-usr-header-meta">' +
             '<span class="status-pill status-pill-navy">' + AW.esc(en ? ('View: ' + (prefs.activeViewName || 'Executive View')) : ('العرض: ' + (prefs.activeViewName === 'Executive View' ? 'العرض التنفيذي' : prefs.activeViewName))) + '</span>' +
             '<span class="status-pill status-pill-amber">' + AW.esc(en ? ('Pending Approvals: ' + sum.pendingApprovals) : ('اعتمادات معلقة: ' + AW.formatNumber(sum.pendingApprovals))) + '</span>' +
@@ -443,7 +443,21 @@
           '<div style="display:grid;gap:0.6rem;">' +
             (topComp ? '<div class="adm-usr-feed-item"><strong>' + AW.esc(en ? 'Top Profit Partner Company' : 'أعلى شركة مساهمة في صافي الربح') + '</strong><p class="sls-card-desc" style="margin:0.25rem 0 0;">' + AW.esc((en ? topComp.name_en : topComp.name_ar) + ' — ' + SH.formatMoney(topComp.net_profit, en)) + '</p></div>' : '') +
             (topEmp ? '<div class="adm-usr-feed-item"><strong>' + AW.esc(en ? 'Top Net Profit Sales Contributor' : 'أعلى موظف مبيعات في صافي الربح المحقق') + '</strong><p class="sls-card-desc" style="margin:0.25rem 0 0;">' + AW.esc((en ? topEmp.name_en : topEmp.name_ar) + ' — ' + SH.formatMoney(topEmp.net_profit, en)) + '</p></div>' : '') +
-            '<div class="adm-usr-feed-item"><strong>' + AW.esc(en ? 'Forecast Estimate (Simulated)' : 'تقدير الأداء القادم (محاكاة تقديرية)') + '</strong><p class="sls-card-desc" style="margin:0.25rem 0 0;">' + AW.esc(en ? 'Estimated +11% profit growth next month upon collecting outstanding contracts.' : 'نمو تقديري +١١٪ الشهر القادم عند تحصيل العقود القائمة (تقدير غير محقق بعد).') + '</p></div>' +
+            (function () {
+              // A projection, not a measurement: the average net profit of the
+              // months that have rows, carried one month forward. It says how
+              // many months it is based on, and it disappears when there is
+              // nothing to average.
+              var withRows = seriesBuckets.filter(function (m) { return m.revenue > 0 || m.expenses > 0; });
+              if (!withRows.length) {
+                return '<div class="adm-usr-feed-item"><strong>' + AW.esc(en ? 'Next-month projection' : 'تقدير الشهر القادم') + '</strong><p class="sls-card-desc" style="margin:0.25rem 0 0;">' + AW.esc(en ? 'No month has revenue or expenses on record yet, so there is nothing to project from.' : 'مفيش شهر عليه إيراد أو مصروف لسه، فمفيش حاجة يتوقع منها.') + '</p></div>';
+              }
+              var avg = withRows.reduce(function (acc, m) { return acc + m.net_profit; }, 0) / withRows.length;
+              return '<div class="adm-usr-feed-item"><strong>' + AW.esc(en ? 'Next-month projection (projection, not a measurement)' : 'تقدير الشهر القادم (تقدير وليس قياس)') + '</strong><p class="sls-card-desc" style="margin:0.25rem 0 0;">' +
+                AW.esc(SH.formatMoney(Math.round(avg), en) + (en
+                  ? (' — the average net profit of the ' + withRows.length + ' month(s) with rows, carried forward.')
+                  : (' — متوسط صافي الربح على ' + AW.formatNumber(withRows.length) + ' شهر فيها صفوف، منقول لقدام.'))) + '</p></div>';
+            })() +
           '</div>' +
         '</section>' +
       '</div>' +

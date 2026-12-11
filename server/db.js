@@ -1416,7 +1416,29 @@ function getAccountsOverview(user) {
       slaOverdueCount: db.prepare("SELECT COUNT(*) AS c FROM request_sla WHERE status IN ('running','paused') AND due_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')").get().c,
       settlementsPendingCount: db.prepare("SELECT COUNT(*) AS c FROM company_settlements WHERE status IN ('pending','pending_approval')").get().c,
       settlementsPendingPiastres: db.prepare("SELECT COALESCE(SUM(amount_piastres),0) AS c FROM company_settlements WHERE status IN ('pending','pending_approval')").get().c,
-      openReconciliationCount: db.prepare("SELECT COUNT(*) AS c FROM reconciliation_cases WHERE status IN ('open','pending')").get().c
+      openReconciliationCount: db.prepare("SELECT COUNT(*) AS c FROM reconciliation_cases WHERE status IN ('open','pending')").get().c,
+      // The analytics studio reads these: the deposit money actually collected
+      // against the schedule, and a six-month series of the payments table.
+      depositsPiastres: db.prepare("SELECT COALESCE(SUM(paid_piastres),0) AS c FROM payment_schedule WHERE kind = 'deposit'").get().c,
+      settlementsAllPiastres: db.prepare("SELECT COALESCE(SUM(amount_piastres),0) AS c FROM company_settlements").get().c,
+      paymentsSeries: db.prepare(`
+        SELECT strftime('%Y-%m', COALESCE(paid_at, created_at)) AS month,
+               COUNT(*) AS payments_count,
+               COALESCE(SUM(amount_piastres),0) AS paid_piastres
+          FROM payments
+         WHERE status = 'paid'
+         GROUP BY month
+         ORDER BY month DESC
+         LIMIT 6
+      `).all().reverse(),
+      refundsSeries: db.prepare(`
+        SELECT strftime('%Y-%m', COALESCE(executed_at, created_at)) AS month,
+               COALESCE(SUM(amount_piastres),0) AS refunded_piastres
+          FROM refunds
+         GROUP BY month
+         ORDER BY month DESC
+         LIMIT 6
+      `).all().reverse()
     },
     payments, refunds, requests, companies: companyRows
   };
@@ -1526,6 +1548,121 @@ function createAccountsOperation(payload = {}, adminUser = null) {
     recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role || 'admin', targetUserId: null, action: 'ACCOUNTS_OPERATION_CREATED', reason: reference });
   }
   return getAccountsOperations({ limit: 1 })[0];
+}
+
+
+// ---------------------------------------------------------------------------
+// Access review campaigns and the break-glass log
+// ---------------------------------------------------------------------------
+function getBreakGlassLog({ limit = 50 } = {}) {
+  return db.prepare(`
+    SELECT b.id, b.actor_user_id, a.name AS actor_name, b.target_user_id, t.name AS target_name,
+           b.reason, b.granted_at, b.expires_at, b.revoked_at, b.status
+      FROM break_glass_log b
+      LEFT JOIN users a ON a.id = b.actor_user_id
+      LEFT JOIN users t ON t.id = b.target_user_id
+     ORDER BY b.granted_at DESC
+     LIMIT ?
+  `).all(limit).map(r => ({
+    id: r.id, actor_user_id: r.actor_user_id, actor_name: r.actor_name,
+    target_user_id: r.target_user_id, target_name: r.target_name,
+    reason: r.reason, granted_at: r.granted_at, expires_at: r.expires_at,
+    revoked_at: r.revoked_at, status: r.status
+  }));
+}
+
+function createBreakGlass({ targetUserId = null, reason, minutes = 30 } = {}, adminUser = null) {
+  const text = String(reason || '').trim();
+  if (!text) { const e = new Error('REASON_REQUIRED'); e.code = 'REASON_REQUIRED'; throw e; }
+  const id = 'bg_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex');
+  const mins = Math.max(5, Math.min(240, Number(minutes) || 30));
+  const expires = new Date(Date.now() + mins * 60 * 1000).toISOString();
+  db.prepare(`INSERT INTO break_glass_log (id, actor_user_id, target_user_id, reason, expires_at, status)
+              VALUES (?,?,?,?,?, 'active')`)
+    .run(id, adminUser ? adminUser.id : null, targetUserId || null, text, expires);
+  if (adminUser && adminUser.id) {
+    recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role || 'admin', targetUserId: targetUserId || null, action: 'BREAK_GLASS_GRANTED', reason: text });
+  }
+  return getBreakGlassLog({ limit: 1 })[0];
+}
+
+function getAccessReviewCampaigns() {
+  const rows = db.prepare(`
+    SELECT c.id, c.title_ar, c.title_en, c.status, c.due_at, c.created_at,
+           u.name AS owner_name,
+           (SELECT COUNT(*) FROM access_review_items i WHERE i.campaign_id = c.id) AS item_count,
+           (SELECT COUNT(*) FROM access_review_items i WHERE i.campaign_id = c.id AND i.decision IN ('keep','revoke')) AS decided_count
+      FROM access_review_campaigns c
+      LEFT JOIN users u ON u.id = c.owner_user_id
+     ORDER BY c.created_at DESC
+  `).all();
+  return rows.map(r => ({
+    id: r.id, title_ar: r.title_ar, title_en: r.title_en || r.title_ar,
+    status: r.status, due_at: r.due_at, owner_name: r.owner_name,
+    item_count: Number(r.item_count), decided_count: Number(r.decided_count),
+    progress_pct: Number(r.item_count) > 0 ? Math.round((Number(r.decided_count) / Number(r.item_count)) * 100) : null
+  }));
+}
+
+function createAccessReviewCampaign({ titleAr, titleEn = null, dueAt = null } = {}, adminUser = null) {
+  const title = String(titleAr || '').trim();
+  if (!title) { const e = new Error('TITLE_REQUIRED'); e.code = 'TITLE_REQUIRED'; throw e; }
+  const id = 'arc_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex');
+  db.prepare(`INSERT INTO access_review_campaigns (id, title_ar, title_en, owner_user_id, due_at)
+              VALUES (?,?,?,?,?)`).run(id, title, titleEn ? String(titleEn).trim() : null, adminUser ? adminUser.id : null, dueAt || null);
+  if (adminUser && adminUser.id) {
+    recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role || 'admin', targetUserId: null, action: 'ACCESS_REVIEW_CAMPAIGN_CREATED', reason: title });
+  }
+  return getAccessReviewCampaigns()[0];
+}
+
+
+// Latest evaluation score per user, and the development plans on record.
+function getEmployeeEvaluations({ userId = null, limit = 200 } = {}) {
+  const rows = userId
+    ? db.prepare(`SELECT * FROM employee_evaluations WHERE user_id = ? ORDER BY period_end DESC LIMIT ?`).all(userId, limit)
+    : db.prepare(`SELECT * FROM employee_evaluations ORDER BY period_end DESC LIMIT ?`).all(limit);
+  return rows.map(r => ({
+    id: r.id, user_id: r.user_id, period_start: r.period_start, period_end: r.period_end,
+    score_pct: Number(r.score_pct), notes: r.notes, created_at: r.created_at
+  }));
+}
+
+function getEmployeeScores() {
+  const rows = db.prepare(`
+    SELECT e.user_id, e.score_pct, e.period_end
+      FROM employee_evaluations e
+      JOIN (SELECT user_id, MAX(period_end) AS last_end FROM employee_evaluations GROUP BY user_id) m
+        ON m.user_id = e.user_id AND m.last_end = e.period_end
+  `).all();
+  const out = {};
+  rows.forEach(r => { out[r.user_id] = { score_pct: Number(r.score_pct), period_end: r.period_end }; });
+  return out;
+}
+
+function getDevelopmentPlans({ userId = null, limit = 200 } = {}) {
+  const rows = userId
+    ? db.prepare(`SELECT * FROM employee_development_plans WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`).all(userId, limit)
+    : db.prepare(`SELECT * FROM employee_development_plans ORDER BY created_at DESC LIMIT ?`).all(limit);
+  return rows.map(r => ({
+    id: r.id, user_id: r.user_id, title_ar: r.title_ar, title_en: r.title_en || r.title_ar,
+    status: r.status, target_date: r.target_date, created_at: r.created_at
+  }));
+}
+
+
+// The latest quality score recorded for each company. A company with no row has
+// no score, and the page says so instead of printing a number.
+function getCompanyQualityScores() {
+  const rows = db.prepare(`
+    SELECT q.company_id, q.score_pct, q.measured_at
+      FROM company_quality_scores q
+      JOIN (SELECT company_id, MAX(measured_at) AS last_at FROM company_quality_scores GROUP BY company_id) m
+        ON m.company_id = q.company_id AND m.last_at = q.measured_at
+  `).all();
+  const out = {};
+  rows.forEach(r => { out[r.company_id] = { score_pct: Number(r.score_pct), measured_at: r.measured_at }; });
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1914,6 +2051,14 @@ module.exports = {
   getAccountsTeam,
   getAccountsOperations,
   createAccountsOperation,
+  getBreakGlassLog,
+  createBreakGlass,
+  getAccessReviewCampaigns,
+  createAccessReviewCampaign,
+  getEmployeeEvaluations,
+  getEmployeeScores,
+  getDevelopmentPlans,
+  getCompanyQualityScores,
   salesRepo,
   contractsRepo,
   bookingsRepo,

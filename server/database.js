@@ -638,6 +638,24 @@ function ensureGovernanceTables() {
       created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
     CREATE INDEX IF NOT EXISTS idx_security_signals ON security_signal_events(kind, created_at);
+
+    -- Company cases: the intervention queue the companies dashboard reads. A
+    -- case is opened against a company by an administrator and closed when it is
+    -- dealt with; nothing else writes here, so an empty table means no cases.
+    CREATE TABLE IF NOT EXISTS company_cases (
+      id          TEXT PRIMARY KEY,
+      company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      kind        TEXT NOT NULL,
+      severity    TEXT NOT NULL DEFAULT 'medium' CHECK (severity IN ('low','medium','high')),
+      status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','resolved','closed')),
+      title_ar    TEXT NOT NULL,
+      title_en    TEXT,
+      opened_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      opened_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      closed_at   TEXT,
+      created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_company_cases_status ON company_cases(company_id, status);
     CREATE INDEX IF NOT EXISTS idx_security_signals_company ON security_signal_events(company_id, created_at);
 
     CREATE TABLE IF NOT EXISTS departments (

@@ -402,7 +402,7 @@
         '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Files in the database' : 'الملفات في قاعدة البيانات') +
             ' <span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the documents table.' : 'مقروءة من جدول المستندات.') + '">' +
-            AW.esc(en ? 'Live data' : 'بيانات مباشرة') + '</span></h2>' +
+            AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           '<p class="sls-card-desc">' + AW.esc(en
             ? AW.formatNumber(sum.total || 0) + ' document(s): ' + AW.formatNumber(sum.miqat || 0) + ' of Miqat\'s own, ' + AW.formatNumber(sum.companies || 0) + ' company/companies. ' + AW.formatNumber(sum.pending || 0) + ' waiting for your approval.'
             : AW.formatNumber(sum.total || 0) + ' مستنداً: ' + AW.formatNumber(sum.miqat || 0) + ' لميقات نفسها، و' + AW.formatNumber(sum.companies || 0) + ' شركة، و' + AW.formatNumber(sum.pending || 0) + ' بانتظار اعتمادك. كل شركة لا ترى إلا مستنداتها.') + '</p>' +

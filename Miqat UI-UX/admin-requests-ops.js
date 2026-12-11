@@ -78,7 +78,7 @@
         '<section class="sls-card" style="display:grid;gap:0.9rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Who is working today' : 'من يعمل اليوم وعلى أي شيفت') +
             ' <span class="adm-live-badge" title="' + AW.esc(en ? 'Read from sales_work_sessions.' : 'مقروء من جدول شيفتات العمل.') + '">' +
-            AW.esc(en ? 'Live data' : 'بيانات مباشرة') + '</span></h2>' +
+            AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           '<p class="sls-card-desc">' + AW.esc(en
             ? AW.formatNumber(sum.sessions || 0) + ' shift(s) started today: ' + AW.formatNumber(sum.morning || 0) + ' morning, ' + AW.formatNumber(sum.evening || 0) + ' evening, ' + AW.formatNumber(sum.running || 0) + ' still running. Each counts six continuous hours from its start, with no break subtracted; nothing closes at six hours, time past it is overtime (' + hm(sum.overtime_seconds || 0) + ' today).'
             : AW.formatNumber(sum.sessions || 0) + ' شيفت بدأ اليوم: ' + AW.formatNumber(sum.morning || 0) + ' صباحي و' + AW.formatNumber(sum.evening || 0) + ' مسائي، و' + AW.formatNumber(sum.running || 0) + ' ما زال جارياً. كل شيفت ست ساعات متواصلة من بدايته دون خصم استراحة، ومفيش شيفت بيتقفل عند الست ساعات: اللي بعدها بيتحسب وقتاً إضافياً (' + hm(sum.overtime_seconds || 0) + ' النهاردة).') + '</p>' +
@@ -441,7 +441,7 @@
       el.innerHTML =
         '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Campaigns in the database' : 'الحملات في قاعدة البيانات') +
-            ' <span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات مباشرة') + '</span></h2>' +
+            ' <span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           (campaigns.length
             ? '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
                 '<th>' + AW.esc(en ? 'Campaign' : 'الحملة') + '</th>' +
@@ -464,7 +464,7 @@
         '</section>' +
         '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Channels in the database' : 'قنوات الاستحواذ في قاعدة البيانات') +
-            ' <span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات مباشرة') + '</span></h2>' +
+            ' <span class="adm-live-badge">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
             '<th>' + AW.esc(en ? 'Channel' : 'القناة') + '</th>' +
             '<th>' + AW.esc(en ? 'Code' : 'الرمز') + '</th>' +
@@ -540,7 +540,7 @@
         '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Follow-up tasks in the database' : 'مهام المتابعة في قاعدة البيانات') +
             ' <span class="adm-live-badge" title="' + AW.esc(en ? 'Read from crm_followups.' : 'مقروءة من جدول مهام المتابعة.') + '">' +
-            AW.esc(en ? 'Live data' : 'بيانات مباشرة') + '</span></h2>' +
+            AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           '<p class="sls-card-desc">' + AW.esc(en
             ? AW.formatNumber(sum.open) + ' open, ' + AW.formatNumber(sum.overdue) + ' overdue, ' + AW.formatNumber(sum.completed) + ' completed. Overdue means still pending past its due time.'
             : AW.formatNumber(sum.open) + ' مفتوحة، ' + AW.formatNumber(sum.overdue) + ' متأخرة، ' + AW.formatNumber(sum.completed) + ' مكتملة. المتأخرة هي التي ما زالت مجدولة بعد وقت استحقاقها.') + '</p>' +
@@ -610,7 +610,7 @@
         '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Overdue instalments' : 'الأقساط المتأخرة') +
             ' <span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the payment schedule.' : 'مقروءة من جدول الدفعات.') + '">' +
-            AW.esc(en ? 'Live data' : 'بيانات مباشرة') + '</span></h2>' +
+            AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2>' +
           '<p class="sls-card-desc">' + AW.esc(en
             ? AW.formatNumber(sum.count) + ' instalment(s) past their date, ' + money(sum.total_due_piastres) + ' still owed across ' + AW.formatNumber(sum.customers) + ' customer(s).'
             : AW.formatNumber(sum.count) + ' قسط متأخر عن تاريخه، والمتبقي ' + money(sum.total_due_piastres) + ' على ' + AW.formatNumber(sum.customers) + ' عميل.') + '</p>' +

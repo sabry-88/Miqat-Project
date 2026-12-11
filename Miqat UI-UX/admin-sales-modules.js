@@ -262,6 +262,21 @@
     var en = AW.isEn();
     var params = new URLSearchParams(window.location.search);
     var emp = D.getEmployee(params.get('id')) || D.getEmployees()[0];
+    // With no sales employee on file there is nothing to show. This used to
+    // throw on emp.team_id and leave the page blank, which is worse than saying
+    // plainly that nobody is recorded.
+    if (!emp) {
+      root.innerHTML = headerCard(
+        'ملف الموظف ٣٦٠',
+        'Employee 360',
+        'مفيش موظف مبيعات مسجل، فمفيش ملف يتعرض.',
+        'No sales employee is recorded, so there is no record to show.',
+        '<a href="admin-sales-employees.html" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open the employees list' : 'افتح قائمة الموظفين') + '</a>'
+      ) + '<section class="sls-card"><p class="sls-card-desc">' + AW.esc(en
+        ? 'The sales employees table returned no rows. Create an employee and this page will show their record.'
+        : 'جدول موظفي المبيعات رجّع صفر صفوف. أضف موظفاً والصفحة هتعرض ملفه.') + '</p></section>';
+      return;
+    }
     var team = D.getTeam(emp.team_id);
 
     var sections = [
@@ -559,7 +574,7 @@
           }).join('') + '</ul>' +
         '</section>' +
         '<section class="sls-card">' +
-          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Employee Requests Queue' : 'طلبات الموظفين (إجازات / ورديات / اعتراضات)') + '<span class="adm-live-badge" title="' + (en ? 'Read from the employee_requests table.' : 'مقروءة من جدول طلبات الموظفين.') + '">' + (en ? 'Live data' : 'بيانات مباشرة') + '</span>' + '</h2></div></div>' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Employee Requests Queue' : 'طلبات الموظفين (إجازات / ورديات / اعتراضات)') + '<span class="adm-live-badge" title="' + (en ? 'Read from the employee_requests table.' : 'مقروءة من جدول طلبات الموظفين.') + '">' + (en ? 'Live data' : 'بيانات حقيقية') + '</span>' + '</h2></div></div>' +
           '<div class="adm-acc-feed-list">' + (reqs.length ? reqs.map(function (r) {
             var emp = D.getEmployee(r.employee_id);
             var empName = r.employee_name_ar

@@ -110,12 +110,12 @@
     var badges = document.querySelectorAll('span[data-i18n="accounts_workspace.demo_badge"]');
     for (var i = 0; i < badges.length; i++) {
       badges[i].removeAttribute('data-i18n');
-      badges[i].textContent = l === 'ar' ? 'بيانات مباشرة' : 'Live data';
+      badges[i].textContent = l === 'ar' ? 'بيانات حقيقية' : 'Live data';
     }
     var title = document.querySelector('.acc-notice-title[data-i18n="accounts_workspace.demo_badge"]');
     if (title) {
       title.removeAttribute('data-i18n');
-      title.textContent = l === 'ar' ? 'بيانات مباشرة من قاعدة البيانات' : 'Read live from the database';
+      title.textContent = l === 'ar' ? 'بيانات حقيقية من قاعدة البيانات' : 'Read live from the database';
     }
     var desc = document.querySelector('.acc-notice-desc[data-i18n="accounts_workspace.demo_badge_desc"]');
     if (desc) {

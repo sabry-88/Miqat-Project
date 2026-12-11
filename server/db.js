@@ -371,7 +371,9 @@ function seedAdminAccount() {
     name: process.env.MIQAT_ADMIN_NAME || 'مدير النظام المعتمد',
     email: process.env.MIQAT_ADMIN_EMAIL || 'admin@miqat.test'
   });
-  if (adminUser && adminUser.id) markDemoRows('users', adminUser.id);
+  // The administrator is the operator who installed this, not demo content: the
+  // account is built from MIQAT_ADMIN_PASSWORD. Neither its user row nor its
+  // person row is flagged. The five test-account seeds below stay flagged.
   console.log('[seed] administrator account ' + cleanPhone);
 }
 
@@ -2846,6 +2848,11 @@ function flagKnownSeedRows() {
   mark('staff_profiles', "user_id = 'usr_acc_01156379993'", null);
   try {
     db.prepare("UPDATE sales_employees SET is_demo = 1 WHERE phone = ?").run(normalizePhone(process.env.MIQAT_SALES_PHONE || '01156379994'));
+  } catch (_) {}
+  // An install that flagged the administrator before this change keeps that
+  // flag; clear it here, on the admin's own phone only.
+  try {
+    db.prepare('UPDATE users SET is_demo = 0 WHERE phone = ?').run(normalizePhone(process.env.MIQAT_ADMIN_PHONE || '01156379995'));
   } catch (_) {}
 }
 

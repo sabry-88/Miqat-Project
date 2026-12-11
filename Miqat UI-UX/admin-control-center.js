@@ -159,6 +159,8 @@
     analyticsTab: 'trends',
     salesRankingMetric: 'contracts',
     liveWorkforce: null,
+    cc: null,          // /api/admin/control-center: health, insights, milestones, backup, analytics
+    ccLoaded: false,
     selectedLifecycleStage: 'all',
     selectedGeoRegion: 'africa',
     seriesVisible: { customers: true, bookings: true, contracts: true, forecast: true },
@@ -620,6 +622,17 @@
     // that is still prototype would sit unlabelled beside live cards. Stamp the
     // prototype sections here, once their markup exists.
     var LIVE_SECTIONS = { 'sec-workforce': true, 'sec-sla': true };
+    // Cards this page fills from the database itself. They get their own badge
+    // when their read lands, so this pass must not stamp them as prototype. A
+    // card that only holds a link carries no numbers and gets no badge at all.
+    var LIVE_CARDS = [
+      { ready: function () { return !!state.ccLoaded; },
+        words: ['الرؤى الذكية', 'Smart Insights', 'الإنجازات والتطورات', 'Milestones',
+                'أهم الرؤى وصحة النظام', 'Top Insights'] },
+      { ready: function () { return !!(state.liveWorkforce && state.liveWorkforce.__ok); },
+        words: ['مراقبة المبيعات', 'Sales & Call Center'] }
+    ];
+    var NO_DATA_CARDS = ['مساعد العمليات الذكي', 'AI Operations Assistant'];
     function stampPrototypeSections() {
       var en = AW.isEn();
       var sections = document.querySelectorAll('.adm-widget-section');
@@ -639,6 +652,14 @@
           badge.setAttribute('title', en ? 'This part still shows the prototype list, not the database.' : 'هذا الجزء ما زال يعرض بيانات تجريبية وليس قاعدة البيانات.');
           badge.textContent = en ? 'Prototype data' : 'بيانات تجريبية';
           var head = card.querySelector('h2, h3, h4');
+          var headText = head ? head.textContent : '';
+          var skip = false;
+          NO_DATA_CARDS.forEach(function (w) { if (headText.indexOf(w) !== -1) skip = true; });
+          LIVE_CARDS.forEach(function (rule) {
+            if (!rule.ready()) return;
+            rule.words.forEach(function (w) { if (headText.indexOf(w) !== -1) skip = true; });
+          });
+          if (skip) continue;
           if (head) head.appendChild(badge); else card.insertBefore(badge, card.firstChild);
         }
       }
@@ -681,7 +702,8 @@
         if (s.seeded > 0) return '<span class="adm-demo-badge" title="' + AW.esc((en ? s.seeded + ' of ' + s.total + ' rows are install demo rows.' : s.seeded + ' من ' + s.total + ' صف صفوف تجريبية من التنصيب.')) + '">' + (en ? 'Mixed: demo and real rows' : 'مختلط: صفوف تجريبية وحقيقية') + '</span>';
         return '<span class="adm-live-badge" title="هذا الجزء مقروء من قاعدة البيانات.">' + (en ? 'Live data' : 'بيانات مباشرة') + '</span>';
       };
-      var salesBadge = workforceBadge('salesEmployees', !!live);
+      var lwOk = !!(state.liveWorkforce && state.liveWorkforce.__ok);
+      var salesBadge = workforceBadge('salesEmployees', !!live || lwOk);
       var accLive = state.liveWorkforce && state.liveWorkforce.accounts ? state.liveWorkforce.accounts : null;
       var accountsBadge = workforceBadge('staffProfiles', !!accLive);
       var accRows = accLive
@@ -715,7 +737,7 @@
         hours: function (a, b) { return nv(b.worked_min) - nv(a.worked_min); },
         conversion: function (a, b) { return nv(b.conversion_pct) - nv(a.conversion_pct); }
       };
-      var source = liveRows || fd.employees;
+      var source = liveRows || (lwOk ? [] : fd.employees);
       var emps = source.slice().sort(rankers[rankMetric] || rankers.contracts);
       var topLeader = emps[0];
       var topSpeed = source.slice().sort(rankers.speed)[0];
@@ -763,6 +785,7 @@
         }).join('') +
         '</div>' +
         '<div class="sls-list">' +
+        (emps.length ? '' : '<div class="sls-sub-card"><strong class="sls-item-title">' + AW.esc(en ? 'No sales employees on file' : 'مفيش موظفي مبيعات مسجلين') + '</strong><div class="sls-item-meta">' + AW.esc(en ? 'The sales employees table returned no rows, so there is nobody to rank.' : 'جدول موظفي المبيعات رجّع صفر صفوف، فمفيش حد يترتب.') + '</div></div>') +
         emps.map(function (e, idx) {
           var stCls = e.status === 'online' ? 'status-pill-navy' : (e.status === 'on_break' ? 'status-pill-amber' : 'status-pill-slate');
           return '<div class="sls-sub-card">' +
@@ -1329,23 +1352,39 @@
               var sh = D.SYSTEM_HEALTH;
               var bkp = D.BACKUP_PREVIEW;
               var mls = D.MILESTONES;
+              var live = (state.cc && state.cc.insights) || [];
+              var rules = [
+                { id: 'open_requests', ar: 'طلبات مفتوحة', en: 'Open requests' },
+                { id: 'signals', ar: 'إشارات أمنية', en: 'Security signals' },
+                { id: 'denied', ar: 'وصول مرفوض', en: 'Denied access' },
+                { id: 'risk', ar: 'شركات بتقييم متوسط أو مرتفع', en: 'Companies rated medium or high' },
+                { id: 'approvals', ar: 'موافقات معلقة', en: 'Pending approvals' },
+                { id: 'cases', ar: 'حالات مفتوحة', en: 'Open cases' }
+              ];
 
               wrap.innerHTML =
                 '<div class="sls-card">' +
                 '<header class="sls-card-head">' +
-                '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Smart Insights (Top 3 by Impact & Urgency)' : 'الرؤى الذكية (أهم ٣ مؤشرات حسب الأثر والإلحاح)') + '</h2></div>' +
-                '<span class="status-pill status-pill-blue">' + AW.esc(en ? 'Rule-Based Prototype' : 'تحليل مبني على القواعد') + '</span>' +
+                '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Smart Insights (Top 3 by Impact & Urgency)' : 'الرؤى الذكية (أهم ٣ مؤشرات حسب الأثر والإلحاح)') +
+                  (state.ccLoaded ? '<span class="adm-live-badge" title="' + AW.esc(en ? 'Each insight is a count from its own table.' : 'كل رؤية عدد محسوب من جدولها.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>' : '') + '</h2></div>' +
+                '<span class="status-pill status-pill-blue">' + AW.esc(en ? 'Rule-based, read from the database' : 'قواعد ثابتة على بيانات قاعدة البيانات') + '</span>' +
                 '</header>' +
                 '<div class="sls-cards-grid">' +
-                D.SMART_INSIGHTS.map(function (ins) {
+                (live.length ? live.slice(0, 3).map(function (ins) {
                   return '<article class="sls-sub-card">' +
                     '<span class="status-pill ' + (ins.urgency === 'critical' ? 'status-pill-amber' : 'status-pill-navy') + '">' + AW.esc(loc('status', ins.urgency)) + '</span>' +
                     '<strong class="sls-item-title">' + AW.esc(en ? ins.title_en : ins.title_ar) + '</strong>' +
                     '<p class="sls-item-meta">' + AW.esc(en ? ins.detected_en : ins.detected_ar) + '</p>' +
                     '<p class="sls-item-meta"><strong>' + AW.esc(en ? 'Suggested Next Step:' : 'الخطوة المقترحة:') + '</strong> ' + AW.esc(en ? ins.next_step_en : ins.next_step_ar) + '</p>' +
                     '</article>';
-                }).join('') +
+                }).join('') : '<article class="sls-sub-card"><strong class="sls-item-title">' + AW.esc(en ? 'Nothing needs attention' : 'مفيش حاجة محتاجة تدخل') + '</strong><p class="sls-item-meta">' + AW.esc(en ? 'Every rule below reads zero right now.' : 'كل قاعدة تحت بتقرا صفر دلوقتي.') + '</p></article>') +
                 '</div>' +
+                '<p class="sls-card-desc" style="margin:0.75rem 0 0;">' + AW.esc(en ? 'The rules and their live counts: ' : 'القواعد وأعدادها الحالية: ') +
+                  rules.map(function (r) {
+                    var hit = live.filter(function (i) { return i.id === r.id; })[0];
+                    return AW.esc((en ? r.en : r.ar) + ': ' + (hit ? AW.formatNumber(hit.count) : '٠'));
+                  }).join(' • ') +
+                '</p>' +
                 '</div>' +
                 '<div class="sls-grid-2">' +
                 '<article class="sls-card adm-ai-widget-card">' +
@@ -1416,19 +1455,30 @@
                 '<div class="sls-card adm-milestones-card">' +
                 '<header class="sls-card-head">' +
                 '<div>' +
-                '<h2 class="sls-card-title">' + AW.esc(en ? 'Milestones & Operational Achievements' : 'الإنجازات والتطورات التشغيلية') + '</h2>' +
+                '<h2 class="sls-card-title">' + AW.esc(en ? 'Milestones & Operational Achievements' : 'الإنجازات والتطورات التشغيلية') +
+                  (state.ccLoaded ? '<span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the activity trail.' : 'مقروءة من سجل النشاط.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>' : '') + '</h2>' +
                 '<p class="sls-card-desc">' + AW.esc(en ? 'Positive team momentum, customer growth, and SLA speed improvements.' : 'نمو العملاء، إنجازات فرق المبيعات والحسابات، وتحسن سرعة الاستجابة.') + '</p>' +
                 '</div>' +
-                '<span class="status-pill status-pill-amber">' + AW.esc(en ? 'Celebrated Progress' : 'تقدم ملموس') + '</span>' +
+                '<span class="status-pill status-pill-amber">' + AW.esc(state.ccLoaded ? (en ? 'Read from the activity trail' : 'مقروءة من سجل النشاط') : (en ? 'Celebrated Progress' : 'تقدم ملموس')) + '</span>' +
                 '</header>' +
                 '<div class="sls-cards-grid">' +
-                (mls.items || []).map(function (ach) {
-                  return '<article class="sls-sub-card adm-milestone-tile">' +
-                    '<span class="status-pill status-pill-navy">' + AW.esc(en ? ach.tag_en : ach.tag_ar) + '</span>' +
-                    '<strong class="sls-item-title">' + AW.esc(en ? ach.title_en : ach.title_ar) + '</strong>' +
-                    '<p class="sls-item-meta">' + AW.esc(en ? ach.desc_en : ach.desc_ar) + '</p>' +
-                    '</article>';
-                }).join('') +
+                (state.ccLoaded
+                  ? (((state.cc && state.cc.milestones) || []).length
+                      ? (state.cc.milestones).map(function (m) {
+                          return '<article class="sls-sub-card adm-milestone-tile">' +
+                            '<span class="status-pill status-pill-navy">' + AW.esc(AW.formatDate(m.created_at)) + '</span>' +
+                            '<strong class="sls-item-title">' + AW.esc(m.description || m.action) + '</strong>' +
+                            '<p class="sls-item-meta">' + AW.esc(m.action) + '</p>' +
+                            '</article>';
+                        }).join('')
+                      : '<article class="sls-sub-card adm-milestone-tile"><strong class="sls-item-title">' + AW.esc(en ? 'No milestones recorded' : 'مفيش إنجازات مسجلة') + '</strong><p class="sls-item-meta">' + AW.esc(en ? 'Nothing has been written to the activity trail yet.' : 'مفيش حاجة اتسجلت في سجل النشاط لسه.') + '</p></article>')
+                  : (mls.items || []).map(function (ach) {
+                      return '<article class="sls-sub-card adm-milestone-tile">' +
+                        '<span class="status-pill status-pill-navy">' + AW.esc(en ? ach.tag_en : ach.tag_ar) + '</span>' +
+                        '<strong class="sls-item-title">' + AW.esc(en ? ach.title_en : ach.title_ar) + '</strong>' +
+                        '<p class="sls-item-meta">' + AW.esc(en ? ach.desc_en : ach.desc_ar) + '</p>' +
+                        '</article>';
+                    }).join('')) +
                 '</div>' +
                 '</div>';
             }
@@ -1488,11 +1538,31 @@
               }
             }
 
+            // The insights, health, milestones and analytics the page draws, read
+            // from their own tables. Kept separate from the board so a failure here
+            // never blanks the cards the board already filled.
+            async function loadInsights() {
+              try {
+                var r = await AW.apiFetch('/api/admin/control-center/insights', { method: 'GET' });
+                if (!r || !r.success) { state.ccLoaded = false; return false; }
+                state.cc = r;
+                state.ccLoaded = true;
+                window.MiqatControlCenterInsightsLive = true;
+                return true;
+              } catch (_) {
+                state.cc = null;
+                state.ccLoaded = false;
+                window.MiqatControlCenterInsightsLive = false;
+                return false;
+              }
+            }
+
             async function syncLiveDatabase() {
               try {
                 var res = await AW.apiFetch('/api/admin/control-center', { method: 'GET' });
                 if (!res || !res.success) return false;
                 await loadBoard();
+                await loadInsights();
                 state.liveDbConnected = true;
                 state.lastUpdated = (res.sourceMeta && res.sourceMeta.checkedAt) || new Date().toISOString();
 
@@ -1541,10 +1611,20 @@
                 }).join('') + '</div>' +
                 '</article>' +
                 '<article class="sls-card"><h3 class="sls-card-title">' + AW.esc(en ? 'Top Insights & Health' : 'أهم الرؤى وصحة النظام') +
-                  '<span class="adm-demo-badge" title="' + AW.esc(en ? 'These insights are a prototype list in the page data file.' : 'هذه الرؤى قائمة تجريبية في ملف بيانات الصفحة.') + '">' + AW.esc(en ? 'Prototype data' : 'بيانات تجريبية') + '</span></h3>' +
-                '<div class="sls-list">' + D.SMART_INSIGHTS.slice(0, 2).map(function (ins) {
-                  return '<div class="sls-list-item"><div class="sls-item-main"><strong>' + AW.esc(en ? ins.title_en : ins.title_ar) + '</strong><span class="sls-item-meta">' + AW.esc(en ? ins.next_step_en : ins.next_step_ar) + '</span></div></div>';
-                }).join('') + '</div>' +
+                  (state.ccLoaded
+                    ? '<span class="adm-live-badge" title="' + AW.esc(en ? 'Read from the database: the insights are counted from their tables and the database round trip is timed.' : 'مقروءة من قاعدة البيانات: الرؤى محسوبة من جداولها وزمن استجابة قاعدة البيانات مقيس.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>'
+                    : '<span class="adm-demo-badge">' + AW.esc(en ? 'Loading' : 'جارٍ التحميل') + '</span>') + '</h3>' +
+                '<div class="sls-list">' +
+                  (state.ccLoaded ? (function () {
+                    var ins = (state.cc && state.cc.insights) || [];
+                    var h = (state.cc && state.cc.health) || {};
+                    var health = '<div class="sls-list-item"><div class="sls-item-main"><strong>' + AW.esc(en ? 'Database round trip' : 'زمن استجابة قاعدة البيانات') + '</strong><span class="sls-item-meta">' + AW.esc((h.database_ms == null ? '—' : h.database_ms + ' ms') + ' • ' + (en ? 'uptime ' : 'مدة التشغيل ') + AW.formatNumber(Math.round((h.uptime_seconds || 0) / 60)) + (en ? ' min' : ' دقيقة')) + '</span></div></div>';
+                    var list = ins.slice(0, 2).map(function (i) {
+                      return '<div class="sls-list-item"><div class="sls-item-main"><strong>' + AW.esc(en ? i.title_en : i.title_ar) + '</strong><span class="sls-item-meta">' + AW.esc(en ? i.detected_en : i.detected_ar) + '</span></div><a href="' + AW.esc(i.href) + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Open' : 'فتح') + '</a></div>';
+                    }).join('');
+                    return health + (list || '<div class="sls-list-item"><div class="sls-item-main"><strong>' + AW.esc(en ? 'Nothing needs attention' : 'مفيش حاجة محتاجة تدخل') + '</strong><span class="sls-item-meta">' + AW.esc(en ? 'No open requests, approvals, cases or security signals.' : 'مفيش طلبات أو موافقات أو حالات أو إشارات أمنية مفتوحة.') + '</span></div></div>');
+                  })() : '<div class="sls-list-item"><div class="sls-item-main"><strong>' + AW.esc(en ? 'Reading the database...' : 'جارٍ قراءة قاعدة البيانات...') + '</strong></div></div>') +
+                '</div>' +
                 '</article>' +
                 '</div>';
             }
@@ -2075,7 +2155,10 @@
                   credentials: 'include'
                 });
                 const wj = await wr.json();
-                if (wj && wj.data && wj.data.employees) state.liveWorkforce = wj.data;
+                // A successful read with no rows is still a real answer: the
+                // tables are empty. Marking it keeps the cards from falling back
+                // to the prototype lists when nobody is employed yet.
+                if (wj && wj.data) state.liveWorkforce = Object.assign({}, wj.data, { __ok: true });
               } catch (_) { state.liveWorkforce = null; }
               renderAll();
               stampPrototypeSections();

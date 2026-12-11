@@ -2014,6 +2014,101 @@ function getCompaniesGovernance({ activityLimit = 100 } = {}) {
   };
 }
 
+// The control center: platform health, the rule-based insights, the milestones the
+// data itself proves, the backup state and the analytics series. Every number is a
+// count or a measured value; a part with no rows says so instead of showing a
+// placeholder.
+function getControlCenter({ months = 6 } = {}) {
+  const one = (sql, ...args) => db.prepare(sql).get(...args);
+  const all = (sql, ...args) => db.prepare(sql).all(...args);
+
+  // A real round trip to the database, timed, rather than a made-up latency.
+  const t0 = process.hrtime.bigint();
+  one('SELECT 1 AS ok');
+  const dbMs = Number(process.hrtime.bigint() - t0) / 1e6;
+
+  const since24 = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+  const overdueRequests = one(`SELECT COUNT(*) AS c FROM requests
+                                WHERE status NOT IN ('completed','cancelled','rejected')`).c;
+  const openIncidents = all(`SELECT id, title_ar, title_en, severity, status, created_at
+                               FROM security_incidents
+                              WHERE status NOT IN ('resolved','closed')
+                              ORDER BY created_at DESC LIMIT 10`);
+  const signals24 = one(`SELECT COUNT(*) AS c FROM security_signal_events WHERE created_at >= ?`, since24).c;
+  const denied24 = one(`SELECT COUNT(*) AS c FROM activity_events
+                         WHERE action = 'capability_refused' AND created_at >= ?`, since24).c;
+  const riskCompanies = one(`SELECT COUNT(*) AS c FROM company_risk_ratings WHERE rating IN ('medium','high')`).c;
+  const pendingApprovals = one(`SELECT COUNT(*) AS c FROM approvals WHERE status = 'pending'`).c;
+  const openCases = one(`SELECT COUNT(*) AS c FROM company_cases WHERE status IN ('open','in_progress')`).c;
+  const unreadNotifications = one(`SELECT COUNT(*) AS c FROM notifications WHERE is_read = 0`).c;
+
+  const insights = [];
+  if (overdueRequests) insights.push({ id: 'open_requests', urgency: 'high', count: overdueRequests,
+    title_ar: 'طلبات لسه مفتوحة', title_en: 'Requests still open',
+    detected_ar: overdueRequests + ' طلب مفتوح في جدول الطلبات',
+    detected_en: overdueRequests + ' open requests in the requests table',
+    next_step_ar: 'راجع صفحة الطلبات اليومية', next_step_en: 'Review the daily requests page',
+    href: 'admin-daily-requests.html' });
+  if (signals24) insights.push({ id: 'signals', urgency: 'critical', count: signals24,
+    title_ar: 'إشارات أمنية في آخر ٢٤ ساعة', title_en: 'Security signals in the last 24 hours',
+    detected_ar: signals24 + ' إشارة مسجلة في security_signal_events',
+    detected_en: signals24 + ' signals in security_signal_events',
+    next_step_ar: 'افتح تبويب المخاطر في صفحة الحوكمة', next_step_en: 'Open the risk tab in governance',
+    href: 'admin-companies-governance.html?tab=risk' });
+  if (denied24) insights.push({ id: 'denied', urgency: 'high', count: denied24,
+    title_ar: 'محاولات وصول مرفوضة', title_en: 'Denied access attempts',
+    detected_ar: denied24 + ' محاولة مرفوضة في آخر ٢٤ ساعة',
+    detected_en: denied24 + ' refusals in the last 24 hours',
+    next_step_ar: 'راجع سجل التدقيق', next_step_en: 'Review the audit trail',
+    href: 'admin-users-security.html' });
+  if (riskCompanies) insights.push({ id: 'risk', urgency: 'medium', count: riskCompanies,
+    title_ar: 'شركات بتقييم متوسط أو مرتفع', title_en: 'Companies rated medium or high risk',
+    detected_ar: riskCompanies + ' شركة في company_risk_ratings',
+    detected_en: riskCompanies + ' companies in company_risk_ratings',
+    next_step_ar: 'راجع تقييمات المخاطر', next_step_en: 'Review the risk ratings',
+    href: 'admin-companies-governance.html?tab=risk' });
+  if (pendingApprovals) insights.push({ id: 'approvals', urgency: 'medium', count: pendingApprovals,
+    title_ar: 'موافقات معلقة', title_en: 'Pending approvals',
+    detected_ar: pendingApprovals + ' موافقة بانتظار قرار',
+    detected_en: pendingApprovals + ' approvals awaiting a decision',
+    next_step_ar: 'افتح مركز الموافقات', next_step_en: 'Open the approvals center',
+    href: 'admin-companies-governance.html?tab=approvals' });
+  if (openCases) insights.push({ id: 'cases', urgency: 'medium', count: openCases,
+    title_ar: 'حالات مفتوحة على الشركات', title_en: 'Open company cases',
+    detected_ar: openCases + ' حالة مفتوحة في company_cases',
+    detected_en: openCases + ' open cases in company_cases',
+    next_step_ar: 'افتح تبويب الحالات', next_step_en: 'Open the cases tab',
+    href: 'admin-companies-governance.html?tab=cases' });
+
+  const backup = one(`SELECT id, reference, status, started_at, finished_at, size_bytes, integrity
+                        FROM backup_runs ORDER BY started_at DESC LIMIT 1`);
+
+  const monthsSince = new Date(Date.now() - months * 31 * 24 * 60 * 60 * 1000).toISOString();
+  const bookingsByMonth = all(`SELECT substr(created_at,1,7) AS ym, COUNT(*) AS n FROM bookings
+                                WHERE created_at >= ? GROUP BY ym ORDER BY ym`, monthsSince);
+  const paymentsByMonth = all(`SELECT substr(created_at,1,7) AS ym, COUNT(*) AS n FROM payments
+                                WHERE created_at >= ? GROUP BY ym ORDER BY ym`, monthsSince);
+  const geo = all(`SELECT COALESCE(NULLIF(TRIM(governorate),''),'غير محدد') AS governorate, COUNT(*) AS n
+                     FROM companies GROUP BY governorate ORDER BY n DESC`);
+
+  return {
+    health: {
+      database_ms: Math.round(dbMs * 100) / 100,
+      uptime_seconds: Math.round(process.uptime()),
+      signals_24h: signals24,
+      denied_24h: denied24,
+      unread_notifications: unreadNotifications,
+      open_incidents: openIncidents
+    },
+    insights,
+    milestones: all(`SELECT action, description, created_at FROM activity_events
+                      ORDER BY created_at ASC LIMIT 6`),
+    backup: backup || null,
+    analytics: { bookings: bookingsByMonth, payments: paymentsByMonth, geo }
+  };
+}
+
 // The governance page's global search: one term matched against company names,
 // licence numbers, applications, contract numbers and program titles. Only rows
 // that exist come back.
@@ -2569,6 +2664,7 @@ module.exports = {
   decideCompanyDataUpdateRequest,
   getCompaniesGovernance,
   searchCompanies,
+  getControlCenter,
   salesRepo,
   contractsRepo,
   bookingsRepo,

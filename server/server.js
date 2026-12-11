@@ -3689,6 +3689,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/admin/sla/settings' && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'settings.sla'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);
       if (body && body.first_response_minutes != null) slaRepo.saveSetting('internal_request_sla_minutes', body.first_response_minutes);
@@ -3720,6 +3722,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/admin/requests/assignment-rule' && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'settings.assignment_rule'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     const crm = require('./repos/crmRepo');
     try {
       const body = await parseJsonBody(req);
@@ -3769,6 +3773,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/admin/shifts/rules' && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'shifts.rules'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);
       const shifts = require('./repos/shiftsRepo');
@@ -3797,6 +3803,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/admin/shifts/exceptions' && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'shifts.exceptions.create'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);
       const shifts = require('./repos/shiftsRepo');
@@ -3811,6 +3819,8 @@ const server = http.createServer(async (req, res) => {
   if (shiftExceptionRevoke && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'shifts.exceptions.revoke'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const shifts = require('./repos/shiftsRepo');
       const row = shifts.revokeException(decodeURIComponent(shiftExceptionRevoke[1]), adminUser);
@@ -3891,6 +3901,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/admin/documents' && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'documents.upload'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await readUploadBody(req);
       const store = require('./repos/documentStore');
@@ -3970,6 +3982,8 @@ const server = http.createServer(async (req, res) => {
   if (instalmentAlertMatch && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'instalments.alert'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     const instalments = require('./repos/instalmentsRepo');
     const raised = instalments.raiseAlert({
       id: decodeURIComponent(instalmentAlertMatch[1]),
@@ -3997,6 +4011,8 @@ const server = http.createServer(async (req, res) => {
   if (followupCompleteMatch && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'followups.complete'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     const followups = require('./repos/followupsRepo');
     const body = await parseJsonBody(req);
     const done = followups.completeFollowup({
@@ -4131,6 +4147,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/admin/contracts/upload' && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'contracts.upload'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);
       const raw = String((body && (body.data || body.file)) || '');
@@ -4249,6 +4267,8 @@ const server = http.createServer(async (req, res) => {
   if (adminContractSendMatch && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'contracts.send'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const contract = db.contractsRepo.markSent(decodeURIComponent(adminContractSendMatch[1]));
       return sendJson(res, 200, { success: true, contract });
@@ -4278,6 +4298,8 @@ const server = http.createServer(async (req, res) => {
   if (adminContractVersionMatch && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'contracts.versions'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);
       const contract = db.contractsRepo.addVersion(decodeURIComponent(adminContractVersionMatch[1]), body || {});
@@ -4613,6 +4635,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/admin/companies' && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'companies.create'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const b = await parseJsonBody(req);
       const created = db.createCompanyAccount({

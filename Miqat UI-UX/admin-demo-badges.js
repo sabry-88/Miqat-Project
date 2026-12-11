@@ -20,6 +20,141 @@
 (function () {
   'use strict';
 
+  // ---------------------------------------------------------------------------
+  // WHERE A CARD'S NUMBERS CAME FROM
+  //
+  // A card is labelled from the source its own figures were read from, not from
+  // words in its heading. Two ways in:
+  //   - MiqatCardSources.mark(cardElement, { db: [...], prototype: [...] }),
+  //     called by the render function that drew the card, with the lists it used;
+  //   - the PROVEN record below, one line per card whose source has actually been
+  //     traced (by moving the row, by the module's own `live` flag, or by the
+  //     card's own code declaring itself a simulation).
+  // A card with no record is NOT guessed either way: it gets no badge and one
+  // line in the build-time report, so an untraced card is visible to us instead
+  // of being called real or called demo.
+  // ---------------------------------------------------------------------------
+  var PROVEN = {
+    'admin-payments-compare.html': {
+      'إعداد فترات المقارنة': { db: ['transactions'], prototype: [], why: 'periods read the synced transactions; proven by inserting a payment and watching the period move' },
+      'ملخص الفترات المقارنة': { db: ['transactions', 'commissions', 'bonuses'], prototype: [], why: 'period summary moved when a payment row was inserted' },
+      'مصفوفة الفروقات التفصيلية': { db: ['transactions', 'commissions', 'bonuses'], prototype: [], why: 'variance matrix moved with the same row' },
+      'Configure Comparison Periods': { db: ['transactions'], prototype: [] },
+      'Period Summary Cards': { db: ['transactions', 'commissions', 'bonuses'], prototype: [] },
+      'Detailed Variance Matrix': { db: ['transactions', 'commissions', 'bonuses'], prototype: [] }
+    },
+    'admin-requests-profile.html': {
+      'بيانات العميل وتفضيلات السفر والمصدر': { db: ['requests', 'persons'], prototype: [], why: 'prints the customer row; becomes «لا يوجد طلب في قاعدة البيانات بعد» when the rows are removed' },
+      'الخط الزمني الكامل للرحلة': { db: ['requests'], prototype: [], why: 'the timeline disappears when the request rows are removed' },
+      'Customer Profile & Travel Preferences': { db: ['requests', 'persons'], prototype: [] },
+      'Full Journey Timeline': { db: ['requests'], prototype: [] }
+    },
+    'admin-control-center.html': {
+      'إجمالي العملاء': { db: ['persons'], prototype: [], why: 'counted from persons; carries demo rows until a real database replaces them' },
+      'عملاء جدد اليوم': { db: ['persons'], prototype: [] },
+      'أ. ذكاء العملاء ومسار دورة حياة العميل': { db: ['persons'], prototype: [] },
+      'العملاء حسب المحافظة': { db: ['persons'], prototype: [] }
+    },
+    'admin-sales-dashboard.html': {
+      'مساهمة المبيعات حسب الشركة السياحية': { db: ['bookings'], prototype: [], why: 'computed from the company name on booking rows' },
+      'Sales Contribution by Company': { db: ['bookings'], prototype: [] }
+    },
+    'admin-create-account.html': {
+      'بانتظار المراجعة': { db: [], prototype: ['pendingReview'], why: 'admin-create-dashboard.js declares the tile demo:true and feeds it from a local object' },
+      'مسودات محفوظة': { db: [], prototype: ['drafts'], why: 'local drafts list, declared demo:true in the same file' },
+      'الإجراءات المعلقة والمسودات': { db: [], prototype: ['drafts'], why: 'same local list' },
+      'Pending Review': { db: [], prototype: ['pendingReview'] },
+      'Saved Drafts': { db: [], prototype: ['drafts'] }
+    },
+    'admin-accounts-details.html': {
+      '*': { db: [], prototype: ['local'], why: 'the page makes no data call at all; every card comes from admin-accounts-data.js' }
+    },
+    'admin-sales-command.html': {
+      'الحالات التشغيلية المفتوحة': { db: [], prototype: ['cases'], why: 'did not move when company_cases went from 1 row to 0' },
+      'Open Operational Cases': { db: [], prototype: ['cases'] }
+    },
+    'admin-sales-governance.html': {
+      'جودة البيانات وتنبيهات انتهاء المستندات': { db: [], prototype: ['documents'], why: 'did not move when the documents table went from 2 rows to 0' },
+      'Data Quality & Document Expiry': { db: [], prototype: ['documents'] }
+    },
+    'admin-payments-bonuses.html': {
+      'مكافآت تقديرية وأداء (قائمة تجريبية)': { db: [], prototype: ['bonuses'], why: 'the card names itself a prototype list and no bonuses table exists' },
+      'Performance Bonuses (Prototype List)': { db: [], prototype: ['bonuses'] }
+    },
+    'admin-payments-backup.html': {
+      'الأرشيف الدائم للنسخ الاحتياطية': { db: [], prototype: ['backups'], why: 'no backup table holds an archive; the page simulates it' },
+      'Permanent Backup Archive': { db: [], prototype: ['backups'] }
+    },
+    'admin-profits-reconciliation.html': {
+      'كشف الفروقات (قائمة تجريبية)': { db: [], prototype: ['reconciliation'], why: 'the card names itself a prototype list' },
+      'Differences Statement (Prototype List)': { db: [], prototype: ['reconciliation'] }
+    },
+    'admin-users-import-tasks.html': {
+      'الاستيراد الجماعي المتحكم به (محاكاة)': { db: [], prototype: ['import'], why: 'the card says it is a simulation; no import table exists' },
+      'Controlled Bulk Import (Simulated)': { db: [], prototype: ['import'] }
+    },
+    'admin-sales-workflows.html': {
+      'مسارات دورة الحياة وخطط التحسين': { db: [], prototype: ['lifecycle'], why: 'no table holds lifecycle plans' },
+      'Lifecycle Paths & Improvement Plans': { db: [], prototype: ['lifecycle'] }
+    },
+    'admin-requests-ai.html': {
+      'مساعد خطة التسويق والتحليل الاستراتيجي': { db: [], prototype: ['ai'], why: 'a local generator with no table behind it' },
+      'إجراءات الذكاء الاصطناعي المقيدة والاعتماد': { db: [], prototype: ['ai'], why: 'same local generator' },
+      'Marketing Plan Assistant': { db: [], prototype: ['ai'] },
+      'Restricted AI Actions & Approval': { db: [], prototype: ['ai'] }
+    }
+  };
+
+  // Runtime marks, for the render functions that know their own sources.
+  var runtimeMarks = [];
+
+  window.MiqatCardSources = {
+    // mark(cardElement, { db: [...], prototype: [...] }) — the lists this card read.
+    mark: function (el, sources) {
+      if (!el || !sources) return;
+      runtimeMarks.push({ el: el, db: (sources.db || []).slice(), prototype: (sources.prototype || []).slice() });
+      try { apply(); } catch (e) {}
+    },
+    proven: PROVEN,
+    report: function () { return window.MiqatCardSourceReport; }
+  };
+
+  function sourcesFor(el, heading) {
+    for (var i = runtimeMarks.length - 1; i >= 0; i--) {
+      var m = runtimeMarks[i];
+      if (m.el === el || (m.el.contains && m.el.contains(el))) return m;
+    }
+    var page = '';
+    try { page = (location.pathname || '').split('/').pop(); } catch (e) {}
+    var book = PROVEN[page];
+    if (!book) return null;
+    var keys = Object.keys(book);
+    for (var k = 0; k < keys.length; k++) {
+      if (keys[k] !== '*' && heading.indexOf(keys[k]) !== -1) return book[keys[k]];
+    }
+    if (book['*']) return book['*'];
+    return null;
+  }
+
+  // live when every list is from the database, demo when none is, mixed when the
+  // card reads both. A card with no record is null and is never guessed.
+  function kindFromSources(src) {
+    if (!src) return null;
+    var db = (src.db || []).length, proto = (src.prototype || []).length;
+    if (db && proto) return 'mixed';
+    if (db) return 'live';
+    if (proto) return 'demo';
+    return null;
+  }
+
+  function noteUnlabelled(heading, el) {
+    window.MiqatCardSourceReport = window.MiqatCardSourceReport || { page: '', unlabelled: [], labelled: 0 };
+    try { window.MiqatCardSourceReport.page = (location.pathname || '').split('/').pop(); } catch (e) {}
+    if (heading && window.MiqatCardSourceReport.unlabelled.indexOf(heading) === -1) {
+      window.MiqatCardSourceReport.unlabelled.push(heading);
+    }
+  }
+
   var LIVE_AR = 'بيانات حقيقية';
   var LIVE_EN = 'Live data';
   var DEMO_AR = 'بيانات تجريبية';
@@ -426,7 +561,14 @@
 
   function badge(kind) {
     var el = document.createElement('span');
-    el.className = kind === 'live' ? 'adm-live-badge' : 'adm-demo-badge';
+    el.className = kind === 'live' ? 'adm-live-badge' : (kind === 'mixed' ? 'adm-mixed-badge' : 'adm-demo-badge');
+    if (kind === 'mixed') {
+      el.textContent = lang() === 'en' ? 'Mixed: database rows and prototype' : 'مختلط: صفوف حقيقية وبيانات تجريبية';
+      el.setAttribute('title', lang() === 'en'
+        ? 'This card reads both a database list and a prototype list; the source record says which.'
+        : 'الكارت ده بيقرأ قائمة من قاعدة البيانات وقائمة تجريبية مع بعض، وسجل المصدر بيقول أنهي أنهي.');
+      return el;
+    }
     el.textContent = kind === 'live'
       ? (lang() === 'en' ? LIVE_EN : LIVE_AR)
       : (lang() === 'en' ? DEMO_EN : DEMO_AR);
@@ -444,6 +586,7 @@
       '.adm-demo-badge,.adm-live-badge{display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;margin-inline-start:8px;vertical-align:middle;white-space:nowrap;}' +
       '.adm-demo-badge{border:1px dashed #b45309;color:#b45309;background:rgba(180,83,9,.06);}' +
       '.adm-live-badge{border:1px solid #15803d;color:#15803d;background:rgba(21,128,61,.06);}' +
+      '.adm-mixed-badge{border:1px solid #b45309;color:#b45309;background:rgba(180,83,9,.06);}' +
       '.adm-live-note{display:block;width:100%;max-width:100%;box-sizing:border-box;flex:0 0 auto;margin:0 0 14px;padding:8px 12px;border-radius:8px;font-size:12.5px;line-height:1.7;border:1px solid rgba(180,83,9,.35);background:rgba(180,83,9,.05);}';
     document.head.appendChild(s);
   }
@@ -493,12 +636,42 @@
       // stop the card's own heading from getting its live or demo badge, which
       // is what left the payments company register unlabelled.
       if (!existingBadge && card.querySelector('h1 > .adm-live-badge, h2 > .adm-live-badge, h3 > .adm-live-badge, h4 > .adm-live-badge, h5 > .adm-live-badge, .adm-card-title > .adm-live-badge, .adm-section-title > .adm-live-badge, h1 > .adm-demo-badge, h2 > .adm-demo-badge, h3 > .adm-demo-badge, h4 > .adm-demo-badge, h5 > .adm-demo-badge, .adm-card-title > .adm-demo-badge, .adm-section-title > .adm-demo-badge')) continue;
-      var t = textOf(h);
+      var t = textOf(h).replace(/(بيانات حقيقية|بيانات تجريبية|live data|demo data)/g, '').replace(/\s+/g, ' ').trim();
       if (!t || t.length > 120 || t === '--') continue;
       // A card that only offers choices carries no numbers, so a data badge on
       // it claims something about data it does not show. The create page's
       // account-type selector is the one of these.
       if (NO_DATA_HEADINGS.test(t)) continue;
+      // Where the numbers came from, and nothing else. No record means no badge:
+      // the card is listed in the build-time report instead of being called real
+      // or called demo.
+      var src = sourcesFor(card, t);
+      // Only a card that shows a figure is a labelling question. A card of pure
+      // navigation or prose has no number to trace.
+      var showsFigure = /[\d\u0660-\u0669]/.test(String(card.innerText || ''));
+      if (!src && !showsFigure) continue;
+      if (!src) {
+        // A card the page's own loader has already badged has a known source:
+        // that loader read a table. It is not untraced, and its badge is left
+        // alone.
+        if (existingBadge) continue;
+        noteUnlabelled(t, h);
+        continue;
+      }
+      var kind = kindFromSources(src);
+      if (!kind) { noteUnlabelled(t, h); if (existingBadge) existingBadge.parentNode.removeChild(existingBadge); continue; }
+      if (existingBadge) {
+        var already = existingBadge.classList.contains('adm-live-badge') ? 'live'
+          : (existingBadge.classList.contains('adm-mixed-badge') ? 'mixed' : 'demo');
+        if (already !== kind) {
+          existingBadge.parentNode.replaceChild(badge(kind), existingBadge);
+          marked++;
+        }
+        continue;
+      }
+      h.appendChild(badge(kind));
+      marked++;
+      continue;
       // A card that says it is a simulation cannot be stamped live, whatever
       // words its title happens to contain. The word match alone put a live
       // badge on a shift monitor whose own subtitle says (محاكاة).
@@ -508,7 +681,6 @@
       var desc = card.querySelector('.sls-card-desc, .adm-cmd-datetime');
       var saysSo = textOf(h) + ' ' + textOf(desc);
       var simulated = saysSo.indexOf('محاكاة') !== -1 || saysSo.indexOf('simulated') !== -1;
-      var kind = simulated ? 'demo' : cardKind(t);
       if (existingBadge) {
         // Upgrade only. A card badged "demo data" on the first pass, before the
         // data layer finished reading, is corrected once its list arrives. The
@@ -533,27 +705,10 @@
   // every card on it is prototype. Badge the lot instead of matching headings
   // one by one, which would leave most of these pages unlabelled.
   function markAllPrototype() {
-    if (document.querySelector('.adm-live-badge')) return 0;
-    if (liveListCount() && !isProtoPage()) return 0;
-    // The data layer syncs after the first paint. Badging everything as
-    // prototype in that gap labels real cards as demo data and never corrects
-    // itself, so give the sync a moment before the blanket pass.
-    if (!isProtoPage() && Date.now() - startedAt < 2500) return 0;
-    var headings = document.querySelectorAll('h1,h2,h3,h4,h5,.adm-card-title,.adm-section-title,.adm-kpi-title,.adm-panel-title');
-    var marked = 0;
-    for (var i = 0; i < headings.length; i++) {
-      var h = headings[i];
-      if (h.querySelector('.adm-demo-badge, .adm-live-badge')) continue;
-      if (isPageTitle(h)) continue;
-      if (h.closest('dialog, [role="dialog"], .modal, .adm-usr-drawer, #adm-logout-title, #adm-usr-drawer-title')) continue;
-      var card = cardOf(h);
-      if (!card || card.querySelector('.adm-demo-badge, .adm-live-badge')) continue;
-      var t = textOf(h);
-      if (!t || t.length > 120 || t === '--') continue;
-      h.appendChild(badge('demo'));
-      marked++;
-    }
-    return marked;
+    // Badging every card on a page as prototype is the heading guess in bulk, and
+    // it labelled real cards on pages whose data arrives after the first paint.
+    // A card with no recorded source is listed in the build-time report instead.
+    return 0;
   }
 
   function cardsAr(n) {
@@ -579,6 +734,17 @@
     var en = lang() === 'en';
     var liveBadges = document.querySelectorAll('.adm-live-badge').length;
     var demoBadges = document.querySelectorAll('.adm-demo-badge').length;
+    var mixedBadges = document.querySelectorAll('.adm-mixed-badge').length;
+    var unlabelled = (window.MiqatCardSourceReport && window.MiqatCardSourceReport.unlabelled) || [];
+    // Cards whose source nobody has traced are not called prototype: the page
+    // says how many there are and that they are waiting for a trace.
+    if (unlabelled.length && !demoBadges) {
+      var untraced = en
+        ? 'Cards on this page whose source is not traced yet: ' + unlabelled.length + '. They carry no badge until a trace says where their numbers come from.'
+        : 'كروت في الصفحة دي مصدرها لسه مش متتبع: ' + unlabelled.length + '. ما عليهاش شارة لحد ما التتبع يقول أرقامها جاية منين.';
+      if (p.getAttribute('data-note') !== untraced) { p.innerHTML = untraced; p.setAttribute('data-note', untraced); }
+      return;
+    }
     if (isProtoPage() || (!liveBadges && !liveListCount())) {
       // Nothing on this page comes from the database yet. Say that, rather than
       // naming lists the page does not show.
@@ -608,6 +774,8 @@
     note();
     runs++;
   }
+
+  function apply() { try { markCards(); } catch (e) {} }
 
   function start() {
     run();

@@ -2207,6 +2207,128 @@ async function main() {
   check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'resetting an account password is refused while its capability is hidden', 'HTTP ' + r.s);
   await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/users/:id/reset-password' } });
 
+  // --- the payment verification, the contract cancel and the sales customer cancel
+  await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/accounts/portal/verification/:ref/confirm', capability: 'payments.verify', reason: 'التحقق من الدفع مش من نطاقي' } });
+  r = await call('POST', accBase + '/verification/MQT-PAY-ACCT-0001/confirm', { token: tok.admin, body: { note: 'محاولة' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'confirming a reported payment is refused while its capability is hidden', 'HTTP ' + r.s);
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE action = 'capability_refused' AND entity_id = 'payments.verify'").c >= 1,
+    'the refused payment confirmation is recorded in the activity log like every other refused action', 'no row');
+  await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/accounts/portal/verification/:ref/confirm' } });
+  r = await call('POST', accBase + '/verification/MQT-PAY-ACCT-0001/confirm', { token: tok.admin, body: { note: 'تأكيد بعد الإظهار' } });
+  check(r.s !== 403, 'once shown, the same confirmation is no longer refused by the guard', 'HTTP ' + r.s);
+
+  const anyContract = one(db, 'SELECT id FROM contracts LIMIT 1');
+  if (anyContract) {
+    await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/contracts/:id/cancel', capability: 'contracts.cancel', reason: 'إلغاء العقود مش من نطاقي' } });
+    r = await call('POST', '/api/admin/contracts/' + anyContract.id + '/cancel', { token: tok.admin, body: { note: 'محاولة' } });
+    check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'cancelling a contract is refused while its capability is hidden', 'HTTP ' + r.s);
+    await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/contracts/:id/cancel' } });
+  }
+
+  const salesCust = one(db, "SELECT id FROM sales_customers LIMIT 1");
+  if (salesCust) {
+    const salesUserIdForCancel = one(db, "SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1").id;
+    await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: salesUserIdForCancel, kind: 'element', target: '/api/sales/customers/:id/cancel', capability: 'sales.customers.cancel', reason: 'إلغاء العملاء مش من نطاقي' } });
+    r = await call('POST', '/api/sales/customers/' + salesCust.id + '/cancel', { token: tok.sales, body: { reason: 'اختبار' } });
+    check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'cancelling a customer from the sales workspace is refused while its capability is hidden', 'HTTP ' + r.s);
+    await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: salesUserIdForCancel, kind: 'element', target: '/api/sales/customers/:id/cancel' } });
+  }
+
+  // --- documents, agreements, request assignment, shift bonuses and contract signing
+  const hideCap2 = async (target, capability) => call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target, capability, reason: 'الفعل ده مش من نطاقي' } });
+  const showCap2 = async (target) => call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target } });
+
+  await hideCap2('/api/admin/documents/:id/approve', 'documents.approve');
+  r = await call('POST', '/api/admin/documents/DOC-NOPE/approve', { token: tok.admin });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'approving a company document is refused while its capability is hidden', 'HTTP ' + r.s);
+  await showCap2('/api/admin/documents/:id/approve');
+  r = await call('POST', '/api/admin/documents/DOC-NOPE/approve', { token: tok.admin });
+  check(r.s !== 403, 'once shown, document approval reaches the handler again (no such document, so 404)', 'HTTP ' + r.s);
+
+  await hideCap2('/api/admin/companies/agreements/:id/approve', 'agreements.approve');
+  r = await call('POST', '/api/admin/companies/agreements/AGR-NOPE/approve', { token: tok.admin });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'approving a company agreement is refused while its capability is hidden', 'HTTP ' + r.s);
+  await showCap2('/api/admin/companies/agreements/:id/approve');
+  r = await call('POST', '/api/admin/companies/agreements/AGR-NOPE/approve', { token: tok.admin });
+  check(r.s !== 403, 'once shown, agreement approval reaches the handler again', 'HTTP ' + r.s);
+
+  await hideCap2('/api/admin/requests/:id/assign', 'requests.assign');
+  r = await call('POST', '/api/admin/requests/REQ-NOPE/assign', { token: tok.admin, body: { employeeUserId: permAdminId } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'assigning a request by hand is refused while its capability is hidden', 'HTTP ' + r.s);
+  r = await call('POST', '/api/admin/requests/REQ-NOPE/auto-assign', { token: tok.admin });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'the automatic distribution route answers to the same assignment capability', 'HTTP ' + r.s);
+  await showCap2('/api/admin/requests/:id/assign');
+  r = await call('POST', '/api/admin/requests/REQ-NOPE/assign', { token: tok.admin, body: { employeeUserId: permAdminId } });
+  check(r.s !== 403, 'once shown, manual assignment reaches the handler again', 'HTTP ' + r.s);
+
+  await hideCap2('/api/admin/shifts/:id/bonus', 'shifts.bonus');
+  r = await call('POST', '/api/admin/shifts/SES-NOPE/bonus', { token: tok.admin, body: { amountPiastres: 5000, note: 'محاولة' } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'recording a shift bonus is refused while its capability is hidden', 'HTTP ' + r.s);
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE action = 'capability_refused' AND entity_id = 'shifts.bonus'").c >= 1,
+    'the refused bonus is recorded in the activity log', 'no row');
+  const bonusRows = one(db, 'SELECT count(*) c FROM shift_bonuses').c;
+  await showCap2('/api/admin/shifts/:id/bonus');
+  r = await call('POST', '/api/admin/shifts/SES-NOPE/bonus', { token: tok.admin, body: { amountPiastres: 5000, note: 'محاولة' } });
+  check(r.s !== 403, 'once shown, the bonus route reaches the handler again', 'HTTP ' + r.s);
+  check(one(db, 'SELECT count(*) c FROM shift_bonuses').c === bonusRows, 'no bonus row was written while the capability was hidden', 'row count moved');
+
+  const signContract = one(db, 'SELECT id FROM contracts LIMIT 1');
+  if (signContract) {
+    await hideCap2('/api/admin/contracts/:id/sign', 'contracts.sign');
+    r = await call('POST', '/api/admin/contracts/' + signContract.id + '/sign', { token: tok.admin, body: { method: 'scan' } });
+    check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'signing a contract is refused while its capability is hidden', 'HTTP ' + r.s);
+    await showCap2('/api/admin/contracts/:id/sign');
+    r = await call('POST', '/api/admin/contracts/' + signContract.id + '/sign', { token: tok.admin, body: { method: 'scan' } });
+    check(r.s !== 403, 'once shown, contract signing reaches the handler again', 'HTTP ' + r.s);
+  }
+
+  // --- contract send and versions, shift-exception revoke, instalment alert, follow-up close
+  const pair = async (target, capability, path, body, label) => {
+    await hideCap2(target, capability);
+    let rr = await call('POST', path, { token: tok.admin, body });
+    check(rr.s === 403 && rr.j.error === 'CAPABILITY_HIDDEN', label + ' is refused while its capability is hidden', 'HTTP ' + rr.s);
+    await showCap2(target);
+    rr = await call('POST', path, { token: tok.admin, body });
+    check(rr.s !== 403, 'once shown, ' + label + ' reaches the handler again', 'HTTP ' + rr.s);
+  };
+
+  await pair('/api/admin/contracts/:id/send', 'contracts.send', '/api/admin/contracts/CON-NOPE/send', {}, 'sending a contract');
+  await pair('/api/admin/contracts/:id/versions', 'contracts.versions', '/api/admin/contracts/CON-NOPE/versions', { note: 'نسخة' }, 'uploading a contract version');
+  await pair('/api/admin/shifts/exceptions/:id/revoke', 'shifts.exceptions.revoke', '/api/admin/shifts/exceptions/EXC-NOPE/revoke', {}, 'revoking a shift exception');
+  await pair('/api/admin/instalments/:id/alert', 'instalments.alert', '/api/admin/instalments/INS-NOPE/alert', {}, 'raising an instalment alert');
+  await pair('/api/admin/followups/:id/complete', 'followups.complete', '/api/admin/followups/FUP-NOPE/complete', { note: 'محاولة' }, 'closing a follow-up');
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE action = 'capability_refused' AND entity_id = 'followups.complete'").c >= 1,
+    'the refused follow-up close is recorded in the activity log', 'no row');
+
+  // --- the admin settings writes: SLA, assignment rule, shift rules, shift exceptions, uploads
+  // The shown half of each pair sends a body the handler itself rejects, so the guard is
+  // proven to release without the suite changing the settings later cases depend on.
+  const slaBefore = (await call('GET', '/api/admin/sla/settings', { token: tok.admin })).j.data;
+  await pair('/api/admin/sla/settings', 'settings.sla', '/api/admin/sla/settings', {}, 'changing the request SLA');
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE action = 'capability_refused' AND entity_id = 'settings.sla'").c >= 1,
+    'the refused SLA change is recorded in the activity log', 'no row');
+
+  await pair('/api/admin/requests/assignment-rule', 'settings.assignment_rule', '/api/admin/requests/assignment-rule', { auto_assign_on_create: 'not-a-boolean' }, 'changing the assignment rule');
+  await pair('/api/admin/shifts/rules', 'shifts.rules', '/api/admin/shifts/rules', { morningFrom: 'nope', morningTo: 'nope' }, 'changing the shift window');
+  await pair('/api/admin/shifts/exceptions', 'shifts.exceptions.create', '/api/admin/shifts/exceptions', {}, 'granting a shift exception');
+  await pair('/api/admin/documents', 'documents.upload', '/api/admin/documents', {}, 'uploading a document');
+  await pair('/api/admin/contracts/upload', 'contracts.upload', '/api/admin/contracts/upload', {}, 'uploading a contract scan');
+
+  const slaAfter = (await call('GET', '/api/admin/sla/settings', { token: tok.admin })).j.data;
+  check(JSON.stringify(slaAfter) === JSON.stringify(slaBefore), 'none of the refused or rejected settings calls moved the stored SLA settings', JSON.stringify(slaAfter) + ' vs ' + JSON.stringify(slaBefore));
+
+  // --- creating a partner company account is denied while the capability is hidden
+  const companiesBefore = one(db, 'SELECT count(*) c FROM companies').c;
+  await hideCap2('/api/admin/companies', 'companies.create');
+  r = await call('POST', '/api/admin/companies', { token: tok.admin, body: { name_ar: 'شركة اختبار الإخفاء', phone: '01099990011', password: PW } });
+  check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'creating a partner company account is refused while its capability is hidden', 'HTTP ' + r.s);
+  check(one(db, 'SELECT count(*) c FROM companies').c === companiesBefore, 'the refused create left no company row behind', 'row count moved');
+  check(one(db, "SELECT count(*) c FROM activity_events WHERE action = 'capability_refused' AND entity_id = 'companies.create'").c >= 1,
+    'the refused company create is recorded in the activity log', 'no row');
+  await showCap2('/api/admin/companies');
+  r = await call('POST', '/api/admin/companies', { token: tok.admin, body: { name_ar: 'شركة اختبار الظهور', phone: '01099990012', password: PW } });
+  check(r.s === 201 && r.j.success === true, 'once shown, the same create goes through and makes the account', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+
   // --- the sales request path writes the same table and reads in the same queue
   const permSalesBefore = one(db, 'SELECT count(*) c FROM sales_permission_requests').c;
   r = await call('POST', '/api/sales/profile/permission-requests', { token: tok.sales, body: { permissionKey: 'export_customer_summary', permissionLabelAr: 'تصدير ملخص العملاء المعينين', permissionLabelEn: 'Export assigned customer summary', reason: 'محتاج أصدّر ملخص عملائي لمراجعة الأداء الشهري' } });
@@ -4438,13 +4560,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(r.s === 201 && (r.j.data || {}).amount_piastres === 17500,
     'a bonus is recorded through the shift route for the card to read', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j || {}).slice(0, 160));
   const bonusFeed = await call('GET', '/api/admin/payments/bonuses', { token: tok.admin });
-  const bonusRows = (bonusFeed.j && bonusFeed.j.rows) || [];
+  const bonusRows2 = (bonusFeed.j && bonusFeed.j.rows) || [];
   check(bonusFeed.s === 200 && bonusFeed.j.source === 'shift_bonuses',
     'the bonus card reads the shift bonuses table', 'HTTP ' + bonusFeed.s);
-  check(bonusRows.some((r) => Number(r.amount) === 175 && Number(r.overtime) > 0 && r.employee && r.decided_by),
-    'the bonus the administrator recorded on a real overtime shift is the row the card shows', JSON.stringify(bonusRows).slice(0, 300));
-  check(Number(bonusFeed.j.total) === bonusRows.length,
-    'the bonus card counts the rows the table holds', String(bonusFeed.j.total) + ' vs ' + bonusRows.length);
+  check(bonusRows2.some((r) => Number(r.amount) === 175 && Number(r.overtime) > 0 && r.employee && r.decided_by),
+    'the bonus the administrator recorded on a real overtime shift is the row the card shows', JSON.stringify(bonusRows2).slice(0, 300));
+  check(Number(bonusFeed.j.total) === bonusRows2.length,
+    'the bonus card counts the rows the table holds', String(bonusFeed.j.total) + ' vs ' + bonusRows2.length);
 
   // The money notices: the customer's payment in the end-to-end flow wrote one,
   // and a notice that is not about money must not appear on this card.
@@ -4592,7 +4714,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(firstUsers.some((u) => u.role === 'admin'), 'the administrator exists without running any bootstrap command');
   try { firstSrv.kill(); } catch (_) {}
 
-  const readmeO = fs.readFileSync(path.join(ROOT, 'README-phase-o.md'), 'utf8');
+  // The package carries one README for the latest phase; older phase notes stay
+  // out of the zip, so this reads whichever README the package has.
+  const readmePath = fs.existsSync(path.join(ROOT, 'README.md'))
+    ? path.join(ROOT, 'README.md')
+    : path.join(ROOT, 'README-phase-o.md');
+  const readmeO = fs.readFileSync(readmePath, 'utf8');
   const envExampleText = fs.readFileSync(path.join(ROOT, '.env.example'), 'utf8');
   const examplePasswords = envExampleText.split(/\r?\n/).filter((l) => /_PASSWORD=/.test(l)).map((l) => l.split('=')[1].trim());
   check(examplePasswords.length === 6 && examplePasswords.every((v) => v && v.length >= 9), 'all six demo passwords are filled in the example', JSON.stringify(examplePasswords.map((v) => v.length)));

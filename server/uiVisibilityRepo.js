@@ -256,7 +256,27 @@ const CAPABILITIES = {
   'users.create': 'Create an account',
   'users.status': 'Change an account\'s status',
   'users.role': 'Change an account\'s role',
-  'users.reset_password': 'Reset an account\'s password'
+  'users.reset_password': 'Reset an account\'s password',
+  'payments.verify': 'Confirm or reject a reported payment',
+  'contracts.cancel': 'Cancel a contract',
+  'sales.customers.cancel': 'Cancel a customer from the sales workspace',
+  'documents.approve': 'Approve a document a company uploaded',
+  'agreements.approve': 'Approve a company agreement',
+  'requests.assign': 'Assign a request to an employee',
+  'shifts.bonus': 'Record a shift bonus',
+  'contracts.sign': 'Sign a contract on the company side',
+  'contracts.send': 'Send a contract to the customer',
+  'contracts.versions': 'Upload a new contract version',
+  'shifts.exceptions.revoke': 'Revoke a shift exception',
+  'instalments.alert': 'Raise an alert on an instalment',
+  'followups.complete': 'Close a follow-up',
+  'settings.sla': 'Change the request SLA settings',
+  'settings.assignment_rule': 'Change the request assignment rule',
+  'shifts.rules': 'Change the shift window rules',
+  'shifts.exceptions.create': 'Grant a shift exception',
+  'documents.upload': 'Upload a document',
+  'contracts.upload': 'Upload a signed contract scan',
+  'companies.create': 'Create a partner company account'
 };
 
 function isKnownCapability(key) {

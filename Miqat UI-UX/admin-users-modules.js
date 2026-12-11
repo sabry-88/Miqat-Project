@@ -646,33 +646,48 @@
     var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
     var en = AW.isEn(), st = D.getState();
 
+    // The duplicate queue is computed from the people the database returned:
+    // two identities sharing a phone number are a confirmed duplicate, two
+    // sharing an email are a possible one. The prototype queue this replaced
+    // listed invented pairs with a stored decision that no table holds, so the
+    // merge buttons are gone; recording a decision needs a table of its own.
+    function normPhone(v) { return String(v || '').replace(/[^0-9]/g, '').replace(/^20/, ''); }
+    function normEmail(v) { return String(v || '').trim().toLowerCase(); }
+    var people = (st.persons || []);
+    var dups = [];
+    var byPhone = {}, byEmail = {};
+    people.forEach(function (p) {
+      var ph = normPhone(p.phone);
+      if (ph) { (byPhone[ph] = byPhone[ph] || []).push(p); }
+      var em = normEmail(p.email);
+      if (em) { (byEmail[em] = byEmail[em] || []).push(p); }
+    });
+    Object.keys(byPhone).forEach(function (ph) {
+      if (byPhone[ph].length < 2) return;
+      dups.push({ kind: 'confirmed', a: byPhone[ph][0], b: byPhone[ph][1], field: en ? ('phone ' + ph) : ('الهاتف ' + ph) });
+    });
+    Object.keys(byEmail).forEach(function (em) {
+      if (byEmail[em].length < 2) return;
+      dups.push({ kind: 'possible', a: byEmail[em][0], b: byEmail[em][1], field: en ? ('email ' + em) : ('البريد ' + em) });
+    });
+
     root.innerHTML =
       renderHeader('إدارة الهويات وكشف الازدواجية', 'Identity Management & Duplicate Detection',
-        'عدم الدمج التلقائي للهويات؛ يتطلب مراجعة مصرحاً بها مع حفظ تاريخ كل حساب.',
-        'No automatic identity merging; requires authorized review while preserving independent account history.') +
+        'الازدواجية هنا محسوبة من بيانات الأشخاص المحفوظة: نفس رقم الهاتف أو نفس البريد. لا دمج تلقائي ولا قرار محفوظ.',
+        'Duplicates are computed from the stored people: the same phone number or the same email. No automatic merging and no stored decision.') +
       '<section class="sls-card">' +
-        '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Duplicate Detection Queue' : 'طابور كشف الازدواجية') + '</h2>' +
-        '<div class="adm-usr-2col">' +
-          st.duplicates.map(function (d) {
-            return '<div class="adm-usr-feed-item">' +
-              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(d.id + ' — ' + (d.confidence === 'confirmed' ? (en ? 'Confirmed Match' : 'تطابق مؤكد') : (en ? 'Possible Match' : 'تطابق محتمل'))) + '</strong>' + SH.statusPill(d.status, en) + '</div>' +
-              '<p class="sls-card-desc" style="margin:0.35rem 0;">' + AW.esc(en ? d.note_en : d.note_ar) + '</p>' +
-              (d.status === 'pending' ? '<div class="adm-acc-row-actions">' +
-                '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-dup="' + d.id + '" data-act="approved">' + AW.esc(en ? 'Confirm Distinct / Link' : 'تأكيد الربط الآمن') + '</button>' +
-                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-dup="' + d.id + '" data-act="rejected">' + AW.esc(en ? 'Dismiss' : 'استبعاد') + '</button>' +
-              '</div>' : '') +
-            '</div>';
-          }).join('') +
-        '</div>' +
+        '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? ('Duplicate Detection Queue (' + dups.length + ')') : ('طابور كشف الازدواجية (' + AW.formatNumber(dups.length) + ')')) + '</h2>' +
+        '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + AW.esc(en ? 'Read from the people table: a shared phone is a confirmed duplicate, a shared email a possible one. Recording a merge decision needs its own table, so there are no action buttons here.' : 'مقروء من جدول الأشخاص: نفس الهاتف ازدواج مؤكد، ونفس البريد ازدواج محتمل. تسجيل قرار الدمج محتاج جدول خاص بيه، فمفيش أزرار إجراء هنا.') + '</p>' +
+        (dups.length
+          ? '<div class="adm-usr-2col">' + dups.map(function (d) {
+              return '<div class="adm-usr-feed-item">' +
+                '<div class="adm-usr-kpi-top"><strong>' + AW.esc((d.kind === 'confirmed' ? (en ? 'Confirmed match' : 'تطابق مؤكد') : (en ? 'Possible match' : 'تطابق محتمل'))) + '</strong>' +
+                  '<span class="status-pill ' + (d.kind === 'confirmed' ? 'status-pill-amber' : 'status-pill-slate') + '">' + AW.esc(d.field) + '</span></div>' +
+                '<p class="sls-card-desc" style="margin:0.35rem 0;">' + AW.esc((en ? (d.a.name_en || d.a.name_ar) : (d.a.name_ar || d.a.name_en)) + ' (' + (d.a.id || '') + ') — ' + (en ? (d.b.name_en || d.b.name_ar) : (d.b.name_ar || d.b.name_en)) + ' (' + (d.b.id || '') + ')') + '</p>' +
+              '</div>';
+            }).join('') + '</div>'
+          : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No two people share a phone number or an email.' : 'مفيش شخصين بيتشاركوا نفس رقم الهاتف أو نفس البريد.') + '</p>') +
       '</section>';
-
-    root.querySelectorAll('[data-dup]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        D.resolveDuplicate(b.getAttribute('data-dup'), b.getAttribute('data-act'));
-        AW.showToast(en ? 'Duplicate review recorded.' : 'تم تسجيل قرار مراجعة الازدواجية.');
-        renderIdentity();
-      });
-    });
   }
 
   function dispatch() {

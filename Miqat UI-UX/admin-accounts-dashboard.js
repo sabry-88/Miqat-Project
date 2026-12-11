@@ -654,8 +654,53 @@
     var grid = document.getElementById('adm-acc-emp-grid');
     var pill = document.getElementById('wf-summary-pill');
     if (!grid) return;
-    var emps = D.getEmployees();
     var en = AW.isEn();
+
+    // The team card reads /api/accounts/team: the shift window comes from
+    // staff_shift_windows, the execution figures from staff_task_timings and the
+    // queue depth from accounts_operations. A figure with no rows behind it is
+    // null in that response and is printed as "not recorded", never as zero.
+    if (state.liveTeam) {
+      var team = state.liveTeam;
+      var onlineCount = team.filter(function (t) { return t.online; }).length;
+      if (pill) {
+        pill.textContent = en
+          ? (onlineCount + ' Online / ' + team.length + ' Total')
+          : (AW.formatNumber(onlineCount) + ' متصل / ' + AW.formatNumber(team.length) + ' إجمالي');
+      }
+      var dash = function (v, suffix) {
+        return v === null || v === undefined ? (en ? 'not recorded' : 'غير مسجل') : (AW.formatNumber(v) + (suffix || ''));
+      };
+      grid.innerHTML = team.length ? team.map(function (t) {
+        var name = en ? t.name_en : t.name_ar;
+        return '<article class="adm-acc-emp-card">' +
+          '<div class="adm-acc-emp-head">' +
+            '<div class="adm-acc-emp-ident">' +
+              '<div class="adm-acc-emp-avatar">' + AW.esc(String(name).charAt(0)) + '</div>' +
+              '<div>' +
+                '<h3 class="adm-acc-emp-name">' + AW.esc(name) + '</h3>' +
+                '<p class="adm-acc-emp-role">' + AW.esc(t.role) + ' • ' + AW.esc(t.shift_window || (en ? 'no shift window recorded' : 'مفيش وردية مسجلة')) + '</p>' +
+              '</div>' +
+            '</div>' +
+            '<span class="status-pill ' + (t.online ? 'status-pill-green' : 'status-pill-slate') + '">' + AW.esc(t.online ? (en ? 'Online' : 'متصل') : (en ? 'Offline' : 'غير متصل')) + '</span>' +
+          '</div>' +
+          '<div class="adm-acc-emp-metrics">' +
+            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Completed today' : 'المكتمل النهاردة') + '</span><strong>' + AW.formatNumber(t.completed_today) + '</strong></div>' +
+            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Avg time' : 'متوسط التنفيذ') + '</span><strong>' + AW.esc(dash(t.avg_exec_min, tr('min_unit'))) + '</strong></div>' +
+            '<div class="adm-acc-mini-stat"><span>SLA</span><strong>' + AW.esc(dash(t.sla_compliance_pct, '%')) + '</strong></div>' +
+            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Errors' : 'الأخطاء') + '</span><strong>' + AW.esc(dash(t.error_rate_pct, '%')) + '</strong></div>' +
+          '</div>' +
+          '<div class="adm-acc-emp-task">' + AW.esc(en ? ('Finished operations recorded: ' + t.timings_total) : ('العمليات المسجلة المنتهية: ' + AW.formatNumber(t.timings_total))) + '</div>' +
+          '<div class="adm-acc-emp-foot">' +
+            '<span class="adm-acc-kpi-sub">' + (en ? 'Active queue: ' : 'قيد التنفيذ: ') + AW.formatNumber(t.active_tasks) + '</span>' +
+            '<a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-accounts-details.html?entity=employee&id=' + encodeURIComponent(t.id) + '">' + AW.esc(tr('view_profile')) + '</a>' +
+          '</div>' +
+        '</article>';
+      }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No accounts staff row in the database yet.' : 'مفيش صفوف موظفين حسابات في قاعدة البيانات لسه.') + '</p>';
+      return;
+    }
+
+    var emps = D.getEmployees();
     var online = emps.filter(function (e) { return e.status === 'online'; }).length;
     if (pill) {
       pill.textContent = en ? (online + ' Online / ' + emps.length + ' Total') : (AW.formatNumber(online) + ' متصل / ' + AW.formatNumber(emps.length) + ' إجمالي');
@@ -1016,6 +1061,42 @@
     grid.innerHTML = anTabsHtml + summaryStripHtml + bodyHtml;
   }
 
+  // The operations queue as the database holds it. Amounts are piastres in the
+  // table, so they are divided once here; a missing SLA date prints as "—"
+  // rather than as a made-up countdown.
+  function renderLiveOpsTable(rows) {
+    var en = AW.isEn();
+    var KIND = {
+      collection: en ? 'Collection' : 'تحصيل',
+      refund: en ? 'Refund' : 'استرداد',
+      settlement: en ? 'Settlement' : 'تسوية',
+      reconciliation: en ? 'Reconciliation' : 'مطابقة',
+      adjustment: en ? 'Adjustment' : 'تسوية يدوية'
+    };
+    if (!rows.length) return '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no row for this tab.' : 'طابور العمليات مفيهوش صفوف في التاب ده.') + '</p>';
+    return '<div class="adm-acc-table-wrap"><table class="adm-acc-table">' +
+      '<thead><tr>' +
+        '<th>' + (en ? 'Operation' : 'العملية') + '</th>' +
+        '<th>' + (en ? 'Type' : 'النوع') + '</th>' +
+        '<th>' + (en ? 'Customer / Company' : 'العميل / الشركة') + '</th>' +
+        '<th>' + (en ? 'Amount' : 'القيمة') + '</th>' +
+        '<th>' + (en ? 'Status' : 'الحالة') + '</th>' +
+        '<th>SLA</th>' +
+      '</tr></thead><tbody>' +
+      rows.map(function (o) {
+        var slaText = o.sla_due_at ? AW.formatDateTime(o.sla_due_at) : '—';
+        return '<tr>' +
+          '<td><strong>' + AW.esc(o.reference) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(en ? o.title_en : o.title_ar) + '</div></td>' +
+          '<td>' + AW.esc(KIND[o.kind] || o.kind) + '</td>' +
+          '<td>' + AW.esc(o.customer_name || (en ? o.company_name_en : o.company_name_ar) || '—') + '</td>' +
+          '<td class="adm-acc-num">' + AW.formatNumber(Math.round(o.amount_piastres / 100)) + ' ' + tr('egp') + '</td>' +
+          '<td><span class="status-pill status-pill-slate">' + AW.esc(o.status) + '</span></td>' +
+          '<td class="adm-acc-num">' + AW.esc(slaText) + '</td>' +
+        '</tr>';
+      }).join('') +
+      '</tbody></table></div>';
+  }
+
   function renderOpsTable(list) {
     var en = AW.isEn();
     if (!list.length) {
@@ -1075,17 +1156,18 @@
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
     });
 
+    var live = state.liveOps;
     if (state.tab === 'approvals') {
-      var queue = ops.filter(function (o) { return o.status !== 'approved'; });
+      var queue = live ? live.filter(function (o) { return o.status === 'pending' || o.status === 'in_progress'; }) : ops.filter(function (o) { return o.status !== 'approved'; });
       if (countPill) countPill.textContent = AW.formatNumber(queue.length);
-      panel.innerHTML = renderOpsTable(queue);
+      panel.innerHTML = live ? renderLiveOpsTable(queue) : renderOpsTable(queue);
     } else if (state.tab === 'all_ops') {
-      if (countPill) countPill.textContent = AW.formatNumber(ops.length);
-      panel.innerHTML = renderOpsTable(ops);
+      if (countPill) countPill.textContent = AW.formatNumber(live ? live.length : ops.length);
+      panel.innerHTML = live ? renderLiveOpsTable(live) : renderOpsTable(ops);
     } else if (state.tab === 'refunds') {
-      var refunds = ops.filter(function (o) { return o.type === 'refund' || o.type === 'trip_change'; });
+      var refunds = live ? live.filter(function (o) { return o.kind === 'refund'; }) : ops.filter(function (o) { return o.type === 'refund' || o.type === 'trip_change'; });
       if (countPill) countPill.textContent = AW.formatNumber(refunds.length);
-      panel.innerHTML = renderOpsTable(refunds);
+      panel.innerHTML = live ? renderLiveOpsTable(refunds) : renderOpsTable(refunds);
     } else if (state.tab === 'settlements') {
       var companies = D.getCompanies();
       if (countPill) countPill.textContent = AW.formatNumber(companies.length);
@@ -1539,6 +1621,27 @@
     } catch (err) {
       state.liveAudit = null;
     }
+    // The team card and the operations queue read their own routes. A metric
+    // with no rows behind it arrives as null and is printed as "not recorded".
+    state.liveTeam = null;
+    state.liveOps = null;
+    try {
+      var tm = await AW.apiFetch('/api/accounts/team', { method: 'GET' });
+      if (tm && tm.success && Array.isArray(tm.team)) state.liveTeam = tm.team;
+    } catch (err) {
+      state.liveTeam = null;
+    }
+    try {
+      var op = await AW.apiFetch('/api/accounts/operations?limit=200', { method: 'GET' });
+      if (op && op.success && Array.isArray(op.operations)) state.liveOps = op.operations;
+    } catch (err) {
+      state.liveOps = null;
+    }
+    // The badge pass reads this page's data module, not this file's local state,
+    // so it is told here which of the two lists arrived.
+    try {
+      window.MiqatAccountsLive = { team: !!state.liveTeam, ops: !!state.liveOps };
+    } catch (e) {}
   }
 
   AW.init().then(async function () {

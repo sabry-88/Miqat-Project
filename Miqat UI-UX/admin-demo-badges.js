@@ -78,6 +78,10 @@
   // that matched nothing read as fact with no badge at all.
   var LIVE_REGISTER = [
     { key: 'persons', source: 'users table', words: ['الأشخاص', 'المستخدمون', 'جميع المستخدمين', 'people', 'users'] },
+    // The profile page's identity record is the person row the directory synced.
+    { key: 'persons', source: 'people table (profile record)', words: ['هوية الشخص', 'Person Identity'], areas: ['users'] },
+    // The identity page's duplicate queue is computed from the people rows.
+    { key: 'persons', source: 'people table (duplicate detection)', words: ['طابور كشف الازدواجية', 'Duplicate Detection Queue'], areas: ['users'] },
     { key: 'accounts', source: 'login accounts', words: ['الحسابات', 'حساب', 'accounts', 'account'] },
     { key: 'roles', source: 'roles table', words: ['الأدوار', 'الدور', 'roles', 'role'] },
     { key: 'sessions', source: 'sessions table', words: ['الجلسات', 'جلسة', 'sessions', 'session'] },
@@ -88,6 +92,10 @@
     // The users dashboard counts its categories from the accounts it read, and
     // its activity card lists the audit rows it read.
     { key: 'accounts', source: 'login accounts (user category counts)', words: ['تصنيفات المستخدمين ومساحات العمل', 'User Categories & Workspaces'], areas: ['users'] },
+    // The users dashboard's KPI strip and its distribution charts count the
+    // accounts and sessions rows the database returned.
+    { key: 'accounts', source: 'accounts table (dashboard KPI strip)', words: ['مؤشرات الأداء التنفيذية والتشغيلية', 'Executive & Operational KPIs'], areas: ['users'] },
+    { key: 'accounts', source: 'accounts table (dashboard distributions)', words: ['تحليلات الهويات والصلاحيات والأمن', 'Identity, Access & Security Analytics'], areas: ['users'] },
     { key: 'auditLogs', source: 'audit log table (recent activity)', words: ['سجل النشاط الحديث للهويات والصلاحيات', 'Recent Identity & Access Activity'], areas: ['users'] },
     { key: 'programs', source: 'programs table', words: ['البرامج', 'برنامج', 'برامج', 'programs', 'program'], areas: ['companies'] },
     { key: 'trips', source: 'trips table', words: ['الرحلات', 'رحلة', 'trips', 'trip'], areas: ['companies'] },
@@ -300,9 +308,27 @@
     { areas: ['payments'], key: 'transactions', words: ['الحركات المالية المطابقة للتصفية', 'Filtered Financial Movements'] }
   ];
 
+  // On the accounts dashboard the live data arrives as two fetched lists rather
+  // than as a `live` map, so these two cards are matched against the lists
+  // themselves.
+  var ACCOUNTS_LIVE_HEADINGS = [
+    { key: 'liveTeam', words: ['مراقبة فريق الحسابات', 'Accounts Team Monitoring'] },
+    { key: 'liveOps', words: ['مركز العمليات والموافقات', 'Operations, Approvals'] }
+  ];
+
   function cardKind(t) {
     var st = dataState();
     var live = (st && st.live) || {};
+    if (areaKey() === 'accounts') {
+      var accLive = window.MiqatAccountsLive || {};
+      for (var ai = 0; ai < ACCOUNTS_LIVE_HEADINGS.length; ai++) {
+        var ah = ACCOUNTS_LIVE_HEADINGS[ai];
+        if (matches(t, ah.words)) {
+          var flag = ah.key === 'liveTeam' ? accLive.team : accLive.ops;
+          return flag ? 'live' : 'demo';
+        }
+      }
+    }
     for (var oi = 0; oi < LIVE_HEADING_OVERRIDES.length; oi++) {
       var o = LIVE_HEADING_OVERRIDES[oi];
       if (o.areas.indexOf(areaKey()) === -1) continue;
@@ -409,6 +435,9 @@
       // The logout dialog and the drawers carry headings too, and a card badge on
       // them labels a dialog as if it were a dashboard card.
       if (h.closest('dialog, [role="dialog"], .modal, .adm-usr-drawer, #adm-logout-title, #adm-usr-drawer-title')) continue;
+      // A person's name inside a card is a row, not a card: badging it stamps a
+      // demo marker on a real employee.
+      if (h.classList && (h.classList.contains('adm-acc-emp-name') || h.classList.contains('adm-usr-kpi-label'))) continue;
       var card = cardOf(h);
       if (!card) continue;
       // Only a badge sitting on a heading counts as "this card is already

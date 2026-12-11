@@ -110,9 +110,14 @@
 
   window.MiqatCardSources = {
     // mark(cardElement, { db: [...], prototype: [...] }) — the lists this card read.
+    // mark(cardElementOrHeading, { db: [...], prototype: [...] })
+    // A heading string survives a re-render; an element does not, because the
+    // page redraws its own cards. Both are accepted.
     mark: function (el, sources) {
       if (!el || !sources) return;
-      runtimeMarks.push({ el: el, db: (sources.db || []).slice(), prototype: (sources.prototype || []).slice() });
+      var rec = { db: (sources.db || []).slice(), prototype: (sources.prototype || []).slice() };
+      if (typeof el === 'string') rec.heading = el; else rec.el = el;
+      runtimeMarks.push(rec);
       try { apply(); } catch (e) {}
     },
     proven: PROVEN,
@@ -122,7 +127,8 @@
   function sourcesFor(el, heading) {
     for (var i = runtimeMarks.length - 1; i >= 0; i--) {
       var m = runtimeMarks[i];
-      if (m.el === el || (m.el.contains && m.el.contains(el))) return m;
+      if (m.heading && heading.indexOf(m.heading) !== -1) return m;
+      if (m.el && (m.el === el || (m.el.contains && m.el.contains(el)))) return m;
     }
     var page = '';
     try { page = (location.pathname || '').split('/').pop(); } catch (e) {}

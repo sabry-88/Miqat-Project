@@ -149,6 +149,7 @@
             '<select id="sls-layout-sel" class="acc-filter-select" style="width:auto;">' +
               st.savedLayouts.map(function (l) {
                 return '<option value="' + AW.esc(l.id) + '"' + (l.id === st.activeLayout ? ' selected' : '') + '>' + AW.esc(en ? l.name_en : l.name_ar) + '</option>';
+
               }).join('') +
             '</select>' +
             '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="sls-toggle-cust">' + (en ? 'Customize Widgets' : 'تخصيص اللوحة') + '</button>' +
@@ -368,4 +369,26 @@
     render();
     AW.onRefresh(render);
   }).catch(function () {});
+
+  // Record where each card's figures came from, once, at load. customers,
+  // followups, calls and employees are filled by admin-sales-data.js from
+  // /api/admin/sales/overview, and the funnel and the 12-hour alerts are computed
+  // from those same lists. Recorded by heading so a re-render keeps the record.
+  if (window.MiqatCardSources) {
+    var SALES_LIVE_LISTS = ['customers', 'followups', 'calls', 'employees', 'alerts'];
+    [
+      'قمع التحويل البيعي', 'Sales Conversion Funnel',
+      'تنبيهات ١٢ ساعة بلا تواصل والمتابعات المتأخرة', '12-Hour No-Contact Alerts',
+      'الملخص التنفيذي للمبيعات', 'Executive Overview',
+      'القوى العاملة والحضور', 'Workforce & Attendance',
+      'العملاء وقاعدة الـ ١٢ ساعة', 'Customers & the 12-Hour Rule',
+      'المكالمات والمتابعات', 'Calls & Follow-ups',
+      'النتائج والحوكمة', 'Results & Governance',
+      'توزيع العملاء المسندين وأداء المتابعة لكل موظف', 'Customer Assignment Overview per Employee',
+      'مقارنة أداء فرق المبيعات', 'Team Performance Comparison',
+      'جدول أداء موظفي المبيعات التفصيلي', 'Sales Employee Performance Table'
+    ].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: SALES_LIVE_LISTS, prototype: [] });
+    });
+  }
 })();

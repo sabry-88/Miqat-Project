@@ -278,11 +278,19 @@
               var p1Val = results[0].metrics[def.key];
               var baseVal = baseRes.metrics[def.key];
               var absDiff = p1Val - baseVal;
+              // One emptiness rule for the whole screen: a period with no
+              // transactions has no variance either. The old matrix printed a
+              // +100% / -100% against an empty period while the card above it
+              // said the period was empty.
+              var comparable = results[0].metrics.count > 0 && baseRes.metrics.count > 0;
+              var varianceCell = comparable
+                ? varianceBadge(p1Val, baseVal, def.favorable) + ' <span style="font-size:0.74rem;color:var(--color-text-muted);">(' + AW.esc((absDiff >= 0 ? '+' : '') + fmtMetric(def, absDiff)) + ')</span>'
+                : '<span style="color:var(--color-text-muted);">' + AW.esc(en ? 'No comparison: a period has no transactions' : 'مفيش مقارنة: فيه فترة بدون معاملات') + '</span>';
               return '<tr><td><strong>' + AW.esc(en ? def.en : def.ar) + '</strong></td>' +
                 results.map(function (r) {
                   return '<td>' + (r.metrics.count === 0 ? '<span style="color:var(--color-text-muted);">—</span>' : AW.esc(fmtMetric(def, r.metrics[def.key]))) + '</td>';
                 }).join('') +
-                '<td>' + varianceBadge(p1Val, baseVal, def.favorable) + ' <span style="font-size:0.74rem;color:var(--color-text-muted);">(' + AW.esc((absDiff >= 0 ? '+' : '') + fmtMetric(def, absDiff)) + ')</span></td>' +
+                '<td>' + varianceCell + '</td>' +
               '</tr>';
             }).join('') +
           '</tbody>' +

@@ -4919,6 +4919,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const srcMarkBody = srcBadge.slice(srcBadge.indexOf('function markCards'), srcBadge.indexOf('function markAllPrototype'));
   check(srcMarkBody.indexOf('sourcesFor(card, t)') !== -1 && srcMarkBody.indexOf('cardKind(t)') === -1,
     'the card loop asks the source record, not the heading words');
+  // One emptiness rule on the period comparison: no variance off an empty period.
+  const cmpOpsSrc = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
+  check(cmpOpsSrc.indexOf('var comparable = results[0].metrics.count > 0 && baseRes.metrics.count > 0') !== -1
+    && cmpOpsSrc.indexOf('No comparison: a period has no transactions') !== -1,
+    'the variance matrix shows no variance when a compared period has no transactions');
 
   // ---------------------------------------------------------------- 27 first run
   area = '27 first run';

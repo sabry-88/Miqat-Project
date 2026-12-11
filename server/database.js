@@ -84,6 +84,20 @@ function columnExists(table, column) {
 }
 
 function ensureColumns() {
+  // is_demo: which rows the installer planted. A row is demo only when the code
+  // that wrote it said so - the seeding functions set the flag on the rows they
+  // create, and no API route ever sets it. A build with seeding off has no
+  // flagged rows, so nothing is labelled as demo.
+  const demoFlagTables = ['companies', 'programs', 'trips', 'offers', 'agreements',
+    'agreement_commission_rules', 'users', 'persons', 'notifications', 'sales_employees',
+    'staff_profiles', 'employee_requests', 'requests', 'bookings', 'contracts',
+    'company_notifications', 'company_applications', 'sales_employees'];
+  for (const t of demoFlagTables) {
+    if (tableExists(t) && !columnExists(t, 'is_demo')) {
+      db.exec('ALTER TABLE ' + t + ' ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0;');
+      console.log('[database] ' + t + '.is_demo added');
+    }
+  }
   if (tableExists('companies') && !columnExists('companies', 'max_installments')) {
     db.exec('ALTER TABLE companies ADD COLUMN max_installments INTEGER NOT NULL DEFAULT 3;');
     console.log('[database] companies.max_installments added');
@@ -706,6 +720,7 @@ function ensureGovernanceTables() {
       created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
     CREATE INDEX IF NOT EXISTS idx_company_data_updates ON company_data_update_requests(status, company_id);
+
     CREATE INDEX IF NOT EXISTS idx_security_signals_company ON security_signal_events(company_id, created_at);
 
     CREATE TABLE IF NOT EXISTS departments (

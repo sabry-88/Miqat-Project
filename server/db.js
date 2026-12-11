@@ -261,6 +261,7 @@ function seedCompanies() {
     defaultDepositPercent: 30,
     partnershipLevel: 'platinum'
   });
+  markDemoRows('companies', 'comp_aldorra_01');
   const agreement = companiesRepo.createAgreement({
     id: 'agr_aldorra_company',
     companyId: 'comp_aldorra_01',
@@ -272,6 +273,7 @@ function seedCompanies() {
     effectiveTo: '2026-12-31',
     signedAt: '2024-12-20'
   });
+  markDemoRows('agreements', agreement.id);
   companiesRepo.addCommissionRule({
     agreementId: agreement.id,
     rateBp: 500,
@@ -325,6 +327,7 @@ function seedPrograms() {
     departure.setDate(departure.getDate() + 60);
     const back = new Date(departure);
     back.setDate(back.getDate() + 14);
+    markDemoRows('programs', program.id);
     const trip = catalog.createTrip({
       programId: program.id,
       code: program.id.toUpperCase() + '-2027',
@@ -333,12 +336,14 @@ function seedPrograms() {
       capacity: 40,
       status: 'open'
     });
-    catalog.createOffer({
+    markDemoRows('trips', trip.id);
+    const offer = catalog.createOffer({
       tripId: trip.id,
       pricePerPersonPiastres: price,
       validFrom: '2025-01-01',
       status: 'active'
     });
+    if (offer && offer.id) markDemoRows('offers', offer.id);
   }
 }
 
@@ -358,12 +363,13 @@ function seedAdminAccount() {
     console.warn('[seed] administrator ' + cleanPhone + ' skipped: that phone belongs to a ' + existing.role + ' account');
     return;
   }
-  provisionAdminUser({
+  const adminUser = provisionAdminUser({
     phone: cleanPhone,
     password,
     name: process.env.MIQAT_ADMIN_NAME || 'مدير النظام المعتمد',
     email: process.env.MIQAT_ADMIN_EMAIL || 'admin@miqat.test'
   });
+  if (adminUser && adminUser.id) markDemoRows('users', adminUser.id);
   console.log('[seed] administrator account ' + cleanPhone);
 }
 
@@ -379,11 +385,13 @@ function seedTestCustomer() {
     governorate: 'cairo'
   });
   const { salt, hash } = hashPassword(password);
+  markDemoRows('persons', person.id);
   identity.createUser({
     id: 'usr_cust_01156379992', personId: person.id,
     name: 'أحمد محمود الشريف (حساب العميل التجريبي)', phone,
     email: 'ahmed.customer@miqat.test', governorate: 'cairo', role: 'customer', salt, hash
   });
+  markDemoRows('users', 'usr_cust_01156379992');
 }
 
 function seedTestCompany() {
@@ -395,11 +403,13 @@ function seedTestCompany() {
     fullName: 'شركة الدرة للسياحة', phone, email: 'aldorra@gmail.com', governorate: 'الجيزة'
   });
   const { salt, hash } = hashPassword(password);
+  markDemoRows('persons', person.id);
   const user = identity.createUser({
     id: 'usr_comp_01156379990', personId: person.id,
     name: 'شركة الدرة للسياحة', nameEn: 'AL DORRA TRAVEL', phone,
     email: 'aldorra@gmail.com', governorate: 'الجيزة', role: 'company', salt, hash
   });
+  markDemoRows('users', user.id);
   companiesRepo.linkUserToCompany('comp_aldorra_01', user.id, 'owner', 1);
 }
 
@@ -413,13 +423,15 @@ function seedNewCompanyTestAccount() {
     email: 'newpartner.test@miqat.test', governorate: 'cairo'
   });
   const { salt, hash } = hashPassword(password);
+  markDemoRows('persons', person.id);
   const user = identity.createUser({
     id: 'usr_newcomp_01156379991', personId: person.id,
     name: 'شركة تجريبية جديدة (قيد المراجعة)', nameEn: 'New Test Travel Agency', phone,
     email: 'newpartner.test@miqat.test', governorate: 'cairo', role: 'new_company', salt, hash,
     status: 'pending_review', createdAt: '2026-11-01T10:00:00.000Z'
   });
-  companiesRepo.createApplication({
+  markDemoRows('users', user.id);
+  const application = companiesRepo.createApplication({
     applicantPersonId: person.id,
     proposedNameAr: 'شركة تجريبية جديدة',
     proposedNameEn: 'New Test Travel Agency',
@@ -430,6 +442,7 @@ function seedNewCompanyTestAccount() {
     notes: 'طلب شراكة جديد قيد المراجعة الإدارية والتحقق من المستندات',
     submittedAt: '2026-11-01T10:00:00.000Z'
   });
+  if (application && application.id) markDemoRows('company_applications', application.id);
   return user;
 }
 
@@ -443,11 +456,13 @@ function seedAccountsEmployeeTestAccount() {
     email: 'ahmed-employee-Financial-accounts', governorate: 'cairo'
   });
   const { salt, hash } = hashPassword(password);
+  markDemoRows('persons', person.id);
   const user = identity.createUser({
     id: 'usr_acc_01156379993', personId: person.id,
     name: 'أحمد صبري - إدارة الحسابات المالية', nameEn: 'Ahmed Sabry - Financial Accounts', phone,
     email: 'ahmed-employee-Financial-accounts', governorate: 'cairo', role: 'accounts_employee', salt, hash
   });
+  markDemoRows('users', user.id);
   companiesRepo.upsertStaffProfile({
     userId: user.id,
     employeeCode: 'ACC-2026-001',
@@ -473,7 +488,13 @@ function seedSalesEmployeeFromEnv() {
     });
     // The sales repo creates the login; give it a person too, so every user row
     // has a person row behind it, exactly like the accounts and admin wizards.
-    if (res && res.user) ensureProfileForUser(identity.getById(res.user.id));
+    if (res && res.user) {
+      const personId = ensureProfileForUser(identity.getById(res.user.id));
+      markDemoRows('users', res.user.id);
+      if (personId) markDemoRows('persons', personId);
+      const empRow = db.prepare('SELECT id FROM sales_employees WHERE user_id = ?').get(res.user.id);
+      markDemoRows('sales_employees', (res.employee && res.employee.id) || (empRow && empRow.id));
+    }
   } catch (err) {
     console.warn('[seed] sales employee:', err.message);
   }
@@ -1076,7 +1097,7 @@ function seedCompanyNotifications(companyId = 'comp_aldorra_01') {
     const file = path.join(__dirname, 'seed-notifications.json');
     if (!fs.existsSync(file)) return;
     for (const n of JSON.parse(fs.readFileSync(file, 'utf8'))) {
-      ops.notifyCompany({
+      const created = ops.notifyCompany({
         companyId: n.company_id || companyId,
         type: n.type,
         titleAr: n.title_ar,
@@ -1095,6 +1116,7 @@ function seedCompanyNotifications(companyId = 'comp_aldorra_01') {
         unread: n.unread,
         createdAt: n.created_at
       });
+      if (created && created.id) markDemoRows('company_notifications', created.id);
     }
   } catch (err) {
     console.error('seedCompanyNotifications:', err.message);
@@ -2541,16 +2563,45 @@ function getAccountAuditLogs({ limit = 50, action = null } = {}) {
 // ---------------------------------------------------------------------------
 const salesRepo = createSalesRepository({ db, normalizePhone, hashPassword });
 
+// Marking a row as planted by the installer. Only the seeding functions in this
+// file call this; no API route does, so a row a real user creates is never demo
+// however old or new it is.
+function markDemoRows(table, ids) {
+  const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
+  if (!list.length) return 0;
+  try {
+    const stmt = db.prepare('UPDATE ' + table + ' SET is_demo = 1 WHERE id = ?');
+    let n = 0;
+    for (const id of list) n += stmt.run(id).changes || 0;
+    return n;
+  } catch (_) { return 0; }
+}
+
 // The demo rows this file plants at install carry no is_demo flag on every
 // table (only the sales tables have one), so the install records the moment it
 // seeded them. Anything created at or before that moment is install demo data,
 // and the pages badge it as such instead of calling it live.
-function stampDemoSeed() {
+// One-time upgrade for a database created before the flag existed: if a seed
+// moment was recorded and nothing carries the flag yet, flag the rows that were
+// there at that moment. After this runs once the timestamp is never consulted
+// again; from then on a row is demo only when the seeding code flagged it.
+function backfillDemoFlags() {
+  const tables = ['companies', 'programs', 'trips', 'offers', 'agreements',
+    'agreement_commission_rules', 'users', 'persons', 'notifications', 'sales_employees',
+    'staff_profiles', 'employee_requests', 'requests', 'bookings', 'contracts',
+    'company_notifications', 'company_applications'];
   try {
-    const exists = db.prepare("SELECT value FROM app_settings WHERE key = 'demo_seeded_at'").get();
-    if (!exists) {
-      db.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('demo_seeded_at', ?, ?)").run(nowIso(), nowIso());
+    const marker = (db.prepare("SELECT value FROM app_settings WHERE key = 'demo_seeded_at'").get() || {}).value;
+    if (!marker) return;
+    const already = tables.reduce((n, t) => {
+      try { return n + db.prepare('SELECT COUNT(*) AS c FROM ' + t + ' WHERE is_demo = 1').get().c; } catch (_) { return n; }
+    }, 0);
+    if (already > 0) return;
+    let flagged = 0;
+    for (const t of tables) {
+      try { flagged += db.prepare('UPDATE ' + t + ' SET is_demo = 1 WHERE created_at <= ?').run(marker).changes || 0; } catch (_) {}
     }
+    if (flagged) console.log('[seed] is_demo set on ' + flagged + ' rows created before the recorded seed moment');
   } catch (_) {}
 }
 
@@ -2564,7 +2615,7 @@ function boot() {
   seedAccountsEmployeeTestAccount();
   seedSalesEmployeeFromEnv();
   seedCompanyNotifications();
-  stampDemoSeed();
+  backfillDemoFlags();
 }
 
 boot();
@@ -3302,16 +3353,17 @@ function getAdminSalesOverview() {
   // so the page can badge a seeded list as seeded instead of calling it live.
   let seeded = null;
   try {
-    const marker = (db.prepare("SELECT value FROM app_settings WHERE key = 'demo_seeded_at'").get() || {}).value || null;
-    const count = (table, where) => {
+    const count = (table) => {
       const total = db.prepare('SELECT COUNT(*) AS c FROM ' + table).get().c;
-      const planted = marker ? db.prepare('SELECT COUNT(*) AS c FROM ' + table + ' WHERE created_at <= ?' + (where ? ' AND ' + where : '')).get(marker).c : 0;
+      const planted = db.prepare('SELECT COUNT(*) AS c FROM ' + table + ' WHERE is_demo = 1').get().c;
       return { seeded: planted, total };
     };
     seeded = {
-      marker,
-      employees: count('sales_employees'),
-      customers: count('sales_customers', 'is_demo = 1')
+      employees: {
+        total: db.prepare('SELECT COUNT(*) AS c FROM sales_employees').get().c,
+        seeded: db.prepare('SELECT COUNT(*) AS c FROM sales_employees e JOIN users u ON u.id = e.user_id WHERE u.is_demo = 1').get().c
+      },
+      customers: count('sales_customers')
     };
   } catch (_) { seeded = null; }
 

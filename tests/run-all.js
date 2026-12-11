@@ -5246,7 +5246,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     'company_applications', 'company_notifications', 'sales_customers', 'sales_calls',
     'sales_followups', 'sales_notifications', 'sales_activity_log', 'sales_work_sessions',
     'sales_points_ledger', 'sales_employee_badges', 'agreement_commission_rules',
-    'agreement_history', 'company_users', 'staff_profiles', 'sales_employees'];
+    'agreement_history', 'company_users', 'staff_profiles', 'sales_employees',
+    'sales_program_changelog'];
   fs.writeFileSync(flagProbeFile, [
     "const phase = process.argv[2];",
     'const { db } = require(' + JSON.stringify(path.join(ROOT, 'server', 'db')) + ');',
@@ -5334,6 +5335,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     'creating a sales employee invents no customers', JSON.stringify(salesProbeOut));
   check(salesProbeOut.afterRead === salesProbeOut.before && salesProbeOut.mine === 0,
     'reading a new sales employee dashboard invents no customers', JSON.stringify(salesProbeOut));
+  // ---------------------------------------------------------------- 44 seeded rows are flagged
+  area = '44 seeded rows are flagged';
+
+  // The four program-changelog rows the install writes are demo content, and the
+  // table had no way to say so: a seeded row and a row a sales employee wrote by
+  // running the simulation looked identical. The column now exists and the seed
+  // marks its own rows; a row written by a real simulation run stays unflagged.
+  const chgCols = rows(db, 'PRAGMA table_info(sales_program_changelog)').map((c) => c.name);
+  check(chgCols.indexOf('is_demo') !== -1, 'the program changelog can carry a demo flag', chgCols.join(','));
+  const chgSeeded = rows(db, "SELECT id, is_demo FROM sales_program_changelog WHERE id LIKE 'CHG-PRG-%' ORDER BY id");
+  check(chgSeeded.length === 4 && chgSeeded.every((x) => x.is_demo === 1),
+    'the four seeded changelog rows are flagged as demo content', JSON.stringify(chgSeeded));
+  const simRes = await call('POST', '/api/sales/programs/changelog/simulate', { token: tok.sales, body: { programId: 'PRG-UMR-RAJAB' } });
+  check(simRes.s === 201, 'the program change simulation runs', 'HTTP ' + simRes.s);
+  const simWritten = rows(db, "SELECT id, is_demo FROM sales_program_changelog WHERE id NOT LIKE 'CHG-PRG-%' ORDER BY created_at DESC LIMIT 1")[0];
+  check(Boolean(simWritten) && simWritten.is_demo === 0,
+    'a changelog row written by a real simulation run is not flagged as demo content', JSON.stringify(simWritten));
 
   // ---------------------------------------------------------------- 11 restart
   area = '2 auth (restart)';

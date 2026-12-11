@@ -416,6 +416,7 @@ function initSalesSchema(db) {
       importance TEXT NOT NULL DEFAULT 'medium',
       data_source_ar TEXT NOT NULL,
       data_source_en TEXT NOT NULL,
+      is_demo INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
 
@@ -447,13 +448,19 @@ function initSalesSchema(db) {
   try { db.exec("ALTER TABLE sales_employees ADD COLUMN department_en TEXT NOT NULL DEFAULT 'Sales & Call Center'"); } catch (_) {}
 
   const chgCount = db.prepare('SELECT COUNT(*) AS cnt FROM sales_program_changelog').get();
+  // A changelog row written by the install seed is demo content and has to say
+  // so; a row written when a sales employee runs the simulation is a real
+  // action and stays unflagged. The column is added to databases that predate
+  // it, and the seeded rows are flagged by id so an existing install gets the
+  // same answer as a new one.
+  try { db.exec('ALTER TABLE sales_program_changelog ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
   if (!chgCount || chgCount.cnt === 0) {
     const chgStmt = db.prepare(`
       INSERT OR IGNORE INTO sales_program_changelog (
         id, program_id, company_id, change_type, field_ar, field_en,
         prev_value_ar, prev_value_en, new_value_ar, new_value_en,
-        importance, data_source_ar, data_source_en, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        importance, data_source_ar, data_source_en, is_demo, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
     `);
     for (const c of PROGRAM_CHANGELOG_SEED) {
       chgStmt.run(
@@ -462,6 +469,10 @@ function initSalesSchema(db) {
         c.importance, c.data_source_ar, c.data_source_en, c.created_at
       );
     }
+  }
+  if (PROGRAM_CHANGELOG_SEED.length) {
+    const markSeed = db.prepare('UPDATE sales_program_changelog SET is_demo = 1 WHERE id = ?');
+    for (const c of PROGRAM_CHANGELOG_SEED) { try { markSeed.run(c.id); } catch (_) {} }
   }
 }
 

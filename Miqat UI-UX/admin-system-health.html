@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="./admin-pages.css">
   <link rel="icon" type="image/png" href="./assets/Miqat Logo Transparent.png">
 </head>
-<body data-proto-page class="accounts-workspace-page sales-workspace-page admin-workspace-page adm-cc-page">
+<body class="accounts-workspace-page sales-workspace-page admin-workspace-page adm-cc-page">
   <a href="#main-content" class="skip-link" data-i18n="partner_hub.skip_link">تخطي إلى المحتوى الرئيسي</a>
 
   <header class="acc-header" role="banner">
@@ -117,14 +117,13 @@
 
   <script src="./ui-visibility.js"></script>
   <script src="./admin-workspace.js"></script>
-  <script src="./admin-control-data.js"></script>
-  <script src="./admin-demo-badges.js"></script>
   <script>
     (function () {
       'use strict';
       var AW = window.AdminWorkspace;
-      var D = window.AdminControlData;
       var ipAudit = [];
+      var live = null;
+      var loadError = null;
 
       function sevLabel(s, en) {
         var map = {
@@ -136,38 +135,67 @@
         return map[s] || s;
       }
 
+      function badge(text) {
+        return '<span class="adm-live-badge" style="margin-inline-start:0.5rem;">' + AW.esc(text) + '</span>';
+      }
+
+      function row(label, value) {
+        return '<div><dt>' + AW.esc(label) + '</dt><dd>' + value + '</dd></div>';
+      }
+
+      function minutesAndSeconds(sec, en) {
+        var s = Number(sec) || 0;
+        if (s < 60) return en ? 'under a minute' : 'أقل من دقيقة';
+        var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+        if (h === 0) return AW.formatNumber(m) + (en ? ' min' : ' دقيقة');
+        return AW.formatNumber(h) + (en ? ' h ' : ' س ') + AW.formatNumber(m) + (en ? ' min' : ' د');
+      }
+
       function render() {
         var en = AW.isEn();
-        var sh = D.SYSTEM_HEALTH;
+        var sh = live && live.systemHealth;
+        var counts = live && live.counts ? live.counts : {};
+        var issues = (live && live.healthIssues) || [];
+
         document.getElementById('sh-overview-card').innerHTML =
           '<div class="adm-cmd-top">' +
-            '<div><h1 class="acc-page-title">' + AW.esc(en ? 'System Health & Security Diagnostics (Simulated)' : 'تشخيص صحة النظام والأمان (محاكاة)') + '</h1>' +
-            '<p class="sls-card-desc">' + AW.esc(en ? 'Honest prototype diagnostics; no live production telemetry or automatic IP blocking.' : 'تشخيص تجريبي؛ لا توجد قياسات خادم حية ولا يتم حظر أي IP تلقائياً.') + '</p></div>' +
+            '<div><h1 class="acc-page-title">' + AW.esc(en ? 'System Health & Diagnostics' : 'صحة النظام والتشخيص') + badge(en ? 'Live data' : 'بيانات حقيقية') + '</h1>' +
+            '<p class="sls-card-desc">' + AW.esc(en ? 'Every number below is read from the running server and the database. Nothing here is a sample value.' : 'كل رقم تحت مقروء من الخادم الشغّال وقاعدة البيانات. مفيش قيمة تجريبية هنا.') + '</p></div>' +
             '<a href="admin-control-center.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Back to Control Center' : 'العودة لمركز التحكم') + '</a>' +
           '</div>' +
-          '<dl class="sls-detail-grid">' +
-            '<div><dt>' + AW.esc(en ? 'Server' : 'الخادم') + '</dt><dd>' + AW.esc(en ? sh.server.label_en : sh.server.label_ar) + ' (<bdi dir="ltr">' + AW.formatNumber(sh.server.latency_ms) + 'ms</bdi>)</dd></div>' +
-            '<div><dt>' + AW.esc(en ? 'Database' : 'قاعدة البيانات') + '</dt><dd>' + AW.esc(en ? sh.database.label_en : sh.database.label_ar) + ' (<bdi dir="ltr">' + AW.formatNumber(sh.database.latency_ms) + 'ms</bdi>)</dd></div>' +
-            '<div><dt>' + AW.esc(en ? 'API' : 'واجهة البرمجة') + '</dt><dd>' + AW.esc(en ? sh.api.label_en : sh.api.label_ar) + ' (<bdi dir="ltr">' + AW.esc(en ? 'Err: ' : 'الأخطاء: ') + AW.formatNumber(sh.api.error_rate_pct) + '%</bdi>)</dd></div>' +
-            '<div><dt>' + AW.esc(en ? 'External Connections' : 'الروابط الخارجية') + '</dt><dd>' + AW.esc(en ? sh.external_connections.label_en : sh.external_connections.label_ar) + '</dd></div>' +
-          '</dl>';
+          (loadError
+            ? '<p class="sls-item-meta">' + AW.esc(en ? 'Could not read the diagnostics: ' : 'تعذر قراءة التشخيص: ') + AW.esc(loadError) + '</p>'
+            : '<dl class="sls-detail-grid">' +
+                row(en ? 'Server uptime' : 'مدة تشغيل الخادم', '<bdi dir="ltr">' + minutesAndSeconds(sh && sh.uptime_seconds, en) + '</bdi>') +
+                row(en ? 'Process memory' : 'ذاكرة العملية', '<bdi dir="ltr">' + AW.formatNumber(sh && sh.memory_mb) + ' MB</bdi>') +
+                row(en ? 'Database file' : 'ملف قاعدة البيانات', '<bdi dir="ltr">' + AW.formatNumber(sh && sh.db_size_kb) + ' KB</bdi> · ' + AW.esc(en ? 'integrity: ' : 'السلامة: ') + AW.esc((sh && sh.db_integrity) || '-') + '') +
+                row(en ? 'Accounts in the database' : 'الحسابات في قاعدة البيانات', AW.formatNumber(counts.users)) +
+                row(en ? 'Active sessions' : 'الجلسات النشطة', AW.formatNumber(counts.active_sessions)) +
+                row(en ? 'Companies' : 'الشركات', AW.formatNumber(counts.companies)) +
+                row(en ? 'Requests' : 'الطلبات', AW.formatNumber(counts.requests)) +
+                row(en ? 'Bookings' : 'الحجوزات', AW.formatNumber(counts.bookings)) +
+              '</dl>');
 
         document.getElementById('sh-issues-card').innerHTML =
-          '<header class="sls-card-head"><h2 class="sls-card-title">' + AW.esc(en ? 'Active Issues Ranked by Severity' : 'المشكلات النشطة مرتبة حسب الخطورة') + '</h2></header>' +
+          '<header class="sls-card-head"><h2 class="sls-card-title">' + AW.esc(en ? 'Recorded problems, ranked by severity' : 'المشكلات المسجلة مرتبة حسب الخطورة') + badge(en ? 'Live data' : 'بيانات حقيقية') + '</h2></header>' +
           '<div class="sls-list">' +
-            sh.issues.map(function (i) {
-              return '<article class="sls-sub-card">' +
-                '<div class="sls-prog-card-top"><span class="status-pill status-pill-amber">' + AW.esc(sevLabel(i.severity, en)) + '</span><span class="sls-item-meta"><bdi dir="ltr">' + AW.esc(i.id) + '</bdi></span></div>' +
-                '<strong class="sls-item-title">' + AW.esc(en ? i.title_en : i.title_ar) + '</strong>' +
-                '<p class="sls-item-meta">' + AW.esc(en ? i.detail_en : i.detail_ar) + '</p>' +
-              '</article>';
-            }).join('') +
+            (loadError
+              ? '<p class="sls-item-meta">' + AW.esc(en ? 'The issue list could not be read.' : 'تعذر قراءة قائمة المشكلات.') + '</p>'
+              : (issues.length
+                ? issues.map(function (i) {
+                    return '<article class="sls-sub-card">' +
+                      '<div class="sls-prog-card-top"><span class="status-pill status-pill-amber">' + AW.esc(sevLabel(i.severity, en)) + '</span><span class="sls-item-meta"><bdi dir="ltr">' + AW.esc(i.id) + '</bdi></span></div>' +
+                      '<strong class="sls-item-title">' + AW.esc(en ? i.title_en : i.title_ar) + '</strong>' +
+                      '<p class="sls-item-meta">' + AW.esc(en ? i.detail_en : i.detail_ar) + '</p>' +
+                    '</article>';
+                  }).join('')
+                : '<p class="sls-item-meta">' + AW.esc(en ? 'No failed backup, no failed report and no refused action in the last 24 hours.' : 'مفيش نسخة احتياطية فاشلة ولا تقرير فاشل ولا فعل مرفوض في آخر ٢٤ ساعة.') + '</p>')) +
           '</div>';
 
         document.getElementById('sh-ip-policy-card').innerHTML =
           '<header class="sls-card-head">' +
-            '<div><h2 class="sls-card-title">' + AW.esc(en ? 'IP Block & Allowlist Controls (Simulated Interface)' : 'ضوابط حظر IP والقائمة البيضاء (واجهة محاكاة)') + '</h2>' +
-            '<p class="sls-card-desc">' + AW.esc(en ? 'Supports explicit confirmation, duration, allowlist, unblock, and audit history.' : 'يدعم التأكيد الصريح، المدة، القائمة البيضاء، فك الحظر، وسجل التدقيق.') + '</p></div>' +
+            '<div><h2 class="sls-card-title">' + AW.esc(en ? 'IP Block & Allowlist Controls (Not Implemented)' : 'ضوابط حظر IP والقائمة البيضاء (مش متنفذة)') + badge(en ? 'Demo data' : 'بيانات تجريبية') + '</h2>' +
+            '<p class="sls-card-desc">' + AW.esc(en ? 'This page does not block any address: the platform has no IP block table and no firewall hook. The controls below only record what you type, in this tab.' : 'الصفحة دي مش بتحظر أي عنوان: مفيش جدول حظر ولا ربط بجدار ناري. الضوابط تحت بتسجل اللي بتكتبه في التاب ده بس.') + '</p></div>' +
             '<button type="button" id="sh-open-ip-btn" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Simulate IP Block (With Confirm)' : 'محاكاة حظر IP (بتأكيد)') + '</button>' +
           '</header>' +
           '<div class="sls-list">' +
@@ -183,9 +211,21 @@
         });
       }
 
+      async function load() {
+        try {
+          var res = await AW.apiFetch('/api/admin/control-center', { method: 'GET' });
+          live = res && (res.data || res);
+          loadError = null;
+        } catch (err) {
+          live = null;
+          loadError = (err && err.message) || String(err);
+        }
+        render();
+      }
+
       document.addEventListener('DOMContentLoaded', async function () {
         try { await AW.init(); } catch (_) { return; }
-        render();
+        await load();
         document.getElementById('sh-ip-dialog').addEventListener('close', function () {
           var rv = this.returnValue; this.returnValue = '';
           if (rv === 'confirm') {
@@ -201,7 +241,7 @@
           ipAudit.splice(Number(ub.getAttribute('data-unblock')), 1);
           render();
         });
-        AW.onRefresh(render);
+        AW.onRefresh(load);
       });
     })();
   </script>

@@ -835,7 +835,7 @@
             '<td>' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : cl.employee_id) + '</td>' +
             '<td>' + SH.statusPill(cl.status, en) + ' • ' + AW.formatNumber(cl.duration_sec) + (en ? 's' : 'ث') + '</td>' +
             '<td>' + AW.esc(en ? cl.outcome_en : cl.outcome_ar) + '</td>' +
-            '<td><span class="status-pill status-pill-slate">' + (en ? 'Simulated / Unavailable' : 'محاكاة / غير متصل') + '</span></td></tr>';
+            '<td><span class="status-pill status-pill-slate">' + (en ? 'Recorded' : 'مسجلة') + '</span></td></tr>';
         }).join('') + '</tbody></table></div>';
     }
 

@@ -297,9 +297,9 @@
   function runBackup(scope, mode) {
     var st = load();
     var scopeMap = {
-      page7: { ar: 'بيانات الصفحة السابعة فقط (محاكاة)', en: 'Page 7 Data Only (Simulated)', mb: 64 },
-      financial: { ar: 'البيانات المالية فقط (محاكاة)', en: 'Financial Data Only (Simulated)', mb: 185 },
-      comprehensive: { ar: 'بيانات منصة ميقات الشاملة (محاكاة)', en: 'Comprehensive Miqat Data (Simulated)', mb: 410 }
+      page7: { ar: 'بيانات الصفحة السابعة فقط', en: 'Page 7 Data Only', mb: 64 },
+      financial: { ar: 'البيانات المالية فقط', en: 'Financial Data Only', mb: 185 },
+      comprehensive: { ar: 'بيانات منصة ميقات الشاملة', en: 'Comprehensive Miqat Data', mb: 410 }
     };
     var m = scopeMap[scope] || scopeMap.financial;
     var id = 'BKP-' + Date.now().toString().slice(-6);

@@ -236,6 +236,7 @@ CREATE TABLE company_users (
   role_in_company TEXT NOT NULL DEFAULT 'viewer'
                   CHECK (role_in_company IN ('owner','manager','finance','viewer')),
   is_primary      INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0,1)),
+  is_demo         INTEGER NOT NULL DEFAULT 0,
   created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE (company_id, user_id)
 ) STRICT;
@@ -372,6 +373,7 @@ CREATE TABLE agreement_history (
   new_rate_bp   INTEGER,
   note          TEXT,
   actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  is_demo       INTEGER NOT NULL DEFAULT 0,
   created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 

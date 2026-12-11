@@ -5228,6 +5228,76 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   freshSrv.kill();
   try { fs.closeSync(freshFd); } catch (_) {}
 
+  // ---------------------------------------------------------------- 45 demo flags
+  area = '45 demo flags';
+
+  // Every table the install seeds has to be able to say its rows are demo, and
+  // has to actually say it. The tables that could not carry the flag, and the
+  // two whose seeded rows were left unflagged, are checked by row count.
+  // Measured on a database of its own, where the only rows are the ones the
+  // install wrote: this suite's own tables hold real test rows as well.
+  const flagDir = path.join(SCRATCH, 'flag-probe');
+  fs.mkdirSync(flagDir, { recursive: true });
+  const flagProbeFile = path.join(flagDir, 'probe.js');
+  fs.writeFileSync(flagProbeFile, [
+    'const { db } = require(' + JSON.stringify(path.join(ROOT, 'server', 'database')) + ');',
+    'const tables = ' + JSON.stringify(['companies', 'programs', 'trips', 'offers', 'agreements',
+      'company_applications', 'company_notifications', 'users', 'sales_customers', 'sales_calls',
+      'sales_followups', 'sales_notifications', 'sales_activity_log', 'sales_work_sessions',
+      'sales_points_ledger', 'sales_employee_badges', 'agreement_commission_rules',
+      'agreement_history', 'company_users', 'staff_profiles', 'sales_employees']) + ';',
+    'const out = {};',
+    'for (const t of tables) {',
+    '  try {',
+    "    const cols = db.prepare('PRAGMA table_info(' + t + ')').all().map((c) => c.name);",
+    "    if (cols.indexOf('is_demo') === -1) { out[t] = 'no column'; continue; }",
+    "    out[t] = { rows: db.prepare('SELECT COUNT(*) c FROM ' + t).get().c, unflagged: db.prepare('SELECT COUNT(*) c FROM ' + t + ' WHERE is_demo = 0').get().c };",
+    '  } catch (e) { out[t] = e.message; }',
+    '}',
+    'console.log(JSON.stringify(out));'
+  ].join('\n'));
+  const flagProbe = spawnSync(process.execPath, [flagProbeFile], {
+    cwd: ROOT, encoding: 'utf8',
+    env: Object.assign({}, ENV, { MIQAT_DB_PATH: path.join(flagDir, 'fresh.db'), PORT: String(Number(PORT) + 11) })
+  });
+  let flagOut = {};
+  try { flagOut = JSON.parse(String(flagProbe.stdout || '{}').trim()); } catch (_) { flagOut = {}; }
+  const flagProblems = [];
+  for (const t of Object.keys(flagOut)) {
+    const v = flagOut[t];
+    if (typeof v === 'string') { flagProblems.push(t + ': ' + v); continue; }
+    if (v.rows === 0) { flagProblems.push(t + ': nothing seeded to check'); continue; }
+    if (v.unflagged > 0) flagProblems.push(t + ': ' + v.unflagged + ' of ' + v.rows + ' seeded row(s) unflagged');
+  }
+  check(flagProbe.status === 0, 'the demo flag probe runs', String(flagProbe.stderr || '').slice(0, 200));
+  check(flagProblems.length === 0, 'every table the install seeds can say its rows are demo, and does', flagProblems.join(' | '));
+
+  // Creating a sales employee, or reading that employee's dashboard, must not
+  // invent customers: the demo block is planted only by the install seed.
+  const salesProbeFile = path.join(SCRATCH, 'sales-seed-probe.js');
+  fs.writeFileSync(salesProbeFile, [
+    'const DBM = require(' + JSON.stringify(path.join(ROOT, 'server', 'db')) + ');',
+    'const { db } = require(' + JSON.stringify(path.join(ROOT, 'server', 'database')) + ');',
+    'const repo = DBM.salesRepo;',
+    "const before = db.prepare('SELECT COUNT(*) c FROM sales_customers').get().c;",
+    "const res = repo.provisionSalesEmployee({ email: 'probe.sales@miqat.test', phone: '01156379966', password: 'Miqat@Test1234', nameAr: 'Probe Sales', nameEn: 'Probe Sales' });",
+    "const empId = (res.employee && res.employee.id) || (db.prepare('SELECT id FROM sales_employees WHERE user_id = ?').get(res.user.id) || {}).id;",
+    "const afterProvision = db.prepare('SELECT COUNT(*) c FROM sales_customers').get().c;",
+    "const emp = db.prepare('SELECT * FROM sales_employees WHERE id = ?').get(empId);",
+    'repo.getDashboardData(emp, {});',
+    "const afterRead = db.prepare('SELECT COUNT(*) c FROM sales_customers').get().c;",
+    "const mine = db.prepare('SELECT COUNT(*) c FROM sales_customers WHERE owner_employee_id = ?').get(empId).c;",
+    'console.log(JSON.stringify({ before, afterProvision, afterRead, mine }));'
+  ].join('\n'));
+  const salesProbe = spawnSync(process.execPath, [salesProbeFile], { cwd: ROOT, env: ENV, encoding: 'utf8' });
+  let salesProbeOut = {};
+  try { salesProbeOut = JSON.parse(String(salesProbe.stdout || '{}').trim()); } catch (_) { salesProbeOut = {}; }
+  check(salesProbe.status === 0, 'the sales seed probe runs', String(salesProbe.stderr || '').slice(0, 200));
+  check(salesProbeOut.afterProvision === salesProbeOut.before,
+    'creating a sales employee invents no customers', JSON.stringify(salesProbeOut));
+  check(salesProbeOut.afterRead === salesProbeOut.before && salesProbeOut.mine === 0,
+    'reading a new sales employee dashboard invents no customers', JSON.stringify(salesProbeOut));
+
   // ---------------------------------------------------------------- 11 restart
   area = '2 auth (restart)';
   db.close(); db = openDb();

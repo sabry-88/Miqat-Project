@@ -101,6 +101,17 @@ function ensureColumns() {
   // company_cases.assigned_to_user_id: the administrator a case is assigned to.
   // The command centre's reassign control writes it. A case with no owner reads
   // as unassigned rather than showing a made-up name.
+  // company_users and agreement_history carry demo flags now: the seeded company
+  // login link and the seeded agreement history row could not be told apart from
+  // real ones.
+  if (tableExists('company_users') && !columnExists('company_users', 'is_demo')) {
+    db.exec('ALTER TABLE company_users ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0;');
+    console.log('[database] company_users.is_demo added');
+  }
+  if (tableExists('agreement_history') && !columnExists('agreement_history', 'is_demo')) {
+    db.exec('ALTER TABLE agreement_history ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0;');
+    console.log('[database] agreement_history.is_demo added');
+  }
   if (tableExists('company_cases') && !columnExists('company_cases', 'assigned_to_user_id')) {
     db.exec('ALTER TABLE company_cases ADD COLUMN assigned_to_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;');
     console.log('[database] company_cases.assigned_to_user_id added');

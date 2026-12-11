@@ -77,6 +77,7 @@ function initSalesSchema(db) {
       monthly_target INTEGER NOT NULL DEFAULT 1200,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
+      is_demo INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
@@ -95,6 +96,7 @@ function initSalesSchema(db) {
       emergency_reason TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
+      is_demo INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (employee_id) REFERENCES sales_employees(id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_sales_ws_emp ON sales_work_sessions(employee_id, status);
@@ -173,6 +175,7 @@ function initSalesSchema(db) {
       points INTEGER NOT NULL,
       reason_ar TEXT NOT NULL,
       reason_en TEXT NOT NULL,
+      is_demo INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       UNIQUE(employee_id, event_key),
       FOREIGN KEY (employee_id) REFERENCES sales_employees(id) ON DELETE CASCADE
@@ -193,6 +196,7 @@ function initSalesSchema(db) {
       employee_id TEXT NOT NULL,
       badge_id TEXT NOT NULL,
       earned_at TEXT NOT NULL,
+      is_demo INTEGER NOT NULL DEFAULT 0,
       UNIQUE(employee_id, badge_id),
       FOREIGN KEY (employee_id) REFERENCES sales_employees(id) ON DELETE CASCADE,
       FOREIGN KEY (badge_id) REFERENCES sales_badges(id) ON DELETE CASCADE
@@ -228,6 +232,12 @@ function initSalesSchema(db) {
   `);
 
   seedBadgesCatalog(db);
+  // Demo rows in these three tables could not be told apart from real ones.
+  // Added here for databases that predate the column.
+  try { db.exec('ALTER TABLE sales_employees ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
+  try { db.exec('ALTER TABLE sales_work_sessions ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
+  try { db.exec('ALTER TABLE sales_points_ledger ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
+  try { db.exec('ALTER TABLE sales_employee_badges ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
   try { db.exec('ALTER TABLE sales_customers ADD COLUMN total_amount_egp INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
   try { db.exec('ALTER TABLE sales_customers ADD COLUMN paid_amount_egp INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
   try { db.exec('ALTER TABLE sales_customers ADD COLUMN whatsapp TEXT'); } catch (_) {}
@@ -534,7 +544,6 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
       }
 
       if (existingEmp) {
-        seedSalesDemoDataIfEmpty(existingEmp.id);
       }
       const updatedUser = db.prepare('SELECT id, name, phone, email, role, status FROM users WHERE id = ?').get(existingUser.id);
       return {
@@ -570,7 +579,6 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
       VALUES (?, ?, ?, ?, ?, ?, ?, 'sales_crm', 'أخصائي مبيعات ومركز اتصال', 'Sales & Call Center Specialist', 'active', 60, 300, 1200, ?, ?)
     `).run(empId, userId, empCode, displayAr, displayEn, cleanEmail, cleanPhone, now, now);
 
-    seedSalesDemoDataIfEmpty(empId);
 
     return {
       created: true,
@@ -623,13 +631,13 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
     for (const f of followups) insFup.run(f[0], employeeId, f[1], f[2], f[3], f[4], f[5], f[6], f[6]);
 
     db.prepare(`
-      INSERT OR IGNORE INTO sales_points_ledger (id, employee_id, event_key, points, reason_ar, reason_en, created_at)
-      VALUES (?, ?, 'seed_initial_activity', 65, 'نقاط نشاط تجريبية أولية', 'Initial demo activity milestone points', ?)
+      INSERT OR IGNORE INTO sales_points_ledger (id, employee_id, event_key, points, reason_ar, reason_en, is_demo, created_at)
+      VALUES (?, ?, 'seed_initial_activity', 65, 'نقاط نشاط تجريبية أولية', 'Initial demo activity milestone points', 1, ?)
     `).run('PTS-D-001', employeeId, isoAt(-2));
 
     db.prepare(`
-      INSERT OR IGNORE INTO sales_employee_badges (id, employee_id, badge_id, earned_at)
-      VALUES ('EB-D-001', ?, 'bdg_first_call', ?), ('EB-D-002', ?, 'bdg_momentum', ?)
+      INSERT OR IGNORE INTO sales_employee_badges (id, employee_id, badge_id, earned_at, is_demo)
+      VALUES ('EB-D-001', ?, 'bdg_first_call', ?, 1), ('EB-D-002', ?, 'bdg_momentum', ?, 1)
     `).run(employeeId, isoAt(-5), employeeId, isoAt(-2));
 
     const insNotif = db.prepare(`
@@ -646,12 +654,12 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
 
     // Historical ended shifts for profile/shift log
     db.prepare(`
-      INSERT OR IGNORE INTO sales_work_sessions (id, employee_id, shift_type, target_seconds, worked_seconds, status, started_at, last_heartbeat_at, ended_at, end_reason, created_at, updated_at)
-      VALUES (?, ?, 'full', 28800, 28920, 'ended', ?, ?, ?, 'shift_completed', ?, ?)
+      INSERT OR IGNORE INTO sales_work_sessions (id, employee_id, shift_type, target_seconds, worked_seconds, status, started_at, last_heartbeat_at, ended_at, end_reason, created_at, updated_at, is_demo)
+      VALUES (?, ?, 'full', 28800, 28920, 'ended', ?, ?, ?, 'shift_completed', ?, ?, 1)
     `).run('SWS-D-01', employeeId, isoAt(-32), isoAt(-24), isoAt(-24), isoAt(-32), isoAt(-24));
     db.prepare(`
-      INSERT OR IGNORE INTO sales_work_sessions (id, employee_id, shift_type, target_seconds, worked_seconds, status, started_at, last_heartbeat_at, ended_at, end_reason, created_at, updated_at)
-      VALUES (?, ?, 'half', 14400, 14510, 'ended', ?, ?, ?, 'shift_completed', ?, ?)
+      INSERT OR IGNORE INTO sales_work_sessions (id, employee_id, shift_type, target_seconds, worked_seconds, status, started_at, last_heartbeat_at, ended_at, end_reason, created_at, updated_at, is_demo)
+      VALUES (?, ?, 'half', 14400, 14510, 'ended', ?, ?, ?, 'shift_completed', ?, ?, 1)
     `).run('SWS-D-02', employeeId, isoAt(-56), isoAt(-52), isoAt(-52), isoAt(-56), isoAt(-52));
   }
 
@@ -1108,7 +1116,6 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
   }
 
   function getDashboardData(employee, filters = {}) {
-    seedSalesDemoDataIfEmpty(employee.id);
     const period = filters.period || 'month';
     const { fromIso, toIso } = getPeriodWindow(period, filters.from || '', filters.to || '');
 
@@ -1596,7 +1603,6 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
   }
 
   function getCustomers(employeeId, filters = {}) {
-    seedSalesDemoDataIfEmpty(employeeId);
     const emp = db.prepare('SELECT name_ar, name_en FROM sales_employees WHERE id = ?').get(employeeId) || { name_ar: 'أحمد صبري', name_en: 'Ahmed Sabry' };
     const rawCustomers = db.prepare('SELECT * FROM sales_customers WHERE owner_employee_id = ?').all(employeeId);
     const rawCalls = db.prepare('SELECT * FROM sales_calls WHERE employee_id = ? ORDER BY created_at DESC').all(employeeId);
@@ -1744,7 +1750,6 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
   }
 
   function getCustomerDetails(employeeId, customerId) {
-    seedSalesDemoDataIfEmpty(employeeId);
     const res = getCustomers(employeeId, {});
     const customer = res.items.find(c => c.id === customerId);
     if (!customer) throw new Error('CUSTOMER_NOT_FOUND');
@@ -1928,7 +1933,6 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
   }
 
   function getFollowups(employeeId, filters = {}) {
-    seedSalesDemoDataIfEmpty(employeeId);
     const emp = db.prepare('SELECT name_ar, name_en FROM sales_employees WHERE id = ?').get(employeeId) || { name_ar: 'أحمد صبري', name_en: 'Ahmed Sabry' };
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
@@ -2146,7 +2150,6 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
   }
 
   function getFollowupDetails(employeeId, followupId) {
-    seedSalesDemoDataIfEmpty(employeeId);
     const ws = getFollowups(employeeId, {});
     const followup = ws.items.find(f => f.id === followupId) || db.prepare('SELECT * FROM sales_followups WHERE id = ? AND employee_id = ?').get(followupId, employeeId);
     if (!followup) throw new Error('FOLLOWUP_NOT_FOUND');
@@ -2902,7 +2905,6 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
   }
 
   function getProfileData(employee, { highlightPeriod = 'this_month' } = {}) {
-    seedSalesDemoDataIfEmpty(employee.id);
     const dash = getDashboardData(employee, { period: 'month' });
     const shifts = db.prepare(`
       SELECT id, shift_type, target_seconds, worked_seconds, status, started_at, ended_at, end_reason
@@ -3455,6 +3457,9 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
   return {
     WORK_SESSION_RULES,
     LEADERBOARD_WEIGHTS,
+    // The demo block is planted on purpose by the install seed, never as a side
+    // effect of creating or reading a sales employee.
+    seedDemoDataFor: seedSalesDemoDataIfEmpty,
     getEmployeeByUserId,
     getEmployeeByEmailOrPhone,
     provisionSalesEmployee,

@@ -387,4 +387,13 @@
   }
 
   window.AdminCreateShell.register('dashboard', render);
+
+  // The account register and its search panel read the accounts that
+  // admin-users-data.js syncs from /api/admin/users (its live map names accounts).
+  if (window.MiqatCardSources) {
+    ['البحث والتصفية الشاملة للحسابات', 'Search & Filter Accounts',
+     'سجل الحسابات الحديثة', 'Recent Accounts & Onboarding Register'].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: ['accounts'], prototype: [] });
+    });
+  }
 })();

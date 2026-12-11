@@ -739,8 +739,18 @@
     }
     var en = lang() === 'en';
     var liveBadges = document.querySelectorAll('.adm-live-badge').length;
-    var demoBadges = document.querySelectorAll('.adm-demo-badge').length;
     var mixedBadges = document.querySelectorAll('.adm-mixed-badge').length;
+    // Two different facts wear the same class. A card can read a real table whose
+    // rows the installer seeded, and it says «صفوف تجريبية في قاعدة البيانات» on
+    // the card. That is not a prototype list, so it must not decide the page note.
+    // Only the engine's own «بيانات تجريبية» counts as a card reading a prototype
+    // list.
+    var demoBadges = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('.adm-demo-badge'), function (b) {
+      var t = String(b.textContent || '').trim();
+      if (t === DEMO_AR || t === DEMO_EN) demoBadges++;
+    });
+    var seededBadges = document.querySelectorAll('.adm-demo-badge').length - demoBadges;
     var unlabelled = (window.MiqatCardSourceReport && window.MiqatCardSourceReport.unlabelled) || [];
     // Cards whose source nobody has traced are not called prototype: the page
     // says how many there are and that they are waiting for a trace.
@@ -763,7 +773,7 @@
     // A page whose cards are all read from the database must not claim that some
     // part of it is still prototype: that sentence names lists the page may not
     // even show.
-    if (!demoBadges && !mixedBadges && liveBadges) {
+    if (!demoBadges && !mixedBadges && liveBadges && !unlabelled.length) {
       var allLive = en
         ? 'Every card on this page is read from the database (' + cardsEn(liveBadges) + '). Nothing on this page comes from a prototype list.'
         : 'كل كارت في الصفحة دي مقروء من قاعدة البيانات (' + cardsAr(liveBadges) + '). مفيش حاجة هنا جاية من قائمة تجريبية.';

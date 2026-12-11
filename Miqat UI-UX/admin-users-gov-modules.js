@@ -428,4 +428,12 @@
   }
 
   window.AdminUsersShell.mountPage(route, dispatch);
+
+  // The bulk import card runs a literal sample batch through D.runBulkImport and
+  // says so on the card; there is no import table behind it.
+  if (window.MiqatCardSources) {
+    ['مهام إدارة المستخدمين', 'User Administration Tasks'].forEach(function (h) {
+      window.MiqatCardSources.mark(h, { db: [], prototype: ['bulkImport'] });
+    });
+  }
 })();

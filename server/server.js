@@ -3070,6 +3070,27 @@ const server = http.createServer(async (req, res) => {
     } catch (err) { return sendJson(res, 500, { success: false, error: err.message }); }
   }
 
+  const dataUpdateDecision = pathname.match(/^\/api\/admin\/companies\/data-update-requests\/([^/]+)\/decision$/);
+  if (dataUpdateDecision && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const row = db.decideCompanyDataUpdateRequest(decodeURIComponent(dataUpdateDecision[1]), String((body && body.decision) || ''), adminUser);
+      return sendJson(res, 200, { success: true, request: row });
+    } catch (err) {
+      const code = err.message === 'REQUEST_NOT_FOUND' ? 404 : (err.message === 'ALREADY_DECIDED' || err.message === 'INVALID_DECISION') ? 409 : 400;
+      return sendJson(res, code, { success: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/companies/branches-docs' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { return sendJson(res, 200, { success: true, ...db.getCompanyBranchesDocs() }); }
+    catch (err) { return sendJson(res, 500, { success: false, error: 'BRANCHES_DOCS_FAILED', message: err.message }); }
+  }
+
   if (pathname === '/api/admin/companies/dashboard' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

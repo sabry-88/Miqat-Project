@@ -329,6 +329,13 @@
   function cardKind(t) {
     var st = dataState();
     var live = (st && st.live) || {};
+    // The companies branches and docs page loads its four lists itself.
+    if (window.MiqatCompaniesBranchesLive) {
+      if (matches(t, ['الفروع', 'Branches'])) return 'live';
+      if (matches(t, ['مستودع المستندات', 'Document Repository'])) return 'live';
+      if (matches(t, ['طلبات تحديث بيانات الشركات', 'Company Data Update Requests'])) return 'live';
+      if (matches(t, ['دليل جهات الاتصال', 'Contact Directory'])) return 'live';
+    }
     // The companies dashboard loads every card from /api/admin/companies/dashboard
     // and sets this flag once that read succeeds. Its five data cards are then
     // live even though two of their headings name a word this file treats as

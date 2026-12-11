@@ -136,16 +136,25 @@
       };
     });
 
+    // Arabic counts need their own wording per number: 0 حالات, 1 حالة, 2 حالتين,
+    // 3-10 حالات, 11+ حالة. English keeps the plural.
+    var arCount = function (num, one, two, few, many) {
+      if (en) return AW.formatNumber(num);
+      var nv = Math.abs(num) % 100;
+      var word = (nv === 1) ? one : (nv === 2) ? two : (nv >= 3 && nv <= 10) ? few : many;
+      return AW.formatNumber(num) + ' ' + word;
+    };
+
     var iconSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4"></path></svg>';
     var kpis = [
       { label: en ? 'Total Companies' : 'إجمالي الشركات', val: AW.formatNumber(companiesTotal), trend: en ? 'On file' : 'مسجلة في قاعدة البيانات', pct: companiesTotal ? 100 : 0, href: 'admin-companies-portfolio.html', tip: en ? 'Click to open Company Portfolio' : 'اضغط لفتح دليل الشركات' },
       { label: en ? 'Active Companies' : 'الشركات النشطة', val: AW.formatNumber(activeCmps), trend: Math.round((activeCmps / Math.max(1, companiesTotal)) * 100) + '% ' + (en ? 'active' : 'نشطة'), pct: Math.round((activeCmps / Math.max(1, companiesTotal)) * 100), href: 'admin-companies-portfolio.html', tip: en ? 'Operating partners' : 'الشركات المعتمدة العاملة' },
       { label: en ? 'Pending Applications' : 'طلبات الانضمام المعلقة', val: AW.formatNumber(pendingApps), trend: en ? 'Review queue' : 'قيد المراجعة', pct: pendingApps ? 60 : 0, href: 'admin-companies-applications.html', tip: en ? 'Open Applications Management' : 'فتح مراجعة طلبات الانضمام' },
-      { label: en ? 'Need Intervention' : 'تتطلب تدخل الإدارة', val: AW.formatNumber(needsIntervention), trend: AW.formatNumber(highRisks) + (en ? ' high risk' : ' خطر مرتفع') + ' • ' + AW.formatNumber(mediumRisks) + (en ? ' medium' : ' متوسط') + ' • ' + AW.formatNumber(suspendedCmps) + (en ? ' suspended' : ' موقوفة'), pct: needsIntervention ? 35 : 0, href: 'admin-companies-governance.html?tab=risk', tip: en ? 'Suspended companies plus companies rated medium or high risk' : 'الشركات الموقوفة زائد الشركات بتقييم متوسط أو مرتفع' },
+      { label: en ? 'Need Intervention' : 'تتطلب تدخل الإدارة', val: AW.formatNumber(needsIntervention), trend: (en ? AW.formatNumber(highRisks) + ' high risk' : arCount(highRisks, 'خطر مرتفع', 'خطرين مرتفعين', 'مخاطر مرتفعة', 'خطر مرتفع')) + ' • ' + (en ? AW.formatNumber(mediumRisks) + ' medium' : arCount(mediumRisks, 'متوسط', 'متوسطين', 'متوسطة', 'متوسط')) + ' • ' + (en ? AW.formatNumber(suspendedCmps) + ' suspended' : arCount(suspendedCmps, 'موقوفة', 'موقوفتين', 'موقوفة', 'موقوفة')), pct: needsIntervention ? 35 : 0, href: 'admin-companies-governance.html?tab=risk', tip: en ? 'Suspended companies plus companies rated medium or high risk' : 'الشركات الموقوفة زائد الشركات بتقييم متوسط أو مرتفع' },
       { label: en ? 'Active Contracts' : 'العقود السارية', val: AW.formatNumber(activeContracts), trend: AW.formatNumber(renewalContracts) + (en ? ' near renewal' : ' قريب التجديد'), pct: activeContracts ? 70 : 0, href: 'admin-companies-contracts.html', tip: en ? 'Open Contracts Register' : 'فتح سجل العقود' },
       { label: en ? 'Active Programs' : 'البرامج النشطة', val: AW.formatNumber(activePrograms), trend: AW.formatNumber(activeTrips) + (en ? ' active trips' : ' رحلات نشطة'), pct: activePrograms ? 75 : 0, href: 'admin-companies-programs.html', tip: en ? 'Open Programs & Trips' : 'فتح البرامج والرحلات' },
       { label: en ? 'Capacity Utilization' : 'استغلال السعة التشغيلية', val: capPct === null ? (en ? 'Not recorded' : 'غير مسجل') : AW.formatNumber(capPct) + '%', trend: capPct === null ? (en ? 'No trips on file' : 'مفيش رحلات مسجلة') : AW.formatNumber(totalAvailSeats) + (en ? ' seats left' : ' مقعد متاح'), pct: capPct === null ? 0 : capPct, href: 'admin-companies-programs.html', tip: en ? 'Reserved vs total seats on open trips' : 'المقاعد المحجوزة مقابل السعة الكلية في الرحلات المفتوحة' },
-      { label: en ? 'Pending Decisions' : 'قرارات بانتظار الإدارة', val: AW.formatNumber(approvalsPending), trend: AW.formatNumber(openCases) + (en ? ' open cases' : ' حالات مفتوحة') + ' • ' + AW.formatNumber(highRisks) + (en ? ' risks' : ' مخاطر'), pct: approvalsPending ? 55 : 0, href: 'admin-companies-governance.html?tab=approvals', tip: en ? 'Open Central Approvals' : 'فتح مركز الموافقات' }
+      { label: en ? 'Pending Decisions' : 'قرارات بانتظار الإدارة', val: AW.formatNumber(approvalsPending), trend: (en ? AW.formatNumber(openCases) + ' open cases' : arCount(openCases, 'حالة مفتوحة', 'حالتين مفتوحتين', 'حالات مفتوحة', 'حالة مفتوحة')) + ' • ' + (en ? AW.formatNumber(highRisks) + ' risks' : arCount(highRisks, 'خطر', 'خطرين', 'مخاطر', 'خطر')), pct: approvalsPending ? 55 : 0, href: 'admin-companies-governance.html?tab=approvals', tip: en ? 'Open Central Approvals' : 'فتح مركز الموافقات' }
     ];
 
     // Six months of bookings from the bookings table, oldest first. A month with
@@ -322,7 +331,7 @@
           '<div class="adm-acc-feed-list">' +
             (L.risks || []).map(function (r) {
               var counts = AW.formatNumber(r.denied_count) + ' / ' + AW.formatNumber(r.injection_db_count + r.injection_js_count) + ' / ' + AW.formatNumber(r.volume_count);
-              return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(r.rating === 'high' ? 'high' : 'medium', en) + '<span>' + AW.esc(en ? (r.name_en || r.company_id) : r.name_ar) + '</span></div><strong>' + AW.esc(en ? 'Security rating' : 'التقييم الأمني') + ': ' + AW.esc(r.rating) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((en ? 'denied / injection / volume: ' : 'مرفوض / حقن / ارتفاع الطلبات: ') + counts) + '</div></div>';
+              return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(r.rating === 'high' ? 'high' : 'medium', en) + '<span>' + AW.esc(en ? (r.name_en || r.company_id) : r.name_ar) + '</span></div><strong>' + AW.esc(en ? 'Security rating' : 'التقييم الأمني') + ': ' + AW.esc(en ? r.rating : ({ low: 'منخفض', medium: 'متوسط', high: 'مرتفع' }[r.rating] || r.rating)) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((en ? 'denied / injection / volume: ' : 'مرفوض / حقن / ارتفاع الطلبات: ') + counts) + '</div></div>';
             }).join('') +
             (L.cases || []).map(function (c) {
               return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.severity, en) + '<span>' + AW.esc(en ? (c.company_name_en || c.company_id) : c.company_name_ar) + '</span></div><strong>' + AW.esc(en ? (c.title_en || c.title_ar) : c.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + SH.statusPill(c.status, en) + '</div></div>';

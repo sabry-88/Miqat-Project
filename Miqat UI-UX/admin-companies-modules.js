@@ -543,44 +543,85 @@
       header(
         'الفروع وجهات الاتصال ومستودع المستندات',
         'Branches, Contact Directory & Central Document Repository',
-        'إدارة فروع الشركات، جهات الاتصال الأساسية والاحتياطية، ومراقبة انتهاء المستندات.',
-        'Manage company branches, primary/backup contacts, and versioned compliance documents.'
+        'إدارة فروع الشركات وجهات الاتصال الأساسية والاحتياطية ومستنداتها. جدول المستندات مابيسجلش تاريخ انتهاء، فمفيش مراقبة انتهاء هنا.',
+        'Manage company branches, primary/backup contacts and their documents. The documents table records no expiry date, so nothing here monitors expiry.'
       ) +
       '<div id="adm-docs-live"></div>' +
+      '<p class="sls-card-desc" id="bd-note" style="margin:0 0 0.75rem;">' + AW.esc(en
+        ? 'Branches, contacts and data-update requests are read from the database. An empty list means nothing has been entered yet.'
+        : 'الفروع وجهات الاتصال وطلبات تحديث البيانات مقروءة من قاعدة البيانات. القائمة الفاضية معناها إن مفيش حاجة مسجلة لسه.') + '</p>' +
       '<div class="adm-sls-2col">' +
         '<section class="sls-card"><div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Branches' : 'الفروع') + '</h2></div></div>' +
-          '<ul class="adm-det-checklist">' + st.branches.map(function (b) {
-            return '<li><div><strong>' + AW.esc(en ? b.name_en : b.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((en ? b.manager_en : b.manager_ar) + ' • ' + b.phone) + '</div></div>' + SH.statusPill(b.status, en) + '</li>';
-          }).join('') + '</ul>' +
+          '<ul class="adm-det-checklist" id="bd-branches"><li class="sls-card-desc">' + (en ? 'Loading...' : 'جارٍ التحميل...') + '</li></ul>' +
         '</section>' +
-        '<section class="sls-card"><div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Central Document Repository' : 'مستودع المستندات المركزي') + '</h2></div></div>' +
-          '<ul class="adm-det-checklist">' + st.documents.map(function (d) {
-            return '<li><div><strong>' + AW.esc(en ? d.title_en : d.title_ar) + ' (' + AW.esc(d.version) + ')</strong><div class="adm-acc-kpi-sub">' + AW.esc(AW.formatDate(d.expires_at)) + '</div></div><div class="adm-acc-row-actions">' + SH.statusPill(d.status, en) + (d.status !== 'valid' ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" disabled title="' + AW.esc(en ? 'Prototype document, not a file in the database.' : 'مستند نموذجي وليس ملفاً في قاعدة البيانات.') + '">' + (en ? 'Renew (prototype)' : 'تجديد (نموذج)') + '</button>' : '') + '</div></li>';
-          }).join('') + '</ul>' +
+        '<section class="sls-card"><div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Document Repository' : 'مستودع المستندات') + '</h2></div><p class="sls-card-desc">' + (en ? 'Read from the documents table below; the repository holds the files that exist there.' : 'مقروء من جدول المستندات تحت؛ المستودع فيه الملفات الموجودة فعلاً.') + '</p></div>' +
+          '<ul class="adm-det-checklist" id="bd-docs"><li class="sls-card-desc">' + (en ? 'Loading...' : 'جارٍ التحميل...') + '</li></ul>' +
         '</section>' +
       '</div>' +
       '<section class="sls-card"><div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Company Data Update Requests' : 'طلبات تحديث بيانات الشركات') + '</h2></div></div>' +
-        '<ul class="adm-det-checklist">' + (D.getExt ? D.getExt().dataUpdateRequests : []).map(function (u) {
-          return '<li><div><strong>' + AW.esc(en ? u.field_en : u.field_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(u.company_id + ' • ' + u.new_val) + '</div></div><div class="adm-acc-row-actions">' + SH.statusPill(u.status, en) + (u.status === 'pending_approval' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-upd-dec="approved" data-upd-id="' + u.id + '">' + (en ? 'Approve' : 'اعتماد') + '</button>' : '') + '</div></li>';
-        }).join('') + '</ul>' +
+        '<ul class="adm-det-checklist" id="bd-updates"><li class="sls-card-desc">' + (en ? 'Loading...' : 'جارٍ التحميل...') + '</li></ul>' +
       '</section>' +
       '<section class="sls-card"><div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Contact Directory' : 'دليل جهات الاتصال') + '</h2></div></div>' +
-        '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Name' : 'الاسم') + '</th><th>' + (en ? 'Role' : 'الدور') + '</th><th>' + (en ? 'Phone' : 'الهاتف') + '</th><th>' + (en ? 'Email' : 'البريد') + '</th></tr></thead><tbody>' +
-          st.contacts.map(function (cnt) {
-            return '<tr><td><strong>' + AW.esc(en ? cnt.name_en : cnt.name_ar) + '</strong></td><td>' + AW.esc(en ? cnt.role_en : cnt.role_ar) + '</td><td>' + AW.esc(cnt.phone) + '</td><td>' + AW.esc(cnt.email) + '</td></tr>';
-          }).join('') +
-        '</tbody></table></div>' +
+        '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Name' : 'الاسم') + '</th><th>' + (en ? 'Company' : 'الشركة') + '</th><th>' + (en ? 'Role' : 'الدور') + '</th><th>' + (en ? 'Phone' : 'الهاتف') + '</th><th>' + (en ? 'Email' : 'البريد') + '</th></tr></thead><tbody id="bd-contacts"><tr><td colspan="5" class="sls-card-desc">' + (en ? 'Loading...' : 'جارٍ التحميل...') + '</td></tr></tbody></table></div>' +
       '</section>';
 
-    // The prototype rows keep their badge and their renew buttons stay disabled:
-    // only files that exist in the documents table are listed as real below.
     renderLiveCompanyDocs(document.getElementById('adm-docs-live'), AW, SH, en);
-    root.querySelectorAll('[data-upd-dec]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        D.decideDataUpdate(b.getAttribute('data-upd-id'), b.getAttribute('data-upd-dec'));
-        AW.showToast(en ? 'Data update approved.' : 'تم اعتماد تحديث البيانات.');
-        renderBranchesDocs(root);
+    loadBranchesDocs(root, en);
+  }
+
+  // The branches, contacts and data-update lists, filled from the route. A list
+  // with no rows says so in words instead of showing a prototype entry.
+  function loadBranchesDocs(root, en) {
+    var put = function (id, html) { var el = document.getElementById(id); if (el) el.innerHTML = html; };
+    var empty = function (msg) { return '<li class="sls-card-desc">' + AW.esc(msg) + '</li>'; };
+    AW.apiFetch('/api/admin/companies/branches-docs', { method: 'GET' }).then(function (res) {
+      var d = (res && res.data) || res || {};
+      window.MiqatCompaniesBranchesLive = true;
+      var branches = d.branches || [];
+      var contacts = d.contacts || [];
+      var updates = d.update_requests || [];
+
+      put('bd-branches', branches.length ? branches.map(function (b) {
+        return '<li><div><strong>' + AW.esc(en ? (b.name_en || b.name_ar) : b.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((en ? (b.manager_en || b.manager_ar || '—') : (b.manager_ar || '—')) + ' • ' + (b.phone || '—') + ' • ' + (en ? (b.company_name_en || b.company_id) : b.company_name_ar)) + '</div></div>' + SH.statusPill(b.status, en) + '</li>';
+      }).join('') : empty(en ? 'No branches recorded.' : 'مفيش فروع مسجلة.'));
+
+      put('bd-updates', updates.length ? updates.map(function (u) {
+        var label = en ? (u.field_label_en || u.field_name) : (u.field_label_ar || u.field_name);
+        var act = u.status === 'pending_approval'
+          ? '<div class="adm-acc-row-actions"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-upd-dec="approved" data-upd-id="' + AW.esc(u.id) + '">' + (en ? 'Approve' : 'اعتماد') + '</button><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-upd-dec="rejected" data-upd-id="' + AW.esc(u.id) + '">' + (en ? 'Reject' : 'رفض') + '</button></div>'
+          : '';
+        return '<li><div><strong>' + AW.esc(label) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((en ? (u.company_name_en || u.company_id) : u.company_name_ar) + ' • ' + (u.new_value || '')) + '</div></div><div class="adm-acc-row-actions">' + SH.statusPill(u.status, en) + act + '</div></li>';
+      }).join('') : empty(en ? 'No data update requests.' : 'مفيش طلبات تحديث بيانات.'));
+
+      var docRows = (d.documents || []);
+      put('bd-docs', docRows.length ? docRows.map(function (x) {
+        return '<li><div><strong>' + AW.esc(x.filename || x.id) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((x.kind || '') + ' • ' + (x.review_status || '')) + '</div></div></li>';
+      }).join('') : empty(en ? 'No documents on file.' : 'مفيش مستندات مسجلة.'));
+      put('bd-contacts', contacts.length ? contacts.map(function (c) {
+        return '<tr><td><strong>' + AW.esc(en ? (c.name_en || c.name_ar) : c.name_ar) + '</strong></td><td>' + AW.esc(en ? (c.company_name_en || c.company_id) : c.company_name_ar) + '</td><td>' + AW.esc(en ? (c.role_en || c.role_ar || '—') : (c.role_ar || '—')) + '</td><td>' + AW.esc(c.phone || '—') + '</td><td>' + AW.esc(c.email || '—') + '</td></tr>';
+      }).join('') : '<tr><td colspan="5" class="sls-card-desc">' + (en ? 'No contacts recorded.' : 'مفيش جهات اتصال مسجلة.') + '</td></tr>');
+
+      root.querySelectorAll('[data-upd-dec]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var id = b.getAttribute('data-upd-id');
+          var decision = b.getAttribute('data-upd-dec');
+          b.disabled = true;
+          AW.apiFetch('/api/admin/companies/data-update-requests/' + encodeURIComponent(id) + '/decision', { method: 'POST', body: JSON.stringify({ decision: decision }) })
+            .then(function () {
+              AW.showToast(decision === 'approved' ? (en ? 'Update approved.' : 'تم اعتماد التحديث.') : (en ? 'Update rejected.' : 'تم رفض التحديث.'));
+              loadBranchesDocs(root, en);
+            })
+            .catch(function (err) {
+              b.disabled = false;
+              AW.showToast((err && err.message) || (en ? 'Could not record the decision.' : 'تعذر تسجيل القرار.'));
+            });
+        });
       });
+    }).catch(function () {
+      window.MiqatCompaniesBranchesLive = false;
+      put('bd-branches', empty(en ? 'Could not read the branches.' : 'تعذر قراءة الفروع.'));
+      put('bd-updates', empty(en ? 'Could not read the update requests.' : 'تعذر قراءة طلبات التحديث.'));
+      put('bd-contacts', '<tr><td colspan="5" class="sls-card-desc">' + (en ? 'Could not read the contacts.' : 'تعذر قراءة جهات الاتصال.') + '</td></tr>');
     });
   }
 

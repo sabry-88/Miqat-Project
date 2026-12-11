@@ -329,6 +329,17 @@
   function cardKind(t) {
     var st = dataState();
     var live = (st && st.live) || {};
+    // The companies dashboard loads every card from /api/admin/companies/dashboard
+    // and sets this flag once that read succeeds. Its five data cards are then
+    // live even though two of their headings name a word this file treats as
+    // prototype elsewhere.
+    if (window.MiqatCompaniesDashboardLive) {
+      if (matches(t, ['اتجاه حجوزات وجودة الشركات', 'Partner Bookings & Quality Trend'])) return 'live';
+      if (matches(t, ['أداء الشركات ومؤشرات الجودة', 'Company Performance & Quality'])) return 'live';
+      if (matches(t, ['طابور الحالات والمخاطر', 'Cases, Risks & Intervention Queue'])) return 'live';
+      if (matches(t, ['قرارات بانتظار اعتماد', 'Pending Admin Decisions'])) return 'live';
+      if (matches(t, ['سجل النشاط الحديث', 'Recent Activity Timeline'])) return 'live';
+    }
     // The security page loads its two tables itself and records that here.
     if (window.MiqatUsersQueueLive && matches(t, ['طابور المراقبة والانتباه', 'Attention Queue'])) return 'live';
     if (window.MiqatUsersDelegationsLive && matches(t, ['التفويضات النشطة', 'Active & Expiring Delegations'])) return 'live';

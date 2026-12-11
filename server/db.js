@@ -1888,6 +1888,125 @@ function recomputeCompanyRiskRatings({ windowDays = 30 } = {}) {
   return getCompanyRiskRatings();
 }
 
+// Everything the companies dashboard shows, read from its own tables. A count
+// with no rows behind it comes back as zero, and a quality score that has never
+// been measured comes back as null so the card can say it is not recorded.
+function getCompaniesDashboard({ months = 6 } = {}) {
+  const one = (sql, ...args) => db.prepare(sql).get(...args);
+  const all = (sql, ...args) => db.prepare(sql).all(...args);
+
+  const cap = one(`SELECT COALESCE(SUM(capacity),0) AS total, COALESCE(SUM(seats_reserved),0) AS reserved
+                     FROM trips WHERE status IN ('open','upcoming','active')`);
+  const total = Number(cap.total || 0);
+  const reserved = Number(cap.reserved || 0);
+
+  const latestQuality = `
+    SELECT q.company_id, q.score_pct, q.measured_at
+      FROM company_quality_scores q
+      JOIN (SELECT company_id, MAX(measured_at) AS m FROM company_quality_scores GROUP BY company_id) x
+        ON x.company_id = q.company_id AND x.m = q.measured_at`;
+
+  const companies = all(`
+    SELECT c.id, c.name_ar, c.name_en, c.status, q.score_pct, q.measured_at
+      FROM companies c
+      LEFT JOIN (${latestQuality}) q ON q.company_id = c.id
+     ORDER BY c.name_ar`);
+
+  const since = new Date(Date.now() - months * 31 * 24 * 60 * 60 * 1000).toISOString();
+  const bookingsByMonth = all(`SELECT substr(created_at,1,7) AS ym, COUNT(*) AS n
+                                 FROM bookings WHERE created_at >= ? GROUP BY ym`, since);
+  const qualityByMonth = all(`SELECT substr(measured_at,1,7) AS ym, ROUND(AVG(score_pct)) AS pct
+                                FROM company_quality_scores WHERE measured_at >= ? GROUP BY ym`, since);
+
+  return {
+    kpis: {
+      companies_total: one('SELECT COUNT(*) AS c FROM companies').c,
+      companies_active: one("SELECT COUNT(*) AS c FROM companies WHERE status = 'active'").c,
+      companies_suspended: one("SELECT COUNT(*) AS c FROM companies WHERE status = 'suspended'").c,
+      applications_pending: one("SELECT COUNT(*) AS c FROM company_applications WHERE status NOT IN ('approved','rejected')").c,
+      contracts_active: one("SELECT COUNT(*) AS c FROM contracts WHERE status IN ('active','near_renewal')").c,
+      contracts_near_renewal: one("SELECT COUNT(*) AS c FROM contracts WHERE status = 'near_renewal'").c,
+      programs_active: one("SELECT COUNT(*) AS c FROM programs WHERE status = 'active'").c,
+      trips_active: one("SELECT COUNT(*) AS c FROM trips WHERE status IN ('open','upcoming','active')").c,
+      capacity_total: total,
+      capacity_reserved: reserved,
+      capacity_pct: total ? Math.round((reserved / total) * 100) : null,
+      capacity_seats_left: total ? total - reserved : 0,
+      approvals_pending: one("SELECT COUNT(*) AS c FROM approvals WHERE status = 'pending'").c,
+      cases_open: one("SELECT COUNT(*) AS c FROM company_cases WHERE status IN ('open','in_progress')").c,
+      risks_high: one("SELECT COUNT(*) AS c FROM company_risk_ratings WHERE rating = 'high'").c,
+      risks_medium: one("SELECT COUNT(*) AS c FROM company_risk_ratings WHERE rating = 'medium'").c,
+      quality_measured: one('SELECT COUNT(DISTINCT company_id) AS c FROM company_quality_scores').c
+    },
+    companies,
+    trend: { bookings: bookingsByMonth, quality: qualityByMonth },
+    risks: all(`SELECT r.company_id, c.name_ar, c.name_en, r.rating, r.denied_count,
+                       r.injection_db_count, r.injection_js_count, r.volume_count, r.computed_at
+                  FROM company_risk_ratings r JOIN companies c ON c.id = r.company_id
+                 WHERE r.rating IN ('medium','high')
+                 ORDER BY CASE r.rating WHEN 'high' THEN 0 ELSE 1 END, r.computed_at DESC`),
+    cases: all(`SELECT cc.id, cc.company_id, c.name_ar AS company_name_ar, c.name_en AS company_name_en,
+                       cc.kind, cc.severity, cc.status, cc.title_ar, cc.title_en, cc.opened_at
+                  FROM company_cases cc JOIN companies c ON c.id = cc.company_id
+                 WHERE cc.status IN ('open','in_progress')
+                 ORDER BY cc.opened_at DESC LIMIT 20`),
+    applications: all(`SELECT ca.id, ca.company_id, ca.proposed_name_ar, ca.proposed_name_en,
+                              ca.license_number, ca.status, ca.submitted_at, ca.notes,
+                              c.name_ar AS company_name_ar, c.name_en AS company_name_en
+                         FROM company_applications ca
+                         LEFT JOIN companies c ON c.id = ca.company_id
+                        WHERE ca.status NOT IN ('approved','rejected')
+                        ORDER BY ca.submitted_at DESC LIMIT 20`),
+    contracts: all(`SELECT ct.id, ct.contract_number, ct.status, ct.signed_at, ct.created_at,
+                           c.name_ar AS company_name_ar, c.name_en AS company_name_en
+                      FROM contracts ct
+                      LEFT JOIN bookings b ON b.id = ct.booking_id
+                      LEFT JOIN companies c ON c.id = b.company_id
+                     ORDER BY ct.created_at DESC LIMIT 20`),
+    trips: all(`SELECT t.id, t.code, t.program_id, t.departure_date, t.return_date,
+                       t.capacity, t.seats_reserved, t.status,
+                       p.title_ar AS program_title_ar, p.title_en AS program_title_en
+                  FROM trips t LEFT JOIN programs p ON p.id = t.program_id
+                 ORDER BY t.departure_date ASC LIMIT 30`),
+    programs: all(`SELECT id, title_ar, title_en, status FROM programs ORDER BY sort_order`),
+    agreements: {
+      published: one("SELECT COUNT(*) AS c FROM contracts WHERE status IN ('active','signed')").c,
+      conflicts_recorded: null
+    },
+    approvals: all(`SELECT a.id, a.target_type, a.target_id, a.status, a.note, a.created_at
+                      FROM approvals a WHERE a.status = 'pending'
+                     ORDER BY a.created_at DESC LIMIT 20`),
+    activity: all(`SELECT e.id, e.action, e.description, e.created_at, u.name AS actor_name
+                     FROM activity_events e LEFT JOIN users u ON u.id = e.actor_user_id
+                    ORDER BY e.created_at DESC LIMIT 8`)
+  };
+}
+
+// Company data completeness, computed from the companies table rather than
+// written into the page. A company counts as complete when the five fields the
+// file needs are all filled; the page shows the percentage and the counts, and
+// says nothing is recorded when there are no companies yet.
+function getCompanyDataCompleteness() {
+  const row = db.prepare(`
+    SELECT COUNT(*) AS total,
+           SUM(CASE WHEN COALESCE(TRIM(license_number),'') <> ''
+                     AND COALESCE(TRIM(commercial_registry),'') <> ''
+                     AND COALESCE(TRIM(responsible_person),'') <> ''
+                     AND COALESCE(TRIM(phone),'') <> ''
+                     AND COALESCE(TRIM(email),'') <> ''
+                    THEN 1 ELSE 0 END) AS complete
+      FROM companies
+  `).get();
+  const total = Number(row.total || 0);
+  const complete = Number(row.complete || 0);
+  return {
+    total,
+    complete,
+    pct: total ? Math.round((complete / total) * 100) : null,
+    fields: ['license_number', 'commercial_registry', 'responsible_person', 'phone', 'email']
+  };
+}
+
 function getCompanyRiskRatings() {
   return db.prepare(`
     SELECT r.*, c.name_ar, c.name_en
@@ -2313,6 +2432,8 @@ module.exports = {
   getGovernanceCounts,
   recomputeCompanyRiskRatings,
   getCompanyRiskRatings,
+  getCompanyDataCompleteness,
+  getCompaniesDashboard,
   salesRepo,
   contractsRepo,
   bookingsRepo,

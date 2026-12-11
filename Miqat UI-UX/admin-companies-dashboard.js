@@ -15,6 +15,23 @@
     showBuilder: false
   };
 
+  // The page's data, read from the database. Nothing on this dashboard falls
+  // back to the prototype lists: a failed read shows an error line, and a card
+  // with no rows says it has none.
+  var live = { data: null, error: false };
+
+  function loadLive() {
+    return AW.apiFetch('/api/admin/companies/dashboard', { method: 'GET' }).then(function (res) {
+      live.data = (res && res.data) || res || {};
+      live.error = false;
+      window.MiqatCompaniesDashboardLive = true;
+    }).catch(function () {
+      live.data = null;
+      live.error = true;
+      window.MiqatCompaniesDashboardLive = false;
+    });
+  }
+
   function ensureTooltip() {
     var tip = document.getElementById('adm-cmp-tooltip');
     if (!tip) {
@@ -81,61 +98,89 @@
     bindDrawerClose();
     ensureTooltip();
 
-    var activeCmps = st.companies.filter(function (c) { return c.status === 'active'; }).length;
-    var suspendedCmps = st.companies.filter(function (c) { return c.status === 'suspended' || c.risk_level === 'high'; }).length;
-    var pendingApps = st.applications.filter(function (a) { return a.stage !== 'approved' && a.stage !== 'rejected'; }).length;
-    var activeContracts = st.contracts.filter(function (c) { return c.status === 'active' || c.status === 'near_renewal'; }).length;
-    var renewalContracts = st.contracts.filter(function (c) { return c.status === 'near_renewal'; }).length;
-    var activePrograms = st.programs.filter(function (p) { return p.status === 'active'; }).length;
-    var activeTrips = st.trips.filter(function (t) { return t.status === 'active' || t.status === 'upcoming'; }).length;
-    var totalCap = st.trips.reduce(function (s, t) { return s + t.total_capacity; }, 0);
-    var totalRes = st.trips.reduce(function (s, t) { return s + t.reserved_seats; }, 0);
-    var capPct = totalCap ? Math.round((totalRes / totalCap) * 100) : 0;
-    var totalAvailSeats = st.trips.reduce(function (s, t) { return s + Math.max(0, t.total_capacity - t.reserved_seats - t.pending_seats); }, 0);
-    var openCases = st.cases.filter(function (c) { return c.status !== 'resolved'; }).length;
-    var highRisks = st.risks.filter(function (r) { return r.severity === 'high' && r.status !== 'closed'; }).length;
+    // Every number on this page comes from the database through
+    // /api/admin/companies/dashboard. Until that answers, the page shows a
+    // loading line rather than a prototype figure.
+    if (live.error) {
+      root.innerHTML = '<section class="sls-card"><h2 class="sls-card-title">' + AW.esc(en ? 'Companies dashboard' : 'لوحة الشركات والبرامج') + '</h2><p class="sls-card-desc">' + AW.esc(en ? 'Could not read the companies dashboard from the database. Nothing is shown rather than a prototype figure.' : 'تعذر قراءة لوحة الشركات من قاعدة البيانات. مفيش أرقام معروضة بدل ما نعرض أرقام تجريبية.') + '</p></section>';
+      return;
+    }
+    var L = live.data || {};
+    var K = L.kpis || {};
+    var n = function (v) { return typeof v === 'number' ? v : 0; };
 
-    var pendingDecisions = [];
-    st.applications.filter(function (a) { return a.stage === 'pending_decision'; }).forEach(function (a) {
-      pendingDecisions.push({ kind: 'app', id: a.id, title: en ? a.company_name_en : a.company_name_ar, sub: en ? 'Application Approval' : 'اعتماد طلب انضمام', href: 'admin-companies-applications.html' });
-    });
-    st.contracts.filter(function (c) { return c.status === 'pending_approval'; }).forEach(function (c) {
-      pendingDecisions.push({ kind: 'ctr', id: c.id, title: en ? c.title_en : c.title_ar, sub: en ? 'Contract Approval' : 'اعتماد عقد', href: 'admin-companies-contracts.html' });
-    });
-    st.agreements.filter(function (a) { return a.status === 'pending_approval'; }).forEach(function (a) {
-      pendingDecisions.push({ kind: 'agr', id: a.id, title: en ? a.title_en : a.title_ar, sub: en ? 'Financial Agreement' : 'اتفاقية مالية', href: 'admin-companies-contracts.html' });
-    });
-    st.programs.filter(function (p) { return p.approval_status === 'pending_approval'; }).forEach(function (p) {
-      pendingDecisions.push({ kind: 'prg', id: p.id, title: en ? p.title_en : p.title_ar, sub: en ? 'Program Approval' : 'اعتماد برنامج', href: 'admin-companies-programs.html' });
+    var companiesTotal = n(K.companies_total);
+    var activeCmps = n(K.companies_active);
+    var suspendedCmps = n(K.companies_suspended);
+    var pendingApps = n(K.applications_pending);
+    var activeContracts = n(K.contracts_active);
+    var renewalContracts = n(K.contracts_near_renewal);
+    var activePrograms = n(K.programs_active);
+    var activeTrips = n(K.trips_active);
+    var capPct = typeof K.capacity_pct === 'number' ? K.capacity_pct : null;
+    var totalAvailSeats = n(K.capacity_seats_left);
+    var openCases = n(K.cases_open);
+    var highRisks = n(K.risks_high);
+    var mediumRisks = n(K.risks_medium);
+    var approvalsPending = n(K.approvals_pending);
+    var qualityMeasured = n(K.quality_measured);
+    var needsIntervention = suspendedCmps + highRisks + mediumRisks;
+
+    var pendingDecisions = (L.approvals || []).map(function (a) {
+      return {
+        kind: a.target_type || 'approval',
+        id: a.id,
+        title: (a.target_type || '') + ' • ' + (a.target_id || ''),
+        sub: a.note || (en ? 'Awaiting approval' : 'بانتظار الاعتماد'),
+        href: 'admin-companies-governance.html?tab=approvals'
+      };
     });
 
     var iconSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4"></path></svg>';
     var kpis = [
-      { label: en ? 'Total Companies' : 'إجمالي الشركات', val: AW.formatNumber(st.companies.length), trend: '+1 ' + (en ? 'this month' : 'هذا الشهر'), pct: 82, href: 'admin-companies-portfolio.html', tip: en ? 'Click to open Company Portfolio' : 'اضغط لفتح دليل الشركات' },
-      { label: en ? 'Active Companies' : 'الشركات النشطة', val: AW.formatNumber(activeCmps), trend: Math.round((activeCmps / Math.max(1, st.companies.length)) * 100) + '% ' + (en ? 'active' : 'نشطة'), pct: Math.round((activeCmps / Math.max(1, st.companies.length)) * 100), href: 'admin-companies-portfolio.html', tip: en ? 'Operating partners' : 'الشركات المعتمدة العاملة' },
-      { label: en ? 'Pending Applications' : 'طلبات الانضمام المعلقة', val: AW.formatNumber(pendingApps), trend: en ? 'Review queue' : 'قيد المراجعة', pct: 60, href: 'admin-companies-applications.html', tip: en ? 'Open Applications Management' : 'فتح مراجعة طلبات الانضمام' },
-      { label: en ? 'Need Intervention' : 'تتطلب تدخل الإدارة', val: AW.formatNumber(suspendedCmps), trend: en ? 'High priority' : 'أولوية قصوى', pct: 35, href: 'admin-companies-governance.html?tab=risk', tip: en ? 'Suspended or high-risk companies' : 'شركات موقوفة أو عالية المخاطر' },
-      { label: en ? 'Active Contracts' : 'العقود السارية', val: AW.formatNumber(activeContracts), trend: AW.formatNumber(renewalContracts) + (en ? ' near renewal' : ' قريب التجديد'), pct: 70, href: 'admin-companies-contracts.html', tip: en ? 'Open Contracts Register' : 'فتح سجل العقود' },
-      { label: en ? 'Active Programs' : 'البرامج النشطة', val: AW.formatNumber(activePrograms), trend: AW.formatNumber(activeTrips) + (en ? ' active trips' : ' رحلات نشطة'), pct: 75, href: 'admin-companies-programs.html', tip: en ? 'Open Programs & Trips' : 'فتح البرامج والرحلات' },
-      { label: en ? 'Capacity Utilization' : 'استغلال السعة التشغيلية', val: AW.formatNumber(capPct) + '%', trend: AW.formatNumber(totalAvailSeats) + (en ? ' seats left' : ' مقعد متاح'), pct: capPct, href: 'admin-companies-programs.html', tip: en ? 'Reserved vs Total Seats' : 'المقاعد المحجوزة مقابل السعة الكلية' },
-      { label: en ? 'Pending Decisions' : 'قرارات بانتظار الإدارة', val: AW.formatNumber(pendingDecisions.length), trend: AW.formatNumber(openCases) + (en ? ' open cases' : ' حالات مفتوحة') + ' • ' + AW.formatNumber(highRisks) + (en ? ' risks' : ' مخاطر'), pct: 55, href: 'admin-companies-governance.html?tab=approvals', tip: en ? 'Open Central Approvals' : 'فتح مركز الموافقات' }
+      { label: en ? 'Total Companies' : 'إجمالي الشركات', val: AW.formatNumber(companiesTotal), trend: en ? 'On file' : 'مسجلة في قاعدة البيانات', pct: companiesTotal ? 100 : 0, href: 'admin-companies-portfolio.html', tip: en ? 'Click to open Company Portfolio' : 'اضغط لفتح دليل الشركات' },
+      { label: en ? 'Active Companies' : 'الشركات النشطة', val: AW.formatNumber(activeCmps), trend: Math.round((activeCmps / Math.max(1, companiesTotal)) * 100) + '% ' + (en ? 'active' : 'نشطة'), pct: Math.round((activeCmps / Math.max(1, companiesTotal)) * 100), href: 'admin-companies-portfolio.html', tip: en ? 'Operating partners' : 'الشركات المعتمدة العاملة' },
+      { label: en ? 'Pending Applications' : 'طلبات الانضمام المعلقة', val: AW.formatNumber(pendingApps), trend: en ? 'Review queue' : 'قيد المراجعة', pct: pendingApps ? 60 : 0, href: 'admin-companies-applications.html', tip: en ? 'Open Applications Management' : 'فتح مراجعة طلبات الانضمام' },
+      { label: en ? 'Need Intervention' : 'تتطلب تدخل الإدارة', val: AW.formatNumber(needsIntervention), trend: AW.formatNumber(highRisks) + (en ? ' high risk' : ' خطر مرتفع') + ' • ' + AW.formatNumber(mediumRisks) + (en ? ' medium' : ' متوسط') + ' • ' + AW.formatNumber(suspendedCmps) + (en ? ' suspended' : ' موقوفة'), pct: needsIntervention ? 35 : 0, href: 'admin-companies-governance.html?tab=risk', tip: en ? 'Suspended companies plus companies rated medium or high risk' : 'الشركات الموقوفة زائد الشركات بتقييم متوسط أو مرتفع' },
+      { label: en ? 'Active Contracts' : 'العقود السارية', val: AW.formatNumber(activeContracts), trend: AW.formatNumber(renewalContracts) + (en ? ' near renewal' : ' قريب التجديد'), pct: activeContracts ? 70 : 0, href: 'admin-companies-contracts.html', tip: en ? 'Open Contracts Register' : 'فتح سجل العقود' },
+      { label: en ? 'Active Programs' : 'البرامج النشطة', val: AW.formatNumber(activePrograms), trend: AW.formatNumber(activeTrips) + (en ? ' active trips' : ' رحلات نشطة'), pct: activePrograms ? 75 : 0, href: 'admin-companies-programs.html', tip: en ? 'Open Programs & Trips' : 'فتح البرامج والرحلات' },
+      { label: en ? 'Capacity Utilization' : 'استغلال السعة التشغيلية', val: capPct === null ? (en ? 'Not recorded' : 'غير مسجل') : AW.formatNumber(capPct) + '%', trend: capPct === null ? (en ? 'No trips on file' : 'مفيش رحلات مسجلة') : AW.formatNumber(totalAvailSeats) + (en ? ' seats left' : ' مقعد متاح'), pct: capPct === null ? 0 : capPct, href: 'admin-companies-programs.html', tip: en ? 'Reserved vs total seats on open trips' : 'المقاعد المحجوزة مقابل السعة الكلية في الرحلات المفتوحة' },
+      { label: en ? 'Pending Decisions' : 'قرارات بانتظار الإدارة', val: AW.formatNumber(approvalsPending), trend: AW.formatNumber(openCases) + (en ? ' open cases' : ' حالات مفتوحة') + ' • ' + AW.formatNumber(highRisks) + (en ? ' risks' : ' مخاطر'), pct: approvalsPending ? 55 : 0, href: 'admin-companies-governance.html?tab=approvals', tip: en ? 'Open Central Approvals' : 'فتح مركز الموافقات' }
     ];
 
-    var trends = ext.trends || [];
-    var maxBook = Math.max.apply(null, trends.map(function (t) { return t.bookings; }).concat([1]));
-    var pts = trends.map(function (t, i) {
-      var x = trends.length === 1 ? 300 : Math.round((i / (trends.length - 1)) * 500) + 50;
+    // Six months of bookings from the bookings table, oldest first. A month with
+    // no bookings is a real zero and is drawn at the baseline.
+    var bookMap = {};
+    ((L.trend && L.trend.bookings) || []).forEach(function (r) { bookMap[r.ym] = Number(r.n || 0); });
+    var qualMap = {};
+    ((L.trend && L.trend.quality) || []).forEach(function (r) { qualMap[r.ym] = Number(r.pct); });
+    var series = [];
+    var nowD = new Date();
+    for (var mi = 5; mi >= 0; mi--) {
+      var d = new Date(nowD.getFullYear(), nowD.getMonth() - mi, 1);
+      var ym = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
+      series.push({
+        ym: ym,
+        label: d.toLocaleDateString(en ? 'en-GB' : 'ar-EG', { month: 'short' }),
+        bookings: bookMap[ym] || 0,
+        quality: Object.prototype.hasOwnProperty.call(qualMap, ym) ? qualMap[ym] : null
+      });
+    }
+    var maxBook = Math.max.apply(null, series.map(function (t) { return t.bookings; }).concat([1]));
+    var pts = series.map(function (t, i) {
+      var x = series.length === 1 ? 300 : Math.round((i / (series.length - 1)) * 500) + 50;
       var y = 148 - Math.round((t.bookings / maxBook) * 105);
-      return { x: x, y: y, label: en ? t.label_en : t.label_ar, bookings: t.bookings, contracts: t.contracts, quality: t.quality };
+      return { x: x, y: y, label: t.label, bookings: t.bookings, quality: t.quality };
     });
     var poly = pts.map(function (p) { return p.x + ',' + p.y; }).join(' ');
+    var anyBookings = series.some(function (t) { return t.bookings > 0; });
 
     root.innerHTML =
       '<section class="sls-card adm-command-header">' +
         '<div class="adm-cmd-section adm-cmd-section-identity">' +
           '<div class="adm-cmd-identity">' +
             '<h1 class="adm-cmd-greeting">' + (en ? 'Companies & Programs Management — Command Center' : 'إدارة الشركات والبرامج — مركز القيادة التنفيذي والتشغيلي') + '</h1>' +
-            '<p class="adm-cmd-datetime">' + (en ? 'Unified governance for partner companies, applications, contracts, commercial agreements, programs, trips, and risks (Simulated).' : 'حوكمة موحدة للشركات الشريكة، طلبات الانضمام، العقود، الاتفاقيات التجارية، البرامج، الرحلات، والمخاطر (بيانات محاكاة).') + '</p>' +
+            '<p class="adm-cmd-datetime">' + (en ? 'Unified governance for partner companies, applications, contracts, commercial agreements, programs, trips, and risks. Every figure on this page is read from the database; a card with no rows says so.' : 'حوكمة موحدة للشركات الشريكة، طلبات الانضمام، العقود، الاتفاقيات التجارية، البرامج، الرحلات، والمخاطر. كل رقم في الصفحة مقروء من قاعدة البيانات، والكارت اللي مفيش وراه صفوف بيقول كده.') + '</p>' +
           '</div>' +
           '<div class="adm-cmd-status-group">' +
             '<a href="admin-companies-governance.html?tab=search" class="acc-btn acc-btn-secondary acc-btn-sm">' + (en ? 'Global Search' : 'البحث الشامل') + '</a>' +
@@ -190,7 +235,8 @@
       /* Interactive Performance Trend + B. Applications Monitoring */
       '<div class="adm-sls-2col">' +
         '<section class="sls-card">' +
-          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Partner Bookings & Quality Trend' : 'اتجاه حجوزات وجودة الشركات الشريكة') + '</h2><p class="sls-card-desc">' + (en ? 'Hover points for exact monthly values (Simulated).' : 'مرر المؤشر على النقاط لعرض القيم الشهرية (محاكاة).') + '</p></div></div>' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Partner Bookings & Quality Trend' : 'اتجاه حجوزات وجودة الشركات الشريكة') + '</h2><p class="sls-card-desc">' + (en ? 'Bookings per month from the bookings table. Quality is drawn only for months that hold a measured score.' : 'عدد الحجوزات كل شهر من جدول الحجوزات. الجودة بتترسم بس في الشهور اللي فيها درجة مقاسة.') + '</p></div></div>' +
+          (anyBookings ? '' : '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + (en ? 'No bookings are recorded in the last six months, so the line sits at zero.' : 'مفيش حجوزات مسجلة في آخر ست شهور، فالخط على الصفر.') + '</p>') +
           '<svg class="adm-acc-svg-trend-wide" viewBox="0 0 600 185" role="img" aria-label="Partner Trend">' +
             '<line x1="40" y1="43" x2="560" y2="43" stroke="var(--color-border-subtle)" stroke-dasharray="3 3"></line>' +
             '<line x1="40" y1="95" x2="560" y2="95" stroke="var(--color-border-subtle)" stroke-dasharray="3 3"></line>' +
@@ -206,13 +252,14 @@
         '<section class="sls-card">' +
           '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'B. Company Applications Monitoring' : 'ب. مراقبة طلبات انضمام الشركات') + '</h2></div><a href="admin-companies-applications.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + (en ? 'Review All' : 'مراجعة الكل') + '</a></div>' +
           '<div class="adm-acc-feed-list">' +
-            st.applications.map(function (a) {
+            ((L.applications || []).length ? (L.applications || []).map(function (a) {
+              var nm = en ? (a.company_name_en || a.proposed_name_en || a.proposed_name_ar) : (a.company_name_ar || a.proposed_name_ar);
               return '<div class="adm-acc-feed-item">' +
-                '<div class="adm-acc-feed-top">' + SH.statusPill(a.stage, en) + '<span>' + AW.formatNumber(a.qualification_score) + '% • ' + AW.esc(a.license_no) + '</span></div>' +
-                '<strong>' + AW.esc(en ? a.company_name_en : a.company_name_ar) + '</strong>' +
-                '<div class="adm-acc-kpi-sub">' + AW.esc(en ? a.notes_en : a.notes_ar) + '</div>' +
+                '<div class="adm-acc-feed-top">' + SH.statusPill(a.status, en) + '<span>' + AW.esc(a.license_number || '—') + '</span></div>' +
+                '<strong>' + AW.esc(nm || a.id) + '</strong>' +
+                '<div class="adm-acc-kpi-sub">' + AW.esc(a.notes || AW.formatDate(a.submitted_at)) + '</div>' +
               '</div>';
-            }).join('') +
+            }).join('') : '<div class="adm-acc-feed-item"><strong>' + (en ? 'No applications waiting' : 'مفيش طلبات انضمام معلقة') + '</strong></div>') +
           '</div>' +
         '</section>' +
       '</div>' +
@@ -222,22 +269,25 @@
         '<section class="sls-card">' +
           '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'C. Contract & Renewal Monitoring' : 'ج. مراقبة العقود والتجديدات') + '</h2></div><a href="admin-companies-contracts.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + (en ? 'Contracts Register' : 'سجل العقود') + '</a></div>' +
           '<div class="adm-acc-feed-list">' +
-            st.contracts.map(function (c) {
-              return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.status, en) + '<span>' + AW.esc(AW.formatDate(c.end_date)) + '</span></div><strong>' + AW.esc(en ? c.title_en : c.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.id + ' • ' + c.version) + '</div></div>';
-            }).join('') +
+            ((L.contracts || []).length ? (L.contracts || []).map(function (c) {
+              var nm = en ? (c.company_name_en || c.contract_number) : (c.company_name_ar || c.contract_number);
+              return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.status, en) + '<span>' + AW.esc(AW.formatDate(c.signed_at || c.created_at)) + '</span></div><strong>' + AW.esc(nm || c.id) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.contract_number || c.id) + '</div></div>';
+            }).join('') : '<div class="adm-acc-feed-item"><strong>' + (en ? 'No contracts on file' : 'مفيش عقود مسجلة') + '</strong></div>') +
           '</div>' +
         '</section>' +
         '<section class="sls-card">' +
           '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'D. Programs & Trips Capacity' : 'د. مراقبة البرامج والرحلات والسعة') + '</h2></div><a href="admin-companies-programs.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + (en ? 'Manage Trips' : 'إدارة الرحلات') + '</a></div>' +
           '<div class="adm-acc-bars">' +
-            st.trips.map(function (t) {
-              var prg = st.programs.find(function (p) { return p.id === t.program_id; });
-              var pct = Math.round((t.reserved_seats / t.total_capacity) * 100);
-              return '<div class="adm-acc-bar-row adm-cmp-card-hover" style="padding:0.45rem;border-radius:8px;cursor:pointer;" data-inspect-trip="' + t.id + '">' +
-                '<div class="adm-acc-bar-meta"><span>' + AW.esc(prg ? (en ? prg.title_en : prg.title_ar) : t.id) + ' (' + AW.esc(AW.formatDate(t.departure_date)) + ')</span><span>' + AW.formatNumber(t.reserved_seats) + '/' + AW.formatNumber(t.total_capacity) + ' (' + AW.formatNumber(pct) + '%)</span></div>' +
+            ((L.trips || []).length ? (L.trips || []).map(function (t) {
+              var cap2 = Number(t.capacity || 0);
+              var res2 = Number(t.seats_reserved || 0);
+              var pct = cap2 ? Math.round((res2 / cap2) * 100) : 0;
+              var title = en ? (t.program_title_en || t.code || t.id) : (t.program_title_ar || t.code || t.id);
+              return '<div class="adm-acc-bar-row adm-cmp-card-hover" style="padding:0.45rem;border-radius:8px;cursor:pointer;" data-inspect-trip="' + AW.esc(t.id) + '">' +
+                '<div class="adm-acc-bar-meta"><span>' + AW.esc(title) + ' (' + AW.esc(AW.formatDate(t.departure_date)) + ')</span><span>' + AW.formatNumber(res2) + '/' + AW.formatNumber(cap2) + ' (' + AW.formatNumber(pct) + '%)</span></div>' +
                 '<div class="adm-acc-bar-track"><div class="adm-acc-bar-fill" style="width:' + pct + '%"></div></div>' +
               '</div>';
-            }).join('') +
+            }).join('') : '<div class="adm-acc-feed-item"><strong>' + (en ? 'No trips on file' : 'مفيش رحلات مسجلة') + '</strong></div>') +
           '</div>' +
         '</section>' +
       '</div>' +
@@ -247,8 +297,8 @@
         '<section class="sls-card">' +
           '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'E. Financial Agreements & Accounts Integration' : 'هـ. نظرة عامة على الاتفاقيات المالية والتكامل مع الحسابات') + '</h2><p class="sls-card-desc">' + (en ? 'Commercial visibility only — Accounts executes actual collections and settlements.' : 'رؤية إدارية وتجارية فقط — تتولى إدارة الحسابات التحصيل والتسويات الفعلية.') + '</p></div><a href="admin-companies-contracts.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + (en ? 'Open Agreements' : 'فتح الاتفاقيات') + '</a></div>' +
           '<div class="adm-det-kv-grid">' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Published to Accounts' : 'اتفاقيات منشورة للحسابات') + '</span><strong>' + AW.formatNumber(D.getPublishedAccountsAgreements().length) + '</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Rule Conflicts Detected' : 'تعارضات قواعد مكتشفة') + '</span><strong>' + AW.formatNumber(conflicts.length) + '</strong></div>' +
+            '<div class="adm-det-kv"><span>' + (en ? 'Contracts signed or active' : 'عقود موقعة أو سارية') + '</span><strong>' + AW.formatNumber((L.agreements || {}).published || 0) + '</strong></div>' +
+            '<div class="adm-det-kv"><span>' + (en ? 'Rule conflicts detected' : 'تعارضات قواعد مكتشفة') + '</span><strong>' + (en ? 'Not recorded' : 'غير مسجل') + '</strong><div class="adm-acc-kpi-sub">' + (en ? 'Nothing records rule conflicts yet.' : 'مفيش حاجة بتسجل تعارضات القواعد لسه.') + '</div></div>' +
           '</div>' +
         '</section>'
       ) : '') +
@@ -257,21 +307,27 @@
       '<div class="adm-sls-2col">' +
         '<section class="sls-card">' +
           '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'F. Company Performance & Quality' : 'و. أداء الشركات ومؤشرات الجودة') + '</h2></div><a href="admin-companies-portfolio.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + (en ? 'Portfolio' : 'الدليل') + '</a></div>' +
-          '<ul class="adm-det-checklist">' +
-            st.companies.map(function (c) {
-              return '<li><a class="adm-acc-link" href="admin-company-profile.html?id=' + c.id + '">' + AW.esc(en ? c.name_en : c.name_ar) + '</a><div class="adm-acc-row-actions">' + SH.statusPill(c.status, en) + '<span class="status-pill status-pill-blue">' + AW.formatNumber(c.quality_score) + '%</span></div></li>';
+          ((L.companies || []).length ? '<ul class="adm-det-checklist">' +
+            L.companies.map(function (c) {
+              var score = (typeof c.score_pct === 'number') ? AW.formatNumber(c.score_pct) + '%' : (en ? 'Not recorded' : 'غير مسجلة');
+              return '<li><a class="adm-acc-link" href="admin-company-profile.html?id=' + c.id + '">' + AW.esc(en ? (c.name_en || c.name_ar) : c.name_ar) + '</a><div class="adm-acc-row-actions">' + SH.statusPill(c.status, en) + '<span class="status-pill status-pill-blue">' + AW.esc(score) + '</span></div></li>';
             }).join('') +
-          '</ul>' +
+          '</ul>' : '<p class="sls-card-desc">' + (en ? 'No companies on file.' : 'مفيش شركات مسجلة.') + '</p>') +
+          '<p class="sls-card-desc" style="margin:0.6rem 0 0;">' + AW.esc(en
+            ? 'Open question for Sabry: how a company quality score is earned has not been defined yet, so only scores already recorded in company_quality_scores are shown; ' + qualityMeasured + ' of ' + companiesTotal + ' companies have one.'
+            : 'سؤال مفتوح لصبري: طريقة حساب درجة جودة الشركة لسه ما اتحددتش، فالمعروض بس الدرجات المسجلة في company_quality_scores، وعددها ' + AW.formatNumber(qualityMeasured) + ' من ' + AW.formatNumber(companiesTotal) + ' شركة.') + '</p>' +
         '</section>' +
         '<section class="sls-card">' +
           '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'G. Cases, Risks & Intervention Queue' : 'ز. طابور الحالات والمخاطر والتدخلات') + '</h2></div><a href="admin-companies-governance.html?tab=risk" class="acc-btn acc-btn-secondary acc-btn-sm">' + (en ? 'Risk & Cases' : 'المخاطر والحالات') + '</a></div>' +
           '<div class="adm-acc-feed-list">' +
-            st.risks.map(function (r) {
-              return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(r.severity, en) + '<span>' + AW.esc(r.company_id) + '</span></div><strong>' + AW.esc(en ? r.title_en : r.title_ar) + '</strong></div>';
+            (L.risks || []).map(function (r) {
+              var counts = AW.formatNumber(r.denied_count) + ' / ' + AW.formatNumber(r.injection_db_count + r.injection_js_count) + ' / ' + AW.formatNumber(r.volume_count);
+              return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(r.rating === 'high' ? 'high' : 'medium', en) + '<span>' + AW.esc(en ? (r.name_en || r.company_id) : r.name_ar) + '</span></div><strong>' + AW.esc(en ? 'Security rating' : 'التقييم الأمني') + ': ' + AW.esc(r.rating) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((en ? 'denied / injection / volume: ' : 'مرفوض / حقن / ارتفاع الطلبات: ') + counts) + '</div></div>';
             }).join('') +
-            st.cases.map(function (c) {
-              return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.status, en) + '<span>' + AW.esc(c.id) + '</span></div><strong>' + AW.esc(en ? c.title_en : c.title_ar) + '</strong></div>';
+            (L.cases || []).map(function (c) {
+              return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.severity, en) + '<span>' + AW.esc(en ? (c.company_name_en || c.company_id) : c.company_name_ar) + '</span></div><strong>' + AW.esc(en ? (c.title_en || c.title_ar) : c.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + SH.statusPill(c.status, en) + '</div></div>';
             }).join('') +
+            ((L.risks || []).length || (L.cases || []).length ? '' : '<div class="adm-acc-feed-item"><strong>' + (en ? 'Nothing in the queue' : 'مفيش حاجة في الطابور') + '</strong><div class="adm-acc-kpi-sub">' + (en ? 'No company is rated medium or high risk, and no case is open.' : 'مفيش شركة بتقييم متوسط أو مرتفع، ومفيش حالة مفتوحة.') + '</div></div>') +
           '</div>' +
         '</section>' +
       '</div>' +
@@ -290,9 +346,9 @@
           '<section class="sls-card">' +
             '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'I. Recent Activity Timeline' : 'ط. سجل النشاط الحديث') + '</h2></div><a href="admin-companies-governance.html?tab=audit" class="acc-btn acc-btn-secondary acc-btn-sm">' + (en ? 'Audit Center' : 'مركز التدقيق') + '</a></div>' +
             '<div class="adm-acc-feed-list">' +
-              st.auditLog.slice(0, 5).map(function (a) {
-                return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top"><span>' + AW.esc(en ? a.actor_en : a.actor_ar) + '</span><span>' + AW.esc(AW.formatDateTime(a.time_iso)) + '</span></div><strong>' + AW.esc(en ? a.action_en : a.action_ar) + '</strong></div>';
-              }).join('') +
+              ((L.activity || []).length ? (L.activity || []).map(function (a) {
+                return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top"><span>' + AW.esc(a.actor_name || (en ? 'System' : 'النظام')) + '</span><span>' + AW.esc(AW.formatDateTime(a.created_at)) + '</span></div><strong>' + AW.esc(a.description || a.action) + '</strong></div>';
+              }).join('') : '<div class="adm-acc-feed-item"><strong>' + (en ? 'No activity recorded yet' : 'مفيش نشاط مسجل لسه') + '</strong></div>') +
             '</div>' +
           '</section>'
         ) : '') +
@@ -317,16 +373,16 @@
     root.querySelectorAll('[data-inspect-trip]').forEach(function (el) {
       el.addEventListener('click', function () {
         var tid = el.getAttribute('data-inspect-trip');
-        var trp = st.trips.find(function (t) { return t.id === tid; });
-        var prg = trp ? st.programs.find(function (p) { return p.id === trp.program_id; }) : null;
+        var trp = ((L.trips) || []).find(function (t) { return t.id === tid; });
+        var prg = trp || null;
         if (!trp) return;
         SH.openDrawer(
           (en ? 'Trip Quick Inspection: ' : 'معاينة سريعة للرحلة: ') + trp.id,
           '<div class="adm-det-kv-grid">' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Program' : 'البرنامج') + '</span><strong>' + AW.esc(prg ? (en ? prg.title_en : prg.title_ar) : '—') + '</strong></div>' +
+            '<div class="adm-det-kv"><span>' + (en ? 'Program' : 'البرنامج') + '</span><strong>' + AW.esc(prg ? (en ? (prg.program_title_en || prg.code) : (prg.program_title_ar || prg.code)) : '—') + '</strong></div>' +
             '<div class="adm-det-kv"><span>' + (en ? 'Departure' : 'المغادرة') + '</span><strong>' + AW.esc(AW.formatDate(trp.departure_date)) + '</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Reserved / Total' : 'المحجوز / الإجمالي') + '</span><strong>' + AW.formatNumber(trp.reserved_seats) + ' / ' + AW.formatNumber(trp.total_capacity) + '</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Waitlist' : 'قائمة الانتظار') + '</span><strong>' + AW.formatNumber(trp.waitlist_count) + '</strong></div>' +
+            '<div class="adm-det-kv"><span>' + (en ? 'Reserved / Total' : 'المحجوز / الإجمالي') + '</span><strong>' + AW.formatNumber(trp.seats_reserved) + ' / ' + AW.formatNumber(trp.capacity) + '</strong></div>' +
+            '<div class="adm-det-kv"><span>' + (en ? 'Status' : 'الحالة') + '</span><strong>' + AW.esc(trp.status) + '</strong></div>' +
           '</div>' +
           '<a href="admin-companies-programs.html" class="acc-btn acc-btn-primary acc-btn-sm">' + (en ? 'Open Programs & Trips Workspace' : 'فتح إدارة البرامج والرحلات') + '</a>'
         );
@@ -335,7 +391,8 @@
   }
 
   AW.init().then(function () {
-    render();
-    AW.onRefresh(render);
+    return loadLive().then(render);
+  }).then(function () {
+    AW.onRefresh(function () { loadLive().then(render); });
   }).catch(function () {});
 })();

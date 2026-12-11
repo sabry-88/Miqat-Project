@@ -835,7 +835,6 @@
       body = '<p class="sls-card-desc" style="margin-bottom:0.85rem;">' + (en ? 'Export permission-aware Companies & Programs CSV report.' : 'تصدير تقرير الشركات والبرامج بصيغة CSV متوافقة مع العربية.') + '</p>' +
         '<button type="button" id="cmp-export-csv" class="acc-btn acc-btn-primary acc-btn-sm">' + (en ? 'Export Companies CSV' : 'تصدير تقرير الشركات CSV') + '</button>';
     } else {
-      var expiredDocs = st.documents.filter(function (d) { return d.status !== 'valid'; });
       var gq = ui.govSearch || '';
       var hits = D.globalSearch ? D.globalSearch(gq) : [];
       body = '<div class="adm-acc-search-box" style="margin-bottom:0.85rem;">' +
@@ -845,7 +844,14 @@
         (hits.length ? '<ul class="adm-det-checklist" style="margin-bottom:0.85rem;">' + hits.map(function (h) {
           return '<li><a class="adm-acc-link" href="' + h.href + '">' + AW.esc(en ? h.title_en : h.title_ar) + '</a>' + SH.statusPill(h.kind, en) + '</li>';
         }).join('') + '</ul>' : '') +
-        '<div class="adm-det-kv-grid"><div class="adm-det-kv"><span>' + (en ? 'Data Completeness' : 'اكتمال بيانات الشركات') + '</span><strong>92%</strong></div><div class="adm-det-kv"><span>' + (en ? 'Expiring / Expired Docs' : 'مستندات منتهية أو قريبة الانتهاء') + '</span><strong>' + AW.formatNumber(expiredDocs.length) + '</strong></div></div>';
+        '<div class="adm-det-kv-grid">' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Company data completeness' : 'اكتمال بيانات الشركات') + '</span><strong id="gov-completeness-value">' + (en ? 'Loading...' : 'جارٍ التحميل...') + '</strong><div class="adm-acc-kpi-sub" id="gov-completeness-note">' + (en ? 'Companies with licence, commercial registry, responsible person, phone and email all filled.' : 'الشركات اللي عندها رقم ترخيص وسجل تجاري ومسؤول ورقم هاتف وبريد كلهم مسجلين.') + '</div></div>' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Expiring / expired documents' : 'مستندات منتهية أو قريبة الانتهاء') + '</span><strong>' + (en ? 'Not recorded' : 'غير مسجل') + '</strong><div class="adm-acc-kpi-sub">' + (en ? 'The documents table records no expiry date, so there is nothing to count.' : 'جدول المستندات مابيسجلش تاريخ انتهاء، فمفيش حاجة تتحسب.') + '</div></div>' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Company documents on file' : 'مستندات الشركات المسجلة') + '</span><strong id="gov-docs-value">' + (en ? 'Loading...' : 'جارٍ التحميل...') + '</strong><div class="adm-acc-kpi-sub" id="gov-docs-note">' + (en ? 'Read from the documents table, with how many are awaiting review.' : 'مقروءة من جدول المستندات، ومعاها عدد المستندات اللي مستنية مراجعة.') + '</div></div>' +
+        '</div>' +
+        '<p class="sls-card-desc" style="margin:0.85rem 0 0;">' + AW.esc(en
+          ? 'The counters above are read from the database. The search results list still comes from the prototype lists, and is marked as such.'
+          : 'الأرقام اللي فوق مقروءة من قاعدة البيانات. أما نتائج البحث نفسها فما زالت من القوائم التجريبية، ومكتوب عليها كده.') + '</p>';
     }
 
     root.innerHTML =
@@ -867,6 +873,41 @@
       '</section>';
 
     root.querySelectorAll('[data-gov-tab]').forEach(function (b) { b.addEventListener('click', function () { ui.govTab = b.getAttribute('data-gov-tab'); renderGovernance(root); }); });
+    var docsEl = document.getElementById('gov-docs-value');
+    if (docsEl) {
+      AW.apiFetch('/api/admin/companies/documents', { method: 'GET' }).then(function (r) {
+        var el = document.getElementById('gov-docs-value');
+        var note = document.getElementById('gov-docs-note');
+        if (!el) return;
+        var sum = (r && r.summary) || {};
+        var total = Number(sum.total || 0);
+        var pending = Number(sum.pending || 0);
+        el.textContent = AW.formatNumber(total);
+        if (note) note.textContent = (en ? 'Awaiting review: ' : 'مستنية مراجعة: ') + AW.formatNumber(pending);
+      }).catch(function () {
+        var el = document.getElementById('gov-docs-value');
+        if (el) el.textContent = en ? 'Not loaded' : 'لم تُقرأ';
+      });
+    }
+    var compEl = document.getElementById('gov-completeness-value');
+    if (compEl) {
+      AW.apiFetch('/api/admin/companies/data-completeness', { method: 'GET' }).then(function (r) {
+        var d = (r && r.data) || r || {};
+        var el = document.getElementById('gov-completeness-value');
+        var note = document.getElementById('gov-completeness-note');
+        if (!el) return;
+        if (d.pct === null || d.pct === undefined) {
+          el.textContent = en ? 'Nothing recorded' : 'غير مسجل';
+          if (note) note.textContent = en ? 'No companies on file yet, so there is no figure to compute.' : 'مفيش شركات مسجلة لسه، فمفيش رقم يتحسب.';
+        } else {
+          el.textContent = AW.formatNumber(d.pct) + '%';
+          if (note) note.textContent = (en ? 'Companies with licence, commercial registry, responsible person, phone and email all filled: ' : 'الشركات اللي عندها رقم ترخيص وسجل تجاري ومسؤول ورقم هاتف وبريد كلهم مسجلين: ') + AW.formatNumber(d.complete) + ' / ' + AW.formatNumber(d.total);
+        }
+      }).catch(function () {
+        var el = document.getElementById('gov-completeness-value');
+        if (el) el.textContent = en ? 'Not loaded' : 'لم يُقرأ';
+      });
+    }
     var rcBtn = document.getElementById('cmp-risk-recompute');
     if (rcBtn) rcBtn.addEventListener('click', function () {
       rcBtn.disabled = true;

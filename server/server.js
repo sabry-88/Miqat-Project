@@ -3070,6 +3070,20 @@ const server = http.createServer(async (req, res) => {
     } catch (err) { return sendJson(res, 500, { success: false, error: err.message }); }
   }
 
+  if (pathname === '/api/admin/companies/dashboard' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { return sendJson(res, 200, { success: true, ...db.getCompaniesDashboard({}) }); }
+    catch (err) { return sendJson(res, 500, { success: false, error: 'COMPANIES_DASHBOARD_FAILED', message: err.message }); }
+  }
+
+  if (pathname === '/api/admin/companies/data-completeness' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { return sendJson(res, 200, { success: true, ...db.getCompanyDataCompleteness() }); }
+    catch (err) { return sendJson(res, 500, { success: false, error: err.message }); }
+  }
+
   if (pathname === '/api/admin/departments' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

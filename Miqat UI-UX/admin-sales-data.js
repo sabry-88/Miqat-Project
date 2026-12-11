@@ -933,6 +933,7 @@
       st.sessions = api.sessions || [];
       st.activity = api.activity || [];
       st.totals = api.totals || {};
+      st.seeded = api.seeded || null;
       st.live = { employees: true, teams: true, commissions: true, points: true, badges: true, sessions: true, activity: true };
       window.AdminSalesData.save(st);
 

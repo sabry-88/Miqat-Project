@@ -2438,9 +2438,26 @@ function getAdminSalesOverview() {
     sales_volume_piastres: employees.reduce((sum, e) => sum + Number(e.sales_volume_piastres || 0), 0)
   };
 
+  // How many of the people and customers on these cards the install planted,
+  // so the page can badge a seeded list as seeded instead of calling it live.
+  let seeded = null;
+  try {
+    const marker = (db.prepare("SELECT value FROM app_settings WHERE key = 'demo_seeded_at'").get() || {}).value || null;
+    const count = (table, where) => {
+      const total = db.prepare('SELECT COUNT(*) AS c FROM ' + table).get().c;
+      const planted = marker ? db.prepare('SELECT COUNT(*) AS c FROM ' + table + ' WHERE created_at <= ?' + (where ? ' AND ' + where : '')).get(marker).c : 0;
+      return { seeded: planted, total };
+    };
+    seeded = {
+      marker,
+      employees: count('sales_employees'),
+      customers: count('sales_customers', 'is_demo = 1')
+    };
+  } catch (_) { seeded = null; }
+
   return {
     employees, customers, followups, calls, activity, commissions, points,
-    badges, badgeCatalogue, sessions, totals,
+    badges, badgeCatalogue, sessions, totals, seeded,
     generated_at: nowIso()
   };
 }

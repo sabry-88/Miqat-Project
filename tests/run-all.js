@@ -2420,13 +2420,28 @@ async function main() {
     && accSum.verifiedCount === one(db, "SELECT COUNT(*) c FROM payments WHERE verification_status = 'verified'").c,
     'the operations and approval-rate tiles count the payments table', JSON.stringify({ total: accSum.totalPaymentsCount, verified: accSum.verifiedCount }));
 
+  const salesDashSrcBadge = fs.readFileSync(path.join(UI, 'admin-sales-dashboard.js'), 'utf8');
+  check(salesDashSrcBadge.indexOf('function rowsBadge') !== -1 && salesDashSrcBadge.indexOf("rowsBadge(st.seeded && st.seeded.customers") !== -1,
+    'the sales company-contribution card badges its customer rows as seeded or live from the API counts', 'page source');
+  check(salesDashSrcBadge.indexOf('محاكاة') === -1,
+    'the sales employee monitor no longer calls itself a simulation now that it reads the sales API', 'page source');
+  const salesDataSrcDash = fs.readFileSync(path.join(UI, 'admin-sales-data.js'), 'utf8');
+  check(salesDataSrcDash.indexOf('st.seeded = api.seeded') !== -1,
+    'the sales data module keeps the seeded counts the overview returns', 'page source');
+
+  const profitsDashSrcTrend = fs.readFileSync(path.join(UI, 'admin-profits-dashboard.js'), 'utf8');
+  check(profitsDashSrcTrend.indexOf('seriesBuckets') !== -1 && profitsDashSrcTrend.indexOf('sum.totalSigned * t.f') === -1,
+    'the profits trend is bucketed per month from the rows, not split from the total by made-up fractions', 'page source');
+  check(/delta_ar: '', delta_en: ''/.test(profitsDashSrcTrend),
+    'the invented percentage deltas are gone from the profits trend metrics', 'page source');
+
   const accDashSrc = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
   check(accDashSrc.indexOf('/api/accounts/overview') !== -1 && accDashSrc.indexOf('function loadLiveSummary') !== -1,
     'the accounts dashboard loads its tiles from the overview route', 'page source');
   check(accDashSrc.indexOf('spark: false') !== -1 && accDashSrc.indexOf('badge: ') !== -1,
     'a live tile drops the decorative bar and carries its own badge', 'page source');
-  check(accDashSrc.indexOf("(محاكاة)") !== -1,
-    'the tile that is still a simulation keeps its محاكاة label rather than being relabelled as real', 'page source');
+  check(accDashSrc.indexOf("'محصّل فعلياً'") !== -1 && accDashSrc.indexOf('paidAmountEgp') !== -1,
+    'the collections tile counts the paid amount in the payments table instead of the simulated figure', 'page source');
 
   const auditCount = one(db, 'SELECT COUNT(*) c FROM audit_log').c;
   check((board.activity || []).length === Math.min(25, auditCount),

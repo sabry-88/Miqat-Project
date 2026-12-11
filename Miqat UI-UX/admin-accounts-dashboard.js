@@ -595,6 +595,13 @@
         sub: en ? 'Share of payments marked verified' : 'نسبة المدفوعات المعلّمة كمؤكدة',
         tip: en ? 'Verified payments divided by all payments in the table.' : 'المدفوعات المؤكدة مقسومة على كل المدفوعات في الجدول.'
       });
+      cards[4] = Object.assign({}, cards[4], {
+        label: en ? 'Collected (actual)' : 'محصّل فعلياً',
+        num: Number(L.paidAmountEgp || 0), suffix: ' ' + egp, pct: 0, spark: false, badge: 'live',
+        trend: AW.formatNumber(Number(L.totalPaymentsCount || 0)) + (en ? ' payments recorded' : ' دفعة مسجلة'),
+        sub: en ? 'Paid amount in the payments table' : 'المبلغ المدفوع في جدول المدفوعات',
+        tip: en ? 'Sum of the payments table, and how many rows it holds.' : 'مجموع جدول المدفوعات، وعدد صفوفه.'
+      });
       cards[5] = Object.assign({}, cards[5], {
         label: en ? 'Refunds Queue' : 'طابور الاستردادات',
         num: Number(L.refundedAmountEgp || 0), suffix: ' ' + egp, pct: 0, spark: false, badge: 'live',
@@ -1126,6 +1133,17 @@
     var acts = D.getActivities();
     var audit = D.getAuditLog();
     var en = AW.isEn();
+    var liveAuditRows = null;
+    if (state.liveAudit) {
+      liveAuditRows = state.liveAudit.map(function (a) {
+        return {
+          action: a.action,
+          time_iso: a.created_at,
+          ref: a.actor_role || '—',
+          note: (a.details && a.details.text) ? a.details.text : (a.target_user_id || '')
+        };
+      });
+    }
 
     grid.innerHTML =
       '<div>' +
@@ -1140,14 +1158,22 @@
         '</div>' +
       '</div>' +
       '<div>' +
-        '<h3 class="adm-acc-chart-title" style="margin-bottom:0.65rem;">' + AW.esc(tr('audit_title')) + '</h3>' +
+        '<h3 class="adm-acc-chart-title" style="margin-bottom:0.65rem;">' + AW.esc(tr('audit_title')) +
+          (liveAuditRows ? '<span class="adm-live-badge" title="' + AW.esc(en ? 'These rows are the identity audit entries the database returned.' : 'هذه الصفوف هي قيود التدقيق التي رجعتها قاعدة البيانات.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span>' : '') +
+        '</h3>' +
         '<div class="adm-acc-feed-list">' +
-          (audit.length ? audit.slice(0, 10).map(function (au) {
+          (liveAuditRows ? (liveAuditRows.length ? liveAuditRows.map(function (au) {
+            return '<div class="adm-acc-feed-item">' +
+              '<div class="adm-acc-feed-top"><span class="status-pill status-pill-navy">' + AW.esc(String(au.action || '').toUpperCase()) + '</span><span>' + AW.esc(AW.formatDateTime(au.time_iso)) + '</span></div>' +
+              '<div><strong>' + AW.esc(au.ref) + '</strong>' + (au.note ? ' — ' + AW.esc(au.note) : '') + '</div>' +
+            '</div>';
+          }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'The audit table holds no rows yet.' : 'جدول التدقيق ما فيهوش صفوف لسه.') + '</p>')
+            : (audit.length ? audit.slice(0, 10).map(function (au) {
             return '<div class="adm-acc-feed-item">' +
               '<div class="adm-acc-feed-top"><span class="status-pill status-pill-navy">' + AW.esc(au.action.toUpperCase()) + '</span><span>' + AW.esc(AW.formatDateTime(au.time_iso)) + '</span></div>' +
               '<div><strong>' + AW.esc(au.ref) + '</strong>' + (au.note ? ' — ' + AW.esc(au.note) : '') + '</div>' +
             '</div>';
-          }).join('') : '<p class="sls-card-desc">' + AW.esc(tr('audit_empty')) + '</p>') +
+          }).join('') : '<p class="sls-card-desc">' + AW.esc(tr('audit_empty')) + '</p>')) +
         '</div>' +
       '</div>';
   }
@@ -1501,6 +1527,17 @@
     } catch (err) {
       state.liveSummary = null;
       state.liveError = (err && err.message) || 'request failed';
+    }
+    // The audit trail on this page used to be the prototype list in the page
+    // data file. The identity audit table holds the real rows, so the audit
+    // column reads those; the activity stream beside it has no table and stays
+    // badged as prototype data.
+    state.liveAudit = null;
+    try {
+      var al = await AW.apiFetch('/api/admin/audit-logs?limit=10', { method: 'GET' });
+      if (al && al.success && Array.isArray(al.data)) state.liveAudit = al.data;
+    } catch (err) {
+      state.liveAudit = null;
     }
   }
 

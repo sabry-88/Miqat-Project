@@ -52,9 +52,9 @@
     var kpis = [
       { key: 'all', val: dash.totalFiltered, ar: 'إجمالي الحسابات', en: 'Total Accounts', subAr: 'من أصل ' + AW.formatNumber(dash.totalAll), subEn: 'of ' + dash.totalAll + ' total', pct: Math.round((dash.totalFiltered / totalBase) * 100), icon: 'users', action: function () { filters.status = 'all'; filters.type = 'all'; activeKpiKey = 'all'; render(); } },
       { key: 'active', val: dash.active, ar: 'حسابات نشطة', en: 'Active Accounts', subAr: AW.formatNumber(Math.round((dash.active / Math.max(1, dash.totalFiltered)) * 100)) + '٪ من المصفى', subEn: Math.round((dash.active / Math.max(1, dash.totalFiltered)) * 100) + '% of filtered', pct: Math.round((dash.active / Math.max(1, dash.totalFiltered)) * 100), icon: 'check', action: function () { filters.status = filters.status === 'active' ? 'all' : 'active'; activeKpiKey = filters.status === 'active' ? 'active' : 'all'; render(); } },
-      { key: 'pending_review', val: dash.pendingReview, ar: 'بانتظار المراجعة', en: 'Pending Review', subAr: 'طلبات اعتماد مفتوحة', subEn: 'Open approval requests', pct: Math.min(100, dash.pendingReview * 20), icon: 'clock', action: function () { SH.navigate('ops'); } },
+      { key: 'pending_review', val: dash.pendingReview, demo: true, ar: 'بانتظار المراجعة', en: 'Pending Review', subAr: 'طلبات اعتماد مفتوحة', subEn: 'Open approval requests', pct: Math.min(100, dash.pendingReview * 20), icon: 'clock', action: function () { SH.navigate('ops'); } },
       { key: 'pending_activation', val: dash.pendingActivation, ar: 'بانتظار التفعيل', en: 'Pending Activation', subAr: AW.formatNumber(dash.expiringInvitations) + ' دعوة قريبة الانتهاء', subEn: dash.expiringInvitations + ' expiring invites', pct: Math.min(100, dash.pendingActivation * 25), icon: 'mail', action: function () { filters.status = filters.status === 'pending_activation' ? 'all' : 'pending_activation'; activeKpiKey = filters.status === 'pending_activation' ? 'pending_activation' : 'all'; render(); } },
-      { key: 'drafts', val: dash.draftsCount, ar: 'مسودات محفوظة', en: 'Saved Drafts', subAr: 'قابلة للاستكمال الفوري', subEn: 'Ready to resume', pct: Math.min(100, dash.draftsCount * 25), icon: 'file', action: function () { SH.navigate('audit'); } },
+      { key: 'drafts', val: dash.draftsCount, demo: true, ar: 'مسودات محفوظة', en: 'Saved Drafts', subAr: 'قابلة للاستكمال الفوري', subEn: 'Ready to resume', pct: Math.min(100, dash.draftsCount * 25), icon: 'file', action: function () { SH.navigate('audit'); } },
       { key: 'suspended_restricted', val: dash.suspendedRestricted, ar: 'موقوفة / مقيدة', en: 'Suspended / Restricted', subAr: 'تتطلب مراجعة حوكمة', subEn: 'Needs governance review', pct: Math.round((dash.suspendedRestricted / Math.max(1, dash.totalFiltered)) * 100), icon: 'shield', action: function () { filters.status = filters.status === 'suspended_restricted' ? 'all' : 'suspended_restricted'; activeKpiKey = filters.status === 'suspended_restricted' ? 'suspended_restricted' : 'all'; render(); } }
     ];
 
@@ -81,7 +81,35 @@
       return seg;
     });
 
-    var maxTrend = Math.max(4, Math.max.apply(null, dash.trend.map(function (t) { return t.admin + t.accounts + t.sales + t.company; })));
+    // The four-month creation trend, counted from the accounts the database
+    // returned by their created_at month. It used to be a hard-coded series in
+    // the page data file while the card sat inside a page that reports live data.
+    var trendReal = (function () {
+      var namesAr = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+      var namesEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      var months = [];
+      for (var mi = 3; mi >= 0; mi--) {
+        var d0 = new Date();
+        d0.setDate(1);
+        d0.setMonth(d0.getMonth() - mi);
+        months.push({ y: d0.getFullYear(), m: d0.getMonth(), ar: namesAr[d0.getMonth()], en: namesEn[d0.getMonth()], admin: 0, accounts: 0, sales: 0, company: 0 });
+      }
+      (uSt.accounts || []).forEach(function (a) {
+        var key = String(a.created_at || '').slice(0, 7);
+        if (!key) return;
+        var bucket = null;
+        for (var i = 0; i < months.length; i++) {
+          if (key === months[i].y + '-' + ('0' + (months[i].m + 1)).slice(-2)) { bucket = months[i]; break; }
+        }
+        if (!bucket) return;
+        if (a.category === 'admin') bucket.admin++;
+        else if (a.category === 'accounts_employee') bucket.accounts++;
+        else if (a.category === 'sales_employee') bucket.sales++;
+        else if (a.category === 'company') bucket.company++;
+      });
+      return months;
+    })();
+    var maxTrend = Math.max(4, Math.max.apply(null, trendReal.map(function (t) { return t.admin + t.accounts + t.sales + t.company; })));
 
     root.innerHTML =
       '<div class="sls-card adm-usr-header">' +
@@ -102,7 +130,8 @@
           var actCls = activeKpiKey === k.key ? ' is-filtered' : '';
           return '<button type="button" class="adm-acc-kpi-card' + actCls + '" data-crt-kpi="' + k.key + '" data-tip-title="' + AW.esc(en ? k.en : k.ar) + '" data-tip-body="' + AW.esc(en ? k.subEn : k.subAr) + '">' +
             '<div class="adm-acc-kpi-head">' +
-              '<span class="adm-acc-kpi-label">' + AW.esc(en ? k.en : k.ar) + '</span>' +
+              '<span class="adm-acc-kpi-label">' + AW.esc(en ? k.en : k.ar) +
+                (k.demo ? '<span class="adm-demo-badge" title="' + AW.esc(en ? 'This count comes from the prototype approvals and drafts lists, not the database.' : 'هذا العدد من قوائم الاعتمادات والمسودات التجريبية، وليس من قاعدة البيانات.') + '">' + AW.esc(en ? 'Demo data' : 'بيانات تجريبية') + '</span>' : '') + '</span>' +
               '<span class="adm-crt-kpi-icon">' + kpiSvg(k.icon) + '</span>' +
             '</div>' +
             '<div class="adm-acc-kpi-value">' + AW.formatNumber(k.val) + '</div>' +
@@ -182,12 +211,12 @@
 
         '<div class="sls-card" style="display:grid;gap:0.55rem;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;"><h2 class="sls-card-title">' + AW.esc(en ? 'Account Creation Trend' : 'اتجاه إنشاء الحسابات') +
-            '<span class="adm-demo-badge" title="' + AW.esc(en ? 'This four-month trend is a prototype series in the page data file, not a database count.' : 'هذا الاتجاه لأربعة أشهر سلسلة تجريبية في ملف بيانات الصفحة، وليس عدداً من قاعدة البيانات.') + '">' + AW.esc(en ? 'Demo data' : 'بيانات تجريبية') + '</span></h2><span style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Last 4 Months' : 'آخر ٤ أشهر') + '</span></div>' +
+            '<span class="adm-live-badge" title="' + AW.esc(en ? 'Counted from the accounts the database returned, grouped by their created_at month.' : 'معدود من الحسابات التي رجعتها قاعدة البيانات، مجمّعة على شهر الإنشاء.') + '">' + AW.esc(en ? 'Live data' : 'بيانات حقيقية') + '</span></h2><span style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Last 4 Months' : 'آخر ٤ أشهر') + '</span></div>' +
           '<svg viewBox="0 0 320 120" style="width:100%;height:auto;" role="img" aria-label="Account Creation Trend">' +
             '<line x1="28" y1="96" x2="306" y2="96" stroke="var(--color-border)"></line>' +
             '<text x="24" y="22" text-anchor="end" font-size="8.5" fill="var(--color-text-muted)">' + AW.formatNumber(maxTrend) + '</text>' +
             '<text x="24" y="96" text-anchor="end" font-size="8.5" fill="var(--color-text-muted)">' + AW.formatNumber(0) + '</text>' +
-            dash.trend.map(function (t, i) {
+            trendReal.map(function (t, i) {
               var tot = t.admin + t.accounts + t.sales + t.company;
               var h = Math.max(8, Math.round((tot / maxTrend) * 74));
               var x = 52 + i * 68;

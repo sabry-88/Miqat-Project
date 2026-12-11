@@ -82,10 +82,10 @@
     ];
 
     var kpis = [
-      { id: 'incoming', label: en ? 'Total Incoming' : 'إجمالي المتحصلات', num: dash.incoming, suf: curSuf, pct: 86, sub: en ? 'vs prev +48k' : 'مقارنة بالسابق +٤٨ ألف', dir: 'up', fav: true, delta: '+١٢٪', href: 'admin-payments-ledger.html', tip: en ? 'Favorable growth in verified incoming collections.' : 'نمو إيجابي في المتحصلات الواردة الموثقة.' },
-      { id: 'outgoing', label: en ? 'Transfers & Refunds' : 'التحويلات والمرتجعات', num: dash.outgoing, suf: curSuf, pct: 62, sub: en ? 'Company wires + refunds' : 'تحويلات الشركات + المرتجعات', dir: 'down', fav: true, delta: '-٤٪', href: 'admin-payments-companies.html', tip: en ? 'Lower refund outflow vs previous period.' : 'انخفاض في المرتجعات الصادرة مقارنة بالفترة السابقة.' },
-      { id: 'profit', label: en ? 'Operating Profit' : 'الربح التشغيلي', num: dash.opProfit, suf: curSuf, pct: 74, sub: en ? ('Op Margin ' + dash.opMargin + '%') : ('هامش التشغيل ' + AW.formatNumber(dash.opMargin) + '٪'), dir: dash.opProfit >= 0 ? 'up' : 'down', fav: dash.opProfit >= 0, delta: '+١٤٪', href: 'admin-payments-compare.html', tip: en ? 'Operating profit after outgoing transfers & account costs.' : 'الربح التشغيلي بعد التحويلات وتكاليف الحسابات.' },
-      { id: 'storage', label: en ? 'Backup Storage' : 'سعة النسخ الاحتياطي', num: dash.storagePct, suf: '%', pct: dash.storagePct, sub: en ? (st.storageUsedMb + ' / ' + st.storageQuotaMb + ' MB') : (AW.formatNumber(st.storageUsedMb) + ' / ' + AW.formatNumber(st.storageQuotaMb) + ' م.ب'), dir: 'up', fav: dash.storagePct < 70, delta: dash.storagePct >= 70 ? (en ? '70%+ Warn' : 'تحذير ٧٠٪+') : (en ? 'Healthy' : 'مستقر'), href: 'admin-payments-backup.html', tip: en ? 'Higher storage usage triggers 70%/85%/95% alerts.' : 'ارتفاع استهلاك السعة يطلق تحذيرات عند ٧٠٪ و٨٥٪ و٩٥٪.' }
+      { id: 'incoming', label: en ? 'Total Incoming' : 'إجمالي المتحصلات', num: dash.incoming, suf: curSuf, pct: 100, sub: en ? 'Verified collections in the period' : 'المتحصلات الموثقة في الفترة', dir: 'up', fav: true, delta: '', href: 'admin-payments-ledger.html', tip: en ? 'Sum of the customer payments the payments table holds for this period.' : 'مجموع مدفوعات العملاء المسجلة في جدول المدفوعات لهذه الفترة.' },
+      { id: 'outgoing', label: en ? 'Transfers & Refunds' : 'التحويلات والمرتجعات', num: dash.outgoing, suf: curSuf, pct: dash.incoming > 0 ? Math.min(100, Math.round((dash.outgoing / dash.incoming) * 100)) : 0, sub: en ? 'Company wires + refunds' : 'تحويلات الشركات + المرتجعات', dir: 'down', fav: true, delta: '', href: 'admin-payments-companies.html', tip: en ? 'Sum of the company settlements and refunds in the period.' : 'مجموع تسويات الشركات والمرتجعات في الفترة.' },
+      { id: 'profit', label: en ? 'Operating Profit' : 'الربح التشغيلي', num: dash.opProfit, suf: curSuf, pct: 100, sub: en ? ('Op Margin ' + dash.opMargin + '%') : ('هامش التشغيل ' + AW.formatNumber(dash.opMargin) + '٪'), dir: dash.opProfit >= 0 ? 'up' : 'down', fav: dash.opProfit >= 0, delta: '', href: 'admin-payments-compare.html', tip: en ? 'Incoming minus outgoing minus approved expenses and gateway fees.' : 'المتحصلات ناقص الصادر ناقص المصروفات المعتمدة ورسوم البوابة.' },
+      { id: 'expenses_pending', label: en ? 'Expenses Awaiting Approval' : 'مصروفات بانتظار الاعتماد', num: dash.expensesPending, suf: '', pct: 100, sub: SH.formatMoney(dash.expensesPendingAmount, en), dir: 'up', fav: dash.expensesPending === 0, delta: '', href: 'admin-profits-expenses.html', tip: en ? 'Counted from the expense rows still in pending approval; the amount is their total.' : 'معدود من صفوف المصروفات التي ما زالت بانتظار الاعتماد، والمبلغ هو مجموعها.' }
     ].filter(function (k) { return (activeLayout.hiddenKpis || []).indexOf(k.id) < 0; });
 
     // Component A data (4 periods)
@@ -137,7 +137,11 @@
     };
     var revSlices = revMethods.map(function (m) {
       var amt = dash.txns.filter(function (t) { return t.direction === 'incoming' && t.method === m; }).reduce(function (s, t) { return s + t.amount_egp; }, 0);
-      return { key: m, label: en ? revMeta[m].en : revMeta[m].ar, val: amt, color: revMeta[m].color, chg: revMeta[m].chg, dir: revMeta[m].dir, fav: revMeta[m].fav };
+      var prevAmt = 0;
+      var prevPrefix = (function () { var d0 = new Date(); d0.setDate(1); d0.setMonth(d0.getMonth() - 2); return d0.getFullYear() + '-' + ('0' + (d0.getMonth() + 1)).slice(-2); })();
+      dash.txns.forEach(function (t) { if (t.direction === 'incoming' && t.method === m && t.date && String(t.date).slice(0, 7) === prevPrefix) prevAmt += t.amount_egp; });
+      var chgVal = prevAmt > 0 ? Math.round(((amt - prevAmt) / prevAmt) * 100) : null;
+      return { key: m, label: en ? revMeta[m].en : revMeta[m].ar, val: amt, color: revMeta[m].color, chg: chgVal === null ? null : AW.formatNumber(Math.abs(chgVal)) + '٪', dir: chgVal !== null && chgVal < 0 ? 'down' : 'up', fav: !(chgVal !== null && chgVal < 0) };
     });
     var revTotal = revSlices.reduce(function (s, x) { return s + x.val; }, 0) || 1;
     var rDon = 52, circ = 2 * Math.PI * rDon, off = 0;
@@ -149,18 +153,23 @@
       return out;
     });
 
-    // Component D: True Cumulative Waterfall (start -> +revDelta -> -costDelta -> end)
-    var wfStart = Math.round(dash.opProfit * 0.78);
-    var wfPos = Math.max(1000, Math.round(dash.incoming * 0.14));
-    var wfNeg = -Math.max(500, Math.round((dash.totalCosts + dash.outgoing) * 0.12));
+    // Component D: the profit movement between the previous month and the
+    // current one, built from the same monthly buckets as the trend card. It
+    // used to be three invented fractions of the totals (opProfit * 0.78 and
+    // so on), which drew a shape that no row in the database supported.
+    var wfPrev = periods[periods.length - 2] || { prof: 0, rev: 0, cost: 0 };
+    var wfCur = periods[periods.length - 1] || { prof: 0, rev: 0, cost: 0 };
+    var wfStart = Math.round(wfPrev.prof);
+    var wfPos = Math.round(wfCur.rev - wfPrev.rev);
+    var wfNeg = -Math.round(wfCur.cost - wfPrev.cost);
     var wfEnd = wfStart + wfPos + wfNeg;
     var wfBars = [
-      { ar: 'رصيد البداية', en: 'Start', from: 0, to: wfStart, val: wfStart, kind: 'base' },
-      { ar: 'نمو التحصيل', en: '+Collections', from: wfStart, to: wfStart + wfPos, val: wfPos, kind: 'pos' },
-      { ar: 'التكاليف والصادر', en: '-Costs', from: wfStart + wfPos, to: wfEnd, val: wfNeg, kind: 'neg' },
-      { ar: 'رصيد النهاية', en: 'Ending', from: 0, to: wfEnd, val: wfEnd, kind: 'base' }
+      { ar: 'ربح الشهر السابق', en: 'Prev month profit', from: 0, to: wfStart, val: wfStart, kind: 'base' },
+      { ar: 'تغير التحصيل', en: 'Collections change', from: wfStart, to: wfStart + wfPos, val: wfPos, kind: wfPos >= 0 ? 'pos' : 'neg' },
+      { ar: 'تغير التكاليف والصادر', en: 'Costs change', from: wfStart + wfPos, to: wfEnd, val: wfNeg, kind: wfNeg >= 0 ? 'pos' : 'neg' },
+      { ar: 'ربح الشهر الحالي', en: 'This month profit', from: 0, to: wfEnd, val: wfEnd, kind: 'base' }
     ];
-    var wfPeak = Math.max.apply(null, wfBars.map(function (b) { return Math.max(b.from, b.to, 1); }));
+    var wfPeak = Math.max.apply(null, wfBars.map(function (b) { return Math.max(Math.abs(b.from), Math.abs(b.to), 1); }));
     function wfY(v) { return 112 - Math.round((Math.max(0, v) / wfPeak) * 86); }
 
     // Component E: Costs by Account
@@ -364,7 +373,7 @@
             '</svg>' +
             '<div class="adm-acc-donut-legend">' +
               donSegs.map(function (s) {
-                return '<button type="button" class="adm-acc-legend-item" data-rev-cat="' + s.key + '"><span><i class="adm-acc-legend-dot" style="background:' + s.color + '"></i>' + AW.esc(s.label) + '</span><strong>' + AW.formatNumber(s.pct) + '% (' + (s.dir === 'up' ? '▲' : '▼') + AW.esc(s.chg) + ')</strong></button>';
+                return '<button type="button" class="adm-acc-legend-item" data-rev-cat="' + s.key + '"><span><i class="adm-acc-legend-dot" style="background:' + s.color + '"></i>' + AW.esc(s.label) + '</span><strong>' + AW.formatNumber(s.pct) + '%' + (s.chg ? ' (' + (s.dir === 'up' ? '▲' : '▼') + AW.esc(s.chg) + ')' : '') + '</strong></button>';
               }).join('') +
             '</div>' +
           '</div>' +
@@ -414,7 +423,7 @@
           }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No transactions match active filters.' : 'لا توجد حركات مطابقة لمعايير التصفية الحالية.') + '</p>') +
         '</section>' +
         '<section class="sls-card adm-pay-compact-card"><div class="adm-acc-row-actions" style="justify-content:space-between;"><h2 class="sls-card-title">' + AW.esc(en ? 'Backup Storage & Critical Alerts' : 'سعة النسخ الاحتياطي والتنبيهات') + '</h2><a href="admin-payments-alerts.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'All Alerts' : 'كل التنبيهات') + '</a></div>' +
-          '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? 'Storage Capacity (70%/85%/95%)' : 'سعة التخزين (٧٠٪ / ٨٥٪ / ٩٥٪)') + '</strong><span class="status-pill status-pill-amber">' + AW.formatNumber(dash.storagePct) + '%</span></div><div class="adm-pay-storage-bar"><div class="adm-pay-storage-fill' + (dash.storagePct >= 70 ? ' is-warn' : '') + '" style="width:' + dash.storagePct + '%;"></div></div></div>' +
+          '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? 'Backup storage' : 'سعة النسخ الاحتياطي') + '</strong><span class="status-pill status-pill-amber">' + AW.esc(en ? 'not recorded' : 'غير مسجلة') + '</span></div><div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? 'No table records backup size or quota, so this card shows no percentage.' : 'لا يوجد جدول يسجّل حجم النسخ الاحتياطي أو سعتها، لذلك لا تعرض هذه البطاقة أي نسبة.') + '</div></div>' +
           st.alerts.slice(0, 2).map(function (al) { return '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? al.title_en : al.title_ar) + '</strong>' + SH.statusPill(al.priority, en) + '</div><a href="' + al.href + '" class="acc-btn acc-btn-secondary acc-btn-sm" style="align-self:flex-start;">' + AW.esc(en ? 'Open' : 'فتح') + '</a></div>'; }).join('') +
         '</section>' +
       '</div>' +

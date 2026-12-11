@@ -93,6 +93,10 @@
     { key: 'trips', source: 'trips table', words: ['الرحلات', 'رحلة', 'trips', 'trip'], areas: ['companies'] },
     { key: 'applications', source: 'applications table', words: ['طلبات الانضمام', 'التأهيل', 'applications', 'onboarding'], areas: ['companies'] },
     { key: 'transactions', source: 'payments table', words: ['المدفوعات', 'مدفوعات', 'المعاملات', 'الحركات', 'payments', 'payment', 'transactions', 'transaction'], areas: ['payments', 'profits'] },
+    // The payments dashboard draws its trend, its margin line, its method donut
+    // and its month-over-month movement from the transactions the payments
+    // table returned, bucketed by month in the page. They follow that list.
+    { key: 'transactions', source: 'payments table (monthly buckets)', words: ['الإيرادات والتكاليف', 'اتجاه الأرباح', 'الربح التشغيلي', 'توزيع الإيرادات', 'حركة الأرباح', 'الحركات المالية'], areas: ['payments'] },
     { key: 'refunds', source: 'refunds table', words: ['المرتجعات', 'المسترد', 'refunds', 'refund'], areas: ['payments', 'profits'] },
     { key: 'settlements', source: 'company settlements table', words: ['التسويات', 'التسوية', 'settlements', 'settlement'], areas: ['payments', 'profits'] },
     { key: 'installments', source: 'installment schedule rows', words: ['الأقساط', 'القسط', 'installments', 'installment'], areas: ['payments', 'profits'] },
@@ -109,15 +113,29 @@
     { key: 'revenues', source: 'profits overview API (company and employee aggregates)', words: ['أداء الشركات والبرامج', 'أداء موظفي المبيعات'], areas: ['profits'] },
     { key: 'employees', source: 'sales employees table', words: ['الموظفين', 'موظفين', 'موظفي المبيعات', 'العملاء', 'عميل', 'الفرق', 'الأهداف الشهرية', 'التصنيفات', 'employees', 'employee performance', 'customers', 'customer', 'teams', 'team performance', 'monthly targets', 'rankings'], areas: ['sales', 'requests'] },
     { key: 'requests', source: 'requests table', words: ['الطلبات', 'requests', 'request'], areas: ['requests'] },
+    // The dashboard's filter card filters the requests the database returned.
+    // Its campaign dropdown was the only prototype part and has been removed,
+    // because no table holds campaigns.
+    { key: 'requests', source: 'requests table (dashboard filters)', words: ['محرك التصفية الموحد', 'Unified Acquisition & Performance Filters'], areas: ['requests'] },
     { key: 'leads', source: 'leads table', words: ['العملاء المحتملون', 'leads', 'lead'], areas: ['requests'] },
     // The create wizard writes through the users and companies APIs, so its card
     // follows the people list it lands in.
-    { key: 'persons', source: 'users and companies APIs', words: ['معالج', 'wizard'], areas: ['create'] }
+    { key: 'persons', source: 'users and companies APIs', words: ['معالج', 'wizard'], areas: ['create'] },
+    // The create page's recent-accounts register and its filter card both list
+    // the accounts the users API returned, so they follow the accounts list.
+    { key: 'accounts', source: 'accounts table (recent register)', words: ['سجل الحسابات الحديثة', 'Recent Accounts'], areas: ['create'] },
+    { key: 'accounts', source: 'accounts table (search and filters)', words: ['البحث والتصفية الشاملة', 'Search & Filter Accounts'], areas: ['create'] }
   ];
 
   // What each admin area reads from the database, and what it still invents.
   // The note is built from this, so it names the right lists on each page set.
   var AREAS = {
+    accounts: {
+      liveAr: 'ملخص لوحة الحسابات من /api/accounts/overview (المحصّل والمرتجعات والتسويات المعلقة والمطابقات المفتوحة وتجاوزات الـSLA) وسجل التدقيق من جدول تدقيق الهويات',
+      liveEn: 'the accounts dashboard summary from /api/accounts/overview (collected, refunds, pending settlements, open reconciliations and SLA overruns) and the audit trail from the identity audit table',
+      demoAr: 'عمليات التشغيل وطابور الموافقات والتسويات، وموظفو الحسابات ووردياتهم ومؤشرات تنفيذهم، ولوحة التحليلات، والفلاتر المتقدمة',
+      demoEn: 'the operations and approvals queue, the accounts team with their shifts and execution metrics, the analytics studio and the advanced filters'
+    },
     users: {
       liveAr: 'الأشخاص، وحسابات الدخول، والشركات، والأدوار، والجلسات النشطة، وسجل التدقيق',
       liveEn: 'people, login accounts, companies, roles, live sessions and the audit trail',
@@ -192,6 +210,7 @@
     users: ['persons', 'accounts', 'companies', 'roles', 'sessions', 'auditLogs'],
     create: ['persons', 'accounts', 'companies'],
     requests: ['requests', 'leads', 'channels'],
+    accounts: ['liveSummary', 'liveAudit'],
     sales: ['employees', 'commissions', 'requests', 'sessions'],
     payments: ['accounts', 'companies', 'commissions', 'disputes', 'installments', 'transactions'],
     companies: ['companies'],
@@ -205,7 +224,8 @@
     var keys = LIVE_STATE_KEYS[areaKey()] || [];
     var n = 0;
     for (var i = 0; i < keys.length; i++) {
-      if (Array.isArray(st[keys[i]]) && st[keys[i]].length) n++;
+      var v = st[keys[i]];
+      if (Array.isArray(v) ? v.length : (v !== null && v !== undefined)) n++;
     }
     return n;
   }
@@ -226,6 +246,9 @@
 
   function areaKey() {
     if (isCreatePage()) return 'create';
+    // The accounts dashboard has its own data module and its own live summary,
+    // so it must not fall through to the users area and inherit that page's note.
+    if (window.AdminAccountsData) return 'accounts';
     if (window.AdminProfitsData) return 'profits';
     if (window.AdminRequestsData) return 'requests';
     if (window.AdminPaymentsData) return 'payments';
@@ -269,9 +292,22 @@
 
   // The one place that decides a card's badge. A heading that no register entry
   // covers is demo data: an untraced number must never read as a real one.
+  // Headings that contain a prototype word but are rendered from a live list on
+  // this area. Checked before the demo words: "الحركات المالية المطابقة للتصفية"
+  // on the payments dashboard lists the transaction rows the filter returned, and
+  // the word «المطابقة» alone was labelling it as prototype.
+  var LIVE_HEADING_OVERRIDES = [
+    { areas: ['payments'], key: 'transactions', words: ['الحركات المالية المطابقة للتصفية', 'Filtered Financial Movements'] }
+  ];
+
   function cardKind(t) {
     var st = dataState();
     var live = (st && st.live) || {};
+    for (var oi = 0; oi < LIVE_HEADING_OVERRIDES.length; oi++) {
+      var o = LIVE_HEADING_OVERRIDES[oi];
+      if (o.areas.indexOf(areaKey()) === -1) continue;
+      if (matches(t, o.words)) return live[o.key] ? 'live' : 'demo';
+    }
     var rule = AREA_WORD_STATE[areaKey()];
     if (rule && matches(t, rule.words)) return live[rule.liveKey] ? 'live' : 'demo';
     if (matches(t, DEMO_WORDS)) return 'demo';
@@ -279,6 +315,9 @@
     if (!entry) return 'demo';
     return live[entry.key] ? 'live' : 'demo';
   }
+
+  // Cards that hold navigation or a choice and no figures at all.
+  var NO_DATA_HEADINGS = /اختر نوع الحساب|Select Account Type|اختر نوع الحساب لبدء/;
 
   function looksNumeric(t) {
     return /^[\s\u0660-\u0669\d.,%\-+]+$/.test(String(t || '').trim()) && /[\d\u0660-\u0669]/.test(t);
@@ -358,7 +397,12 @@
     var marked = 0;
     for (var i = 0; i < headings.length; i++) {
       var h = headings[i];
-      if (h.querySelector('.adm-demo-badge, .adm-live-badge')) continue;
+      // A card is badged on the first pass, which often happens before the data
+      // layer has finished reading the database. That left a real card stamped
+      // "demo data" for the rest of the visit, because a heading that already
+      // carried a badge was skipped. Recompute the kind on every pass and
+      // replace the badge when it changed.
+      var existingBadge = h.querySelector('.adm-demo-badge, .adm-live-badge');
       // The page's own title block is not a card: badging it would label the
       // whole page from one of its cards.
       if (isPageTitle(h)) continue;
@@ -371,9 +415,13 @@
       // labelled". A field-level demo badge inside the card's table must not
       // stop the card's own heading from getting its live or demo badge, which
       // is what left the payments company register unlabelled.
-      if (card.querySelector('h1 > .adm-live-badge, h2 > .adm-live-badge, h3 > .adm-live-badge, h4 > .adm-live-badge, h5 > .adm-live-badge, .adm-card-title > .adm-live-badge, .adm-section-title > .adm-live-badge, h1 > .adm-demo-badge, h2 > .adm-demo-badge, h3 > .adm-demo-badge, h4 > .adm-demo-badge, h5 > .adm-demo-badge, .adm-card-title > .adm-demo-badge, .adm-section-title > .adm-demo-badge')) continue;
+      if (!existingBadge && card.querySelector('h1 > .adm-live-badge, h2 > .adm-live-badge, h3 > .adm-live-badge, h4 > .adm-live-badge, h5 > .adm-live-badge, .adm-card-title > .adm-live-badge, .adm-section-title > .adm-live-badge, h1 > .adm-demo-badge, h2 > .adm-demo-badge, h3 > .adm-demo-badge, h4 > .adm-demo-badge, h5 > .adm-demo-badge, .adm-card-title > .adm-demo-badge, .adm-section-title > .adm-demo-badge')) continue;
       var t = textOf(h);
       if (!t || t.length > 120 || t === '--') continue;
+      // A card that only offers choices carries no numbers, so a data badge on
+      // it claims something about data it does not show. The create page's
+      // account-type selector is the one of these.
+      if (NO_DATA_HEADINGS.test(t)) continue;
       // A card that says it is a simulation cannot be stamped live, whatever
       // words its title happens to contain. The word match alone put a live
       // badge on a shift monitor whose own subtitle says (محاكاة).
@@ -384,6 +432,20 @@
       var saysSo = textOf(h) + ' ' + textOf(desc);
       var simulated = saysSo.indexOf('محاكاة') !== -1 || saysSo.indexOf('simulated') !== -1;
       var kind = simulated ? 'demo' : cardKind(t);
+      if (existingBadge) {
+        // Upgrade only. A card badged "demo data" on the first pass, before the
+        // data layer finished reading, is corrected once its list arrives. The
+        // other direction is never taken: a later pass can read a state that has
+        // not been synced yet, and downgrading on that would stamp a real card
+        // as demo data for the rest of the visit.
+        var alreadyLive = existingBadge.classList.contains('adm-live-badge');
+        if (kind === 'live' && !alreadyLive) {
+          existingBadge.parentNode.removeChild(existingBadge);
+          h.appendChild(badge(kind));
+          marked++;
+        }
+        continue;
+      }
       h.appendChild(badge(kind));
       marked++;
     }

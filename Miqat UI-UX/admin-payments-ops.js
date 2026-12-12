@@ -6,11 +6,37 @@
 
   var route = document.body.getAttribute('data-pay-route') || '';
   var bkpScope = 'financial';
+  // A preset is a window around today, not a date typed once: a preset naming
+  // November 2026 compares an empty month a year later. Every preset ends today,
+  // so no range claims a day that has not happened yet.
+  function isoDay(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function monthStart(offset) {
+    var n = new Date();
+    return new Date(n.getFullYear(), n.getMonth() + offset, 1);
+  }
+  function monthEnd(offset) {
+    var n = new Date();
+    return new Date(n.getFullYear(), n.getMonth() + offset + 1, 0);
+  }
+  function presetRange(type) {
+    var now = new Date();
+    var y = now.getFullYear(), m = now.getMonth(), day = now.getDate();
+    var start;
+    if (type === 'day') start = new Date(y, m, day);
+    else if (type === 'week') start = new Date(y, m, day - 6);
+    else if (type === 'quarter') start = new Date(y, Math.floor(m / 3) * 3, 1);
+    else if (type === 'half_year') start = new Date(y, m < 6 ? 0 : 6, 1);
+    else if (type === 'year') start = new Date(y, 0, 1);
+    else start = new Date(y, m, 1);
+    return { from: isoDay(start), to: isoDay(now) };
+  }
   var cmpDefaultPeriods = function () {
     return [
-      { id: 'p1', type: 'month', from: '2026-11-01', to: '2026-11-30' },
-      { id: 'p2', type: 'month', from: '2026-10-01', to: '2026-10-31' },
-      { id: 'p3', type: 'month', from: '2026-09-01', to: '2026-09-30' }
+      { id: 'p1', type: 'month', from: isoDay(monthStart(0)), to: isoDay(new Date()) },
+      { id: 'p2', type: 'month', from: isoDay(monthStart(-1)), to: isoDay(monthEnd(-1)) },
+      { id: 'p3', type: 'month', from: isoDay(monthStart(-2)), to: isoDay(monthEnd(-2)) }
     ];
   };
   var cmpDraft = cmpDefaultPeriods();
@@ -249,14 +275,16 @@
     var AW = window.AdminWorkspace, D = window.AdminPaymentsData, SH = window.AdminPaymentsShell;
     var en = AW.isEn();
 
+    // Names only: the dates behind each preset come from presetRange(), so the
+    // list cannot drift away from the calendar the screen is used on.
     var typePresets = {
-      day: { ar: 'يوم محدد', en: 'Specific Day', from: '2026-11-28', to: '2026-11-28' },
-      week: { ar: 'أسبوع', en: 'Week', from: '2026-11-22', to: '2026-11-28' },
-      month: { ar: 'شهر', en: 'Month', from: '2026-11-01', to: '2026-11-30' },
-      quarter: { ar: 'ربع سنوي', en: 'Quarter', from: '2026-07-01', to: '2026-09-30' },
-      half_year: { ar: 'نصف سنوي', en: 'Half-Year', from: '2026-07-01', to: '2026-12-31' },
-      year: { ar: 'سنة', en: 'Year', from: '2026-01-01', to: '2026-12-31' },
-      custom: { ar: 'نطاق مخصص', en: 'Custom Range', from: '2026-11-01', to: '2026-11-15' }
+      day: { ar: 'يوم محدد', en: 'Specific Day' },
+      week: { ar: 'أسبوع', en: 'Week' },
+      month: { ar: 'شهر', en: 'Month' },
+      quarter: { ar: 'ربع سنوي', en: 'Quarter' },
+      half_year: { ar: 'نصف سنوي', en: 'Half-Year' },
+      year: { ar: 'سنة', en: 'Year' },
+      custom: { ar: 'نطاق مخصص', en: 'Custom Range' }
     };
 
     var metricDefs = [
@@ -406,8 +434,9 @@
         var t = sel.value;
         cmpDraft[idx].type = t;
         if (typePresets[t] && t !== 'custom') {
-          cmpDraft[idx].from = typePresets[t].from;
-          cmpDraft[idx].to = typePresets[t].to;
+          var rng = presetRange(t);
+          cmpDraft[idx].from = rng.from;
+          cmpDraft[idx].to = rng.to;
         }
         renderCompare();
       });
@@ -450,7 +479,8 @@
     if (addBtn) {
       addBtn.addEventListener('click', function () {
         if (cmpDraft.length >= 4) return;
-        cmpDraft.push({ id: 'p' + (cmpDraft.length + 1), type: 'custom', from: '2026-08-01', to: '2026-08-31' });
+        var nextMonth = -cmpDraft.length;
+        cmpDraft.push({ id: 'p' + (cmpDraft.length + 1), type: 'month', from: isoDay(monthStart(nextMonth)), to: isoDay(monthEnd(nextMonth)) });
         cmpErr = '';
         renderCompare();
       });

@@ -5688,6 +5688,30 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'and limit is honoured, so the feed is bounded by the route and not by the page');
     const actDenied = await call('GET', '/api/accounts/portal/activity', { token: tok.customer });
     check(actDenied.s === 401 || actDenied.s === 403, 'and a non-accounts session is refused', 'HTTP ' + actDenied.s);
+
+    // The honesty list, item by item: each screen either sums the rows it was
+    // given or says in one line that it cannot, and none of them types a period
+    // or a figure it has no table for.
+    const profGovSrc = fs.readFileSync(path.join(UI, 'admin-profits-gov.js'), 'utf8');
+    check(profGovSrc.indexOf('monthlyMoney') !== -1 && profGovSrc.indexOf("'2026-11': { ar:") === -1,
+      'the profits comparison sums the months its money rows carry instead of six typed periods');
+    check(prfData.indexOf('date: d(r.executed_at') !== -1,
+      'a refund row carries the date the comparison splits it by');
+    check(profGovSrc.indexOf("r.db_status !== 'paid'") !== -1,
+      'and only a refund the database marks paid counts as money out');
+    const payOpsSrc = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
+    check(payOpsSrc.indexOf('presetRange') !== -1 && payOpsSrc.indexOf("from: '2026-11-28'") === -1,
+      'the payments comparison presets are windows around today, not dates typed once');
+    const dashSrc = fs.readFileSync(path.join(UI, 'admin-requests-dashboard.js'), 'utf8');
+    check(dashSrc.indexOf('Ad Spend (Demo)') === -1 && dashSrc.indexOf('pct: 66') === -1,
+      'the daily requests strip draws no ad-spend or verified-outcome figure it has no table for');
+    check(dashSrc.indexOf('ليس لهما جدول في قاعدة البيانات') !== -1,
+      'and names in one line the two figures it cannot show');
+    const detSrc = fs.readFileSync(path.join(UI, 'admin-accounts-details.js'), 'utf8');
+    check(detSrc.indexOf('D.getOperations()[0]') === -1 && detSrc.indexOf("'/api/accounts/team'") !== -1,
+      'the accounts details page reads the person and the operation from their routes, with no catalogue fallback');
+    const detProto = pageFacts.filter((p) => p.file === 'admin-accounts-details.html' && p.proto).length;
+    check(detProto === 0, 'and no longer carries the all-prototype marker it outgrew');
   }
 
   // ------------------------------------------------------ 50 the desk calendar

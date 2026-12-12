@@ -40,27 +40,18 @@
     var qualCount = leads.filter(function (l) { return ['qualified', 'opportunity', 'booking_in_progress', 'booked', 'completed'].indexOf(l.status) >= 0; }).length;
     var bookedCount = leads.filter(function (l) { return l.status === 'booked' || l.status === 'completed'; }).length;
     var completedCount = leads.filter(function (l) { return l.status === 'completed'; }).length;
-    var verifiedRev = leads.reduce(function (s, l) { return s + (l.verified_financial_outcome || 0); }, 0);
-    var potentialVal = leads.reduce(function (s, l) { return s + (l.potential_value || 0); }, 0);
 
     var availCount = st.workforce.filter(function (w) { return w.status === 'available'; }).length;
     var busyCount = st.workforce.filter(function (w) { return w.status === 'busy'; }).length;
     var awayOffCount = st.workforce.filter(function (w) { return w.status === 'away' || w.status === 'offline'; }).length;
 
-    var totalSpend = st.campaigns.reduce(function (s, c) { return s + c.budget.spent; }, 0);
-    var totalMktLeads = st.campaigns.reduce(function (s, c) { return s + c.leads; }, 0);
-    var totalMktQual = st.campaigns.reduce(function (s, c) { return s + c.qualified; }, 0);
-    var totalVerifiedMktRev = st.campaigns.reduce(function (s, c) { return s + c.verifiedRevenue; }, 0);
-    var cpl = totalMktLeads ? Math.round(totalSpend / totalMktLeads) : 0;
-    var qualCpl = totalMktQual ? Math.round(totalSpend / totalMktQual) : 0;
 
     var kpis = [
       { key: 'all', val: leads.length, ar: 'إجمالي الطلبات', en: 'Total Leads', subAr: AW.formatNumber(hotCount) + ' ساخن • ' + AW.formatNumber(qualCount) + ' مؤهل', subEn: hotCount + ' Hot • ' + qualCount + ' Qualified', pct: 100, act: function () { SH.navigate('leads'); } },
       { key: 'unassigned', val: unassignedCount, ar: 'طلبات غير موزعة', en: 'Unassigned Leads', subAr: 'توزيع يدوي مبدئي (Q4)', subEn: 'Manual distribution queue', pct: Math.round((unassignedCount / Math.max(1, leads.length)) * 100), act: function () { SH.navigate('distribution'); } },
       { key: 'overdue', val: overdueCount, ar: 'متجاوزة لمهلة الطلب (ساعتان عمل)', en: 'Past the request deadline (two working hours)', subAr: 'تتطلب استرداد وإعادة توزيع', subEn: 'Requires reclaim / reassign', pct: Math.round((overdueCount / Math.max(1, leads.length)) * 100), act: function () { SH.navigate('distribution'); } },
       { key: 'booked', val: bookedCount, ar: 'حجوزات وفرص مكتملة', en: 'Booked & Completed', subAr: AW.formatNumber(completedCount) + ' مكتمل فعلياً', subEn: completedCount + ' verified completed', pct: Math.round((bookedCount / Math.max(1, leads.length)) * 100), act: function () { SH.navigate('leads'); } },
-      { key: 'spend', demo: true, val: SH.formatMoney(totalSpend, en), ar: 'الإنفاق الإعلاني الفعلي', en: 'Ad Spend (Demo)', subAr: (en ? 'CPL: ' : 'تكلفة الطلب: ') + SH.formatMoney(cpl, en), subEn: 'CPL: ' + SH.formatMoney(cpl, en), pct: 66, act: function () { SH.navigate('marketing'); } },
-      { key: 'verified', demo: true, val: SH.formatMoney(verifiedRev + totalVerifiedMktRev, en), ar: 'عائد مالي موثق (صفحة ٦/٧)', en: 'Verified Financial Outcome', subAr: (en ? 'Potential: ' : 'محتمل: ') + (potentialVal ? SH.formatMoney(potentialVal, en) : '—'), subEn: 'Potential: ' + (potentialVal ? SH.formatMoney(potentialVal, en) : '—'), pct: 74, act: function () { window.location.href = 'admin-profits-dashboard.html'; } }
+      { key: 'completed', val: completedCount, ar: 'مكتملة', en: 'Completed', subAr: 'من حالة الطلب في قاعدة البيانات', subEn: 'From the request status in the database', pct: Math.round((completedCount / Math.max(1, leads.length)) * 100), act: function () { SH.navigate('leads'); } }
     ];
 
     // The funnel is the request statuses as the database counts them, each step
@@ -108,7 +99,7 @@
         '<div>' +
           '<div style="font-size:0.75rem;color:var(--color-text-muted);margin-bottom:0.2rem;">' + AW.esc(en ? 'Control Center / Daily Requests / Executive Dashboard' : 'مركز التحكم / الطلبات اليومية / لوحة التحكم التنفيذية') + '</div>' +
           '<h1 class="acc-page-title">' + AW.esc(en ? 'Daily Requests — Acquisition, SLA & AI Marketing Command' : 'الطلبات اليومية — مركز الاستحواذ والتوزيع والذكاء التسويقي') + '</h1>' +
-          '<p class="acc-page-subtitle">' + AW.esc((en ? 'Role Scope: ' : 'نطاق الصلاحية: ') + (en ? perms.roleLabelEn : perms.roleLabelAr) + ' • ' + (en ? 'The request clock and the assignment rule are read from the database; the funnel, the trend line and the AI panels below are still prototype.' : 'ساعة الطلبات وقاعدة التوزيع مقروءتان من قاعدة البيانات؛ أما القمع ومنحنى الاتجاه ولوحات الذكاء الاصطناعي أدناه فما زالت تجريبية.')) + '</p>' +
+          '<p class="acc-page-subtitle">' + AW.esc((en ? 'Role Scope: ' : 'نطاق الصلاحية: ') + (en ? perms.roleLabelEn : perms.roleLabelAr) + ' • ' + (en ? 'The request clock, the assignment rule, the funnel and the trend line are counted from the requests table; the AI recommendation panel below is page data, not the database.' : 'ساعة الطلبات وقاعدة التوزيع والقمع ومنحنى الاتجاه محسوبة من جدول الطلبات؛ أما لوحة توصيات الذكاء الاصطناعي أدناه فبيانات صفحة وليست من قاعدة البيانات.')) + '</p>' +
         '</div>' +
         '<div class="adm-usr-header-actions">' +
           '<a href="admin-requests-distribution.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Distribution and request deadline (' + overdueCount + ')' : 'مركز التوزيع ومهلة الطلب (' + AW.formatNumber(overdueCount) + ')') + '</a>' +
@@ -161,7 +152,11 @@
             '<div class="adm-acc-kpi-foot"><span class="adm-acc-kpi-sub">' + AW.esc(en ? k.subEn : k.subAr) + '</span></div>' +
           '</button>';
         }).join('') +
-      '</div></section>' +
+      '</div>' +
+        '<p class="sls-card-desc" style="margin:0.6rem 0 0;">' + AW.esc(en
+          ? 'Ad spend and a verified financial outcome per request have no table, so they are not shown here as figures.'
+          : 'الإنفاق الإعلاني والعائد المالي الموثق لكل طلب ليس لهما جدول في قاعدة البيانات، فما يُعرضا هنا كأرقام.') + '</p>' +
+      '</section>' +
 
       /* B & C: Workforce Capacity + Marketing & Conversion Funnel */
       '<div class="adm-crt-2col-split">' +

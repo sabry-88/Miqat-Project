@@ -578,6 +578,7 @@
         evidence_en: null,
         status: done ? 'approved' : (r.status === 'approved' ? 'approved' : 'pending'),
         db_status: txt(r.status),
+        date: d(r.executed_at || r.transferred_at || r.created_at),
         profit_impact: done ? -(num(r.amount) || 0) : 0,
         proof: null
       };

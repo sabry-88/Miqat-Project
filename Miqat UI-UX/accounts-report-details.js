@@ -99,9 +99,6 @@
           : '<span class="acc-card-desc" style="margin:0;">' + esc(en() ? 'This run holds no file to download.' : 'هذه النسخة لا تحمل ملفاً للتنزيل.') + '</span>') +
         '<a class="btn btn-secondary btn-sm" href="accounts-reports-backup.html">' + esc(en() ? 'Back to reports' : 'العودة للتقارير') + '</a>' +
       '</div>' +
-      (kind.columns && kind.columns.length
-        ? '<p class="acc-card-desc" style="margin:0.9rem 0 0;">' + esc(en() ? 'Columns in this kind: ' : 'أعمدة هذا النوع: ') + esc(kind.columns.join(', ')) + '</p>'
-        : ''),
       ''
     );
   }
@@ -132,7 +129,7 @@
     }).join('');
     var runRows = runs.map(function (r) {
       return '<tr><td><bdi dir="ltr">' + esc(r.reference) + '</bdi><div class="rep-table-subtext">' + esc(enText ? (r.title_en || r.title_ar) : r.title_ar) + '</div></td>' +
-        '<td><bdi dir="ltr">' + esc(r.period && r.period.from ? r.period.from + ' → ' + r.period.to : '—') + '</bdi></td>' +
+        '<td>' + esc(r.period && r.period.from ? dayLabel(r.period.from) + ' → ' + dayLabel(r.period.to) : '—') + '</td>' +
         '<td>' + esc(r.row_count === null || r.row_count === undefined ? '—' : String(r.row_count)) + '</td>' +
         '<td>' + esc(when(r.created_at)) + '</td>' +
         '<td><a class="btn btn-secondary btn-sm" href="accounts-report-details.html?id=' + encodeURIComponent(r.reference) + '">' + esc(enText ? 'Open' : 'فتح') + '</a></td></tr>';

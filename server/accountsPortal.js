@@ -2092,6 +2092,9 @@ function createTaskForDesk(user, body = {}) {
         .run(status, body.notes ? String(body.notes) : null, nowIso(), created.id);
       db.prepare("INSERT INTO task_status_history (id, task_id, from_status, to_status, actor_user_id, note, created_at) VALUES (?, ?, 'new', ?, ?, ?, ?)")
         .run(newId('tsh'), created.id, status, user.id, 'created as ' + status, nowIso());
+      // A task created already in progress opens a recorded interval, the same
+      // as one that is started later from the board.
+      opsRepo.recordTaskInterval({ status: 'new' }, db.prepare('SELECT * FROM tasks WHERE id = ?').get(created.id), user.id);
     } else if (body.notes) {
       db.prepare('UPDATE tasks SET notes = ?, updated_at = ? WHERE id = ?').run(String(body.notes), nowIso(), created.id);
     }

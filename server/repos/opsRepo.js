@@ -177,6 +177,50 @@ function listTasks({ assignedUserId = null, department = null, status = null, li
   return db.prepare(sql).all(...params);
 }
 
+// ---------------------------------------------------------------------------
+// Recorded task intervals
+//
+// A row is written only while a task is actually being worked on: it opens when
+// the task enters in_progress and closes when it leaves it, with the measured
+// duration. A task that never entered in_progress has no row at all, and a page
+// reading this shows nothing for it rather than a zero.
+//
+// What this measures is the duration of recorded tasks. It is not hours worked:
+// nothing here sees work done away from the task board, and the browser
+// heartbeats in activity_samples never feed it.
+// ---------------------------------------------------------------------------
+function recordTaskInterval(before, after, actorUserId = null) {
+  if (!after || !after.id) return null;
+  const wasOpen = Boolean(before && before.status === 'in_progress');
+  const isOpen = after.status === 'in_progress';
+
+  if (!wasOpen && isOpen) {
+    const open = db.prepare('SELECT id FROM staff_task_timings WHERE task_id = ? AND finished_at IS NULL').get(after.id);
+    if (open) return null;
+    const userId = after.assigned_user_id || actorUserId;
+    if (!userId) return null;
+    const id = newId('stt');
+    db.prepare(`INSERT INTO staff_task_timings
+      (id, user_id, operation_id, operation_kind, task_id, started_at, finished_at, duration_seconds, sla_due_at, outcome, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+      id, userId, null, 'task', after.id, nowIso(), null, null, after.due_at || null, null, nowIso()
+    );
+    return id;
+  }
+
+  if (wasOpen && !isOpen) {
+    const open = db.prepare('SELECT * FROM staff_task_timings WHERE task_id = ? AND finished_at IS NULL ORDER BY started_at DESC LIMIT 1').get(after.id);
+    if (!open) return null;
+    const finishedAt = nowIso();
+    const seconds = Math.max(0, Math.round((Date.parse(finishedAt) - Date.parse(open.started_at)) / 1000));
+    const outcome = after.status === 'completed' ? 'completed' : (after.status === 'cancelled' ? 'rejected' : null);
+    db.prepare('UPDATE staff_task_timings SET finished_at = ?, duration_seconds = ?, outcome = ?, sla_due_at = ? WHERE id = ?')
+      .run(finishedAt, seconds, outcome, open.sla_due_at || after.due_at || null, open.id);
+    return open.id;
+  }
+  return null;
+}
+
 function updateTaskStatus(id, status, { actorUserId = null, note = null } = {}) {
   const before = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
   if (!before) return null;
@@ -186,7 +230,9 @@ function updateTaskStatus(id, status, { actorUserId = null, note = null } = {}) 
     INSERT INTO task_status_history (id, task_id, from_status, to_status, actor_user_id, note, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(newId('tsh'), id, before.status, status, actorUserId, note, nowIso());
-  return db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+  const after = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+  recordTaskInterval(before, after, actorUserId);
+  return after;
 }
 
 function recordActivity({ actorUserId = null, entityType, entityId = null, action, description = null }) {
@@ -224,6 +270,6 @@ module.exports = {
   userIdsForPerson, adminUserIds, accountsUserIds, notifyUsers, userNotificationSummary, markAllUserNotificationsRead,
   notifyCompany, listCompanyNotifications, companyNotificationSummary,
   markCompanyNotificationRead, markAllCompanyNotificationsRead,
-  createTask, listTasks, updateTaskStatus,
+  createTask, listTasks, updateTaskStatus, recordTaskInterval,
   recordActivity, listActivity, listActivityWithActor
 };

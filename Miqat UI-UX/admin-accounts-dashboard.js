@@ -695,7 +695,7 @@
           '</div>' +
           '<div class="adm-acc-emp-metrics">' +
             '<div class="adm-acc-mini-stat"><span>' + (en ? 'Tasks completed today' : 'المهام المكتملة اليوم') + '</span><strong>' + AW.formatNumber(t.completed_today) + '</strong></div>' +
-            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Average execution time' : 'متوسط زمن التنفيذ') + '</span><strong>' + AW.esc(dash(t.avg_exec_min, tr('min_unit'))) + '</strong></div>' +
+            '<div class="adm-acc-mini-stat"><span title="' + AW.esc(en ? 'The measured duration of tasks that have a recorded start and finish. Not hours worked.' : 'زمن المهام التي لها بداية ونهاية مسجلتان. ليس ساعات عمل.') + '">' + (en ? 'Average recorded task duration' : 'متوسط زمن المهام المسجلة') + '</span><strong>' + AW.esc(dash(t.avg_exec_min, tr('min_unit'))) + '</strong></div>' +
             '<div class="adm-acc-mini-stat"><span>' + (en ? 'Request deadline compliance' : 'الالتزام بمهلة الطلب') + '</span><strong>' + AW.esc(dash(t.sla_compliance_pct, '%')) + '</strong></div>' +
             '<div class="adm-acc-mini-stat"><span>' + (en ? 'Operational error rate' : 'معدل الأخطاء التشغيلية') + '</span><strong>' + AW.esc(dash(t.error_rate_pct, '%')) + '</strong></div>' +
           '</div>' +
@@ -733,7 +733,7 @@
         '</div>' +
         '<div class="adm-acc-emp-metrics">' +
           '<div class="adm-acc-mini-stat"><span>' + (en ? 'Tasks completed today' : 'المهام المكتملة اليوم') + '</span><strong>' + AW.formatNumber(emp.completed_today) + '</strong></div>' +
-          '<div class="adm-acc-mini-stat"><span>' + (en ? 'Average execution time' : 'متوسط زمن التنفيذ') + '</span><strong>' + AW.formatNumber(emp.avg_exec_min) + tr('min_unit') + '</strong></div>' +
+          '<div class="adm-acc-mini-stat"><span title="' + AW.esc(en ? 'The measured duration of tasks that have a recorded start and finish. Not hours worked.' : 'زمن المهام التي لها بداية ونهاية مسجلتان. ليس ساعات عمل.') + '">' + (en ? 'Average recorded task duration' : 'متوسط زمن المهام المسجلة') + '</span><strong>' + AW.formatNumber(emp.avg_exec_min) + tr('min_unit') + '</strong></div>' +
           '<div class="adm-acc-mini-stat"><span>' + (en ? 'Request deadline compliance' : 'الالتزام بمهلة الطلب') + '</span><strong>' + AW.formatNumber(emp.sla_compliance_pct) + '%</strong></div>' +
           '<div class="adm-acc-mini-stat"><span>' + (en ? 'Operational error rate' : 'معدل الأخطاء التشغيلية') + '</span><strong>' + AW.formatNumber(emp.error_rate_pct) + '%</strong></div>' +
         '</div>' +
@@ -838,7 +838,7 @@
         '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Average execution time and request-deadline compliance come from staff_task_timings; with no timing rows they are not recorded rather than zero.' : 'متوسط التنفيذ والالتزام بمهلة الطلب من جدول staff_task_timings؛ ولو لا توجد صفوف توقيتات تُعرض «غير مسجل» لا صفر.') + '</p>' +
         (team.length ? team.map(function (t) {
           return '<div class="adm-acc-bar-meta"><span>' + AW.esc((en ? t.name_en : t.name_ar) + ' — ' + (en ? 'avg time' : 'متوسط التنفيذ')) + '</span><span>' +
-            AW.esc(t.avg_exec_min === null ? (en ? 'not recorded' : 'غير مسجل') : AW.formatNumber(t.avg_exec_min) + tr('min_unit')) + (en ? ' • request deadline ' : ' • مهلة الطلب ') +
+            AW.esc((t.avg_exec_min === null ? (en ? 'no recorded task duration' : 'لا يوجد زمن مهام مسجل') : (en ? 'recorded task duration ' : 'زمن المهام المسجلة ') + AW.formatNumber(t.avg_exec_min) + tr('min_unit'))) + (en ? ' • request deadline ' : ' • مهلة الطلب ') +
             AW.esc(t.sla_compliance_pct === null ? (en ? 'not recorded' : 'غير مسجل') : AW.formatNumber(t.sla_compliance_pct) + '%') + '</span></div>';
         }).join('') : '') +
       '</div>';
@@ -1063,7 +1063,7 @@
             '</div>' +
           '</div>' +
           '<div class="adm-acc-chart-card">' +
-            '<h3 class="adm-acc-chart-title">' + (en ? 'Avg Execution Time' : 'متوسط زمن التنفيذ') + '</h3>' +
+            '<h3 class="adm-acc-chart-title">' + (en ? 'Average recorded task duration' : 'متوسط زمن المهام المسجلة') + '</h3>' +
             '<div class="adm-acc-bars">' +
               emps.map(function (e) {
                 var name = en ? e.name_en : e.name_ar;

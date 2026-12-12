@@ -5968,6 +5968,51 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // suite had already left behind. This check makes the count the suite's own
   // and fails the run the moment the document and the run disagree. It counts
   // itself, so the stated number must include it.
+  // ------------------------------------------- 50 recorded task intervals
+  area = '50 recorded task intervals';
+  {
+    const tdb = openDb();
+    const mk = await call('POST', '/api/accounts/tasks', { token: tok.accounts, body: { title: 'مهمة قياس زمن', priority: 'normal', status: 'pending' } });
+    const mt = (mk.j && mk.j.data) || {};
+    check(mk.s === 201 && Boolean(mt.id), 'a task is created to measure its interval', 'HTTP ' + mk.s);
+    check(one(tdb, 'SELECT count(*) c FROM staff_task_timings WHERE task_id = ?', mt.id).c === 0,
+      'a task that has not started has no interval row, so a page shows nothing rather than a zero');
+
+    await call('POST', '/api/accounts/tasks/' + mt.id + '/status', { token: tok.accounts, body: { status: 'in_progress' } });
+    const openRow = tdb.prepare('SELECT * FROM staff_task_timings WHERE task_id = ?').get(mt.id);
+    check(Boolean(openRow) && Boolean(openRow.started_at) && openRow.finished_at === null && openRow.operation_kind === 'task',
+      'starting a task opens one interval with a start, no end, and the task kind');
+
+    await call('POST', '/api/accounts/tasks/' + mt.id + '/status', { token: tok.accounts, body: { status: 'in_progress' } });
+    check(one(tdb, 'SELECT count(*) c FROM staff_task_timings WHERE task_id = ?', mt.id).c === 1,
+      'starting a task that is already running does not open a second interval');
+
+    await call('POST', '/api/accounts/tasks/' + mt.id + '/status', { token: tok.accounts, body: { status: 'completed' } });
+    const closedRow = tdb.prepare('SELECT * FROM staff_task_timings WHERE task_id = ?').get(mt.id);
+    check(Boolean(closedRow) && Boolean(closedRow.finished_at) && Number(closedRow.duration_seconds) >= 0 && closedRow.outcome === 'completed',
+      'completing the task closes the interval with a measured duration and an outcome');
+
+    const timingsBefore = one(tdb, 'SELECT count(*) c FROM staff_task_timings').c;
+    const samplesBefore = one(tdb, 'SELECT count(*) c FROM activity_samples').c;
+    const beat = await call('POST', '/api/accounts/activity/sample', { token: tok.accounts, body: { interval_ms: 15000, pointer_moves: 5, key_presses: 3, clicks: 1 } });
+    check(beat.s === 201, 'a presence sample is accepted', 'HTTP ' + beat.s);
+    check(one(tdb, 'SELECT count(*) c FROM staff_task_timings').c === timingsBefore,
+      'a browser heartbeat never writes a timing row');
+    check(one(tdb, 'SELECT count(*) c FROM activity_samples').c === samplesBefore + 1,
+      'the heartbeat lands in activity_samples only');
+
+    const team = await call('GET', '/api/accounts/team', { token: tok.admin });
+    const me = ((team.j && team.j.team) || []).find((x) => x.id === accountsUserId) || {};
+    check(team.s === 200 && me.avg_exec_min !== undefined && me.avg_exec_min !== null,
+      'the team card now has a recorded duration to show', 'HTTP ' + team.s + ' ' + JSON.stringify(me).slice(0, 120));
+
+    const dashSrc = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
+    check(dashSrc.includes('متوسط زمن المهام المسجلة') && !dashSrc.includes('متوسط زمن التنفيذ'),
+      'the card labels the figure as the duration of recorded tasks');
+    check(dashSrc.includes('ليس ساعات عمل'), 'and says in the tooltip that it is not hours worked');
+    tdb.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

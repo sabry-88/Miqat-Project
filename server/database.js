@@ -125,6 +125,12 @@ function ensureColumns() {
     db.exec('ALTER TABLE tasks ADD COLUMN notes TEXT;');
     console.log('[database] tasks.notes added');
   }
+  // A recorded task interval is tied to the task it measures, so the timing
+  // rows written from the task board point at a task as well as an operation.
+  if (tableExists('staff_task_timings') && !columnExists('staff_task_timings', 'task_id')) {
+    db.exec('ALTER TABLE staff_task_timings ADD COLUMN task_id TEXT;');
+    console.log('[database] staff_task_timings.task_id added');
+  }
 }
 
 /**

@@ -118,7 +118,7 @@
           '</div>' +
           '<div class="adm-det-kv-grid">' +
             kv(en() ? 'Completed today' : 'المنجز اليوم', AW.formatNumber(Number(t.completed_today) || 0)) +
-            kv(en() ? 'Average execution' : 'متوسط زمن التنفيذ', AW.esc(dash(t.avg_exec_min, function (v) { return AW.formatNumber(v) + (en() ? ' min' : ' دقيقة'); }))) +
+            kv(en() ? 'Average recorded task duration' : 'متوسط زمن المهام المسجلة', AW.esc(dash(t.avg_exec_min, function (v) { return AW.formatNumber(v) + (en() ? ' min' : ' دقيقة'); }))) +
             kv(en() ? 'Request deadline compliance' : 'الالتزام بمهلة الطلب', AW.esc(dash(t.sla_compliance_pct, function (v) { return AW.formatNumber(v) + '%'; }))) +
             kv(en() ? 'Operational error rate' : 'معدل الأخطاء', AW.esc(dash(t.error_rate_pct, function (v) { return AW.formatNumber(v) + '%'; }))) +
             kv(en() ? 'Active tasks' : 'المهام الجارية', AW.formatNumber(Number(t.active_tasks) || 0)) +
@@ -129,8 +129,8 @@
         '<aside class="sls-card">' +
           '<h2 class="sls-card-title">' + AW.esc(en() ? 'Where these figures come from' : 'من أين جاءت هذه الأرقام') + '</h2>' +
           '<p class="sls-card-desc">' + AW.esc(en()
-            ? 'The execution figures come from staff_task_timings and the queue depth from accounts_operations. A figure with no rows behind it reads as not recorded. An accounts employee has no fixed shift, so no shift window is shown here.'
-            : 'أرقام التنفيذ من staff_task_timings، وعمق الطابور من accounts_operations. أي رقم بلا صفوف وراءه يُعرض «غير مسجل». موظف الحسابات ليس له وردية ثابتة، لذلك لا تُعرض وردية هنا.') + '</p>' +
+            ? 'The duration figures are the measured duration of tasks that have a recorded start and finish; they are not hours worked, and a task with no recorded interval shows nothing rather than a zero. The queue depth comes from accounts_operations. An accounts employee has no fixed shift, so no shift window is shown here.'
+            : 'أرقام الزمن هي زمن المهام التي لها بداية ونهاية مسجلتان، وليست ساعات عمل؛ والمهمة بلا فترة مسجلة لا تُعرض لها قيمة بدل صفر. عمق الطابور من accounts_operations. موظف الحسابات ليس له وردية ثابتة، لذلك لا تُعرض وردية هنا.') + '</p>' +
         '</aside>' +
       '</div>';
   }

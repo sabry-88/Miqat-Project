@@ -143,7 +143,7 @@
       '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Discretionary and performance bonuses' : 'مكافآت تقديرية وأداء') + '</h2>' +
         '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
           ? 'No bonus is stored yet. Nothing in the database records a discretionary or performance bonus: shift_bonuses only holds overtime decisions against a single work session, which is a different record. The card shows no amounts rather than a sample list.'
-          : 'مفيش مكافآت مخزّنة لحد الآن. مفيش جدول بيسجل مكافأة تقديرية أو أداء: جدول shift_bonuses بيحفظ قرارات الوقت الإضافي لوردية واحدة، وده سجل مختلف. الكارت مش بيعرض مبالغ بدل قائمة تجريبية.') + '</p>' +
+          : 'لا توجد مكافآت مخزّنة حتى الآن. لا يوجد جدول يسجّل مكافأة تقديرية أو أداء؛ جدول مكافآت الورديات يحفظ قرارات الوقت الإضافي لوردية واحدة، وهو سجل مختلف. لا تعرض هذه البطاقة أي مبلغ.') + '</p>' +
       '</section>';
   }
 

@@ -77,11 +77,11 @@
 
     var body;
     if (!liveRecon.loaded) {
-      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'Reading reconciliation_cases…' : 'جارٍ قراءة جدول reconciliation_cases…') + '</p>';
+      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'Loading reconciliation cases…' : 'جارٍ تحميل حالات المطابقة…') + '</p>';
     } else if (liveRecon.error) {
       body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'The cases could not be read. Reload to try again.' : 'تعذّرت قراءة الحالات. أعد تحميل الصفحة للمحاولة مرة أخرى.') + '</p>';
     } else if (!liveRecon.cases.length) {
-      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No reconciliation case is open. The reconciliation_cases table is empty.' : 'لا توجد حالات مطابقة مفتوحة. جدول reconciliation_cases فاضي.') + '</p>';
+      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No reconciliation case is open.' : 'لا توجد حالات مطابقة مفتوحة.') + '</p>';
     } else {
       body = '<div class="adm-usr-2col">' + liveRecon.cases.map(function (c) {
         var company = en ? (c.company_name_en || c.company_name_ar) : c.company_name_ar;
@@ -97,8 +97,8 @@
 
     root.innerHTML =
       hdr('المطابقة المالية ومركز النزاعات', 'Reconciliation & Disputes Center',
-        'حالات المطابقة المسجلة في جدول reconciliation_cases: النوع، الفرق، الشركة، المسؤول، والحالة.',
-        'The cases recorded in reconciliation_cases: kind, difference, company, owner and status.') +
+        'حالات المطابقة المسجلة: النوع، الفرق، الشركة، المسؤول، والحالة.',
+        'The recorded reconciliation cases: kind, difference, company, owner and status.') +
       '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Open Reconciliation Cases' : 'حالات المطابقة المفتوحة') + '</h2>' + body + '</section>';
 
     root.querySelectorAll('[data-res-dsp]').forEach(function (b) {
@@ -126,19 +126,19 @@
 
     root.innerHTML =
       hdr('مركز ومنشئ التقارير المالية', 'Financial Report Builder & Center',
-        'معاينة وملخصات وإجماليات مع تصدير تجريبي محاكي (CSV / XLSX / PDF).',
+        'معاينة وملخصات وإجماليات مع تصدير محاكى (CSV / XLSX / PDF).',
         'Preview, summary, totals, and clearly labeled simulated exports (CSV / XLSX / PDF).') +
       '<section class="sls-card"><div class="adm-usr-3col" style="margin-bottom:0.85rem;">' +
         '<select id="p7-rep-type" class="adm-usr-select"><option value="ledger">' + AW.esc(en ? 'Central Ledger' : 'الدفتر المالي المركزي') + '</option><option value="companies">' + AW.esc(en ? 'Company Balances' : 'أرصدة الشركات') + '</option></select>' +
         '<select id="p7-rep-range" class="adm-usr-select"><option value="monthly">' + AW.esc(en ? 'Monthly' : 'شهري') + '</option><option value="quarterly">' + AW.esc(en ? 'Quarterly' : 'ربع سنوي') + '</option><option value="all">' + AW.esc(en ? 'All Records' : 'كل السجلات') + '</option></select>' +
         '<div class="adm-acc-row-actions"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="p7-rep-csv">' + AW.esc(en ? 'Simulated CSV Export' : 'تصدير CSV (محاكاة)') + '</button><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="p7-rep-pdf">' + AW.esc(en ? 'Simulated PDF Print' : 'طباعة PDF (محاكاة)') + '</button></div>' +
-      '</div><div class="adm-usr-feed-item"><strong>' + AW.esc(en ? 'Report Preview Summary' : 'ملخص معاينة التقرير') + '</strong><p class="sls-card-desc">' + AW.esc(en ? (st.transactions.length + ' ledger movements ready for export.') : (AW.formatNumber(st.transactions.length) + ' حركة مالية جاهزة للتصدير التجريبي.')) + '</p></div></section>';
+      '</div><div class="adm-usr-feed-item"><strong>' + AW.esc(en ? 'Report Preview Summary' : 'ملخص معاينة التقرير') + '</strong><p class="sls-card-desc">' + AW.esc(en ? (st.transactions.length + ' ledger movements ready for export.') : (AW.formatNumber(st.transactions.length) + ' حركة مالية جاهزة للتصدير.')) + '</p></div></section>';
 
     document.getElementById('p7-rep-csv').addEventListener('click', function () {
       SH.downloadCsv('miqat-payment-records.csv', [['Ref', 'Customer', 'Company', 'AmountEGP', 'Status']].concat(
         st.transactions.map(function (t) { return [t.ref, en ? t.customer_en : t.customer_ar, en ? t.company_en : t.company_ar, t.amount_egp, t.status]; })
       ));
-      AW.showToast(en ? 'Simulated CSV downloaded.' : 'تم تنزيل ملف CSV التجريبي.');
+      AW.showToast(en ? 'Simulated CSV downloaded.' : 'تم تنزيل ملف CSV المحاكى.');
     });
     document.getElementById('p7-rep-pdf').addEventListener('click', function () { window.print(); });
   }
@@ -183,7 +183,7 @@
     } else if (liveBackup.error) {
       body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'The backup log could not be read. Reload to try again.' : 'تعذّرت قراءة سجل النسخ. أعد تحميل الصفحة للمحاولة مرة أخرى.') + '</p>';
     } else if (!liveBackup.rows.length) {
-      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No backup runs recorded yet. The backup_runs table is empty.' : 'لا توجد عمليات نسخ مسجلة حتى الآن. جدول backup_runs فاضي.') + '</p>';
+      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No backup runs recorded yet.' : 'لا توجد عمليات نسخ مسجلة حتى الآن.') + '</p>';
     } else {
       body = '<div style="display:grid;gap:0.55rem;">' + liveBackup.rows.map(function (b) {
         var when = String(b.created_at || '').replace('T', ' ').slice(0, 16);
@@ -385,7 +385,7 @@
               '<div class="adm-usr-kpi-top"><strong>' + AW.esc(periodTitle(r.spec, idx)) + '</strong>' +
               (m.count === 0 ? '<span class="status-pill status-pill-neutral">' + AW.esc(en ? 'Empty' : 'فارغة') + '</span>' : varianceBadge(m.op_profit, baseRes.metrics.op_profit, 'up')) +
               '</div>' +
-              '<div style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(r.spec.from + ' → ' + r.spec.to) + '</div>' +
+              '<div style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(AW.formatDate(r.spec.from) + ' ← ' + AW.formatDate(r.spec.to)) + '</div>' +
               (m.count === 0
                 ? '<div style="padding:0.65rem 0.5rem;border-radius:var(--radius-sm);background:var(--color-surface-subtle);font-size:0.78rem;color:var(--color-text-muted);text-align:center;">' + AW.esc(en ? 'No transactions recorded in this period.' : 'لا توجد معاملات مسجلة في هذه الفترة.') + '</div>'
                 : '<div style="font-size:1.15rem;font-weight:800;">' + AW.esc(SH.formatMoney(m.op_profit, en)) + '</div>' +
@@ -400,7 +400,7 @@
         '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table">' +
           '<thead><tr><th>' + AW.esc(en ? 'Metric' : 'المؤشر') + '</th>' +
             results.map(function (r, idx) {
-              return '<th>' + AW.esc(periodTitle(r.spec, idx)) + '<div style="font-size:0.68rem;font-weight:500;color:var(--color-text-muted);">' + AW.esc(r.spec.from + ' / ' + r.spec.to) + '</div></th>';
+              return '<th>' + AW.esc(periodTitle(r.spec, idx)) + '<div style="font-size:0.68rem;font-weight:500;color:var(--color-text-muted);">' + AW.esc(AW.formatDate(r.spec.from) + ' - ' + AW.formatDate(r.spec.to)) + '</div></th>';
             }).join('') +
             '<th>' + AW.esc(en ? 'P1 vs Base' : 'الفترة ١ مقابل الأساس') + '</th>' +
           '</tr></thead>' +

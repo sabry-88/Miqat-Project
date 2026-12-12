@@ -4943,7 +4943,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const backupFn = payOpsSrc.slice(payOpsSrc.indexOf('function renderBackup()'), payOpsSrc.indexOf('function renderAlerts()'));
   check(backupFn.indexOf('/api/admin/backups') !== -1, 'the backup cards call the admin backups route');
   check(/pathname === '\/api\/admin\/backups'/.test(fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8')), 'that route exists as a GET and a POST on the server');
-  check(backupFn.indexOf('backup_runs فاضي') !== -1, 'an empty log shows an empty state naming backup_runs');
+  check(backupFn.indexOf('لا توجد عمليات نسخ مسجلة حتى الآن') !== -1 && backupFn.indexOf('backup_runs') === -1, 'an empty log shows a plain empty state and never a raw table name');
   check(backupFn.indexOf('محاكاة') === -1 && backupFn.indexOf('Simulated') === -1, 'the backup cards no longer call themselves a simulation');
   check(backupFn.indexOf('D.runBackup') === -1, 'the run buttons no longer write page state');
 
@@ -5007,7 +5007,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const reconFn = payOpsRecon.slice(payOpsRecon.indexOf('function renderReconciliation()'), payOpsRecon.indexOf('function renderReports()'));
   check(payOpsRecon.indexOf("'/api/admin/reconciliation/cases'") !== -1 && reconFn.indexOf('loadReconciliation(') !== -1, 'the card reads the reconciliation route');
   check(reconFn.indexOf('st.disputes') === -1 && reconFn.indexOf('D.resolveDispute') === -1, 'the card no longer draws prototype disputes or resolves them in page state');
-  check(reconFn.indexOf('reconciliation_cases فاضي') !== -1, 'an empty table shows an empty state naming reconciliation_cases');
+  check(reconFn.indexOf('لا توجد حالات مطابقة مفتوحة') !== -1 && reconFn.indexOf('reconciliation_cases') === -1, 'an empty table shows a plain empty state and never a raw table name');
 
   let rec = await call('GET', '/api/admin/reconciliation/cases');
   check(rec.s === 401, 'the reconciliation route refuses an anonymous call', 'HTTP ' + rec.s);

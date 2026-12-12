@@ -124,7 +124,10 @@
       high: { ar: 'عالي', en: 'High', cls: 'status-pill-amber' },
       medium: { ar: 'متوسط', en: 'Medium', cls: 'status-pill-blue' },
       low: { ar: 'منخفض', en: 'Low', cls: 'status-pill-navy' },
-      rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'status-pill-slate' }
+      rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'status-pill-slate' },
+      active: { ar: 'نشطة', en: 'Active', cls: 'status-pill-navy' },
+      inactive: { ar: 'غير نشطة', en: 'Inactive', cls: 'status-pill-slate' },
+      suspended: { ar: 'موقوفة', en: 'Suspended', cls: 'status-pill-amber' }
     };
     var m = map[status] || { ar: status, en: status, cls: 'status-pill-slate' };
     return '<span class="status-pill ' + m.cls + '">' + window.AdminWorkspace.esc(en ? m.en : m.ar) + '</span>';

@@ -4478,6 +4478,23 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // The administrator starts reviewing a company document. Reading it leaves a
+  // recorded interval that the approval closes.
+  const adminDocReview = pathname.match(/^\/api\/admin\/documents\/([^/]+)\/review$/);
+  if (adminDocReview && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'documents.approve'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    try {
+      const store = require('./repos/documentStore');
+      const row = store.startReview(decodeURIComponent(adminDocReview[1]), adminUser);
+      return sendJson(res, 200, { success: true, data: row });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { success: false, error: err.code || 'DOCUMENT_REVIEW_FAILED', message: err.message });
+    }
+  }
+
   // The bytes of one document for an administrator.
   const adminDocFile = pathname.match(/^\/api\/admin\/documents\/([^/]+)\/file$/);
   if (adminDocFile && req.method === 'GET') {

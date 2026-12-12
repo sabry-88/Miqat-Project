@@ -446,8 +446,12 @@
                   '<td>' + AW.esc(en ? (d.uploader_name_en || d.uploader_name || '—') : (d.uploader_name || '—')) + '</td>' +
                   '<td>' + AW.esc(AW.formatDateTime(d.created_at)) + '</td>' +
                   '<td>' + (d.review_status === 'pending'
-                    ? '<button type="button" class="btn btn-primary" data-doc-approve="' + AW.esc(d.id) + '">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
-                      '<div class="adm-acc-kpi-sub">' + AW.esc(en ? 'Waiting for you' : 'بانتظار اعتمادك') + '</div>'
+                    ? ((d.review_started_at
+                        ? '<span class="status-pill status-pill-blue">' + AW.esc(en ? 'Review started' : 'المراجعة بدأت') + '</span>' +
+                          '<div class="adm-acc-kpi-sub">' + AW.esc((d.review_started_by_name || '') + ' • ' + AW.formatDateTime(d.review_started_at)) + '</div>'
+                        : '<button type="button" class="btn btn-outline" data-doc-start="' + AW.esc(d.id) + '">' + AW.esc(en ? 'Start review' : 'بدء المراجعة') + '</button>') +
+                      '<button type="button" class="btn btn-primary" style="margin-inline-start:0.4rem;" data-doc-approve="' + AW.esc(d.id) + '">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
+                      '<div class="adm-acc-kpi-sub">' + AW.esc(en ? 'Waiting for you' : 'بانتظار اعتمادك') + '</div>')
                     : '<span class="status-pill status-pill-navy">' + AW.esc(en ? 'Approved' : 'معتمد') + '</span>' +
                       '<div class="adm-acc-kpi-sub">' + AW.esc(d.reviewed_at ? AW.formatDateTime(d.reviewed_at) : '—') + '</div>') + '</td>' +
                   '<td><button type="button" class="btn btn-outline" data-doc-dl="' + AW.esc(d.id) + '" data-doc-name="' + AW.esc(String(d.file_path || '').split('/').pop()) + '">' + AW.esc(en ? 'Download' : 'تحميل') + '</button></td>' +
@@ -457,6 +461,17 @@
             : '<div class="adm-crt-inner-card" style="color:var(--color-text-muted);">' + AW.esc(en ? 'No document in the database yet.' : 'لا توجد مستندات في قاعدة البيانات بعد.') + '</div>') +
         '</section>';
 
+      el.querySelectorAll('[data-doc-start]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          b.disabled = true;
+          AW.apiFetch('/api/admin/documents/' + encodeURIComponent(b.getAttribute('data-doc-start')) + '/review', { method: 'POST' })
+            .then(function () {
+              toast(en ? 'Review started and recorded.' : 'بدأت المراجعة وسُجلت.');
+              renderLiveCompanyDocs(el, AW, SH, en);
+            })
+            .catch(function () { b.disabled = false; });
+        });
+      });
       el.querySelectorAll('[data-doc-approve]').forEach(function (b) {
         b.addEventListener('click', function () {
           b.disabled = true;

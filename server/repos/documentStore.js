@@ -81,12 +81,15 @@ function get(id) {
             d.uploaded_by_user_id, d.created_at,
             COALESCE(d.review_status, 'approved') AS review_status,
             d.reviewed_by_user_id, d.reviewed_at,
+            d.review_started_at, d.review_started_by_user_id,
+            rs.name AS review_started_by_name,
             u.name AS uploader_name, u.name_en AS uploader_name_en,
             u.role AS uploader_role,
             rv.name AS reviewer_name
        FROM documents d
        LEFT JOIN users u ON u.id = d.uploaded_by_user_id
        LEFT JOIN users rv ON rv.id = d.reviewed_by_user_id
+       LEFT JOIN users rs ON rs.id = d.review_started_by_user_id
       WHERE d.id = ?`
   ).get(String(id || ''));
 }
@@ -177,6 +180,46 @@ function readForOwner(id, ownerType, ownerId) {
  * The administrator approves a document a company uploaded. Until then the
  * company sees it as pending; nothing else about the file changes.
  */
+// ---------------------------------------------------------------------------
+// The review interval
+//
+// Reading a document used to leave no trace at all. Pressing start writes the
+// claim on the document row and opens one staff_task_timings row carrying
+// document_id; approving the document closes it with the measured duration.
+// A document nobody started reviewing has no timing row, so nothing prints a
+// zero for it. What this measures is the duration of recorded reviews, not the
+// hours a person worked.
+// ---------------------------------------------------------------------------
+function startReview(id, actor) {
+  const row = get(id);
+  if (!row) throw fail('DOCUMENT_NOT_FOUND', 'المستند غير موجود', 404);
+  if ((row.review_status || 'approved') === 'approved') {
+    throw fail('DOCUMENT_ALREADY_APPROVED', 'المستند معتمد بالفعل', 409);
+  }
+  const now = new Date().toISOString();
+  const open = db.prepare('SELECT id FROM staff_task_timings WHERE document_id = ? AND finished_at IS NULL').get(row.id);
+  if (!open) {
+    db.prepare('UPDATE documents SET review_started_at = ?, review_started_by_user_id = ? WHERE id = ?')
+      .run(now, (actor && actor.id) || null, row.id);
+    db.prepare(`INSERT INTO staff_task_timings
+      (id, user_id, operation_id, operation_kind, document_id, started_at, finished_at, duration_seconds, sla_due_at, outcome, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+      'stt_' + Date.now() + '_' + Math.random().toString(16).slice(2, 8),
+      (actor && actor.id) || null, null, 'document', row.id, now, null, null, null, null, now
+    );
+  }
+  return get(row.id);
+}
+
+function closeReviewInterval(id, at) {
+  const open = db.prepare('SELECT * FROM staff_task_timings WHERE document_id = ? AND finished_at IS NULL ORDER BY started_at DESC LIMIT 1').get(id);
+  if (!open) return null;
+  const seconds = Math.max(0, Math.round((Date.parse(at) - Date.parse(open.started_at)) / 1000));
+  db.prepare('UPDATE staff_task_timings SET finished_at = ?, duration_seconds = ?, outcome = ? WHERE id = ?')
+    .run(at, seconds, 'completed', open.id);
+  return open.id;
+}
+
 function approve(id, actor) {
   const row = get(id);
   if (!row) throw fail('DOCUMENT_NOT_FOUND', 'المستند غير موجود', 404);
@@ -186,6 +229,7 @@ function approve(id, actor) {
   const now = new Date().toISOString();
   db.prepare("UPDATE documents SET review_status = 'approved', reviewed_by_user_id = ?, reviewed_at = ? WHERE id = ?")
     .run((actor && actor.id) || null, now, row.id);
+  closeReviewInterval(row.id, now);
   db.prepare(
     `INSERT INTO audit_log (id, actor_user_id, actor_role, action, entity_type, entity_id, before_json, after_json, reason, created_at)
      VALUES (?, ?, ?, 'document.approve', 'document', ?, ?, ?, ?, ?)`
@@ -206,5 +250,4 @@ function readAny(id) {
 
 module.exports = {
   MIQAT, KINDS, OWNER_TYPES, ALLOWED_MIME, MAX_BYTES,
-  storeDir, save, get, list, readForOwner, readAny, approve, safeFileLabel
-};
+  storeDir, save, get, list, readForOwner, readAny, approve, safeFileLabel, startReview, closeReviewInterval };

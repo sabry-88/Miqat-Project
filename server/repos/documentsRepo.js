@@ -17,6 +17,8 @@ function listCompanyDocuments(limit = 200) {
   return db.prepare(`
     SELECT d.id, d.owner_type, d.owner_id, d.kind, d.file_path, d.mime_type, d.byte_size, d.created_at,
            COALESCE(d.review_status, 'approved') AS review_status,
+           d.review_started_at,
+           (SELECT u2.name FROM users u2 WHERE u2.id = d.review_started_by_user_id) AS review_started_by_name,
            d.reviewed_at, rv.name AS reviewer_name,
            c.name_ar AS company_name_ar, c.name_en AS company_name_en,
            c.license_expires_on,

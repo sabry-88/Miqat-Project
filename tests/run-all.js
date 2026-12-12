@@ -6114,6 +6114,50 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     odb.close();
   }
 
+  // ---------------------------------------- 53 a document review leaves a trace
+  area = '53 a document review leaves a trace';
+  {
+    const ddb = openDb();
+    const docId = 'doc_review_' + Date.now();
+    ddb.prepare(`INSERT INTO documents (id, owner_type, owner_id, kind, file_path, mime_type, byte_size, uploaded_by_user_id, review_status, created_at)
+      VALUES (?, 'company', 'comp_aldorra_01', 'license', 'test/review-check.pdf', 'application/pdf', 1200, NULL, 'pending', ?)`)
+      .run(docId, new Date().toISOString());
+    check(one(ddb, 'SELECT count(*) c FROM staff_task_timings WHERE document_id = ?', docId).c === 0,
+      'a document nobody started reviewing has no timing row');
+
+    const anon = await call('POST', '/api/admin/documents/' + docId + '/review');
+    check(anon.s === 401, 'starting a review needs a signed-in administrator', 'HTTP ' + anon.s);
+
+    let st = await call('POST', '/api/admin/documents/' + docId + '/review', { token: tok.admin });
+    check(st.s === 200 && st.j && st.j.data && Boolean(st.j.data.review_started_at),
+      'start review records the claim on the document row', 'HTTP ' + st.s + ' ' + JSON.stringify(st.j).slice(0, 120));
+    const openRow = ddb.prepare('SELECT * FROM staff_task_timings WHERE document_id = ?').get(docId);
+    check(Boolean(openRow) && Boolean(openRow.started_at) && openRow.finished_at === null && openRow.operation_kind === 'document',
+      'start review opens one interval carrying the document id');
+
+    await call('POST', '/api/admin/documents/' + docId + '/review', { token: tok.admin });
+    check(one(ddb, 'SELECT count(*) c FROM staff_task_timings WHERE document_id = ?', docId).c === 1,
+      'pressing start twice does not open a second interval');
+
+    const ap = await call('POST', '/api/admin/documents/' + docId + '/approve', { token: tok.admin });
+    const closed = ddb.prepare('SELECT * FROM staff_task_timings WHERE document_id = ?').get(docId);
+    check(ap.s === 200 && Boolean(closed) && Boolean(closed.finished_at) && Number(closed.duration_seconds) >= 0 && closed.outcome === 'completed',
+      'approving the document closes the interval with a measured duration', 'HTTP ' + ap.s);
+
+    const again = await call('POST', '/api/admin/documents/' + docId + '/review', { token: tok.admin });
+    check(again.s === 409, 'an approved document cannot be put back under review', 'HTTP ' + again.s);
+
+    const docsList = await call('GET', '/api/admin/companies/documents', { token: tok.admin });
+    const listed = ((docsList.j && docsList.j.data) || []).find((d) => d.id === docId) || {};
+    check(docsList.s === 200 && listed.review_status === 'approved', 'the documents list reads the approved row', 'HTTP ' + docsList.s);
+
+    const modSrc = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
+    check(modSrc.indexOf('data-doc-start') !== -1 && modSrc.indexOf("'/review'") !== -1,
+      'the documents card carries the start-review control and posts to its own route');
+    check(modSrc.indexOf('review_started_by_name') !== -1, 'the card names who started the review rather than an id');
+    ddb.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

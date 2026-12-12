@@ -131,6 +131,20 @@ function ensureColumns() {
     db.exec('ALTER TABLE staff_task_timings ADD COLUMN task_id TEXT;');
     console.log('[database] staff_task_timings.task_id added');
   }
+  // A recorded document review is measured the same way, and a document that is
+  // being read says so on its own row instead of only at approval time.
+  if (tableExists('staff_task_timings') && !columnExists('staff_task_timings', 'document_id')) {
+    db.exec('ALTER TABLE staff_task_timings ADD COLUMN document_id TEXT;');
+    console.log('[database] staff_task_timings.document_id added');
+  }
+  if (tableExists('documents') && !columnExists('documents', 'review_started_at')) {
+    db.exec('ALTER TABLE documents ADD COLUMN review_started_at TEXT;');
+    console.log('[database] documents.review_started_at added');
+  }
+  if (tableExists('documents') && !columnExists('documents', 'review_started_by_user_id')) {
+    db.exec('ALTER TABLE documents ADD COLUMN review_started_by_user_id TEXT;');
+    console.log('[database] documents.review_started_by_user_id added');
+  }
 }
 
 /**

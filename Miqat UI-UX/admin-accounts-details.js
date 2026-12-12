@@ -117,7 +117,6 @@
             statusPill(t.online ? (en() ? 'Online' : 'متصل') : (en() ? 'Offline' : 'غير متصل')) +
           '</div>' +
           '<div class="adm-det-kv-grid">' +
-            kv(en() ? 'Shift window' : 'الوردية', AW.esc(t.shift_window || (en() ? 'no shift window recorded' : 'لا توجد وردية مسجلة'))) +
             kv(en() ? 'Completed today' : 'المنجز اليوم', AW.formatNumber(Number(t.completed_today) || 0)) +
             kv(en() ? 'Average execution' : 'متوسط زمن التنفيذ', AW.esc(dash(t.avg_exec_min, function (v) { return AW.formatNumber(v) + (en() ? ' min' : ' دقيقة'); }))) +
             kv(en() ? 'Request deadline compliance' : 'الالتزام بمهلة الطلب', AW.esc(dash(t.sla_compliance_pct, function (v) { return AW.formatNumber(v) + '%'; }))) +
@@ -130,8 +129,8 @@
         '<aside class="sls-card">' +
           '<h2 class="sls-card-title">' + AW.esc(en() ? 'Where these figures come from' : 'من أين جاءت هذه الأرقام') + '</h2>' +
           '<p class="sls-card-desc">' + AW.esc(en()
-            ? 'The shift window comes from staff_shift_windows, the execution figures from staff_task_timings and the queue depth from accounts_operations. A figure with no rows behind it reads as not recorded.'
-            : 'الوردية من جدول staff_shift_windows، وأرقام التنفيذ من staff_task_timings، وعمق الطابور من accounts_operations. أي رقم بلا صفوف وراءه يُعرض «غير مسجل».') + '</p>' +
+            ? 'The execution figures come from staff_task_timings and the queue depth from accounts_operations. A figure with no rows behind it reads as not recorded. An accounts employee has no fixed shift, so no shift window is shown here.'
+            : 'أرقام التنفيذ من staff_task_timings، وعمق الطابور من accounts_operations. أي رقم بلا صفوف وراءه يُعرض «غير مسجل». موظف الحسابات ليس له وردية ثابتة، لذلك لا تُعرض وردية هنا.') + '</p>' +
         '</aside>' +
       '</div>';
   }

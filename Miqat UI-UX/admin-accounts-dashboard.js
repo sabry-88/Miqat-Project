@@ -61,7 +61,7 @@
       sec_an: 'استوديو التحليلات',
       sec_q: 'طوابير العمليات والموافقات',
       sec_st: 'البث المباشر وسجل التدقيق',
-      wf_title: 'مراقبة فريق الحسابات والالتزام بالوردية',
+      wf_title: 'مراقبة فريق الحسابات',
       wf_desc: 'متابعة حالة الاتصال، الإنتاجية، ونسبة الالتزام بمهلة الطلب، ومعدل الأخطاء التشغيلية مع إمكانية فتح ملف كل موظف.',
       an_title: 'استوديو التحليلات المالية والتشغيلية',
       an_desc: 'تحليل تنفيذي وتشغيلي متكامل يفصل التحصيلات عن الإيداعات والاستردادات والتسويات.',
@@ -664,10 +664,11 @@
     if (!grid) return;
     var en = AW.isEn();
 
-    // The team card reads /api/accounts/team: the shift window comes from
-    // staff_shift_windows, the execution figures from staff_task_timings and the
-    // queue depth from accounts_operations. A figure with no rows behind it is
-    // null in that response and is printed as "not recorded", never as zero.
+    // The team card reads /api/accounts/team: the execution figures come from
+    // staff_task_timings and the queue depth from accounts_operations. An
+    // accounts employee has no fixed shift, so no shift window is shown here;
+    // the six-hour rule belongs to Sales only. A figure with no rows behind it
+    // is null in that response and prints as "not recorded", never as zero.
     if (state.liveTeam) {
       var team = state.liveTeam;
       var onlineCount = team.filter(function (t) { return t.online; }).length;
@@ -687,7 +688,7 @@
               '<div class="adm-acc-emp-avatar">' + AW.esc(String(name).charAt(0)) + '</div>' +
               '<div>' +
                 '<h3 class="adm-acc-emp-name">' + AW.esc(name) + '</h3>' +
-                '<p class="adm-acc-emp-role">' + AW.esc(t.role) + ' • ' + AW.esc(t.shift_window || (en ? 'no shift window recorded' : 'لا توجد وردية مسجلة')) + '</p>' +
+                '<p class="adm-acc-emp-role">' + AW.esc(t.role) + '</p>' +
               '</div>' +
             '</div>' +
             '<span class="status-pill ' + (t.online ? 'status-pill-green' : 'status-pill-slate') + '">' + AW.esc(t.online ? (en ? 'Online' : 'متصل') : (en ? 'Offline' : 'غير متصل')) + '</span>' +
@@ -725,7 +726,7 @@
             '<div class="adm-acc-emp-avatar">' + AW.esc(name.charAt(0)) + '</div>' +
             '<div>' +
               '<h3 class="adm-acc-emp-name">' + AW.esc(name) + '</h3>' +
-              '<p class="adm-acc-emp-role">' + AW.esc(role) + ' • ' + AW.esc(emp.shift_window) + '</p>' +
+              '<p class="adm-acc-emp-role">' + AW.esc(role) + '</p>' +
             '</div>' +
           '</div>' +
           '<span class="status-pill ' + st.cls + '">' + AW.esc(st.label) + '</span>' +
@@ -1790,7 +1791,7 @@
     [
       'طابور العمليات حسب النوع', 'Operations queue by type',
       'طابور العمليات حسب الحالة', 'Operations queue by status',
-      'مراقبة فريق الحسابات والالتزام بالوردية', 'Accounts team monitoring',
+      'مراقبة فريق الحسابات', 'Accounts team monitoring',
       'استوديو التحليلات المالية والتشغيلية', 'Financial & Operational Analytics',
       'مركز العمليات والموافقات والتسويات', 'Operations, Approvals & Settlements',
       'العمليات المكتملة لكل موظف', 'Completed work per employee'

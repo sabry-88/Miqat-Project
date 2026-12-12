@@ -242,6 +242,12 @@ function initSalesSchema(db) {
   try { db.exec('ALTER TABLE sales_customers ADD COLUMN paid_amount_egp INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
   try { db.exec('ALTER TABLE sales_customers ADD COLUMN whatsapp TEXT'); } catch (_) {}
   try { db.exec('ALTER TABLE sales_customers ADD COLUMN cancellation_reason TEXT'); } catch (_) {}
+  // The request a call is about. A call nobody has tied to a request says
+  // 'unlinked' rather than holding a null, so the list can tell a call that was
+  // looked at from one that was never linked. Calls logged before this column
+  // existed take the default and stay unlinked: tying them up by customer and
+  // time would be a guess.
+  try { db.exec("ALTER TABLE sales_calls ADD COLUMN request_ref TEXT NOT NULL DEFAULT 'unlinked'"); } catch (_) {}
   try { db.exec('ALTER TABLE sales_customers ADD COLUMN cancellation_other_note TEXT'); } catch (_) {}
   try { db.exec('ALTER TABLE sales_calls ADD COLUMN started_at TEXT'); } catch (_) {}
   try { db.exec('ALTER TABLE sales_calls ADD COLUMN ended_at TEXT'); } catch (_) {}
@@ -447,13 +453,17 @@ function initSalesSchema(db) {
   try { db.exec("ALTER TABLE sales_employees ADD COLUMN department_ar TEXT NOT NULL DEFAULT 'المبيعات ومركز الاتصال'"); } catch (_) {}
   try { db.exec("ALTER TABLE sales_employees ADD COLUMN department_en TEXT NOT NULL DEFAULT 'Sales & Call Center'"); } catch (_) {}
 
-  const chgCount = db.prepare('SELECT COUNT(*) AS cnt FROM sales_program_changelog').get();
-  // A changelog row written by the install seed is demo content and has to say
-  // so; a row written when a sales employee runs the simulation is a real
-  // action and stays unflagged. The column is added to databases that predate
-  // it, and the seeded rows are flagged by id so an existing install gets the
-  // same answer as a new one.
+  // The invented changelog rows are demo content, not schema. They are written
+  // by seedProgramChangelog, which only the demo loader calls; a fresh install
+  // has none. The column itself is part of the schema.
   try { db.exec('ALTER TABLE sales_program_changelog ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
+}
+
+// The install's invented changelog rows. Demo content: called from the demo
+// loader, never from schema init. A row written when a sales employee runs the
+// simulation is a real action and is never flagged.
+function seedProgramChangelog(db) {
+  const chgCount = db.prepare('SELECT COUNT(*) AS cnt FROM sales_program_changelog').get();
   if (!chgCount || chgCount.cnt === 0) {
     const chgStmt = db.prepare(`
       INSERT OR IGNORE INTO sales_program_changelog (
@@ -474,6 +484,7 @@ function initSalesSchema(db) {
     const markSeed = db.prepare('UPDATE sales_program_changelog SET is_demo = 1 WHERE id = ?');
     for (const c of PROGRAM_CHANGELOG_SEED) { try { markSeed.run(c.id); } catch (_) {} }
   }
+  return chgCount && chgCount.cnt ? 0 : PROGRAM_CHANGELOG_SEED.length;
 }
 
 function seedBadgesCatalog(db) {
@@ -947,7 +958,28 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
     }
   }
 
-  function recordCall(employeeId, { customerId, direction, startedAt, endedAt, durationSeconds, outcome, outcomeOtherNote, notes, nextStatus, cancelReason, cancelOtherNote }) {
+  // The requests a call can be filed against: the ones belonging to this
+  // customer, matched on the phone the customer and the person share. Open ones
+  // come first, closed ones below them with their state, because a customer can
+  // ring back about a request that has already closed.
+  const REQUEST_OPEN_STATES = ['new', 'assigned', 'contacted', 'qualified', 'opportunity', 'booking_in_progress'];
+  function listCustomerRequests(employeeId, customerId) {
+    const cust = db.prepare('SELECT id, phone FROM sales_customers WHERE id = ? AND owner_employee_id = ?').get(customerId, employeeId);
+    if (!cust) throw new Error('CUSTOMER_NOT_FOUND');
+    const digits = String(cust.phone || '').replace(/[^0-9]/g, '');
+    if (!digits) return { items: [], reason: 'customer_has_no_phone' };
+    const rowsOut = db.prepare("SELECT r.id, r.reference, r.status, r.created_at, p.phone AS person_phone " +
+      "FROM requests r JOIN persons p ON p.id = r.person_id " +
+      "WHERE replace(replace(replace(coalesce(p.phone,''), ' ', ''), '-', ''), '+', '') = ? " +
+      "ORDER BY r.created_at DESC").all(digits);
+    const items = rowsOut.map((r) => ({
+      id: r.id, reference: r.reference, status: r.status, created_at: r.created_at,
+      open: REQUEST_OPEN_STATES.indexOf(r.status) !== -1
+    }));
+    return { items: items.filter((r) => r.open).concat(items.filter((r) => !r.open)), reason: null };
+  }
+
+  function recordCall(employeeId, { customerId, direction, startedAt, endedAt, durationSeconds, outcome, outcomeOtherNote, notes, nextStatus, cancelReason, cancelOtherNote, requestRef }) {
     const cleanNotes = String(notes || '').trim();
     if (!cleanNotes) throw new Error('CALL_COMMENT_REQUIRED');
     const cleanDir = direction === 'inbound' ? 'inbound' : 'outbound';
@@ -959,10 +991,29 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
     const now = new Date().toISOString();
     const callId = `CAL-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
 
+    // The link is the employee's explicit statement, not an inference: a request
+    // id or nothing. It has to name a request that exists, and when both sides
+    // carry a phone the phones have to agree, so a call is not filed against a
+    // stranger's request by a slip of the keyboard.
+    let cleanRef = String(requestRef == null ? '' : requestRef).trim();
+    if (!cleanRef || cleanRef === 'unlinked') {
+      cleanRef = 'unlinked';
+    } else {
+      const reqRow = db.prepare('SELECT r.id, r.status, p.phone AS person_phone FROM requests r ' +
+        'LEFT JOIN persons p ON p.id = r.person_id WHERE r.id = ?').get(cleanRef);
+      if (!reqRow) throw new Error('CALL_REQUEST_NOT_FOUND');
+      if (customerId) {
+        const cust = db.prepare('SELECT phone FROM sales_customers WHERE id = ?').get(customerId);
+        const a = cust && cust.phone ? String(cust.phone).replace(/[^0-9]/g, '') : '';
+        const b = reqRow.person_phone ? String(reqRow.person_phone).replace(/[^0-9]/g, '') : '';
+        if (a && b && a !== b) throw new Error('CALL_REQUEST_OTHER_CUSTOMER');
+      }
+    }
+
     db.prepare(`
-      INSERT INTO sales_calls (id, employee_id, customer_id, direction, duration_seconds, outcome, outcome_other_note, notes, started_at, ended_at, is_demo, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
-    `).run(callId, employeeId, customerId || null, cleanDir, cleanDur, outcome || 'answered', outcomeOtherNote || null, cleanNotes, startedAt || now, endedAt || now, now);
+      INSERT INTO sales_calls (id, employee_id, customer_id, direction, duration_seconds, outcome, outcome_other_note, notes, started_at, ended_at, is_demo, request_ref, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+    `).run(callId, employeeId, customerId || null, cleanDir, cleanDur, outcome || 'answered', outcomeOtherNote || null, cleanNotes, startedAt || now, endedAt || now, cleanRef, now);
 
     if (customerId) {
       db.prepare(`
@@ -992,7 +1043,7 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
       now
     );
 
-    return { id: callId, direction: cleanDir, durationSeconds: cleanDur, startedAt: startedAt || now, endedAt: endedAt || now, createdAt: now };
+    return { id: callId, direction: cleanDir, durationSeconds: cleanDur, startedAt: startedAt || now, endedAt: endedAt || now, createdAt: now, requestRef: cleanRef };
   }
 
   function scheduleFollowup(employeeId, { customerId, dueAt, priority, purpose, notes, undated = false, rescheduleFromId = '', recurrenceRule = '' }) {
@@ -3483,6 +3534,7 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
     startBreak,
     endBreak,
     recordCall,
+    listCustomerRequests,
     scheduleFollowup,
     getDashboardData,
     getNotifications,
@@ -3532,4 +3584,4 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
   };
 }
 
-module.exports = { createSalesRepository };
+module.exports = { createSalesRepository, seedProgramChangelog };

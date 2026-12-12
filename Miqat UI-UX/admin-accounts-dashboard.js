@@ -566,7 +566,7 @@
         num: openAnomalies, suffix: '', pct: Math.min(100, openAnomalies * 25),
         trend: en ? 'Audit & variance' : 'فحوصات التدقيق', warn: openAnomalies > 0,
         sub: en ? 'Unresolved audit flags' : 'تنبيهات مطابقة مفتوحة',
-        tip: en ? 'Open quality, duplicate fee, or SLA anomaly flags.' : 'تنبيهات الجودة وفروق البوابة وتجاوزات SLA المفتوحة.'
+        tip: en ? 'Open quality, duplicate fee, or SLA anomaly flags.' : 'تنبيهات الجودة وفروق البوابة وتجاوزات مهلة الطلب المفتوحة.'
       }
     ];
 

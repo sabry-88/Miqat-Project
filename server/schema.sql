@@ -595,6 +595,16 @@ CREATE TABLE lead_assignments (
   unassigned_at     TEXT,
   assigned_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   reason            TEXT,
+  -- What the transfer decision saw, so the notice can cite it instead of
+  -- asserting it: how long the former assignee held the request, whether the
+  -- contact check ran, and the last qualifying contact it found. A null
+  -- last_contact_at with contact_checked = 1 means there was none.
+  hours_held_minutes INTEGER,
+  -- 'not_run' when the check never happened, 'found' when last_contact_at is the
+  -- contact it saw, 'none' when it ran and found nothing. An explicit 'none'
+  -- rather than a null, because null reads as "we did not look".
+  contact_check      TEXT NOT NULL DEFAULT 'not_run' CHECK (contact_check IN ('not_run','found','none')),
+  last_contact_at    TEXT,
   CHECK (unassigned_at IS NULL OR unassigned_at >= assigned_at)
 ) STRICT;
 
@@ -786,6 +796,9 @@ CREATE TABLE booking_cancellations (
   booking_id         TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
   internal_request_id TEXT REFERENCES internal_requests(id) ON DELETE SET NULL,
   reason             TEXT NOT NULL,
+  -- Why a reviewer turned the cancellation down. Separate from `reason`, which
+  -- is the customer's own reason for cancelling.
+  rejection_reason   TEXT,
   requested_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   status             TEXT NOT NULL DEFAULT 'requested'
                      CHECK (status IN ('requested','approved','rejected','refunded')),
@@ -1695,14 +1708,20 @@ INSERT OR IGNORE INTO roles (id, title_ar, title_en, workspace, permissions_json
   ('company',           'شركة سياحة معتمدة',  'Partner Company',   'company',  '["company:programs","company:trips","company:offers","company:bookings","company:settlements","company:profile"]'),
   ('partner_company',   'شركة سياحة شريكة',   'Partner Company',   'company',  '["company:programs","company:trips","company:offers","company:bookings","company:settlements","company:profile"]'),
   ('new_company',       'شركة تحت التقديم',   'Company Applicant', 'company',  '["company:apply","company:profile"]'),
+  -- One role per job. The permissions are the union of the pair each one
+  -- replaced: sales_employee absorbed sales_agent, accounts_employee absorbed
+  -- accountant. Both retired keys still resolve to the surviving role through
+  -- ROLE_ALIASES in repos/identityRepo.js, so a row that already stores one
+  -- keeps working and is never rewritten.
   ('sales_employee',    'موظف مبيعات',        'Sales Employee',    'sales',    '["sales:leads","sales:customers","sales:bookings","sales:followups"]'),
-  ('sales_agent',       'وكيل مبيعات',        'Sales Agent',       'sales',    '["sales:leads","sales:customers","sales:bookings","sales:followups"]'),
   ('sales_admin',       'مدير مبيعات',        'Sales Admin',       'sales',    '["sales:leads","sales:customers","sales:bookings","sales:followups","sales:reassign","sales:reports"]'),
   ('accounts_employee', 'موظف حسابات',        'Accounts Employee', 'accounts', '["accounts:payments","accounts:refunds","accounts:settlements","accounts:payroll","accounts:reports"]'),
-  ('accountant',        'محاسب مالي',         'Accountant',        'accounts', '["accounts:payments","accounts:refunds","accounts:settlements","accounts:payroll","accounts:reports"]'),
   ('admin',             'مدير النظام',        'Admin',             'admin',    '["admin:core"]'),
   ('super_admin',       'مدير النظام الأعلى', 'Super Admin',       'admin',    '["admin:*","accounts:create","permissions:manage","approvals:final"]');
 
+-- The desk calendar. Its hours are under review by the owner: nothing here has
+-- been confirmed as a change, so the rows stay as they were. The two SLA timers
+-- count against these hours; the hours are not the timers' length.
 INSERT OR IGNORE INTO working_hours (id, day_of_week, is_working_day, open_time, close_time) VALUES
   ('wh_0', 0, 1, '09:00', '15:00'),
   ('wh_1', 1, 1, '09:00', '15:00'),

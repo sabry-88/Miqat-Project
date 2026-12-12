@@ -22,7 +22,7 @@ const commissions = require('./repos/commissionRepo');
 const crm = require('./repos/crmRepo');
 const ops = require('./repos/opsRepo');
 const liveFeed = require('./repos/liveFeedRepo');
-const { createSalesRepository } = require('./salesCrmRepo');
+const { createSalesRepository, seedProgramChangelog } = require('./salesCrmRepo');
 
 const db = database.db;
 const nowIso = database.nowIso;
@@ -2856,8 +2856,55 @@ function flagKnownSeedRows() {
   } catch (_) {}
 }
 
-function boot() {
-  seedAdminAccount();
+// ---------------------------------------------------------------------------
+// demo set
+//
+// Everything below is the demo content the installer used to plant at boot. It
+// no longer runs on its own: a fresh install holds the administrator account and
+// the schema's reference data, and nothing invented. The demo set is loaded by
+// hand with `node server/seed-demo.js`, and counted or removed with
+// `node server/purge-demo.js`.
+// ---------------------------------------------------------------------------
+
+// Every table that can hold a planted row. Only rows with is_demo = 1 are ever
+// counted or removed; a row a person created is is_demo = 0 and is never
+// touched, and the administrator is is_demo = 0 by construction.
+const DEMO_TABLES = [
+  // children first: a purge deletes in this order so foreign keys hold
+  'sales_activity_log', 'sales_notifications', 'sales_employee_badges',
+  'sales_points_ledger', 'sales_work_sessions', 'sales_followups', 'sales_calls',
+  'sales_customers', 'sales_employees', 'sales_program_changelog',
+  'company_notifications', 'employee_requests', 'company_applications',
+  'company_settlements', 'internal_requests', 'accounts_operations',
+  'company_risk_ratings', 'security_signal_events', 'company_cases',
+  'company_branches', 'company_contacts', 'company_data_update_requests',
+  'company_quality_scores', 'staff_profiles', 'bookings', 'contracts',
+  'requests', 'notifications', 'agreement_commission_rules',
+  'agreement_history', 'agreements', 'offers', 'trips', 'programs',
+  'company_users', 'companies', 'persons', 'users'
+];
+
+function demoTableCounts() {
+  const out = [];
+  for (const table of DEMO_TABLES) {
+    try {
+      const row = db.prepare('SELECT COUNT(*) AS c FROM ' + table + ' WHERE is_demo = 1').get();
+      out.push({ table, rows: row ? row.c : 0 });
+    } catch (_) {
+      // No is_demo column (or no table) means the table cannot hold demo rows.
+    }
+  }
+  return out;
+}
+
+function demoRowTotal(counts) {
+  return (counts || []).reduce((n, r) => n + r.rows, 0);
+}
+
+// Loads the demo set. Idempotent: the seed functions each check for their own
+// rows first, so a second run adds nothing. Returns what it loaded.
+function loadDemoData({ log = console.log } = {}) {
+  const before = demoTableCounts();
   seedCompanies();
   seedPrograms();
   seedTestCompany();
@@ -2866,6 +2913,57 @@ function boot() {
   seedAccountsEmployeeTestAccount();
   seedSalesEmployeeFromEnv();
   seedCompanyNotifications();
+  try { seedProgramChangelog(db); } catch (err) { log('[demo] changelog rows: ' + err.message); }
+  backfillDemoFlags();
+  flagKnownSeedRows();
+  const after = demoTableCounts();
+  const beforeMap = {};
+  for (const r of before) beforeMap[r.table] = r.rows;
+  const loaded = after
+    .map((r) => ({ table: r.table, rows: r.rows, added: r.rows - (beforeMap[r.table] || 0) }))
+    .filter((r) => r.rows > 0);
+  if (log) {
+    for (const r of loaded) log('[demo] ' + r.table + ': ' + r.rows + ' demo rows' + (r.added ? ' (+' + r.added + ' now)' : ''));
+    log('[demo] ' + demoRowTotal(after) + ' demo rows in the database. Loaded by hand; nothing else was written.');
+  }
+  return { tables: loaded, total: demoRowTotal(after) };
+}
+
+// Counts the demo set and, only when `confirm` is true, removes it. A row with
+// is_demo = 0 is never in the WHERE clause, so nothing a person created and
+// nothing belonging to the administrator can be removed here.
+function purgeDemoData({ confirm = false, log = console.log } = {}) {
+  const counts = demoTableCounts();
+  const total = demoRowTotal(counts);
+  if (log) {
+    for (const r of counts) if (r.rows > 0) log('[purge] ' + r.table + ': ' + r.rows + ' demo rows');
+    log('[purge] ' + total + ' demo rows in total' + (confirm ? '' : ' (dry run: nothing was deleted)'));
+  }
+  if (!confirm) return { dryRun: true, tables: counts, total, deleted: 0 };
+  let deleted = 0;
+  const failed = [];
+  for (const r of counts) {
+    if (!r.rows) continue;
+    try {
+      const res = db.prepare('DELETE FROM ' + r.table + ' WHERE is_demo = 1').run();
+      deleted += res.changes || 0;
+    } catch (err) {
+      failed.push({ table: r.table, error: err.message });
+    }
+  }
+  if (log) {
+    log('[purge] deleted ' + deleted + ' demo rows' + (failed.length ? '; ' + failed.length + ' table(s) could not be cleared' : '') + '.');
+    for (const f of failed) log('[purge]   ' + f.table + ': ' + f.error);
+  }
+  return { dryRun: false, tables: counts, total, deleted, failed };
+}
+
+function boot() {
+  // The operator, and nothing else. A fresh install holds the administrator
+  // account from MIQAT_ADMIN_PASSWORD plus the schema's reference data; every
+  // invented row now comes from `node server/seed-demo.js`.
+  seedAdminAccount();
+  // These two only mark rows that already exist; they never write a new row.
   backfillDemoFlags();
   flagKnownSeedRows();
 }
@@ -2874,6 +2972,10 @@ boot();
 
 module.exports = {
   db,
+  loadDemoData,
+  purgeDemoData,
+  demoTableCounts,
+  DEMO_TABLES,
   normalizePhone,
   verifyPassword,
   hashPassword,

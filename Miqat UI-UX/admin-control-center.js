@@ -79,8 +79,8 @@
         return D.SALES_EMPLOYEES.filter(function (e) { return e.status === 'online'; }).length + (D.ACCOUNTS_SHARED.status === 'online' ? 1 : 0);
       }, delta_ar: 'متصل', delta_en: 'Live', dir: 'up', spark: [1, 2, 2, 3, 2, 2, 2], icon: 'team' },
     { id: 'admin_intervention', group: 'health', ar: 'طلبات تتطلب تدخل الإدارة', en: 'Requests Needing Admin', hint_ar: 'مركز الإجراءات المعلق', hint_en: 'Pending Action Center items', drill: 'request', val: function (s) { return s.actionItems.filter(function (a) { return a.status === 'pending'; }).length; }, delta_ar: 'إجراء', delta_en: 'Action', dir: 'warn', spark: [2, 3, 4, 3, 5, 4, 4], icon: 'shield' },
-    { id: 'critical_alerts', group: 'health', ar: 'تنبيهات حرجة مفتوحة', en: 'Open Critical Alerts', hint_ar: 'الأمان وSLA والشركاء', hint_en: 'Security, SLA & Partners', drill: 'incident', val: function () { return D.SYSTEM_HEALTH.issues.filter(function (i) { return i.severity === 'critical' || i.severity === 'high'; }).length; }, delta_ar: 'تنبيه', delta_en: 'Alert', dir: 'warn', spark: [3, 2, 3, 2, 2, 3, 2], icon: 'alert' },
-    { id: 'overdue_requests', group: 'business', ar: 'طلبات شركات متأخرة', en: 'Overdue Company Requests', hint_ar: 'تجاوزت مهلة الرد', hint_en: 'Exceeded response SLA', drill: 'request', val: function () { return D.EMP_TO_COMPANY_REQUESTS.filter(function (r) { return r.status === 'overdue'; }).length; }, delta_ar: 'مهلة', delta_en: 'SLA', dir: 'warn', spark: [1, 2, 1, 2, 1, 1, 1], icon: 'clock' },
+    { id: 'critical_alerts', group: 'health', ar: 'تنبيهات حرجة مفتوحة', en: 'Open Critical Alerts', hint_ar: 'الأمان ومهلة الطلب والشركاء', hint_en: 'Security, request deadline and partners', drill: 'incident', val: function () { return D.SYSTEM_HEALTH.issues.filter(function (i) { return i.severity === 'critical' || i.severity === 'high'; }).length; }, delta_ar: 'تنبيه', delta_en: 'Alert', dir: 'warn', spark: [3, 2, 3, 2, 2, 3, 2], icon: 'alert' },
+    { id: 'overdue_requests', group: 'business', ar: 'طلبات شركات متأخرة عن مهلة الطلب', en: 'Company requests past the request deadline', hint_ar: 'تجاوزت مهلة الطلب', hint_en: 'Past the request deadline', drill: 'request', val: function () { return D.EMP_TO_COMPANY_REQUESTS.filter(function (r) { return r.status === 'overdue'; }).length; }, delta_ar: 'مهلة الطلب', delta_en: 'Request deadline', dir: 'warn', spark: [1, 2, 1, 2, 1, 1, 1], icon: 'clock' },
     { id: 'payment_incomplete', group: 'business', ar: 'حجوزات بانتظار استكمال السداد', en: 'Payment Incomplete (Status)', hint_ar: 'حالة تشغيلية بدون مبالغ مالية', hint_en: 'Operational status only', drill: 'customer', val: function (s) { return s.customers.filter(function (c) { return c.payment_incomplete; }).length; }, delta_ar: 'تشغيلي', delta_en: 'Ops', dir: 'flat', spark: [1, 1, 2, 1, 1, 1, 1], icon: 'file' }
   ];
 
@@ -362,7 +362,7 @@
       '<header class="sls-card-head">' +
       '<div>' +
       '<h2 class="sls-card-title">' + AW.esc(en ? 'Action Center — Immediate Owner Attention' : 'مركز الإجراءات — مهام تتطلب انتباه الإدارة') + '</h2>' +
-      '<p class="sls-card-desc">' + AW.esc(en ? 'Pending approvals, company applications, SLA breaches, and security alerts.' : 'الاعتمادات المعلقة، طلبات الشركات الجديدة، تجاوزات SLA، والتنبيهات الأمنية.') + '</p>' +
+      '<p class="sls-card-desc">' + AW.esc(en ? 'Pending approvals, company applications, request-deadline breaches, and security alerts.' : 'الاعتمادات المعلقة، طلبات الشركات الجديدة، تجاوزات مهلة الطلب، والتنبيهات الأمنية.') + '</p>' +
       '</div>' +
       '<div class="sls-period-pills">' +
       cats.map(function (c) {
@@ -779,7 +779,7 @@
                 return '<div class="sls-list-item">' +
                   '<div class="sls-item-main">' +
                     '<strong class="sls-item-title">' + AW.esc(en ? c.name_en : c.name_ar) + '</strong>' +
-                    '<span class="sls-item-meta">' + AW.esc((en ? 'Bookings:' : 'الحجوزات:') + ' ' + AW.formatNumber(c.bookings) + ' • ' + (en ? 'Contracts:' : 'العقود:') + ' ' + AW.formatNumber(c.completed_contracts) + ' • ' + (en ? 'Response:' : 'الاستجابة:') + ' ' + (c.response_sla_min != null ? (AW.formatNumber(c.response_sla_min) + unitMin) : '—')) + '</span>' +
+                    '<span class="sls-item-meta">' + AW.esc((en ? 'Bookings:' : 'الحجوزات:') + ' ' + AW.formatNumber(c.bookings) + ' • ' + (en ? 'Contracts:' : 'العقود:') + ' ' + AW.formatNumber(c.completed_contracts) + ' • ' + (en ? 'Average response time:' : 'متوسط زمن الاستجابة:') + ' ' + (c.response_sla_min != null ? (AW.formatNumber(c.response_sla_min) + unitMin) : '—')) + '</span>' +
                   '</div>' +
                   '<div class="sls-prog-badges">' +
                     '<span class="status-pill ' + stCls + '">' + AW.esc(loc('status', c.status)) + '</span>' +

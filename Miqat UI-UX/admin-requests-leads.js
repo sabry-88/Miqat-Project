@@ -44,18 +44,19 @@
           '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="lf-q">' + AW.esc(en ? 'Search' : 'بحث') + '</label>' + SH.renderSearchInput('lf-q', leadFilters.q, en ? 'Name, phone, ID, program...' : 'الاسم، الهاتف، المعرف، البرنامج...') + '</div>' +
           '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="lf-src">' + AW.esc(en ? 'Source' : 'المصدر') + '</label><select id="lf-src" class="adm-usr-select"><option value="all">' + AW.esc(en ? 'All Sources' : 'كل المصادر') + '</option>' + D.SOURCES.map(function (s) { return '<option value="' + s.id + '"' + (leadFilters.source === s.id ? ' selected' : '') + '>' + AW.esc(en ? s.en : s.ar) + '</option>'; }).join('') + '</select></div>' +
           '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="lf-st">' + AW.esc(en ? 'Stage' : 'المرحلة') + '</label><select id="lf-st" class="adm-usr-select"><option value="all">' + AW.esc(en ? 'All Stages' : 'كل المراحل') + '</option>' + D.PIPELINE_STAGES.map(function (s) { return '<option value="' + s.id + '"' + (leadFilters.status === s.id ? ' selected' : '') + '>' + AW.esc(en ? s.en : s.ar) + '</option>'; }).join('') + '</select></div>' +
-          '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="lf-qlt">' + AW.esc(en ? 'Quality & SLA' : 'الجودة و SLA') + '</label><select id="lf-sla" class="adm-usr-select"><option value="all">' + AW.esc(en ? 'All SLA' : 'كل حالات SLA') + '</option><option value="overdue"' + (leadFilters.sla === 'overdue' ? ' selected' : '') + '>' + AW.esc(en ? '2h Working SLA Overdue' : 'متجاوز لساعتين عمل SLA') + '</option></select></div>' +
+          '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="lf-qlt">' + AW.esc(en ? 'Quality & follow-up' : 'الجودة والمتابعة') + '</label><select id="lf-sla" class="adm-usr-select"><option value="all">' + AW.esc(en ? 'All follow-up states' : 'كل حالات المتابعة') + '</option><option value="overdue"' + (leadFilters.sla === 'overdue' ? ' selected' : '') + '>' + AW.esc(en ? 'Past two hours in follow-up' : 'متجاوز ساعتين في المتابعة') + '</option></select></div>' +
         '</div>' +
       '</section>' +
 
       (viewMode === 'table' ? (
         '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
+          '<p class="sls-card-desc" style="color:var(--color-text-muted);">' + AW.esc(en ? 'This part is page data, not the database.' : 'هذا الجزء بيانات صفحة، مش من قاعدة البيانات.') + '</p>' +
           '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
             '<th>' + AW.esc(en ? 'Customer' : 'العميل') + '</th>' +
             '<th>' + AW.esc(en ? 'Source & Campaign' : 'المصدر والحملة') + '</th>' +
             '<th>' + AW.esc(en ? 'Program' : 'البرنامج') + '</th>' +
             '<th>' + AW.esc(en ? 'Stage' : 'المرحلة') + '</th>' +
-            '<th>' + AW.esc(en ? 'Owner & SLA' : 'المسؤول و SLA') + '</th>' +
+            '<th>' + AW.esc(en ? 'Owner and follow-up' : 'المسؤول ومتابعة العميل') + '</th>' +
             '<th>' + AW.esc(en ? 'Value' : 'القيمة') + '</th>' +
             '<th>' + AW.esc(en ? 'Profile' : 'البروفايل') + '</th>' +
           '</tr></thead><tbody>' +
@@ -66,7 +67,7 @@
                 '<td>' + AW.esc(D.getSourceLabel(l.source, en)) + '<div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(l.campaign_id) + '</div></td>' +
                 '<td>' + AW.esc(en ? l.program_en : l.program_ar) + '</td>' +
                 '<td>' + SH.statusPill(l.status, en) + (l.quality ? ' ' + SH.statusPill(l.quality, en) : '') + '</td>' +
-                '<td><div>' + AW.esc(empName(l.owner_id, en)) + '</div>' + (l.sla_overdue ? '<span class="status-pill status-pill-gold">' + AW.esc(en ? 'SLA Overdue' : 'متأخر SLA') + '</span>' : (l.sla_working_mins == null ? '— ' + '' : '<span style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(AW.formatNumber(l.sla_working_mins) + (en ? 'm' : ' د')) + '</span>')) + '</td>' +
+                '<td><div>' + AW.esc(empName(l.owner_id, en)) + '</div>' + (l.sla_overdue ? '<span class="status-pill status-pill-gold">' + AW.esc(en ? 'Late in follow-up' : 'متأخر في المتابعة') + '</span>' : (l.sla_working_mins == null ? '— ' + '' : '<span style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Elapsed: ' : 'منقضي: ') + AW.formatNumber(l.sla_working_mins) + (en ? ' hours' : ' ساعة')) + '</span>')) + '</td>' +
                 '<td style="font-variant-numeric:tabular-nums;">' + (l.potential_value == null ? '— ' + '' : AW.esc(SH.formatMoney(l.potential_value, en))) + '</td>' +
                 '<td><a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-requests-profile.html?id=' + encodeURIComponent(l.id) + '">' + AW.esc(en ? 'Profile' : 'بروفايل') + '</a></td>' +
               '</tr>';
@@ -188,10 +189,10 @@
             '<div class="adm-crt-inner-card"><strong>' + AW.esc(en ? 'Owner & Returning AI Rec' : 'المسؤول وتوصية الذكاء') + '</strong><div>' + AW.esc(empName(lead.owner_id, en)) + ' ' + SH.statusPill(lead.status, en) + '</div><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(dash(en ? lead.ai_owner_rec_en : lead.ai_owner_rec_ar, function (v) { return v; })) + '</div></div>' +
           '</div>' +
           '<div class="adm-crt-inner-card" style="display:grid;gap:0.5rem;">' +
-            '<strong>' + AW.esc(en ? 'Log Qualifying Follow-up Action (Resets 2h SLA)' : 'تسجيل إجراء متابعة مؤهل (يعيد ضبط عداد SLA)') + '</strong>' +
+            '<strong>' + AW.esc(en ? 'Log contact (stops the follow-up clock)' : 'تسجيل تواصل (يوقف عداد المتابعة)') + '</strong>' +
             '<textarea id="prof-note" class="adm-crt-textarea" placeholder="' + AW.esc(en ? 'Log call outcome, WhatsApp message, or customer requirement...' : 'سجل نتيجة المكالمة أو رسالة واتساب أو متطلبات العميل...') + '"></textarea>' +
             '<div style="display:flex;gap:0.5rem;flex-wrap:wrap;">' +
-              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="prof-log-call">' + AW.esc(en ? 'Log Qualifying Call' : 'تسجيل مكالمة مؤهلة') + '</button>' +
+              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="prof-log-call">' + AW.esc(en ? 'Log contact' : 'تسجيل تواصل') + '</button>' +
               '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="prof-log-wa">' + AW.esc(en ? 'Log WhatsApp Message' : 'تسجيل رسالة واتساب') + '</button>' +
             '</div>' +
           '</div>' +
@@ -329,7 +330,7 @@
           '<th>' + AW.esc(en ? 'Stage' : 'المرحلة') + '</th>' +
           '<th>' + AW.esc(en ? 'Customers' : 'العملاء') + '</th>' +
           '<th>' + AW.esc(en ? 'Potential Value' : 'القيمة المحتملة') + '</th>' +
-          '<th>' + AW.esc(en ? 'Overdue SLA' : 'تأخر SLA') + '</th>' +
+          '<th>' + AW.esc(en ? 'Late in follow-up (count)' : 'تأخر في المتابعة (عدد)') + '</th>' +
         '</tr></thead><tbody>' +
           D.PIPELINE_STAGES.filter(function (s) { return leads.some(function (l) { return l.status === s.id; }); }).map(function (stg) {
             var stgLeads = leads.filter(function (l) { return l.status === stg.id; });

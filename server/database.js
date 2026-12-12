@@ -197,6 +197,38 @@ function ensureDocumentReview() {
   add('reviewed_at', 'reviewed_at TEXT');
 }
 
+/**
+ * The cancellation's own rejection reason. A database made by an earlier
+ * delivery has no column for it, and schema.sql only runs on an empty database,
+ * so it is added here. The column is written by the rejection route; until a
+ * reviewer rejects something it stays null and the page says not recorded.
+ */
+function ensureCancellationRejectionReason() {
+  if (!tableExists('booking_cancellations')) return;
+  if (columnExists('booking_cancellations', 'rejection_reason')) return;
+  db.exec('ALTER TABLE booking_cancellations ADD COLUMN rejection_reason TEXT;');
+  console.log('[database] booking_cancellations.rejection_reason added');
+}
+
+/**
+ * The transfer decision's inputs. A database made by an earlier delivery has no
+ * columns for them, so the notice it produces could only assert a reason. These
+ * let the row cite what it saw: how long the request was held, whether the
+ * contact check ran, and the last qualifying contact it found (null with the
+ * check set means there was none).
+ */
+function ensureAssignmentEvidence() {
+  if (!tableExists('lead_assignments')) return;
+  const add = (name, sql) => {
+    if (columnExists('lead_assignments', name)) return;
+    db.exec('ALTER TABLE lead_assignments ADD COLUMN ' + sql + ';');
+    console.log('[database] lead_assignments.' + name + ' added');
+  };
+  add('hours_held_minutes', 'hours_held_minutes INTEGER');
+  add('contact_check', "contact_check TEXT NOT NULL DEFAULT 'not_run'");
+  add('last_contact_at', 'last_contact_at TEXT');
+}
+
 function ensureShiftRules() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS shift_bonuses (
@@ -477,6 +509,8 @@ ensureColumns();
 ensureRefundWorkflow();
 ensureDocumentReview();
 ensureShiftRules();
+ensureAssignmentEvidence();
+ensureCancellationRejectionReason();
 ensureEmployeeRequests();
 ensureRefundFailure();
 ensureReportsAndBackups();

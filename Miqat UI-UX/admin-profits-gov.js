@@ -173,23 +173,51 @@
     document.getElementById('prf-rep-pdf').addEventListener('click', function () { window.print(); });
   }
 
+  // The audit trail is audit_log, read through the route that already serves it.
+  // Nothing on this page invents an audit row.
+  var liveAudit = { loaded: false, loading: false, rows: [], total: 0, error: null };
+  function loadAudit(then) {
+    if (liveAudit.loading) return;
+    liveAudit.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/profits/audit', { method: 'GET' }).then(function (r) {
+      liveAudit.rows = (r && r.rows) || [];
+      liveAudit.total = (r && typeof r.total === 'number') ? r.total : liveAudit.rows.length;
+      liveAudit.error = null;
+    }).catch(function () {
+      liveAudit.rows = [];
+      liveAudit.total = 0;
+      liveAudit.error = 'READ_FAILED';
+    }).then(function () {
+      liveAudit.loaded = true;
+      liveAudit.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderGovernance() {
     var root = document.getElementById('prf-page-root');
     var AW = window.AdminWorkspace, D = window.AdminProfitsData;
     var en = AW.isEn(), st = D.getState();
+    if (!liveAudit.loaded && !liveAudit.loading) loadAudit(function () { renderGovernance(); });
 
     root.innerHTML =
       hdr('الحوكمة وسجل التدقيق المالي', 'Financial Governance & Audit Trail',
         'تسجيل القيمة السابقة والجديدة والفاعل والسبب لكل تغيير مالي، مع فصل صلاحيات العرض والإنشاء والمراجعة والاعتماد والتصدير.',
         'Tracks previous/new values, actor, and reason per change; enforces separation of duties under Super Admin.') +
       '<section class="sls-card"><div style="display:flex;flex-direction:column;gap:0.65rem;">' +
-        st.auditLogs.map(function (a) {
-          return '<div class="adm-usr-feed-item">' +
-            '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? a.actor_en : a.actor_ar) + '</strong><span class="status-pill status-pill-slate">' + AW.esc(en ? 'Simulated' : 'محاكاة') + '</span></div>' +
-            '<div style="font-size:0.84rem;font-weight:700;">' + AW.esc(en ? a.action_en : a.action_ar) + '</div>' +
-            '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(a.prev_val + ' → ' + a.new_val + ' • ' + (en ? a.reason_en : a.reason_ar) + ' • ' + AW.formatDateTime(a.at)) + '</div>' +
-          '</div>';
-        }).join('') +
+        (!liveAudit.loaded
+          ? '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the audit log…' : 'جارٍ قراءة سجل التدقيق…') + '</p>'
+          : (liveAudit.error
+            ? '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'The audit log could not be read. Reload to try again.' : 'تعذّرت قراءة سجل التدقيق. أعد تحميل الصفحة.') + '</p>'
+            : (!liveAudit.rows.length
+              ? '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No money movement has been recorded in the audit log yet.' : 'مفيش حركة مالية مسجلة في سجل التدقيق لحد الآن.') + '</p>'
+              : liveAudit.rows.map(function (a) {
+                  return '<div class="adm-usr-feed-item">' +
+                    '<div class="adm-usr-kpi-top"><strong>' + AW.esc((en ? a.actor_en : a.actor) || (en ? 'Unknown actor' : 'منفذ غير معروف')) + '</strong><span class="status-pill status-pill-slate">' + AW.esc(a.entity || '') + '</span></div>' +
+                    '<div style="font-size:0.84rem;font-weight:700;">' + AW.esc(en ? a.action_en : a.action_ar) + '</div>' +
+                    '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc([a.entity_id, a.reason].filter(Boolean).join(' • ') + ' • ' + AW.formatDateTime(a.at)) + '</div>' +
+                  '</div>';
+                }).join('')))) +
       '</div></section>';
   }
 

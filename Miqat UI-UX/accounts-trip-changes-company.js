@@ -781,7 +781,7 @@
       ['Tourism Company:', compName, '', 'License #:', companyRecord.license_en || companyRecord.license],
       ['Report Type:', mode === 'all' ? 'All Company Requests' : 'Filtered Results', '', 'Export Date:', new Date().toLocaleString('en-US')],
       [],
-      ['Request ID', 'Booking ID', 'Request Date', 'Customer Name', 'Phone', 'Original Program', 'New Program', 'Payment Status', 'Modification Status', 'SLA Status']
+      ['Request ID', 'Booking ID', 'Request Date', 'Customer Name', 'Phone', 'Original Program', 'New Program', 'Payment Status', 'Modification Status', 'Trip-change deadline status']
     ];
 
     const sheet1Rows = dataset.map(r => {

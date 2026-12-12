@@ -53,17 +53,7 @@
       { id: 'DSP-01', company_ar: 'شركة الرحمة للحج والعمرة', company_en: 'Al-Rahma Hajj & Umrah', booking_id: 'BKG-902', amount: 54800, reason_ar: 'تأخر تأكيد استلام الدفعة الثانية من التحويل', reason_en: 'Delayed confirmation of second transfer tranche', owner_ar: 'نورهان طارق', owner_en: 'Nourhan Tarek', status: 'open', date: '2026-11-29' },
       { id: 'DSP-02', company_ar: 'شركة الصفوة لكبار الشخصيات', company_en: 'Al-Safwa VIP Tours', booking_id: 'BKG-905', amount: 10000, reason_ar: 'نزاع على خصم إلغاء برنامج VIP', reason_en: 'Dispute over VIP cancellation deduction', owner_ar: 'محمود الشاذلي', owner_en: 'Mahmoud El-Shazly', status: 'pending', date: '2026-11-26' }
     ],
-    backups: [
-      { id: 'BKP-20261202-01', ref: 'MIQ-BKP-1202-AM', scope: 'comprehensive', scope_ar: 'بيانات منصة ميقات الشاملة (محاكاة)', scope_en: 'Comprehensive Miqat Prototype Data', mode: 'auto_12h', size_mb: 412, status: 'success', integrity: 'verified', by_ar: 'الجدولة التلقائية (كل ١٢ ساعة)', by_en: 'Auto Schedule (12h)', at: '2026-12-02T06:00:00.000Z' },
-      { id: 'BKP-20261201-02', ref: 'MIQ-BKP-1201-PRE', scope: 'financial', scope_ar: 'البيانات المالية فقط (محاكاة)', scope_en: 'Financial Data Only', mode: 'pre_deploy', size_mb: 184, status: 'success', integrity: 'verified', by_ar: 'المشرف العام للنظام', by_en: 'Super Admin', at: '2026-12-01T18:10:00.000Z' },
-      { id: 'BKP-20261130-03', ref: 'MIQ-BKP-1130-ERR', scope: 'page7', scope_ar: 'بيانات الصفحة السابعة فقط', scope_en: 'Page 7 Only', mode: 'manual', size_mb: 0, status: 'failed', integrity: 'unverified', by_ar: 'المشرف العام للنظام', by_en: 'Super Admin', at: '2026-11-30T22:00:00.000Z' }
-    ],
-    alerts: [
-      { id: 'ALT-01', priority: 'high', title_ar: 'تجاوز سعة تخزين النسخ الاحتياطي ٧٠٪', title_en: 'Backup Storage Exceeded 70% Threshold', entity: 'BKP-STORAGE', owner_ar: 'المشرف العام للنظام', owner_en: 'Super Admin', href: 'admin-payments-backup.html', read: false, date: '2026-12-02' },
-      { id: 'ALT-02', priority: 'high', title_ar: 'دفعة نقدية غير موثقة (٩٠,٠٠٠ ج.م)', title_en: 'Unverified Cash Receipt (90,000 EGP)', entity: 'TXN-9004', owner_ar: 'محمود الشاذلي', owner_en: 'Mahmoud El-Shazly', href: 'admin-payments-transaction.html?id=TXN-9004', read: false, date: '2026-11-21' },
-      { id: 'ALT-03', priority: 'medium', title_ar: 'عمولة مبيعات مستحقة للصرف (أحمد صبري)', title_en: 'Sales Commission Payout-Eligible (Ahmed Sabry)', entity: 'PCOM-03', owner_ar: 'سارة منصور', owner_en: 'Sara Mansour', href: 'admin-payments-commissions.html', read: false, date: '2026-11-29' },
-      { id: 'ALT-04', priority: 'medium', title_ar: 'مكافأة معتمدة غير مصروفة (محمود الشاذلي)', title_en: 'Approved Unpaid Bonus (Mahmoud El-Shazly)', entity: 'BON-01', owner_ar: 'المشرف العام للنظام', owner_en: 'Super Admin', href: 'admin-payments-bonuses.html', read: true, date: '2026-11-30' }
-    ],
+    alerts: [],
     auditLogs: [
       { id: 'AUD-701', actor_ar: 'المشرف العام للنظام', actor_en: 'Super Admin', action_ar: 'اعتماد تحويل شركة النور ٢٠٤,٠٠٠ ج.م', action_en: 'Approved Al-Nour transfer 204,000 EGP', old_val: 'pending', new_val: 'completed', reason_ar: 'مطابقة إشعار البنك', reason_en: 'Bank wire matched', at: '2026-10-20T15:00:00.000Z', simulated: true }
     ]
@@ -76,7 +66,10 @@
       var raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         var p = JSON.parse(raw);
-        if (p && Array.isArray(p.transactions) && Array.isArray(p.backups)) return p;
+        // A saved state from before the backup rows were deleted still carries
+        // a backups list; it is no longer part of the shape, so a state is
+        // accepted on its transactions alone rather than thrown away.
+        if (p && Array.isArray(p.transactions)) return p;
       }
     } catch (_) {}
     var d = clone(DEFAULT_DATA);
@@ -294,34 +287,7 @@
     return { ok: true, id: corrId };
   }
 
-  function runBackup(scope, mode) {
-    var st = load();
-    var scopeMap = {
-      page7: { ar: 'بيانات الصفحة السابعة فقط', en: 'Page 7 Data Only', mb: 64 },
-      financial: { ar: 'البيانات المالية فقط', en: 'Financial Data Only', mb: 185 },
-      comprehensive: { ar: 'بيانات منصة ميقات الشاملة', en: 'Comprehensive Miqat Data', mb: 410 }
-    };
-    var m = scopeMap[scope] || scopeMap.financial;
-    var id = 'BKP-' + Date.now().toString().slice(-6);
-    st.backups.unshift({
-      id: id, ref: 'MIQ-BKP-' + id.slice(-4),
-      scope: scope, scope_ar: m.ar, scope_en: m.en,
-      mode: mode || 'manual', size_mb: m.mb, status: 'success', integrity: 'verified',
-      by_ar: 'المشرف العام للنظام', by_en: 'Super Admin', at: new Date().toISOString()
-    });
-    st.storageUsedMb = Math.min(st.storageQuotaMb, st.storageUsedMb + m.mb);
-    addAudit(st, 'المشرف العام للنظام', 'Super Admin', 'تنفيذ نسخة احتياطية محاكاة ' + id, 'Executed simulated backup ' + id, '-', id, m.ar, m.en);
-    save(st);
-    return { ok: true, id: id };
-  }
 
-  function simulateRestore(backupId, isSuperAdmin) {
-    if (!isSuperAdmin) return { ok: false, error: 'SUPER_ADMIN_REQUIRED' };
-    var st = load();
-    addAudit(st, 'المشرف العام للنظام', 'Super Admin', 'محاكاة استعادة النسخة ' + backupId + ' (لا يغير قاعدة بيانات فعلية)', 'Simulated restore of ' + backupId + ' (prototype simulation)', '-', backupId, 'استعادة محاكاة', 'Simulated restore');
-    save(st);
-    return { ok: true };
-  }
 
   function toggleAlertRead(id) {
     var st = load();
@@ -348,8 +314,9 @@
   // payments, refunds, company settlements), the per-company money position,
   // the ledger accounts with their balances, the unpaid schedule rows, the
   // sales commission frozen on each booking and the refund disputes.
-  // `state.live` records which lists are real. Bonuses, backups, the correction
-  // archive and the alert list have no table behind them and stay prototype.
+  // `state.live` records which lists are real. Bonuses, the correction archive
+  // and the alert list have no table behind them and stay prototype. Backups are
+  // not in this state at all: the backup cards read backup_runs.
   // ------------------------------------------------------------------------
   function egpFromPiastres(v) {
     return Math.round(Number(v) || 0) / 100;
@@ -595,8 +562,6 @@
     getDashboardPrefs: getDashboardPrefs,
     saveDashboardPrefs: saveDashboardPrefs,
     createCorrection: createCorrection,
-    runBackup: runBackup,
-    simulateRestore: simulateRestore,
     toggleAlertRead: toggleAlertRead,
     resolveDispute: resolveDispute
   };

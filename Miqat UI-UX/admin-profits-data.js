@@ -75,10 +75,7 @@
       { id: 'REC-901', type_ar: 'فرق توقيت ومبلغ تحويل شركة', type_en: 'Company Transfer Amount & Timing Difference', records: 'CNT-502 ↔ SET-602', expected: 154800, actual: 100000, diff: -54800, owner_ar: 'نورهان طارق', owner_en: 'Nourhan Tarek', reason_ar: 'تحويل دفعة أولى فقط للشركة ويتبقى ٥٤,٨٠٠ ج.م', reason_en: 'First tranche transferred; 54,800 EGP remaining', status: 'discrepancy' },
       { id: 'REC-902', type_ar: 'تحصيل نقدي بانتظار التوثيق البنكي', type_en: 'Cash Receipt Pending Bank Verification', records: 'BKG-903 ↔ REV-1003', expected: 90000, actual: 90000, diff: 0, owner_ar: 'محمود الشاذلي', owner_en: 'Mahmoud El-Shazly', reason_ar: 'إيصال نقدي مسجل وبانتظار مطابقة الخزينة', reason_en: 'Cash receipt logged awaiting vault verification', status: 'pending' }
     ],
-    auditLogs: [
-      { id: 'AUD-P01', actor_ar: 'المشرف العام للنظام', actor_en: 'Super Admin', action_ar: 'اعتماد تسوية شركة النور بمبلغ ٢٠٤,٠٠٠ ج.م', action_en: 'Approved Al-Nour settlement of 204,000 EGP', target: 'SET-601', prev_val: 'awaiting_approval', new_val: 'completed', reason_ar: 'تطابق إشعار التحويل البنكي', reason_en: 'Bank wire matched', at: '2026-10-20T15:00:00.000Z', simulated: true },
-      { id: 'AUD-P02', actor_ar: 'المشرف العام للنظام', actor_en: 'Super Admin', action_ar: 'اعتماد مصروف حملة التسويق الرقمي ١٨,٥٠٠ ج.م', action_en: 'Approved Digital Marketing expense 18,500 EGP', target: 'EXP-801', prev_val: 'pending', new_val: 'approved', reason_ar: 'مراجعة الفاتورة الرسمية', reason_en: 'Official invoice verified', at: '2026-11-15T12:30:00.000Z', simulated: true }
-    ]
+    auditLogs: []
   };
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -99,17 +96,6 @@
   function save(st) {
     st.lastUpdated = new Date().toISOString();
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(st)); } catch (_) {}
-  }
-
-  function addAudit(st, actorAr, actorEn, actionAr, actionEn, target, prevVal, newVal, reasonAr, reasonEn) {
-    st.auditLogs.unshift({
-      id: 'AUD-P' + String(st.auditLogs.length + 10),
-      actor_ar: actorAr, actor_en: actorEn,
-      action_ar: actionAr, action_en: actionEn,
-      target: target, prev_val: prevVal || '-', new_val: newVal || '-',
-      reason_ar: reasonAr || '-', reason_en: reasonEn || '-',
-      at: new Date().toISOString(), simulated: true
-    });
   }
 
   function isCommissionPayoutEligible(c) {
@@ -164,7 +150,6 @@
     ex.status = 'approved';
     ex.payment_state = 'paid';
     ex.approved_by = 'ADM-1';
-    addAudit(st, 'المشرف العام للنظام', 'Super Admin', 'اعتماد مصروف ' + id, 'Approved expense ' + id, id, prev, 'approved', reason || 'معتمد', reason || 'Approved');
     save(st);
     return { ok: true };
   }
@@ -177,7 +162,6 @@
     var prev = s.status;
     s.status = 'completed';
     s.approved_by = 'ADM-1';
-    addAudit(st, 'المشرف العام للنظام', 'Super Admin', 'اعتماد تسوية شركة ' + id, 'Approved company settlement ' + id, id, prev, 'completed', reason || 'معتمد', reason || 'Approved');
     save(st);
     return { ok: true };
   }
@@ -189,7 +173,6 @@
     if (!r) return { ok: false };
     var prev = r.status;
     r.status = decision;
-    addAudit(st, 'المشرف العام للنظام', 'Super Admin', 'قرار استرداد ' + id + ': ' + decision, 'Refund decision ' + id + ': ' + decision, id, prev, decision, reason || '-', reason || '-');
     save(st);
     return { ok: true };
   }
@@ -206,7 +189,6 @@
     p.approved_by = actorId || 'ADM-1';
     var com = st.commissions.find(function (c) { return c.id === p.ref_id; });
     if (com) com.state = 'paid';
-    addAudit(st, 'المشرف العام للنظام', 'Super Admin', 'اعتماد وصرف ' + id + ' بمبلغ ' + p.amount, 'Approved & paid ' + id + ' (' + p.amount + ')', id, prev, 'paid', 'استيفاء الشروط الثلاثة', '3 eligibility conditions met');
     save(st);
     return { ok: true };
   }
@@ -217,7 +199,6 @@
     if (!r) return { ok: false };
     var prev = r.status;
     r.status = 'resolved';
-    addAudit(st, 'المشرف العام للنظام', 'Super Admin', 'تسوية فرق مطابقة ' + id, 'Resolved reconciliation ' + id, id, prev, 'resolved', note || 'تمت المراجعة', note || 'Reviewed');
     save(st);
     return { ok: true };
   }
@@ -233,7 +214,6 @@
       miqat_pct: Number(miqatPct) || 15, sales_pct: Number(salesPct) || 4,
       effective_from: new Date().toISOString().slice(0, 10), effective_to: null, status: 'active'
     });
-    addAudit(st, 'المشرف العام للنظام', 'Super Admin', 'إصدار قاعدة عمولة جديدة ' + id + ' دون تعديل التاريخ', 'Created commission rule version ' + id + ' preserving history', id, '-', 'active', 'تحديث سياسة العمولات', 'Rule update');
     save(st);
     return { ok: true };
   }

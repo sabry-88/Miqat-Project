@@ -1636,8 +1636,10 @@ const server = http.createServer(async (req, res) => {
           email: 'partners@miqat.me',
           hotline: '19854',
           hotline_ar: '١٩٨٥٤',
-          working_hours_ar: 'يومياً من ٩:٠٠ ص حتى ٦:٠٠ م (بتوقيت القاهرة)',
-          working_hours_en: 'Daily 9:00 AM - 6:00 PM (Cairo Time)'
+          // The promise on this card is read from working_hours on every request,
+          // through the same summary the SLA settings panel shows.
+          working_hours_ar: slaRepo.workingHoursSummary().ar || '—',
+          working_hours_en: slaRepo.workingHoursSummary().en || '—'
         },
         stages: [
           {
@@ -2459,12 +2461,26 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, workSession: result.session });
   }
 
+  const salesCustRequests = pathname.match(/^\/api\/sales\/customers\/([^/]+)\/requests$/);
+  if (salesCustRequests && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      return sendJson(res, 200, { success: true, data: db.salesRepo.listCustomerRequests(ctx.employee.id, decodeURIComponent(salesCustRequests[1])) });
+    } catch (err) {
+      return sendJson(res, err.message === 'CUSTOMER_NOT_FOUND' ? 404 : 400, { success: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/sales/calls' && req.method === 'POST') {
     const ctx = requireSalesContext(req, res);
     if (!ctx) return;
     try {
       const body = await parseJsonBody(req);
-      const call = db.salesRepo.recordCall(ctx.employee.id, body);
+      // request_ref is the field the desk sends; requestRef is what the repo reads.
+      const call = db.salesRepo.recordCall(ctx.employee.id, Object.assign({}, body, {
+        requestRef: body.requestRef !== undefined ? body.requestRef : body.request_ref
+      }));
       return sendJson(res, 201, { success: true, call });
     } catch (err) {
       return sendJson(res, 400, { success: false, error: err.message });
@@ -2971,6 +2987,47 @@ const server = http.createServer(async (req, res) => {
       const unreadOnly = url.searchParams.get('unread') === '1';
       const rows = opsRepo.listUserNotifications(user.id, { unreadOnly, limit: 100 }).filter((n) => n.portal === 'accounts');
       return sendJson(res, 200, { success: true, count: rows.length, summary: opsRepo.userNotificationSummary(user.id), task_counts: accountsPortal.taskCounters(user), data: rows });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // The desk's activity feed. Every row is an activity_events row: the table is
+  // written when a payment is verified, a refund prepared, a settlement approved.
+  // Nothing on the dashboard's feed comes from anywhere else.
+  if (pathname === '/api/accounts/portal/activity' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const asked = parseInt(url.searchParams.get('limit') || '50', 10);
+      const limit = Math.min(200, Math.max(1, Number.isFinite(asked) ? asked : 50));
+      const rows = opsRepo.listActivityWithActor({ limit });
+      return sendJson(res, 200, { success: true, count: rows.length, rows });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'ACTIVITY_READ_FAILED' });
+    }
+  }
+
+  // The desk's test-notification button. It writes a real row through the same
+  // path every other notification takes, so what it produces is a row in the
+  // notifications table and nothing else; the page then reads it back.
+  if (pathname === '/api/accounts/notifications' && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      const row = opsRepo.notifyUser({
+        recipientUserId: user.id,
+        portal: 'accounts',
+        category: 'test',
+        titleAr: 'إشعار تجريبي من شاشة الحسابات',
+        titleEn: 'Test notification from the accounts desk',
+        bodyAr: (body && body.note) || 'صف حقيقي في جدول الإشعارات، مكتوب من الزر ده.',
+        bodyEn: (body && body.note_en) || 'A real row in the notifications table, written by this button.',
+        priority: 'normal'
+      });
+      return sendJson(res, 201, { success: true, data: row });
     } catch (err) {
       return sendJson(res, 500, { success: false, error: err.message });
     }
@@ -3492,6 +3549,41 @@ const server = http.createServer(async (req, res) => {
   }
 
   const accBookingDetail = pathname.match(/^\/api\/accounts\/portal\/bookings\/([^/]+)(?:\/(notes|activity))?$/);
+  // One booking's own history: the cancellation page and the trip-change page
+  // both read it, so they read the same rows through one route.
+  // The cancellation page's whole record, assembled from the rows behind it.
+  const accCancellationRecord = pathname.match(/^\/api\/accounts\/portal\/cancellations\/([^/]+)$/);
+  if (accCancellationRecord && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      return sendJson(res, 200, { success: true, data: accountsPortal.cancellationRecord(user, decodeURIComponent(accCancellationRecord[1])) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accCancellationAction = pathname.match(/^\/api\/accounts\/portal\/cancellations\/([^/]+)\/(reject|notes)$/);
+  if (accCancellationAction && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      const id = decodeURIComponent(accCancellationAction[1]);
+      const data = accCancellationAction[2] === 'reject'
+        ? accountsPortal.rejectCancellation(user, id, body && body.reason)
+        : accountsPortal.addCancellationNote(user, id, body && body.text);
+      return sendJson(res, accCancellationAction[2] === 'notes' ? 201 : 200, { success: true, data });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
+  const accBookingHistory = pathname.match(/^\/api\/accounts\/portal\/bookings\/([^/]+)\/history$/);
+  if (accBookingHistory && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      return sendJson(res, 200, { success: true, data: accountsPortal.bookingHistory(user, decodeURIComponent(accBookingHistory[1])) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
   if (accBookingDetail && req.method === 'GET' && accBookingDetail[2] === 'activity') {
     const user = requireAccountsContext(req, res);
     if (!user) return;
@@ -3536,6 +3628,16 @@ const server = http.createServer(async (req, res) => {
     if (!user) return;
     try { return sendJson(res, 200, { success: true, data: accountsPortal.tripChangeCompanies(user) }); }
     catch (err) { return accountsFailure(res, err); }
+  }
+
+  // One program or trip change, for its detail page.
+  const accTripChangeRecord = pathname.match(/^\/api\/accounts\/portal\/change-requests\/([^/]+)$/);
+  if (accTripChangeRecord && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      return sendJson(res, 200, { success: true, data: accountsPortal.tripChangeRecord(user, decodeURIComponent(accTripChangeRecord[1])) });
+    } catch (err) { return accountsFailure(res, err); }
   }
 
   const accTripChangeCompany = pathname.match(/^\/api\/accounts\/portal\/trip-changes\/([^/]+)$/);

@@ -538,7 +538,7 @@
       window.MiqatCardSources.mark(h, { db: PAY_LIVE, prototype: [] });
     });
     ['سعة النسخ الاحتياطي والتنبيهات', 'Backup Capacity & Alerts'].forEach(function (h) {
-      window.MiqatCardSources.mark(h, { db: [], prototype: ['backups', 'alerts'] });
+      window.MiqatCardSources.mark(h, { db: [], prototype: ['alerts'] });
     });
   }
 })();

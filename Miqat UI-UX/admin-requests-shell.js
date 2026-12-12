@@ -7,7 +7,7 @@
   var NAV_ITEMS = [
     { id: 'dashboard', href: 'admin-daily-requests.html', ar: 'لوحة التحكم التنفيذية', en: 'Executive Dashboard' },
     { id: 'leads', href: 'admin-daily-requests.html?view=leads', ar: 'مساحة العملاء المحتملين', en: 'Leads Workspace' },
-    { id: 'distribution', href: 'admin-requests-distribution.html', ar: 'مركز التوزيع وSLA', en: 'Distribution & SLA' },
+    { id: 'distribution', href: 'admin-requests-distribution.html', ar: 'مركز التوزيع ومهلة الطلب', en: 'Distribution and request deadline' },
     { id: 'crm', href: 'admin-daily-requests.html?view=crm', ar: 'إدارة رحلة العميل CRM', en: 'CRM & Journey' },
     { id: 'marketing', href: 'admin-daily-requests.html?view=marketing', ar: 'التسويق والحملات', en: 'Marketing & Campaigns' },
     { id: 'ai', href: 'admin-requests-ai.html', ar: 'ذكاء التسويق AI', en: 'Unified AI Marketing' },

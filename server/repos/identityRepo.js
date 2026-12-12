@@ -126,9 +126,22 @@ function emailExists(email, excludeUserId = null) {
 }
 
 // --- roles -----------------------------------------------------------------
+// Keys that were folded into another role. A user row that already stores one
+// of these keeps its stored value; it resolves to the surviving role here, so
+// nothing that was already assigned starts returning nothing.
+const ROLE_ALIASES = {
+  sales_agent: 'sales_employee',
+  accountant: 'accounts_employee'
+};
+
+function canonicalRoleId(roleId) {
+  if (!roleId) return roleId;
+  return ROLE_ALIASES[roleId] || roleId;
+}
+
 function getRole(roleId) {
   if (!roleId) return null;
-  const row = db.prepare('SELECT * FROM roles WHERE id = ?').get(roleId);
+  const row = db.prepare('SELECT * FROM roles WHERE id = ?').get(canonicalRoleId(roleId));
   if (!row) return null;
   let permissions = [];
   try { permissions = JSON.parse(row.permissions_json || '[]'); } catch (_) {}
@@ -246,7 +259,7 @@ module.exports = {
   findByPhoneOrEmail, findByPhone, getById, getByPersonId, listUsers, listUsersByRole,
   getPerson, getPersonByPhone, ensurePerson, updatePerson,
   createUser, updateUser, phoneExists, emailExists,
-  getRole, listRoles,
+  getRole, listRoles, canonicalRoleId, ROLE_ALIASES,
   createSession, getSession, deleteSession, deleteUserSessions, touchSession, listSessions,
   deleteOtherSessions, countActiveSessions,
   createPasswordReset, getPasswordResetByHash, consumePasswordReset,

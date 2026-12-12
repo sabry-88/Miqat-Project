@@ -1721,66 +1721,145 @@
     }).join('');
   }
 
-  // --- Requirement 8: Completely Reorganized Daily Operations & Financial Activity Log ---
-  function renderActivityFeed(activities) {
+  // --- The daily operations feed, read from activity_events -------------------
+  // Every row here was written when somebody actually did something: a payment
+  // verified, a refund prepared, a settlement approved. The page draws only what
+  // it read from that table, and says so when the table is empty.
+  var ACTION_LABELS = {
+    payment_verified: { ar: 'اعتماد دفعة', en: 'Payment verified' },
+    payment_rejected: { ar: 'رفض دفعة', en: 'Payment rejected' },
+    payment_comment: { ar: 'تعليق على دفعة', en: 'Comment on a payment' },
+    refund_prepared: { ar: 'تجهيز استرداد', en: 'Refund prepared' },
+    refund_approved: { ar: 'اعتماد استرداد', en: 'Refund approved' },
+    refund_rejected: { ar: 'رفض استرداد', en: 'Refund rejected' },
+    refund_note_added: { ar: 'ملاحظة داخلية على استرداد', en: 'Internal note on a refund' },
+    refund_adjustment_requested: { ar: 'طلب تعديل استرداد', en: 'Refund adjustment requested' },
+    refund_adjustment_approved: { ar: 'اعتماد تعديل استرداد', en: 'Refund adjustment approved' },
+    refund_adjustment_rejected: { ar: 'رفض تعديل استرداد', en: 'Refund adjustment rejected' },
+    refund_dispute_opened: { ar: 'فتح نزاع على استرداد', en: 'Refund dispute opened' },
+    refund_dispute_resolved: { ar: 'تسوية نزاع استرداد', en: 'Refund dispute resolved' },
+    refund_transfer_recorded: { ar: 'تسجيل تحويل استرداد', en: 'Refund transfer recorded' },
+    refund_receipt_confirmed: { ar: 'تأكيد استلام استرداد', en: 'Refund receipt confirmed' },
+    refund_reminder_scheduled: { ar: 'جدولة تذكير استرداد', en: 'Refund reminder scheduled' },
+    settlement_prepared: { ar: 'تجهيز تسوية شركة', en: 'Company settlement prepared' },
+    payroll_approved: { ar: 'اعتماد مسير رواتب', en: 'Payroll approved' },
+    collection_recorded: { ar: 'تسجيل تحصيل', en: 'Collection recorded' }
+  };
+
+  var ENTITY_LABELS = {
+    payment: { ar: 'دفعة', en: 'Payment' },
+    refund: { ar: 'استرداد', en: 'Refund' },
+    company_settlement: { ar: 'تسوية شركة', en: 'Settlement' },
+    payroll_record: { ar: 'رواتب', en: 'Payroll' },
+    collection: { ar: 'تحصيل', en: 'Collection' },
+    booking: { ar: 'حجز', en: 'Booking' }
+  };
+
+  function actionLabel(action, lang) {
+    var row = ACTION_LABELS[action];
+    if (row) return row[lang] || row.en;
+    // No label recorded for this code: print the code, never an invented name.
+    return String(action || '').replace(/_/g, ' ');
+  }
+
+  function entityLabel(type, lang) {
+    var row = ENTITY_LABELS[type];
+    if (row) return row[lang] || row.en;
+    return String(type || '').replace(/_/g, ' ');
+  }
+
+  var liveActivity = { loaded: false, loading: false, rows: [], error: null };
+
+  function loadActivity(done) {
+    if (liveActivity.loading) return;
+    liveActivity.loading = true;
+    apiFetch('/api/accounts/portal/activity?limit=50', { method: 'GET' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (json) {
+        liveActivity.rows = (json && json.rows) || [];
+        liveActivity.error = json ? null : 'READ_FAILED';
+      })
+      .catch(function () {
+        liveActivity.rows = [];
+        liveActivity.error = 'READ_FAILED';
+      })
+      .then(function () {
+        liveActivity.loaded = true;
+        liveActivity.loading = false;
+        if (typeof done === 'function') done();
+      });
+  }
+
+  function activityInRange(rows, filters) {
+    if (!filters || filters.dateRange === 'all') return rows;
+    var now = new Date();
+    var startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var from = null;
+    if (filters.dateRange === 'today') from = startOfToday;
+    else if (filters.dateRange === 'yesterday') from = startOfToday - 86400000;
+    else if (filters.dateRange === 'last_7_days') from = startOfToday - 6 * 86400000;
+    else if (filters.dateRange === 'this_month') from = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    if (from === null) return rows;
+    var to = filters.dateRange === 'yesterday' ? startOfToday : null;
+    return rows.filter(function (r) {
+      var at = new Date(String(r.created_at || '').replace(' ', 'T')).getTime();
+      if (isNaN(at)) return false;
+      if (to !== null) return at >= from && at < to;
+      return at >= from;
+    });
+  }
+
+  function activityTime(iso, lang) {
+    var at = new Date(String(iso || '').replace(' ', 'T'));
+    if (isNaN(at.getTime())) return lang === 'ar' ? 'وقت غير مسجل' : 'Time not recorded';
+    var mins = Math.floor((Date.now() - at.getTime()) / 60000);
+    if (mins < 1) return lang === 'ar' ? 'الآن' : 'Just now';
+    if (mins < 60) return lang === 'ar' ? ('منذ ' + formatNumber(mins, 'ar') + ' دقيقة') : (mins + (mins === 1 ? ' minute ago' : ' minutes ago'));
+    var hours = Math.floor(mins / 60);
+    if (hours < 24) return lang === 'ar' ? ('منذ ' + formatNumber(hours, 'ar') + ' ساعة') : (hours + (hours === 1 ? ' hour ago' : ' hours ago'));
+    var days = Math.floor(hours / 24);
+    if (days < 30) return lang === 'ar' ? ('منذ ' + formatNumber(days, 'ar') + ' يوم') : (days + (days === 1 ? ' day ago' : ' days ago'));
+    return formatNumber(String(at).slice(0, 10), lang);
+  }
+
+  function renderActivityFeed() {
     const list = document.getElementById('acc-activity-list');
     if (!list) return;
     const lang = currentLang;
 
-    if (!activities || activities.length === 0) {
+    if (!liveActivity.loaded) {
+      list.innerHTML = '<div class="acc-empty-state"><p>' +
+        (lang === 'ar' ? 'جارٍ قراءة سجل العمليات…' : 'Reading the activity log…') + '</p></div>';
+      return;
+    }
+    if (liveActivity.error) {
+      list.innerHTML = '<div class="acc-empty-state"><p>' +
+        (lang === 'ar' ? 'تعذّرت قراءة سجل العمليات. أعد تحميل الصفحة.' : 'The activity log could not be read. Reload the page.') + '</p></div>';
+      return;
+    }
+
+    const rows = activityInRange(liveActivity.rows, activeFilters);
+    if (!rows.length) {
       list.innerHTML = '<div class="acc-empty-state">' +
                          '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>' +
-                         '<p>' + t('accounts_workspace.empty_activity_msg', 'لا توجد أنشطة مسجلة ضمن نطاق الفلترة المختار.') + '</p>' +
+                         '<p>' + (lang === 'ar' ? 'لا توجد حركة مسجلة بعد.' : 'No activity has been recorded yet.') + '</p>' +
                        '</div>';
       return;
     }
 
-    const employeeNames = {
-      'ahmed_sabry': (lang === 'ar' ? 'أحمد صبري' : 'Ahmed Sabry'),
-      'sara_hassan': (lang === 'ar' ? 'سارة حسن' : 'Sara Hassan'),
-      'omar_farouk': (lang === 'ar' ? 'عمر فاروق' : 'Omar Farouk'),
-      'system': (lang === 'ar' ? 'النظام الآلي' : 'System Automation')
-    };
-
-    list.innerHTML = activities.map(act => {
-      const typeLabel = lang === 'ar' ? (act.type_ar || act.type) : (act.type_en || act.type);
-      const title = lang === 'ar' ? act.title_ar : act.title_en;
-      const custName = lang === 'ar' ? act.customer_name_ar : act.customer_name_en;
-      const refId = act.ref_id;
-      const empName = employeeNames[act.employee] || act.employee;
-      const timeRel = lang === 'ar' ? act.time_relative_ar : act.time_relative_en;
-      const statusLabel = lang === 'ar' ? act.status_ar : act.status_en;
-
-      // Assign distinct, semantic status badge classes (Change 4)
-      let statusBadgeClass = 'badge-act-default';
-      const s = (act.status_en || act.status || '').toLowerCase();
-      if (s.includes('pending verification')) {
-        statusBadgeClass = 'badge-act-pending-verification';
-      } else if (s.includes('pending agreement') || s.includes('agreement')) {
-        statusBadgeClass = 'badge-act-pending-agreement';
-      } else if (s.includes('review') || s.includes('under_review')) {
-        statusBadgeClass = 'badge-act-under-review';
-      } else if (s.includes('confirmed')) {
-        statusBadgeClass = 'badge-act-confirmed';
-      } else if (s.includes('active contract') || s.includes('active')) {
-        statusBadgeClass = 'badge-act-active-contract';
-      } else if (s.includes('executed')) {
-        statusBadgeClass = 'badge-act-executed';
-      } else if (s.includes('cancelled')) {
-        statusBadgeClass = 'badge-act-cancelled';
-      } else if (s.includes('completed')) {
-        statusBadgeClass = 'badge-act-completed';
-      } else {
-        statusBadgeClass = 'badge-act-pending-verification';
-      }
-
-      let typeBadgeClass = 'type-' + (act.type || 'default');
+    list.innerHTML = rows.map(function (act) {
+      const typeLabel = entityLabel(act.entity_type, lang);
+      const title = actionLabel(act.action, lang);
+      const refId = act.entity_id || (lang === 'ar' ? 'غير مرتبط بسجل' : 'Not tied to a record');
+      const actor = act.actor_name || act.actor_name_en || (lang === 'ar' ? 'منفذ غير مسجل' : 'Actor not recorded');
+      const timeRel = activityTime(act.created_at, lang);
+      const detail = act.description || '';
+      const statusLabel = lang === 'ar' ? 'مسجّل' : 'Recorded';
 
       return '<div class="acc-activity-card-item">' +
-               '<!-- Header Row -->' +
                '<div class="acc-act-header-row">' +
                  '<div class="acc-act-type-title">' +
-                   '<span class="acc-act-type-badge ' + typeBadgeClass + '">' + typeLabel + '</span>' +
+                   '<span class="acc-act-type-badge type-default">' + typeLabel + '</span>' +
                    '<h4 class="acc-act-title">' + title + '</h4>' +
                  '</div>' +
                  '<div class="acc-act-time">' +
@@ -1788,24 +1867,23 @@
                    '<span>' + timeRel + '</span>' +
                  '</div>' +
                '</div>' +
-               '<!-- Structured Details Row -->' +
                '<div class="acc-act-details-row">' +
                  '<div class="acc-act-meta-group">' +
                    '<div class="acc-act-meta-col">' +
-                     '<span class="acc-act-meta-label">' + (lang === 'ar' ? 'العميل / الطرف:' : 'Customer / Party:') + '</span>' +
-                     '<span class="acc-act-meta-val bold">' + custName + '</span>' +
+                     '<span class="acc-act-meta-label">' + (lang === 'ar' ? 'المنفذ:' : 'Actor:') + '</span>' +
+                     '<span class="acc-act-meta-val bold">' + actor + '</span>' +
                    '</div>' +
                    '<div class="acc-act-meta-col">' +
                      '<span class="acc-act-meta-label">' + (lang === 'ar' ? 'الرمز المرجعي:' : 'Reference Code:') + '</span>' +
                      '<span class="acc-act-ref-pill">' + refId + '</span>' +
                    '</div>' +
                    '<div class="acc-act-meta-col">' +
-                     '<span class="acc-act-meta-label">' + (lang === 'ar' ? 'المسؤول التنفيذي:' : 'Account Officer:') + '</span>' +
-                     '<span class="acc-act-meta-val"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg> ' + empName + '</span>' +
+                     '<span class="acc-act-meta-label">' + (lang === 'ar' ? 'التفاصيل:' : 'Detail:') + '</span>' +
+                     '<span class="acc-act-meta-val">' + detail + '</span>' +
                    '</div>' +
                  '</div>' +
                  '<div class="acc-act-status-col">' +
-                   '<span class="acc-act-status-badge ' + statusBadgeClass + '">' + statusLabel + '</span>' +
+                   '<span class="acc-act-status-badge badge-act-completed">' + statusLabel + '</span>' +
                  '</div>' +
                '</div>' +
              '</div>';
@@ -1822,7 +1900,6 @@
     const actions = window.AccountsMockData.getPendingActions(activeFilters);
     const customers = window.AccountsMockData.getFilteredCustomers(activeFilters);
     const transactions = window.AccountsMockData.getFilteredTransactions(activeFilters);
-    const activities = window.AccountsMockData.getFilteredActivities(activeFilters);
 
     renderKPIs(kpis);
     renderDonutChart(breakdown);
@@ -1830,7 +1907,8 @@
     renderPendingActions(actions);
     renderRecentCustomers(customers);
     renderRecentTransactions(transactions);
-    renderActivityFeed(activities);
+    loadActivity(renderActivityFeed);
+    renderActivityFeed();
     updateActiveFilterBadge();
   }
 

@@ -280,7 +280,7 @@
 
     root.innerHTML =
       '<div class="sls-card adm-usr-header">' +
-        '<div><h1 class="acc-page-title">' + AW.esc(en ? 'Lead Distribution Center & 2-Hour Working SLA' : 'مركز توزيع العملاء ومراقبة مهلة ساعتين عمل SLA') + '</h1>' +
+        '<div><h1 class="acc-page-title">' + AW.esc(en ? 'Lead distribution centre and the two-working-hour request deadline' : 'مركز توزيع العملاء ومهلة الطلب: ساعتان عمل') + '</h1>' +
         '<p class="acc-page-subtitle">' + AW.esc(en ? 'The request clock, the assignment rule and the live workforce card below are read from the database; the rule is off until you turn it on. The sales-team table above the workforce card is still a prototype and carries its own badge.' : 'ساعة الطلبات وقاعدة التوزيع التلقائي وبطاقة حمل العمل المباشرة أدناه مقروءة من قاعدة البيانات؛ والقاعدة معطّلة حتى تُفعّلها. جدول فريق المبيعات فوق بطاقة حمل العمل ما زال نموذجاً ويحمل شارة تجريبية.') + '</p></div>' +
         '<div class="adm-usr-header-actions"><a href="admin-daily-requests.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Back to Dashboard' : 'العودة للوحة') + '</a></div>' +
       '</div>' +
@@ -318,11 +318,12 @@
         '</section>' +
 
         '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Overdue 2h SLA Queue (' + overdue.length + ')' : 'الطلبات المتجاوزة لمهلة ساعتين عمل (' + AW.formatNumber(overdue.length) + ')') + '' + '</h2>' +
-          (overdue.length === 0 ? '<div class="adm-crt-inner-card" style="color:var(--color-text-muted);">' + AW.esc(en ? 'No overdue leads.' : 'لا توجد طلبات متأخرة حالياً.') + '</div>' :
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Leads past two hours with no contact (' + overdue.length + ')' : 'طلبات تجاوزت ساعتين بلا تواصل (' + AW.formatNumber(overdue.length) + ')') + '' + '</h2>' +
+          '<p class="sls-card-desc" style="color:var(--color-text-muted);">' + AW.esc(en ? 'This part is page data, not the database.' : 'هذا الجزء بيانات صفحة، مش من قاعدة البيانات.') + '</p>' +
+          (overdue.length === 0 ? '<div class="adm-crt-inner-card" style="color:var(--color-text-muted);">' + AW.esc(en ? 'No lead is past its follow-up window.' : 'لا توجد طلبات متجاوزة في المتابعة.') + '</div>' :
           overdue.map(function (l) {
             return '<div class="adm-crt-inner-card" style="display:grid;gap:0.45rem;">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;"><strong>' + AW.esc(en ? l.name_en : l.name_ar) + '</strong>' + (l.sla_working_mins == null ? '<span class="status-pill status-pill-gold">' + AW.esc(en ? 'Overdue' : 'متأخر') + '</span>' : '<span class="status-pill status-pill-gold">' + AW.esc(AW.formatNumber(l.sla_working_mins) + (en ? 'm elapsed' : ' د عمل')) + '</span>') + '</div>' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;"><strong>' + AW.esc(en ? l.name_en : l.name_ar) + '</strong>' + (l.sla_working_mins == null ? '<span class="status-pill status-pill-gold">' + AW.esc(en ? 'Overdue' : 'متأخر') + '</span>' : '<span class="status-pill status-pill-gold">' + AW.esc((en ? 'Elapsed: ' : 'منقضي: ') + AW.formatNumber(l.sla_working_mins) + (en ? ' hours with no contact' : ' ساعة بلا تواصل')) + '</span>') + '</div>' +
               '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(dashOr(en ? l.last_activity_en : l.last_activity_ar, function (v) { return v; })) + '</div>' +
               (perms.canReclaimOverdue
                 ? (assignCandidates.length
@@ -528,16 +529,16 @@
       var sum = (res && res.summary) || {};
       el.innerHTML =
         '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Follow-up tasks in the database' : 'مهام المتابعة في قاعدة البيانات') +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'Customer follow-up tasks in the database' : 'مهام متابعة العملاء في قاعدة البيانات') +
           '<p class="sls-card-desc">' + AW.esc(en
-            ? AW.formatNumber(sum.open) + ' open, ' + AW.formatNumber(sum.overdue) + ' overdue, ' + AW.formatNumber(sum.completed) + ' completed. Overdue means still pending past its due time.'
-            : AW.formatNumber(sum.open) + ' مفتوحة، ' + AW.formatNumber(sum.overdue) + ' متأخرة، ' + AW.formatNumber(sum.completed) + ' مكتملة. المتأخرة هي التي ما زالت مجدولة بعد وقت استحقاقها.') + '</p>' +
+            ? AW.formatNumber(sum.open) + ' open, ' + AW.formatNumber(sum.overdue) + ' past their follow-up due time, ' + AW.formatNumber(sum.completed) + ' completed.'
+            : AW.formatNumber(sum.open) + ' مفتوحة، ' + AW.formatNumber(sum.overdue) + ' متأخرة عن استحقاق المتابعة، ' + AW.formatNumber(sum.completed) + ' مكتملة.') + '</p>' +
           (rows.length
             ? '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
                 '<th>' + AW.esc(en ? 'Task' : 'المهمة') + '</th>' +
                 '<th>' + AW.esc(en ? 'Customer / request' : 'العميل / الطلب') + '</th>' +
                 '<th>' + AW.esc(en ? 'Owner' : 'المسؤول') + '</th>' +
-                '<th>' + AW.esc(en ? 'Due' : 'الاستحقاق') + '</th>' +
+                '<th>' + AW.esc(en ? 'Follow-up due' : 'استحقاق المتابعة') + '</th>' +
                 '<th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th>' +
                 '<th>' + AW.esc(en ? 'Action' : 'إجراء') + '</th>' +
               '</tr></thead><tbody>' +
@@ -605,7 +606,7 @@
                 '<th>' + AW.esc(en ? 'Customer' : 'العميل') + '</th>' +
                 '<th>' + AW.esc(en ? 'Booking' : 'الحجز') + '</th>' +
                 '<th>' + AW.esc(en ? 'Kind' : 'النوع') + '</th>' +
-                '<th>' + AW.esc(en ? 'Due' : 'الاستحقاق') + '</th>' +
+                '<th>' + AW.esc(en ? 'Follow-up due' : 'استحقاق المتابعة') + '</th>' +
                 '<th>' + AW.esc(en ? 'Amount' : 'المبلغ') + '</th>' +
                 '<th>' + AW.esc(en ? 'Paid' : 'المسدد') + '</th>' +
                 '<th>' + AW.esc(en ? 'Remaining' : 'المتبقي') + '</th>' +

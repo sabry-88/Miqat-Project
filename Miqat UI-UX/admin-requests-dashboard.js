@@ -57,7 +57,7 @@
     var kpis = [
       { key: 'all', val: leads.length, ar: 'إجمالي الطلبات', en: 'Total Leads', subAr: AW.formatNumber(hotCount) + ' ساخن • ' + AW.formatNumber(qualCount) + ' مؤهل', subEn: hotCount + ' Hot • ' + qualCount + ' Qualified', pct: 100, act: function () { SH.navigate('leads'); } },
       { key: 'unassigned', val: unassignedCount, ar: 'طلبات غير موزعة', en: 'Unassigned Leads', subAr: 'توزيع يدوي مبدئي (Q4)', subEn: 'Manual distribution queue', pct: Math.round((unassignedCount / Math.max(1, leads.length)) * 100), act: function () { SH.navigate('distribution'); } },
-      { key: 'overdue', val: overdueCount, ar: 'متجاوزة لـ SLA (ساعتان)', en: '2h SLA Overdue', subAr: 'تتطلب استرداد وإعادة توزيع', subEn: 'Requires reclaim / reassign', pct: Math.round((overdueCount / Math.max(1, leads.length)) * 100), act: function () { SH.navigate('distribution'); } },
+      { key: 'overdue', val: overdueCount, ar: 'متجاوزة لمهلة الطلب (ساعتان عمل)', en: 'Past the request deadline (two working hours)', subAr: 'تتطلب استرداد وإعادة توزيع', subEn: 'Requires reclaim / reassign', pct: Math.round((overdueCount / Math.max(1, leads.length)) * 100), act: function () { SH.navigate('distribution'); } },
       { key: 'booked', val: bookedCount, ar: 'حجوزات وفرص مكتملة', en: 'Booked & Completed', subAr: AW.formatNumber(completedCount) + ' مكتمل فعلياً', subEn: completedCount + ' verified completed', pct: Math.round((bookedCount / Math.max(1, leads.length)) * 100), act: function () { SH.navigate('leads'); } },
       { key: 'spend', demo: true, val: SH.formatMoney(totalSpend, en), ar: 'الإنفاق الإعلاني الفعلي', en: 'Ad Spend (Demo)', subAr: (en ? 'CPL: ' : 'تكلفة الطلب: ') + SH.formatMoney(cpl, en), subEn: 'CPL: ' + SH.formatMoney(cpl, en), pct: 66, act: function () { SH.navigate('marketing'); } },
       { key: 'verified', demo: true, val: SH.formatMoney(verifiedRev + totalVerifiedMktRev, en), ar: 'عائد مالي موثق (صفحة ٦/٧)', en: 'Verified Financial Outcome', subAr: (en ? 'Potential: ' : 'محتمل: ') + (potentialVal ? SH.formatMoney(potentialVal, en) : '—'), subEn: 'Potential: ' + (potentialVal ? SH.formatMoney(potentialVal, en) : '—'), pct: 74, act: function () { window.location.href = 'admin-profits-dashboard.html'; } }
@@ -111,7 +111,7 @@
           '<p class="acc-page-subtitle">' + AW.esc((en ? 'Role Scope: ' : 'نطاق الصلاحية: ') + (en ? perms.roleLabelEn : perms.roleLabelAr) + ' • ' + (en ? 'The request clock and the assignment rule are read from the database; the funnel, the trend line and the AI panels below are still prototype.' : 'ساعة الطلبات وقاعدة التوزيع مقروءتان من قاعدة البيانات؛ أما القمع ومنحنى الاتجاه ولوحات الذكاء الاصطناعي أدناه فما زالت تجريبية.')) + '</p>' +
         '</div>' +
         '<div class="adm-usr-header-actions">' +
-          '<a href="admin-requests-distribution.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Distribution & SLA (' + overdueCount + ')' : 'مركز التوزيع وSLA (' + AW.formatNumber(overdueCount) + ')') + '</a>' +
+          '<a href="admin-requests-distribution.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Distribution and request deadline (' + overdueCount + ')' : 'مركز التوزيع ومهلة الطلب (' + AW.formatNumber(overdueCount) + ')') + '</a>' +
           '<a href="admin-requests-ai.html" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Unified AI Marketing' : 'ذكاء التسويق الموحد AI') + '</a>' +
         '</div>' +
       '</div>' +

@@ -38,27 +38,28 @@
 
     wrap.innerHTML =
       '<article class="sls-card">' +
-        '<header class="sls-card-head"><h3 class="sls-card-title">ساعة الطلبات الداخلية</h3></header>' +
-        '<p class="sls-card-desc">تُحسب من ساعات العمل في القاهرة: ' +
-          'الرد الأول ' + num(settings && settings.first_response_minutes) + ' دقيقة عمل، ' +
-          'وإعادة التوزيع ' + num(settings && settings.reassignment_minutes) + ' دقيقة عمل.</p>' +
+        '<header class="sls-card-head"><h3 class="sls-card-title">مهلة الطلب</h3></header>' +
+        // The two windows are settings under review, and the clock no longer
+        // follows the working week, so the sentence says both things.
+        '<p class="sls-card-desc">المهلتان أدناه قيم محفوظة الآن وقابلة للتغيير، لا قيم ثابتة معتمدة، ' +
+          'وتُحسبان بالساعة على مدار الأربع والعشرين ساعة.</p>' +
         '<div class="sls-grid-4" style="display:grid;grid-template-columns:repeat(4,1fr);gap:0.6rem;">' +
-          '<div class="sls-kpi"><span class="sls-kpi-label">ساعات تعمل الآن</span><span class="sls-kpi-value">' + num(board && board.running) + '</span></div>' +
-          '<div class="sls-kpi"><span class="sls-kpi-label">متأخرة</span><span class="sls-kpi-value">' + num(board && board.overdue) + '</span></div>' +
-          '<div class="sls-kpi"><span class="sls-kpi-label">تنتهي خلال ٣٠ دقيقة عمل</span><span class="sls-kpi-value">' + num(board && board.due_soon) + '</span></div>' +
-          '<div class="sls-kpi"><span class="sls-kpi-label">الالتزام</span><span class="sls-kpi-value">' +
+          '<div class="sls-kpi"><span class="sls-kpi-label">عدادات مهلة الطلب الجارية (عدد)</span><span class="sls-kpi-value">' + num(board && board.running) + '</span></div>' +
+          '<div class="sls-kpi"><span class="sls-kpi-label">متأخرة عن مهلة الطلب (عدد)</span><span class="sls-kpi-value">' + num(board && board.overdue) + '</span></div>' +
+          '<div class="sls-kpi"><span class="sls-kpi-label">مهلة الطلب: تنتهي خلال ٣٠ دقيقة عمل</span><span class="sls-kpi-value">' + num(board && board.due_soon) + '</span></div>' +
+          '<div class="sls-kpi"><span class="sls-kpi-label">نسبة الالتزام بمهلة الطلب</span><span class="sls-kpi-value">' +
             (board && board.compliance_percent == null ? '—' : board.compliance_percent + '%') + '</span></div>' +
         '</div>' +
         '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:0.6rem;margin-top:0.7rem;">' +
-          '<div class="sls-list-item"><span>الرد الأول: ' + num(first.met) + ' في الوقت / ' + num(first.breached) + ' متأخر</span></div>' +
-          '<div class="sls-list-item"><span>إعادة التوزيع: ' + num(reassign.met) + ' في الوقت / ' + num(reassign.breached) + ' متأخر</span></div>' +
+          '<div class="sls-list-item"><span>مهلة الطلب، الرد الأول: ' + num(first.met) + ' في الوقت / ' + num(first.breached) + ' متأخر</span></div>' +
+          '<div class="sls-list-item"><span>مهلة الطلب، إعادة التوزيع: ' + num(reassign.met) + ' في الوقت / ' + num(reassign.breached) + ' متأخر</span></div>' +
         '</div>' +
         '<form id="adm-sla-form" style="display:flex;gap:0.5rem;align-items:end;flex-wrap:wrap;margin-top:0.8rem;">' +
-          '<label style="display:grid;gap:0.2rem;font-size:0.8rem;">الرد الأول (دقائق عمل)' +
+          '<label style="display:grid;gap:0.2rem;font-size:0.8rem;">مهلة الطلب، الرد الأول (دقيقة عمل)' +
             '<input class="acc-filter-input" type="number" min="1" name="first" value="' + esc(settings && settings.first_response_minutes) + '"></label>' +
-          '<label style="display:grid;gap:0.2rem;font-size:0.8rem;">إعادة التوزيع (دقائق عمل)' +
+          '<label style="display:grid;gap:0.2rem;font-size:0.8rem;">مهلة الطلب، إعادة التوزيع (دقيقة عمل)' +
             '<input class="acc-filter-input" type="number" min="1" name="reassign" value="' + esc(settings && settings.reassignment_minutes) + '"></label>' +
-          '<button type="submit" class="acc-btn acc-btn-primary acc-btn-sm">حفظ المستهدفين</button>' +
+          '<button type="submit" class="acc-btn acc-btn-primary acc-btn-sm">حفظ أهداف مهلة الطلب</button>' +
           '<span id="adm-sla-msg" style="font-size:0.8rem;"></span>' +
         '</form>' +
         '<table class="sls-table" style="margin-top:0.8rem;"><thead><tr><th>اليوم</th><th>يعمل؟</th><th>من</th><th>إلى</th></tr></thead><tbody>' +
@@ -66,6 +67,7 @@
             return '<tr><td>' + DAYS[h.day_of_week] + '</td><td>' + (h.is_working_day ? 'نعم' : 'لا') + '</td><td>' + esc(h.open_time) + '</td><td>' + esc(h.close_time) + '</td></tr>';
           }).join('') +
         '</tbody></table>' +
+        '<p class="sls-card-desc" style="margin-top:0.5rem;">مواعيد الطلبات الداخلية تُحسب بالساعة على مدار ٢٤ ساعة، ولا تتأثر بساعات العمل هذه: لا توقف ليلي ولا نهاية أسبوع ولا عطلة.</p>' +
         '<p class="sls-card-desc" style="margin-top:0.5rem;">العطلات المسجلة: ' +
           (holidays.length ? holidays.map(function (h) { return esc(h.holiday_date) + ' (' + esc(h.name_ar) + ')'; }).join('، ') : 'لا توجد') + '</p>' +
       '</article>';

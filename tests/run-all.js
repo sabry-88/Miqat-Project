@@ -5899,6 +5899,57 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     }
   }
 
+  // ------------------------------------------------------ 53 presence samples
+  // The employee's own screen reports what it saw. A session with no sample has
+  // no measured time, and the response never carries an idle figure.
+  area = '53 presence samples';
+  {
+    const sampleBefore = await call('GET', '/api/accounts/activity/summary?since_minutes=60', { token: tok.accounts });
+    check(sampleBefore.s === 200 && sampleBefore.j.samples === 0 && sampleBefore.j.state === 'no_signals_recorded',
+      'a session with no sample reads as no signals recorded', 'HTTP ' + sampleBefore.s + ' ' + JSON.stringify(sampleBefore.j).slice(0, 140));
+    check(sampleBefore.j.measured_ms === 0 && !('idle_ms' in sampleBefore.j) && !('idle_minutes' in sampleBefore.j),
+      'and it reports no measured time and no idle span computed from a gap');
+
+    const posted = await call('POST', '/api/accounts/activity/sample', {
+      token: tok.accounts,
+      body: { session_id: 'as_proof', interval_ms: 15000, pointer_moves: 12, key_presses: 3, scroll_events: 2, clicks: 1, navigations: 1, visible: true }
+    });
+    check(posted.s === 201 && posted.j.sample && posted.j.sample.id,
+      'a sample the screen posts is stored', 'HTTP ' + posted.s + ' ' + JSON.stringify(posted.j).slice(0, 140));
+
+    const after = await call('GET', '/api/accounts/activity/summary?session_id=as_proof', { token: tok.accounts });
+    check(after.j.samples === 1 && after.j.signals.pointer_moves === 12 && after.j.signals.key_presses === 3 && after.j.total_signals === 19,
+      'the summary returns the counts that were posted', JSON.stringify(after.j.signals));
+    check(after.j.state === 'measured' && after.j.measured_ms === 15000,
+      'and the session reads as measured, with the window it covered', after.j.state + ' ' + after.j.measured_ms);
+
+    const quietPost = await call('POST', '/api/accounts/activity/sample', { token: tok.accounts, body: { session_id: 'as_quiet', interval_ms: 15000, visible: true } });
+    const quiet = await call('GET', '/api/accounts/activity/summary?session_id=as_quiet', { token: tok.accounts });
+    check(quietPost.s === 201 && quiet.j.samples === 1 && quiet.j.total_signals === 0 && quiet.j.state === 'sampled_no_signals',
+      'a window that was sampled with nothing in it says so instead of reading as activity', JSON.stringify(quiet.j).slice(0, 160));
+
+    const bad = await call('POST', '/api/accounts/activity/sample', { token: tok.accounts, body: { interval_ms: 0 } });
+    check(bad.s === 400 && bad.j.error === 'INTERVAL_OUT_OF_RANGE', 'a sample that claims no window is refused', 'HTTP ' + bad.s);
+    const stranger = await call('POST', '/api/accounts/activity/sample', { token: tok.customer, body: { interval_ms: 15000 } });
+    check(stranger.s === 401 || stranger.s === 403, 'a customer session cannot post a presence sample', 'HTTP ' + stranger.s);
+    const otherUser = await call('GET', '/api/accounts/activity/summary?session_id=as_proof', { token: tok.admin });
+    check(otherUser.j.samples === 0, "one person\u2019s samples never show in another person\u2019s summary", String(otherUser.j.samples));
+
+    const sampler = fs.readFileSync(path.join(UI, 'activity-sampler.js'), 'utf8');
+    check(sampler.indexOf("'/api/accounts/activity/sample'") !== -1 && sampler.indexOf('visibilityState') !== -1,
+      'the sampler posts what it saw and posts nothing while the tab is hidden');
+    check(['pointer_moves', 'key_presses', 'scroll_events', 'clicks', 'navigations'].every((k) => sampler.indexOf(k) !== -1),
+      'it counts pointer movement, typing, scrolling, clicks and navigation');
+    check(sampler.indexOf('هذه الجلسة تقيس إشارات الحضور') !== -1,
+      'and the employee screen says the session is being measured');
+    const accPages = fs.readdirSync(UI).filter((f) => /^accounts-.*\.html$/.test(f));
+    const wired = accPages.filter((f) => fs.readFileSync(path.join(UI, f), 'utf8').indexOf('activity-sampler.js') !== -1);
+    check(accPages.length > 0 && wired.length === accPages.length, 'every accounts page loads the sampler', wired.length + '/' + accPages.length);
+    const schemaSrc = fs.readFileSync(path.join(ROOT, 'server', 'schema.sql'), 'utf8');
+    check(/CREATE TABLE IF NOT EXISTS activity_samples/.test(schemaSrc) && !/^\s*idle[a-z_]*\s+(TEXT|INTEGER|REAL)/im.test(schemaSrc),
+      'the samples table holds what was measured, with no idle column to fill in');
+  }
+
   area = '2 auth (restart)';
   db.close(); db = openDb();
   const before = rows(db, "SELECT phone, count(*) c FROM users WHERE phone IN ('01156379990','01156379991','01156379992','01156379993','01156379994','01156379995') GROUP BY phone");

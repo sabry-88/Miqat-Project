@@ -3385,6 +3385,35 @@ const server = http.createServer(async (req, res) => {
   // The accounts team card and the operations queue read these two routes.
   // Every figure comes from staff_shift_windows, staff_task_timings or
   // accounts_operations; a metric with no rows behind it comes back null.
+  // Presence samples. The employee's own screen posts what it saw in each sample
+  // window; the summary returns what those rows add up to and says so plainly
+  // when there are none, instead of deriving an idle span from the gaps.
+  if (pathname === '/api/accounts/activity/sample' && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      const row = db.recordActivitySample(user, body || {});
+      return sendJson(res, 201, { success: true, sample: { id: row.id, sampled_at: row.sampled_at, interval_ms: row.interval_ms } });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.code || err.message });
+    }
+  }
+
+  if (pathname === '/api/accounts/activity/summary' && req.method === 'GET') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const summary = db.getActivitySummary(user, {
+        sessionId: searchParams.get('session_id') || null,
+        sinceMinutes: searchParams.get('since_minutes') || 60
+      });
+      return sendJson(res, 200, Object.assign({ success: true }, summary));
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/accounts/team' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

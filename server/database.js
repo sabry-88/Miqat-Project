@@ -563,6 +563,7 @@ ensureStaffPreferences();
 ensureStaffPresence();
 ensureSettlementStates();
 ensureAccountsOpsTables();
+ensureActivitySampleTable();
 ensureGovernanceTables();
 
 function nowIso() {
@@ -638,6 +639,32 @@ function ensureAccountsOpsTables() {
       created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
     CREATE INDEX IF NOT EXISTS idx_task_timings_user ON staff_task_timings(user_id, finished_at);
+  `);
+}
+
+/**
+ * Presence samples: what the employee's own screen saw while they were there.
+ * One row per sample window, carrying the counts of the signals that fired in
+ * that window. A session with no rows has no measured time at all, which is why
+ * nothing here derives idle minutes from the gap between business events.
+ */
+function ensureActivitySampleTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS activity_samples (
+      id            TEXT PRIMARY KEY,
+      user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      session_id    TEXT,
+      sampled_at    TEXT NOT NULL,
+      interval_ms   INTEGER NOT NULL CHECK (interval_ms BETWEEN 1000 AND 600000),
+      pointer_moves INTEGER NOT NULL DEFAULT 0 CHECK (pointer_moves >= 0),
+      key_presses   INTEGER NOT NULL DEFAULT 0 CHECK (key_presses >= 0),
+      scroll_events INTEGER NOT NULL DEFAULT 0 CHECK (scroll_events >= 0),
+      clicks        INTEGER NOT NULL DEFAULT 0 CHECK (clicks >= 0),
+      navigations   INTEGER NOT NULL DEFAULT 0 CHECK (navigations >= 0),
+      visible       INTEGER NOT NULL DEFAULT 1 CHECK (visible IN (0,1)),
+      created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_activity_samples_user ON activity_samples(user_id, sampled_at);
   `);
 }
 
@@ -869,6 +896,6 @@ function tableCount() {
 
 module.exports = {
   db, DB_PATH, DATA_DIR, SCHEMA_PATH, columnExists, ensureColumns, ensureRefundWorkflow,
-  ensureDocumentReview, ensureShiftRules, ensureAccountsOpsTables, ensureGovernanceTables,
+  ensureDocumentReview, ensureShiftRules, ensureAccountsOpsTables, ensureGovernanceTables, ensureActivitySampleTable,
   applySchema, isInitialised, tableExists, nowIso, newId, tx, tableCount, archive, inspect
 };

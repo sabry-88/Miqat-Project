@@ -1613,6 +1613,75 @@ function createAccountsOperation(payload = {}, adminUser = null) {
 
 
 // ---------------------------------------------------------------------------
+// Presence samples. The employee's screen posts one row per sample window with
+// the signals it saw; nothing is inferred from the gaps between business rows.
+// ---------------------------------------------------------------------------
+function countOrZero(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(Math.round(n), 100000);
+}
+
+function recordActivitySample(user, payload = {}) {
+  const interval = Number(payload.interval_ms);
+  if (!Number.isFinite(interval) || interval < 1000 || interval > 600000) {
+    const err = new Error('INTERVAL_OUT_OF_RANGE');
+    err.code = 'INTERVAL_OUT_OF_RANGE';
+    throw err;
+  }
+  const row = {
+    id: 'acs_' + crypto.randomBytes(8).toString('hex'),
+    user_id: user.id,
+    session_id: payload.session_id ? String(payload.session_id).slice(0, 64) : null,
+    sampled_at: payload.sampled_at && !Number.isNaN(Date.parse(payload.sampled_at)) ? new Date(payload.sampled_at).toISOString() : nowIso(),
+    interval_ms: Math.round(interval),
+    pointer_moves: countOrZero(payload.pointer_moves),
+    key_presses: countOrZero(payload.key_presses),
+    scroll_events: countOrZero(payload.scroll_events),
+    clicks: countOrZero(payload.clicks),
+    navigations: countOrZero(payload.navigations),
+    visible: payload.visible === false || payload.visible === 0 ? 0 : 1
+  };
+  db.prepare(`INSERT INTO activity_samples
+    (id, user_id, session_id, sampled_at, interval_ms, pointer_moves, key_presses, scroll_events, clicks, navigations, visible)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+    row.id, row.user_id, row.session_id, row.sampled_at, row.interval_ms,
+    row.pointer_moves, row.key_presses, row.scroll_events, row.clicks, row.navigations, row.visible
+  );
+  return row;
+}
+
+// What one person's samples add up to. measured_ms is the sum of the windows the
+// screen reported it was visible for, and it stays 0 when there is no row: the
+// response never carries an idle duration, because idle time is not measured.
+function getActivitySummary(user, { sessionId = null, sinceMinutes = 60 } = {}) {
+  const since = new Date(Date.now() - Math.max(1, Math.min(Number(sinceMinutes) || 60, 10080)) * 60000).toISOString();
+  const rows = sessionId
+    ? db.prepare('SELECT * FROM activity_samples WHERE user_id = ? AND session_id = ? AND sampled_at >= ? ORDER BY sampled_at ASC').all(user.id, String(sessionId), since)
+    : db.prepare('SELECT * FROM activity_samples WHERE user_id = ? AND sampled_at >= ? ORDER BY sampled_at ASC').all(user.id, since);
+  const sum = (key) => rows.reduce((n, r) => n + Number(r[key] || 0), 0);
+  const signals = {
+    pointer_moves: sum('pointer_moves'),
+    key_presses: sum('key_presses'),
+    scroll_events: sum('scroll_events'),
+    clicks: sum('clicks'),
+    navigations: sum('navigations')
+  };
+  const totalSignals = Object.keys(signals).reduce((n, k) => n + signals[k], 0);
+  return {
+    samples: rows.length,
+    measured_ms: rows.filter((r) => Number(r.visible) === 1).reduce((n, r) => n + Number(r.interval_ms || 0), 0),
+    signals,
+    total_signals: totalSignals,
+    first_sample_at: rows.length ? rows[0].sampled_at : null,
+    last_sample_at: rows.length ? rows[rows.length - 1].sampled_at : null,
+    // The page reads this instead of inventing an idle figure.
+    state: rows.length === 0 ? 'no_signals_recorded' : (totalSignals === 0 ? 'sampled_no_signals' : 'measured'),
+    since_minutes: Math.max(1, Math.min(Number(sinceMinutes) || 60, 10080))
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Access review campaigns and the break-glass log
 // ---------------------------------------------------------------------------
 function getBreakGlassLog({ limit = 50 } = {}) {
@@ -3048,6 +3117,8 @@ module.exports = {
   setReconciliationStatus,
   getAccountsTeam,
   getAccountsOperations,
+  recordActivitySample,
+  getActivitySummary,
   createAccountsOperation,
   getBreakGlassLog,
   createBreakGlass,

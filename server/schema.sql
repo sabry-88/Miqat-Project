@@ -1765,6 +1765,26 @@ CREATE TABLE IF NOT EXISTS staff_shift_windows (
 );
 CREATE INDEX IF NOT EXISTS idx_shift_windows_user ON staff_shift_windows(user_id, weekday);
 
+-- Presence samples written by the employee's own screen: the counts of pointer
+-- movement, typing, scrolling, clicks and page navigations seen in one sample
+-- window. A session with no row here has no measured time, so the pages read
+-- "no signals recorded" instead of computing idle minutes from the gaps.
+CREATE TABLE IF NOT EXISTS activity_samples (
+  id            TEXT PRIMARY KEY,
+  user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_id    TEXT,
+  sampled_at    TEXT NOT NULL,
+  interval_ms   INTEGER NOT NULL CHECK (interval_ms BETWEEN 1000 AND 600000),
+  pointer_moves INTEGER NOT NULL DEFAULT 0 CHECK (pointer_moves >= 0),
+  key_presses   INTEGER NOT NULL DEFAULT 0 CHECK (key_presses >= 0),
+  scroll_events INTEGER NOT NULL DEFAULT 0 CHECK (scroll_events >= 0),
+  clicks        INTEGER NOT NULL DEFAULT 0 CHECK (clicks >= 0),
+  navigations   INTEGER NOT NULL DEFAULT 0 CHECK (navigations >= 0),
+  visible       INTEGER NOT NULL DEFAULT 1 CHECK (visible IN (0,1)),
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_activity_samples_user ON activity_samples(user_id, sampled_at);
+
 -- The accounts operations queue: collections, refunds, settlements,
 -- reconciliations and adjustments waiting for an accounts employee.
 CREATE TABLE IF NOT EXISTS accounts_operations (

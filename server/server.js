@@ -5142,6 +5142,52 @@ const server = http.createServer(async (req, res) => {
   // The two backup cards on the payments backup page. They read and write
   // backup_runs through the same repository the accounts portal uses, so a
   // backup taken from either place is the same row and the same file.
+  // The AI assistant adapter. The browser can read whether it is connected and
+  // which synthetic briefs it may send; it can never read the credential, and
+  // it cannot send anything but a fixture until the destination and the data
+  // scope are approved.
+  if (pathname === '/api/admin/ai/assistant/status' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const ai = require('./aiAssistant');
+      return sendJson(res, 200, { success: true, ...ai.publicStatus(), fixtures: ai.fixtures() });
+    } catch (err) { return sendJson(res, 500, { success: false, error: 'AI_STATUS_FAILED' }); }
+  }
+
+  if (pathname === '/api/admin/ai/assistant/complete' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const ai = require('./aiAssistant');
+      if (!ai.isConfigured()) {
+        return sendJson(res, 409, { success: false, error: 'AI_NOT_CONFIGURED', message: 'The assistant is not connected.' });
+      }
+      const body = await parseJsonBody(req);
+      // Only a fixture. Free text is refused until the data scope is approved,
+      // so nothing typed into the page can carry a Miqat row off the platform.
+      const fixtureId = String((body && body.fixture_id) || '');
+      const prompt = ai.fixturePrompt(fixtureId, body && body.lang);
+      if (!prompt) {
+        return sendJson(res, 400, { success: false, error: 'AI_SYNTHETIC_ONLY', message: 'Only a synthetic fixture can be sent in this build.' });
+      }
+      const out = await ai.complete({ messages: [{ role: 'user', content: prompt }] });
+      return sendJson(res, 200, { success: true, content: out.content, model: out.model, finish_reason: out.finish_reason, fixture_id: fixtureId });
+    } catch (err) {
+      return sendJson(res, err.status || 502, { success: false, error: err.code || 'AI_FAILED', message: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/ai/assistant/health' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const ai = require('./aiAssistant');
+      if (!ai.isConfigured()) return sendJson(res, 409, { success: false, error: 'AI_NOT_CONFIGURED' });
+      return sendJson(res, 200, { success: true, ...(await ai.checkHealth()) });
+    } catch (err) { return sendJson(res, err.status || 502, { success: false, error: err.code || 'AI_HEALTH_FAILED' }); }
+  }
+
   if (pathname === '/api/admin/reconciliation/cases' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

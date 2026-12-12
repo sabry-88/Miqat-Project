@@ -1197,7 +1197,7 @@
       reconciliation: en ? 'Reconciliation' : 'مطابقة',
       adjustment: en ? 'Adjustment' : 'تسوية يدوية'
     };
-    if (!rows.length) return '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no row for this tab.' : 'طابور العمليات مفيهوش صفوف في التاب ده.') + '</p>';
+    if (!rows.length) return '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no row for this tab.' : 'لا توجد صفوف في هذا القسم.') + '</p>';
     return '<div class="adm-acc-table-wrap"><table class="adm-acc-table">' +
       '<thead><tr>' +
         '<th>' + (en ? 'Operation' : 'العملية') + '</th>' +
@@ -1205,7 +1205,7 @@
         '<th>' + (en ? 'Customer / Company' : 'العميل / الشركة') + '</th>' +
         '<th>' + (en ? 'Amount' : 'القيمة') + '</th>' +
         '<th>' + (en ? 'Status' : 'الحالة') + '</th>' +
-        '<th>SLA</th>' +
+        '<th>' + (en ? 'Accounts operation deadline' : 'مهلة عملية الحسابات') + '</th>' +
       '</tr></thead><tbody>' +
       rows.map(function (o) {
         var slaText = o.sla_due_at ? AW.formatDateTime(o.sla_due_at) : '—';

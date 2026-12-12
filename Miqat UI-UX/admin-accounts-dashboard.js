@@ -35,7 +35,7 @@
     ar: {
       page_title: 'لوحة الحسابات | مركز تحكم ميقات',
       title: 'لوحة الحسابات — قيادة العمليات والموظفين',
-      subtitle: 'مراقبة حية للموافقات، التسويات، أداء فريق الحسابات، والالتزام باتفاقية SLA.',
+      subtitle: 'مراقبة حية للموافقات، التسويات، أداء فريق الحسابات، والالتزام بمهلة الطلب.',
       sim_pill_live: 'مباشر',
       sim_pill_paused: 'متوقف مؤقتاً',
       mode_ops: 'مراقبة تشغيلية',
@@ -55,14 +55,14 @@
       lbl_flt_status: 'الحالة المالية',
       lbl_flt_emp: 'موظف الحسابات',
       lbl_flt_comp: 'الشركة السياحية',
-      lbl_flt_priority: 'الأولوية ومخاطر SLA',
+      lbl_flt_priority: 'الأولوية ومخاطر مهلة الطلب',
       sec_kpis: 'المؤشرات الرئيسية',
       sec_wf: 'مراقبة فريق الحسابات',
       sec_an: 'استوديو التحليلات',
       sec_q: 'طوابير العمليات والموافقات',
       sec_st: 'البث المباشر وسجل التدقيق',
       wf_title: 'مراقبة فريق الحسابات والالتزام بالوردية',
-      wf_desc: 'متابعة حالة الاتصال، الإنتاجية، نسبة SLA، ومعدل الأخطاء التشغيلية مع إمكانية فتح ملف كل موظف.',
+      wf_desc: 'متابعة حالة الاتصال، الإنتاجية، ونسبة الالتزام بمهلة الطلب، ومعدل الأخطاء التشغيلية مع إمكانية فتح ملف كل موظف.',
       an_title: 'استوديو التحليلات المالية والتشغيلية',
       an_desc: 'تحليل تنفيذي وتشغيلي متكامل يفصل التحصيلات عن الإيداعات والاستردادات والتسويات.',
       q_title: 'مركز العمليات والموافقات والتسويات',
@@ -114,7 +114,7 @@
     en: {
       page_title: 'Accounts Dashboard | Miqat Control Center',
       title: 'Accounts Dashboard — Operations & Workforce Command',
-      subtitle: 'Live monitoring of approvals, settlements, Accounts staff performance, and SLA compliance.',
+      subtitle: 'Live monitoring of approvals, settlements, Accounts staff performance, and request-deadline compliance.',
       sim_pill_live: 'Live',
       sim_pill_paused: 'Paused',
       mode_ops: 'Operational Monitor',
@@ -134,14 +134,14 @@
       lbl_flt_status: 'Financial Status',
       lbl_flt_emp: 'Accounts Employee',
       lbl_flt_comp: 'Tourism Company',
-      lbl_flt_priority: 'Priority & SLA Risk',
+      lbl_flt_priority: 'Priority & Request Deadline Risk',
       sec_kpis: 'Key Metrics',
       sec_wf: 'Accounts Workforce',
       sec_an: 'Analytics Studio',
       sec_q: 'Operations & Approval Queues',
       sec_st: 'Live Feed & Audit Log',
       wf_title: 'Accounts Team Monitoring & Shift Compliance',
-      wf_desc: 'Track online status, throughput, SLA compliance, and error rates with direct employee drill-down.',
+      wf_desc: 'Track online status, throughput, request-deadline compliance, and error rates with direct employee drill-down.',
       an_title: 'Financial & Operational Analytics Studio',
       an_desc: 'Executive & operational intelligence separating collections, deposits, refunds, and settlements.',
       q_title: 'Operations, Approvals & Settlements Hub',
@@ -213,7 +213,7 @@
   function priorityLabel(p) {
     var en = AW.isEn();
     var map = {
-      sla_breach: en ? 'SLA Breach / Critical' : 'تجاوز SLA / حرج',
+      sla_breach: en ? 'Request deadline breach / Critical' : 'تجاوز مهلة الطلب / حرج',
       due_soon: en ? 'Due Soon' : 'قريب الاستحقاق',
       normal: en ? 'Normal' : 'عادي'
     };
@@ -527,16 +527,16 @@
         tip: en ? 'Click to filter the queue to pending & in-review items.' : 'اضغط لتصفية الطابور على العمليات قيد الانتظار والمراجعة.'
       },
       {
-        key: 'at_risk', icon: icons.alert, label: en ? 'SLA Risk / Escalated' : 'مخاطر SLA / مُصعّد',
+        key: 'at_risk', icon: icons.alert, label: en ? 'Request deadline risk / Escalated' : 'مخاطر مهلة الطلب / مُصعّد',
         num: atRiskCount, suffix: '', pct: ops.length ? Math.min(100, atRiskCount * 22) : 0,
         trend: en ? 'Priority review' : 'أولوية قصوى', warn: true,
         sub: en ? 'Overdue or escalated' : 'متأخر أو مُصعّد للإدارة',
-        tip: en ? 'Click to isolate SLA breaches and escalated items.' : 'اضغط لعزل حالات تجاوز SLA والعمليات المصعدة.'
+        tip: en ? 'Click to isolate request-deadline breaches and escalated items.' : 'اضغط لعزل حالات تجاوز مهلة الطلب والعمليات المصعدة.'
       },
       {
         key: '', icon: icons.check, label: en ? 'Approval Rate' : 'معدل الاعتماد',
         num: approvalRate, suffix: '%', pct: approvalRate,
-        trend: (en ? 'SLA Avg ' : 'متوسط SLA ') + AW.formatNumber(avgSla) + '%', warn: false,
+        trend: (en ? 'Request deadline average ' : 'متوسط الالتزام بمهلة الطلب ') + AW.formatNumber(avgSla) + '%', warn: false,
         sub: en ? 'Approved vs total queue' : 'نسبة المعتمد من الإجمالي',
         tip: en ? 'Share of filtered operations approved cleanly.' : 'نسبة العمليات المعتمدة من إجمالي الطابور المصفى.'
       },
@@ -566,7 +566,7 @@
         num: openAnomalies, suffix: '', pct: Math.min(100, openAnomalies * 25),
         trend: en ? 'Audit & variance' : 'فحوصات التدقيق', warn: openAnomalies > 0,
         sub: en ? 'Unresolved audit flags' : 'تنبيهات مطابقة مفتوحة',
-        tip: en ? 'Open quality, duplicate fee, or SLA anomaly flags.' : 'تنبيهات الجودة وفروق البوابة وتجاوزات SLA المفتوحة.'
+        tip: en ? 'Open quality, duplicate fee, or request-deadline anomaly flags.' : 'تنبيهات الجودة وفروق البوابة وتجاوزات مهلة الطلب المفتوحة.'
       }
     ];
 
@@ -590,11 +590,11 @@
         num: Number(L.pendingRequestsCount || 0), pct: 0, spark: false, badge: 'live',
         trend: en ? 'From the requests table' : 'من جدول الطلبات',
         sub: en ? 'Requests waiting for assignment' : 'طلبات تنتظر الإسناد',
-        tip: en ? 'Requests whose status is still waiting for assignment.' : 'الطلبات اللي حالتها لسه بانتظار الإسناد.'
+        tip: en ? 'Requests whose status is still waiting for assignment.' : 'الطلبات التي حالتها لا تزال بانتظار الإسناد.'
       });
       cards[2] = Object.assign({}, cards[2], {
         num: Number(L.slaOverdueCount || 0), pct: 0, spark: false, badge: 'live',
-        trend: en ? 'From the SLA table' : 'من جدول الـSLA',
+        trend: en ? 'From the request deadline table' : 'من جدول مهلة الطلب',
         sub: en ? 'Request clocks past their due time' : 'ساعات طلبات عدّت مهلتها',
         tip: en ? 'Rows in request_sla whose due time has passed and are still running.' : 'صفوف في request_sla عدّت مهلتها ولسه شغالة.'
       });
@@ -628,7 +628,7 @@
         num: Number(L.openReconciliationCount || 0), pct: 0, spark: false, badge: 'live',
         trend: en ? 'From reconciliation_cases' : 'من جدول المطابقة',
         sub: en ? 'Open reconciliation cases' : 'حالات مطابقة مفتوحة',
-        tip: en ? 'Reconciliation cases whose status is still open.' : 'حالات المطابقة اللي حالتها لسه مفتوحة.'
+        tip: en ? 'Reconciliation cases whose status is still open.' : 'حالات المطابقة التي حالتها لا تزال مفتوحة.'
       });
     }
 
@@ -687,16 +687,16 @@
               '<div class="adm-acc-emp-avatar">' + AW.esc(String(name).charAt(0)) + '</div>' +
               '<div>' +
                 '<h3 class="adm-acc-emp-name">' + AW.esc(name) + '</h3>' +
-                '<p class="adm-acc-emp-role">' + AW.esc(t.role) + ' • ' + AW.esc(t.shift_window || (en ? 'no shift window recorded' : 'مفيش وردية مسجلة')) + '</p>' +
+                '<p class="adm-acc-emp-role">' + AW.esc(t.role) + ' • ' + AW.esc(t.shift_window || (en ? 'no shift window recorded' : 'لا توجد وردية مسجلة')) + '</p>' +
               '</div>' +
             '</div>' +
             '<span class="status-pill ' + (t.online ? 'status-pill-green' : 'status-pill-slate') + '">' + AW.esc(t.online ? (en ? 'Online' : 'متصل') : (en ? 'Offline' : 'غير متصل')) + '</span>' +
           '</div>' +
           '<div class="adm-acc-emp-metrics">' +
-            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Completed today' : 'المكتمل النهاردة') + '</span><strong>' + AW.formatNumber(t.completed_today) + '</strong></div>' +
-            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Avg time' : 'متوسط التنفيذ') + '</span><strong>' + AW.esc(dash(t.avg_exec_min, tr('min_unit'))) + '</strong></div>' +
-            '<div class="adm-acc-mini-stat"><span>SLA</span><strong>' + AW.esc(dash(t.sla_compliance_pct, '%')) + '</strong></div>' +
-            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Errors' : 'الأخطاء') + '</span><strong>' + AW.esc(dash(t.error_rate_pct, '%')) + '</strong></div>' +
+            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Tasks completed today' : 'المهام المكتملة اليوم') + '</span><strong>' + AW.formatNumber(t.completed_today) + '</strong></div>' +
+            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Average execution time' : 'متوسط زمن التنفيذ') + '</span><strong>' + AW.esc(dash(t.avg_exec_min, tr('min_unit'))) + '</strong></div>' +
+            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Request deadline compliance' : 'الالتزام بمهلة الطلب') + '</span><strong>' + AW.esc(dash(t.sla_compliance_pct, '%')) + '</strong></div>' +
+            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Operational error rate' : 'معدل الأخطاء التشغيلية') + '</span><strong>' + AW.esc(dash(t.error_rate_pct, '%')) + '</strong></div>' +
           '</div>' +
           '<div class="adm-acc-emp-task">' + AW.esc(en ? ('Finished operations recorded: ' + t.timings_total) : ('العمليات المسجلة المنتهية: ' + AW.formatNumber(t.timings_total))) + '</div>' +
           '<div class="adm-acc-emp-foot">' +
@@ -704,7 +704,7 @@
             '<a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-accounts-details.html?entity=employee&id=' + encodeURIComponent(t.id) + '">' + AW.esc(tr('view_profile')) + '</a>' +
           '</div>' +
         '</article>';
-      }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No accounts staff row in the database yet.' : 'مفيش صفوف موظفين حسابات في قاعدة البيانات لسه.') + '</p>';
+      }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No accounts staff row in the database yet.' : 'لا توجد صفوف موظفين حسابات في قاعدة البيانات بعد.') + '</p>';
       return;
     }
 
@@ -731,10 +731,10 @@
           '<span class="status-pill ' + st.cls + '">' + AW.esc(st.label) + '</span>' +
         '</div>' +
         '<div class="adm-acc-emp-metrics">' +
-          '<div class="adm-acc-mini-stat"><span>' + (en ? 'Completed' : 'المكتمل') + '</span><strong>' + AW.formatNumber(emp.completed_today) + '</strong></div>' +
-          '<div class="adm-acc-mini-stat"><span>' + (en ? 'Avg Time' : 'متوسط التنفيذ') + '</span><strong>' + AW.formatNumber(emp.avg_exec_min) + tr('min_unit') + '</strong></div>' +
-          '<div class="adm-acc-mini-stat"><span>SLA</span><strong>' + AW.formatNumber(emp.sla_compliance_pct) + '%</strong></div>' +
-          '<div class="adm-acc-mini-stat"><span>' + (en ? 'Errors' : 'الأخطاء') + '</span><strong>' + AW.formatNumber(emp.error_rate_pct) + '%</strong></div>' +
+          '<div class="adm-acc-mini-stat"><span>' + (en ? 'Tasks completed today' : 'المهام المكتملة اليوم') + '</span><strong>' + AW.formatNumber(emp.completed_today) + '</strong></div>' +
+          '<div class="adm-acc-mini-stat"><span>' + (en ? 'Average execution time' : 'متوسط زمن التنفيذ') + '</span><strong>' + AW.formatNumber(emp.avg_exec_min) + tr('min_unit') + '</strong></div>' +
+          '<div class="adm-acc-mini-stat"><span>' + (en ? 'Request deadline compliance' : 'الالتزام بمهلة الطلب') + '</span><strong>' + AW.formatNumber(emp.sla_compliance_pct) + '%</strong></div>' +
+          '<div class="adm-acc-mini-stat"><span>' + (en ? 'Operational error rate' : 'معدل الأخطاء التشغيلية') + '</span><strong>' + AW.formatNumber(emp.error_rate_pct) + '%</strong></div>' +
         '</div>' +
         '<div class="adm-acc-emp-task">' + AW.esc(task) + '</div>' +
         '<div class="adm-acc-emp-foot">' +
@@ -759,7 +759,7 @@
     var ops = state.liveOps || [];
     var team = state.liveTeam || [];
     var egp = function (piastres) { return AW.formatNumber(Math.round((Number(piastres) || 0) / 100)) + ' ' + tr('egp'); };
-    var notRecorded = en ? 'nothing records it' : 'مفيش حاجة بتسجّله';
+    var notRecorded = en ? 'nothing records it' : 'لا شيء يسجله';
 
     var tabs = [
       { id: 'financial', ar: 'الأداء المالي والتحصيل', en: 'Financial & Collections' },
@@ -833,18 +833,18 @@
           return team.map(function (t) {
             return bar((en ? t.name_en : t.name_ar), AW.formatNumber(t.completed_today), (t.completed_today / maxDone) * 100);
           }).join('');
-        })() : '<p class="sls-card-desc">' + AW.esc(en ? 'No staff rows in the database yet.' : 'مفيش صفوف موظفين في قاعدة البيانات لسه.') + '</p>') +
-        '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Average execution time and SLA compliance come from staff_task_timings; with no timing rows they are not recorded rather than zero.' : 'متوسط التنفيذ والالتزام بالـSLA من جدول staff_task_timings؛ ولو مفيش صفوف توقيتات بيتعرضوا «غير مسجل» مش صفر.') + '</p>' +
+        })() : '<p class="sls-card-desc">' + AW.esc(en ? 'No staff rows in the database yet.' : 'لا توجد صفوف موظفين في قاعدة البيانات بعد.') + '</p>') +
+        '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Average execution time and request-deadline compliance come from staff_task_timings; with no timing rows they are not recorded rather than zero.' : 'متوسط التنفيذ والالتزام بمهلة الطلب من جدول staff_task_timings؛ ولو لا توجد صفوف توقيتات تُعرض «غير مسجل» لا صفر.') + '</p>' +
         (team.length ? team.map(function (t) {
           return '<div class="adm-acc-bar-meta"><span>' + AW.esc((en ? t.name_en : t.name_ar) + ' — ' + (en ? 'avg time' : 'متوسط التنفيذ')) + '</span><span>' +
-            AW.esc(t.avg_exec_min === null ? (en ? 'not recorded' : 'غير مسجل') : AW.formatNumber(t.avg_exec_min) + tr('min_unit')) + ' • SLA ' +
+            AW.esc(t.avg_exec_min === null ? (en ? 'not recorded' : 'غير مسجل') : AW.formatNumber(t.avg_exec_min) + tr('min_unit')) + (en ? ' • request deadline ' : ' • مهلة الطلب ') +
             AW.esc(t.sla_compliance_pct === null ? (en ? 'not recorded' : 'غير مسجل') : AW.formatNumber(t.sla_compliance_pct) + '%') + '</span></div>';
         }).join('') : '') +
       '</div>';
     } else if (state.anTab === 'companies') {
       body = '<div class="adm-usr-chart-box"><h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.55rem;">' + AW.esc(en ? 'Companies on record' : 'الشركات المسجلة') + '</h3>' +
         '<div class="adm-acc-bar-meta"><span>' + AW.esc(en ? 'Companies in the table' : 'شركات في الجدول') + '</span><span>' + AW.formatNumber(sum.companiesCount || 0) + '</span></div>' +
-        '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Quality scores, delays and branch performance are not recorded: no table holds them.' : 'درجات الجودة والتأخيرات وأداء الفروع غير مسجلة: مفيش جداول بتحملها.') + '</p>' +
+        '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Quality scores, delays and branch performance are not recorded: no table holds them.' : 'درجات الجودة والتأخيرات وأداء الفروع غير مسجلة: لا توجد جداول تحملها.') + '</p>' +
       '</div>';
     } else {
       var series = sum.paymentsSeries || [];
@@ -852,7 +852,7 @@
       body = '<div class="adm-usr-chart-box"><h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.55rem;">' + AW.esc(en ? 'Paid payments by month' : 'المدفوعات المسددة شهرياً') + '</h3>' +
         (series.length ? series.map(function (p) {
           return bar(p.month, AW.formatNumber(p.payments_count) + ' • ' + egp(p.paid_piastres), ((Number(p.paid_piastres) || 0) / maxPaid) * 100);
-        }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No paid payment yet, so there is no month to plot.' : 'مفيش مدفوعة مسددة لسه، فمفيش شهور تترسم.') + '</p>') +
+        }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No paid payment yet, so there is no month to plot.' : 'لا توجد مدفوعة مسددة بعد، فلا شهور تُرسم.') + '</p>') +
         '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Branch and channel revenue are not shown: the payments table holds no branch or channel column.' : 'إيراد الفروع والقنوات مش معروض: جدول المدفوعات مفيهوش عمود للفرع أو القناة.') + '</p>' +
       '</div>';
     }
@@ -935,7 +935,7 @@
         (state.anCompare ? '<polyline fill="none" stroke="var(--color-border)" stroke-width="2" stroke-dasharray="5 4" points="' + prevPoly + '"></polyline>' : '') +
         '<polyline fill="none" stroke="var(--color-primary)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" points="' + poly + '"></polyline>' +
         pts.map(function (p) {
-          var tip = (en ? 'Current: ' : 'الحالي: ') + AW.formatNumber(p.ops) + ' • SLA ' + AW.formatNumber(p.sla) + '%' +
+          var tip = (en ? 'Current: ' : 'الحالي: ') + AW.formatNumber(p.ops) + (en ? ' • request deadline ' : ' • مهلة الطلب ') + AW.formatNumber(p.sla) + '%' +
             (state.anCompare ? ((en ? ' | Prior: ' : ' | السابق: ') + AW.formatNumber(p.prevOps)) : '');
           return '<circle class="adm-acc-hover-target" cx="' + p.x + '" cy="' + p.y + '" r="6.5" fill="var(--color-accent)" stroke="var(--color-surface)" stroke-width="2" data-tip-title="' + AW.esc(p.label) + '" data-tip-body="' + AW.esc(tip) + '"></circle>' +
             '<text x="' + p.x + '" y="188" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--color-text-muted)">' + AW.esc(p.label) + '</text>';
@@ -1077,11 +1077,11 @@
         '</div>' +
         '<div class="adm-acc-an-col">' +
           '<div class="adm-acc-chart-card">' +
-            '<h3 class="adm-acc-chart-title">' + (en ? 'SLA Compliance %' : 'نسبة الالتزام باتفاقية SLA') + '</h3>' +
+            '<h3 class="adm-acc-chart-title">' + (en ? 'Request deadline compliance %' : 'نسبة الالتزام بمهلة الطلب') + '</h3>' +
             '<div class="adm-acc-bars">' +
               emps.map(function (e) {
                 var name = en ? e.name_en : e.name_ar;
-                return '<div class="adm-acc-bar-row adm-acc-hover-target" data-an-filter-emp="' + e.id + '" data-tip-title="' + AW.esc(name) + '" data-tip-body="SLA: ' + AW.formatNumber(e.sla_compliance_pct) + '%">' +
+                return '<div class="adm-acc-bar-row adm-acc-hover-target" data-an-filter-emp="' + e.id + '" data-tip-title="' + AW.esc(name) + '" data-tip-body="' + (en ? 'Request deadline: ' : 'مهلة الطلب: ') + AW.formatNumber(e.sla_compliance_pct) + '%">' +
                   '<div class="adm-acc-bar-meta"><span>' + AW.esc(name) + '</span><span>' + AW.formatNumber(e.sla_compliance_pct) + '%</span></div>' +
                   '<div class="adm-acc-bar-track"><div class="adm-acc-bar-fill is-blue" style="width:' + e.sla_compliance_pct + '%"></div></div>' +
                 '</div>';
@@ -1152,11 +1152,11 @@
         '</div>' +
         '<div class="adm-acc-an-col">' +
           '<div class="adm-acc-chart-card">' +
-            '<h3 class="adm-acc-chart-title">' + (en ? 'SLA % by Period' : 'نسبة SLA حسب الفترة') + '</h3>' +
+            '<h3 class="adm-acc-chart-title">' + (en ? 'Request deadline % by period' : 'نسبة الالتزام بمهلة الطلب حسب الفترة') + '</h3>' +
             '<div class="adm-acc-bars">' +
               series.map(function (s) {
                 var lbl = en ? s.label_en : s.label_ar;
-                return '<div class="adm-acc-bar-row adm-acc-hover-target" data-tip-title="' + AW.esc(lbl) + '" data-tip-body="SLA: ' + AW.formatNumber(s.sla) + '% (' + AW.formatNumber(s.ops) + (en ? ' ops' : ' عملية') + ')">' +
+                return '<div class="adm-acc-bar-row adm-acc-hover-target" data-tip-title="' + AW.esc(lbl) + '" data-tip-body="' + (en ? 'Request deadline: ' : 'مهلة الطلب: ') + AW.formatNumber(s.sla) + '% (' + AW.formatNumber(s.ops) + (en ? ' ops' : ' عملية') + ')">' +
                   '<div class="adm-acc-bar-meta"><span>' + AW.esc(lbl) + '</span><span>' + AW.formatNumber(s.sla) + '%</span></div>' +
                   '<div class="adm-acc-bar-track"><div class="adm-acc-bar-fill is-blue" style="width:' + s.sla + '%"></div></div>' +
                 '</div>';
@@ -1168,7 +1168,7 @@
             '<div class="adm-acc-bars">' +
               [
                 { lbl: en ? 'Throughput Growth' : 'نمو حجم العمليات', val: '+12.4%', pct: 76 },
-                { lbl: en ? 'SLA Improvement' : 'تحسن الالتزام بـ SLA', val: '+2.8%', pct: 88 },
+                { lbl: en ? 'Request deadline improvement' : 'تحسن الالتزام بمهلة الطلب', val: '+2.8%', pct: 88 },
                 { lbl: en ? 'Error Rate Reduction' : 'انخفاض معدل الأخطاء', val: '-1.1%', pct: 64 }
               ].map(function (m) {
                 return '<div class="adm-acc-bar-row">' +
@@ -1186,7 +1186,7 @@
   }
 
   // The operations queue as the database holds it. Amounts are piastres in the
-  // table, so they are divided once here; a missing SLA date prints as "—"
+  // table, so they are divided once here; a missing deadline date prints as "—"
   // rather than as a made-up countdown.
   function renderLiveOpsTable(rows) {
     var en = AW.isEn();
@@ -1197,7 +1197,7 @@
       reconciliation: en ? 'Reconciliation' : 'مطابقة',
       adjustment: en ? 'Adjustment' : 'تسوية يدوية'
     };
-    if (!rows.length) return '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no row for this tab.' : 'طابور العمليات مفيهوش صفوف في التاب ده.') + '</p>';
+    if (!rows.length) return '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no row for this tab.' : 'لا توجد صفوف في هذا القسم.') + '</p>';
     return '<div class="adm-acc-table-wrap"><table class="adm-acc-table">' +
       '<thead><tr>' +
         '<th>' + (en ? 'Operation' : 'العملية') + '</th>' +
@@ -1205,7 +1205,7 @@
         '<th>' + (en ? 'Customer / Company' : 'العميل / الشركة') + '</th>' +
         '<th>' + (en ? 'Amount' : 'القيمة') + '</th>' +
         '<th>' + (en ? 'Status' : 'الحالة') + '</th>' +
-        '<th>SLA</th>' +
+        '<th>' + (en ? 'Accounts operation deadline' : 'مهلة عملية الحسابات') + '</th>' +
       '</tr></thead><tbody>' +
       rows.map(function (o) {
         var slaText = o.sla_due_at ? AW.formatDateTime(o.sla_due_at) : '—';
@@ -1234,7 +1234,7 @@
         '<th>' + (en ? 'Employee' : 'الموظف') + '</th>' +
         '<th>' + (en ? 'Amount' : 'القيمة') + '</th>' +
         '<th>' + (en ? 'Status' : 'الحالة') + '</th>' +
-        '<th>SLA</th>' +
+        '<th>' + (en ? 'Accounts operation deadline' : 'مهلة عملية الحسابات') + '</th>' +
         '<th>' + (en ? 'Actions' : 'إجراءات') + '</th>' +
       '</tr></thead>' +
       '<tbody>' +
@@ -1429,7 +1429,7 @@
 
   function exportCsv() {
     var ops = getFilteredOps();
-    var headers = ['ID', 'Ref', 'Type', 'Title_AR', 'Title_EN', 'Amount', 'Status', 'SLA_Min_Left'];
+    var headers = ['ID', 'Ref', 'Type', 'Title_AR', 'Title_EN', 'Amount', 'Status', 'Deadline_Min_Left'];
     var rows = ops.map(function (o) {
       return [o.id, o.ref, o.type, o.title_ar, o.title_en, o.amount, o.status, o.sla_minutes_left].map(function (v) {
         return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';

@@ -209,16 +209,16 @@
     }
   ];
 
+  // Nothing here is a status. The three labels say what the page is doing until
+  // /api/admin/control-center/board answers with the real uptime, memory and
+  // database readings, and the incident list starts empty because no incident
+  // exists until a table records one.
   var SYSTEM_HEALTH = {
-    server: { label_ar: 'الخادم يعمل (محاكاة)', label_en: 'Server Online (Simulated)', latency_ms: 42 },
-    database: { label_ar: 'SQLite متصل (محاكاة)', label_en: 'SQLite Connected (Simulated)', latency_ms: 9 },
-    api: { label_ar: 'واجهات البرمجة مستقرة (محاكاة)', label_en: 'API Healthy (Simulated)', error_rate_pct: 0.4 },
-    external_connections: { label_ar: 'بوابات الشركاء غير متصلة (وضع نموذج)', label_en: 'Partner APIs Disconnected (Prototype)', latency_ms: 0 },
-    issues: [
-      { id: 'INC-901', severity: 'critical', status: 'investigating', title_ar: 'محاولات دخول فاشلة متكررة (محاكاة)', title_en: 'Repeated Failed Login Attempts (Simulated)', detail_ar: '٥ محاولات من عنوان خارجي بدون حظر تلقائي.', detail_en: '5 external attempts; awaiting manual Admin review.' },
-      { id: 'INC-902', severity: 'high', status: 'new', title_ar: 'بطء مزامنة برامج شركة المروة (محاكاة)', title_en: 'Al-Marwa Program Sync Latency (Simulated)', detail_ar: 'بيانات الباقات لم تُحدّث منذ ٧٢ ساعة.', detail_en: 'Package feed stale for 72 hours.' },
-      { id: 'INC-903', severity: 'medium', status: 'resolved', title_ar: 'تحذير مؤقت في طابور الإشعارات (محاكاة)', title_en: 'Transient Notification Queue Warning (Simulated)', detail_ar: 'تمت إعادة المحاولة تلقائياً.', detail_en: 'Recovered after automatic retry.' }
-    ]
+    server: { label_ar: 'جارٍ قراءة حالة الخادم…', label_en: 'Reading the server state…' },
+    database: { label_ar: 'جارٍ قراءة قاعدة البيانات…', label_en: 'Reading the database state…' },
+    api: { label_ar: 'جارٍ قراءة الأفعال المسجلة…', label_en: 'Reading the recorded actions…' },
+    external_connections: { label_ar: 'غير مربوطة', label_en: 'Not connected' },
+    issues: []
   };
 
   var BACKUP_PREVIEW = {

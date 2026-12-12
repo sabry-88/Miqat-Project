@@ -6,11 +6,37 @@
 
   var route = document.body.getAttribute('data-pay-route') || '';
   var bkpScope = 'financial';
+  // A preset is a window around today, not a date typed once: a preset naming
+  // November 2026 compares an empty month a year later. Every preset ends today,
+  // so no range claims a day that has not happened yet.
+  function isoDay(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function monthStart(offset) {
+    var n = new Date();
+    return new Date(n.getFullYear(), n.getMonth() + offset, 1);
+  }
+  function monthEnd(offset) {
+    var n = new Date();
+    return new Date(n.getFullYear(), n.getMonth() + offset + 1, 0);
+  }
+  function presetRange(type) {
+    var now = new Date();
+    var y = now.getFullYear(), m = now.getMonth(), day = now.getDate();
+    var start;
+    if (type === 'day') start = new Date(y, m, day);
+    else if (type === 'week') start = new Date(y, m, day - 6);
+    else if (type === 'quarter') start = new Date(y, Math.floor(m / 3) * 3, 1);
+    else if (type === 'half_year') start = new Date(y, m < 6 ? 0 : 6, 1);
+    else if (type === 'year') start = new Date(y, 0, 1);
+    else start = new Date(y, m, 1);
+    return { from: isoDay(start), to: isoDay(now) };
+  }
   var cmpDefaultPeriods = function () {
     return [
-      { id: 'p1', type: 'month', from: '2026-11-01', to: '2026-11-30' },
-      { id: 'p2', type: 'month', from: '2026-10-01', to: '2026-10-31' },
-      { id: 'p3', type: 'month', from: '2026-09-01', to: '2026-09-30' }
+      { id: 'p1', type: 'month', from: isoDay(monthStart(0)), to: isoDay(new Date()) },
+      { id: 'p2', type: 'month', from: isoDay(monthStart(-1)), to: isoDay(monthEnd(-1)) },
+      { id: 'p3', type: 'month', from: isoDay(monthStart(-2)), to: isoDay(monthEnd(-2)) }
     ];
   };
   var cmpDraft = cmpDefaultPeriods();
@@ -60,7 +86,7 @@
       body = '<div class="adm-usr-2col">' + liveRecon.cases.map(function (c) {
         var company = en ? (c.company_name_en || c.company_name_ar) : c.company_name_ar;
         var diff = (Number(c.difference_piastres) || 0) / 100;
-        return '<div class="adm-usr-dir-card"><div class="adm-usr-kpi-top"><strong>' + AW.esc(company || (en ? 'No company on the booking' : 'مفيش شركة على الحجز')) + '</strong>' + SH.statusPill(c.status, en) + '</div>' +
+        return '<div class="adm-usr-dir-card"><div class="adm-usr-kpi-top"><strong>' + AW.esc(company || (en ? 'No company on the booking' : 'لا شركة على الحجز')) + '</strong>' + SH.statusPill(c.status, en) + '</div>' +
           '<div style="font-size:0.82rem;">' + AW.esc(c.kind + ' — ' + SH.formatMoney(diff, en)) + '</div>' +
           '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Owner: ' : 'المسؤول: ') + (c.owner_name ? (en ? (c.owner_name_en || c.owner_name) : c.owner_name) : (en ? 'unassigned' : 'غير مُسند')) + ' • ' + (c.booking_id || c.payment_id || c.settlement_id || '—')) + '</div>' +
           (c.explanation ? '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(c.explanation) + '</div>' : '') +
@@ -157,7 +183,7 @@
     } else if (liveBackup.error) {
       body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'The backup log could not be read. Reload to try again.' : 'تعذّرت قراءة سجل النسخ. أعد تحميل الصفحة للمحاولة مرة أخرى.') + '</p>';
     } else if (!liveBackup.rows.length) {
-      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No backup runs recorded yet. The backup_runs table is empty.' : 'مفيش عمليات نسخ مسجلة لحد الآن. جدول backup_runs فاضي.') + '</p>';
+      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No backup runs recorded yet. The backup_runs table is empty.' : 'لا توجد عمليات نسخ مسجلة حتى الآن. جدول backup_runs فاضي.') + '</p>';
     } else {
       body = '<div style="display:grid;gap:0.55rem;">' + liveBackup.rows.map(function (b) {
         var when = String(b.created_at || '').replace('T', ' ').slice(0, 16);
@@ -233,13 +259,13 @@
       hdr('مركز التنبيهات والإشعارات المالية', 'Financial Alerts & Notifications',
         'متابعة الدفعات غير الموثقة، التحويلات المتأخرة، العمولات المستحقة، وحدود سعة النسخ الاحتياطي.',
         'Unverified receipts, overdue transfers, eligible commissions, and backup storage warnings.') +
-      '<section class="sls-card"><div style="display:grid;gap:0.6rem;">' +
+      (st.alerts.length ? '<section class="sls-card"><div style="display:grid;gap:0.6rem;">' +
         st.alerts.map(function (a) {
           return '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? a.title_en : a.title_ar) + '</strong>' + SH.statusPill(a.priority, en) + '</div>' +
             '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((en ? a.owner_en : a.owner_ar) + ' • ' + AW.formatDate(a.date) + ' • ' + (a.read ? (en ? 'Read' : 'مقروء') : (en ? 'Unread' : 'غير مقروء'))) + '</div>' +
             '<div class="adm-acc-row-actions"><a href="' + a.href + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open Record' : 'فتح السجل') + '</a><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-tog-al="' + a.id + '">' + AW.esc(a.read ? (en ? 'Mark Unread' : 'تحديد كغير مقروء') : (en ? 'Mark Read' : 'تحديد كمقروء')) + '</button></div></div>';
         }).join('') +
-      '</div></section>';
+      '</div></section>' : '');
 
     root.querySelectorAll('[data-tog-al]').forEach(function (b) { b.addEventListener('click', function () { D.toggleAlertRead(b.getAttribute('data-tog-al')); renderAlerts(); }); });
   }
@@ -249,14 +275,16 @@
     var AW = window.AdminWorkspace, D = window.AdminPaymentsData, SH = window.AdminPaymentsShell;
     var en = AW.isEn();
 
+    // Names only: the dates behind each preset come from presetRange(), so the
+    // list cannot drift away from the calendar the screen is used on.
     var typePresets = {
-      day: { ar: 'يوم محدد', en: 'Specific Day', from: '2026-11-28', to: '2026-11-28' },
-      week: { ar: 'أسبوع', en: 'Week', from: '2026-11-22', to: '2026-11-28' },
-      month: { ar: 'شهر', en: 'Month', from: '2026-11-01', to: '2026-11-30' },
-      quarter: { ar: 'ربع سنوي', en: 'Quarter', from: '2026-07-01', to: '2026-09-30' },
-      half_year: { ar: 'نصف سنوي', en: 'Half-Year', from: '2026-07-01', to: '2026-12-31' },
-      year: { ar: 'سنة', en: 'Year', from: '2026-01-01', to: '2026-12-31' },
-      custom: { ar: 'نطاق مخصص', en: 'Custom Range', from: '2026-11-01', to: '2026-11-15' }
+      day: { ar: 'يوم محدد', en: 'Specific Day' },
+      week: { ar: 'أسبوع', en: 'Week' },
+      month: { ar: 'شهر', en: 'Month' },
+      quarter: { ar: 'ربع سنوي', en: 'Quarter' },
+      half_year: { ar: 'نصف سنوي', en: 'Half-Year' },
+      year: { ar: 'سنة', en: 'Year' },
+      custom: { ar: 'نطاق مخصص', en: 'Custom Range' }
     };
 
     var metricDefs = [
@@ -388,7 +416,7 @@
               var comparable = results[0].metrics.count > 0 && baseRes.metrics.count > 0;
               var varianceCell = comparable
                 ? varianceBadge(p1Val, baseVal, def.favorable) + ' <span style="font-size:0.74rem;color:var(--color-text-muted);">(' + AW.esc((absDiff >= 0 ? '+' : '') + fmtMetric(def, absDiff)) + ')</span>'
-                : '<span style="color:var(--color-text-muted);">' + AW.esc(en ? 'No comparison: a period has no transactions' : 'مفيش مقارنة: فيه فترة بدون معاملات') + '</span>';
+                : '<span style="color:var(--color-text-muted);">' + AW.esc(en ? 'No comparison: a period has no transactions' : 'لا مقارنة: توجد فترة بدون معاملات') + '</span>';
               return '<tr><td><strong>' + AW.esc(en ? def.en : def.ar) + '</strong></td>' +
                 results.map(function (r) {
                   return '<td>' + (r.metrics.count === 0 ? '<span style="color:var(--color-text-muted);">—</span>' : AW.esc(fmtMetric(def, r.metrics[def.key]))) + '</td>';
@@ -406,8 +434,9 @@
         var t = sel.value;
         cmpDraft[idx].type = t;
         if (typePresets[t] && t !== 'custom') {
-          cmpDraft[idx].from = typePresets[t].from;
-          cmpDraft[idx].to = typePresets[t].to;
+          var rng = presetRange(t);
+          cmpDraft[idx].from = rng.from;
+          cmpDraft[idx].to = rng.to;
         }
         renderCompare();
       });
@@ -450,7 +479,8 @@
     if (addBtn) {
       addBtn.addEventListener('click', function () {
         if (cmpDraft.length >= 4) return;
-        cmpDraft.push({ id: 'p' + (cmpDraft.length + 1), type: 'custom', from: '2026-08-01', to: '2026-08-31' });
+        var nextMonth = -cmpDraft.length;
+        cmpDraft.push({ id: 'p' + (cmpDraft.length + 1), type: 'month', from: isoDay(monthStart(nextMonth)), to: isoDay(monthEnd(nextMonth)) });
         cmpErr = '';
         renderCompare();
       });

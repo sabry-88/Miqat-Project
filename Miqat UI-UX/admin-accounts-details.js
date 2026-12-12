@@ -1,217 +1,248 @@
 /* ==========================================================================
    Miqat Admin Workspace — Page 2: Accounts Independent Details Controller
    Supports: ?entity=operation|employee|customer|company&id=...
+
+   Every figure on this page comes from the route the accounts area already
+   reads: /api/accounts/team for a person, /api/accounts/operations for an
+   operation, /api/accounts/overview for the customer rows and the company list.
+   A record the database does not hold says so; the page never falls back to a
+   catalogue row to fill the screen.
    ========================================================================== */
 (function () {
   'use strict';
 
   var AW = window.AdminWorkspace;
-  var D = window.AdminAccountsData;
-  if (!AW || !D) return;
+  if (!AW) return;
 
   var params = new URLSearchParams(window.location.search);
   var entity = params.get('entity') || 'operation';
   var id = params.get('id') || '';
 
+  var live = { team: null, operations: null, overview: null, loaded: false, error: null };
+
+  function en() { return AW.isEn(); }
+  function dash(v, fn) {
+    if (v === null || v === undefined || v === '') return en() ? 'not recorded' : 'غير مسجل';
+    return fn(v);
+  }
+  function money(piastres) {
+    return AW.formatNumber(Math.round(Number(piastres || 0)) / 100) + ' ' + (en() ? 'EGP' : 'ج.م');
+  }
   function backBar() {
-    var en = AW.isEn();
     return '<div class="adm-acc-emp-foot" style="margin-bottom:1rem;">' +
       '<a href="admin-accounts-dashboard.html" class="acc-btn acc-btn-secondary acc-btn-sm">' +
-        (en ? '← Back to Accounts Dashboard' : '→ العودة إلى لوحة الحسابات') +
+        (en() ? '← Back to Accounts Dashboard' : '→ العودة إلى لوحة الحسابات') +
       '</a>' +
     '</div>';
   }
+  function setCrumb(text) {
+    var bc = document.getElementById('adm-det-breadcrumb');
+    if (bc) bc.textContent = text || '—';
+  }
+  function notFound(ar, enT) {
+    return backBar() +
+      '<section class="sls-card">' +
+        '<h1 class="sls-card-title">' + AW.esc(en() ? enT : ar) + '</h1>' +
+        '<p class="sls-card-desc">' + AW.esc(en()
+          ? 'This record is not in the database, so there is nothing to show for it.'
+          : 'هذا السجل غير موجود في قاعدة البيانات، فلا يوجد ما يُعرض عنه.') + '</p>' +
+      '</section>';
+  }
+  function kv(label, valueHtml) {
+    return '<div class="adm-det-kv"><span>' + AW.esc(label) + '</span><strong>' + valueHtml + '</strong></div>';
+  }
+  function statusPill(text) {
+    return '<span class="status-pill status-pill-slate">' + AW.esc(text || '—') + '</span>';
+  }
+
+  // ---------------------------------------------------------------- operation
+  var OP_KIND = {
+    collection: { ar: 'تحصيل', en: 'Collection' },
+    refund: { ar: 'استرداد', en: 'Refund' },
+    settlement: { ar: 'تسوية', en: 'Settlement' },
+    reconciliation: { ar: 'مطابقة', en: 'Reconciliation' },
+    adjustment: { ar: 'تسوية يدوية', en: 'Adjustment' }
+  };
 
   function renderOperation(op) {
-    var en = AW.isEn();
-    var cust = D.getCustomer(op.customer_id);
-    var comp = D.getCompany(op.company_id);
-    var emp = D.getEmployee(op.employee_id);
-    var bc = document.getElementById('adm-det-breadcrumb');
-    if (bc) bc.textContent = op.ref;
+    var kind = OP_KIND[op.kind] || { ar: op.kind, en: op.kind };
+    setCrumb(op.reference);
+    return backBar() +
+      '<div class="adm-det-grid">' +
+        '<section class="sls-card">' +
+          '<div class="sls-card-head">' +
+            '<div>' +
+              '<h1 class="sls-card-title">' + AW.esc(en() ? (op.title_en || op.title_ar) : op.title_ar) + '</h1>' +
+              '<p class="sls-card-desc">' + AW.esc(op.reference) + ' • ' + AW.esc(op.id) + '</p>' +
+            '</div>' +
+            statusPill(op.status) +
+          '</div>' +
+          '<div class="adm-det-kv-grid">' +
+            kv(en() ? 'Amount' : 'القيمة المالية', AW.esc(money(op.amount_piastres))) +
+            kv(en() ? 'Kind' : 'النوع', AW.esc(en() ? kind.en : kind.ar)) +
+            kv(en() ? 'Accounts operation deadline' : 'مهلة عملية الحسابات', AW.esc(op.sla_due_at ? AW.formatDateTime(op.sla_due_at) : (en() ? 'not set' : 'غير محددة'))) +
+            kv(en() ? 'Customer' : 'العميل', AW.esc(op.customer_name || '—')) +
+            kv(en() ? 'Partner Company' : 'الشركة الشريكة', AW.esc((en() ? op.company_name_en : op.company_name_ar) || '—')) +
+            kv(en() ? 'Created' : 'أُنشئت', AW.esc(op.created_at ? AW.formatDateTime(op.created_at) : '—')) +
+          '</div>' +
+        '</section>' +
+        '<aside class="sls-card">' +
+          '<h2 class="sls-card-title">' + AW.esc(en() ? 'Decision' : 'القرار') + '</h2>' +
+          '<p class="sls-card-desc">' + AW.esc(en()
+            ? 'No route records a decision on an accounts operation yet, so this page offers none rather than a button that saves nothing.'
+            : 'لا يوجد مسار يسجل قراراً على عملية حسابات بعد، فالصفحة لا تعرض زراً لا يحفظ شيئاً.') + '</p>' +
+        '</aside>' +
+      '</div>';
+  }
+
+  // ----------------------------------------------------------------- employee
+  function renderEmployee(t) {
+    var ops = (live.operations || []).filter(function (o) { return o.assigned_user_id === t.id; });
+    setCrumb(en() ? t.name_en : t.name_ar);
+    var opsList = ops.length
+      ? '<ul class="adm-det-checklist">' + ops.map(function (o) {
+          return '<li><a class="adm-acc-link" href="admin-accounts-details.html?entity=operation&id=' + encodeURIComponent(o.id) + '">' + AW.esc(o.reference) + ' — ' + AW.esc(en() ? (o.title_en || o.title_ar) : o.title_ar) + '</a>' +
+            statusPill(o.status) + '</li>';
+        }).join('') + '</ul>'
+      : '<p class="sls-card-desc">' + AW.esc(en() ? 'No operation in the queue is assigned to this person.' : 'لا توجد عملية في الطابور مسندة لهذا الشخص.') + '</p>';
 
     return backBar() +
       '<div class="adm-det-grid">' +
         '<section class="sls-card">' +
           '<div class="sls-card-head">' +
             '<div>' +
-              '<h1 class="sls-card-title">' + AW.esc(en ? op.title_en : op.title_ar) + '</h1>' +
-              '<p class="sls-card-desc">' + AW.esc(op.ref) + ' • ' + AW.esc(op.id) + '</p>' +
+              '<h1 class="sls-card-title">' + AW.esc(en() ? (t.name_en || t.name_ar) : t.name_ar) + '</h1>' +
+              '<p class="sls-card-desc">' + AW.esc(t.role || '') + (t.employee_code ? ' • ' + AW.esc(t.employee_code) : '') + '</p>' +
             '</div>' +
-            '<span class="status-pill status-pill-blue">' + AW.esc(op.status.toUpperCase()) + '</span>' +
+            statusPill(t.online ? (en() ? 'Online' : 'متصل') : (en() ? 'Offline' : 'غير متصل')) +
           '</div>' +
           '<div class="adm-det-kv-grid">' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Amount (Simulated)' : 'القيمة المالية (محاكاة)') + '</span><strong>' + AW.formatNumber(op.amount) + ' ' + (en ? 'EGP' : 'ج.م') + '</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'SLA Remaining' : 'الوقت المتبقي للـ SLA') + '</span><strong>' + AW.formatNumber(op.sla_minutes_left) + (en ? ' min' : ' دقيقة') + '</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Customer' : 'العميل') + '</span><strong>' + (cust ? '<a class="adm-acc-link" href="admin-accounts-details.html?entity=customer&id=' + encodeURIComponent(cust.id) + '">' + AW.esc(en ? cust.name_en : cust.name_ar) + '</a>' : '—') + '</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Partner Company' : 'الشركة الشريكة') + '</span><strong>' + (comp ? '<a class="adm-acc-link" href="admin-accounts-details.html?entity=company&id=' + encodeURIComponent(comp.id) + '">' + AW.esc(en ? comp.name_en : comp.name_ar) + '</a>' : '—') + '</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Assigned Employee' : 'الموظف المسؤول') + '</span><strong>' + (emp ? '<a class="adm-acc-link" href="admin-accounts-details.html?entity=employee&id=' + encodeURIComponent(emp.id) + '">' + AW.esc(en ? emp.name_en : emp.name_ar) + '</a>' : '—') + '</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Last Updated' : 'آخر تحديث') + '</span><strong>' + AW.esc(AW.formatDateTime(op.updated_at)) + '</strong></div>' +
+            kv(en() ? 'Shift window' : 'الوردية', AW.esc(t.shift_window || (en() ? 'no shift window recorded' : 'لا توجد وردية مسجلة'))) +
+            kv(en() ? 'Completed today' : 'المنجز اليوم', AW.formatNumber(Number(t.completed_today) || 0)) +
+            kv(en() ? 'Average execution' : 'متوسط زمن التنفيذ', AW.esc(dash(t.avg_exec_min, function (v) { return AW.formatNumber(v) + (en() ? ' min' : ' دقيقة'); }))) +
+            kv(en() ? 'Request deadline compliance' : 'الالتزام بمهلة الطلب', AW.esc(dash(t.sla_compliance_pct, function (v) { return AW.formatNumber(v) + '%'; }))) +
+            kv(en() ? 'Operational error rate' : 'معدل الأخطاء', AW.esc(dash(t.error_rate_pct, function (v) { return AW.formatNumber(v) + '%'; }))) +
+            kv(en() ? 'Active tasks' : 'المهام الجارية', AW.formatNumber(Number(t.active_tasks) || 0)) +
           '</div>' +
-          '<div class="adm-acc-emp-task" style="margin-top:0.9rem;">' + AW.esc(en ? op.notes_en : op.notes_ar) + '</div>' +
-          '<h2 class="adm-acc-chart-title" style="margin:1rem 0 0.55rem;">' + (en ? 'Verification Checklist' : 'قائمة التحقق والمراجعة') + '</h2>' +
-          '<ul class="adm-det-checklist">' +
-            (op.checklist || []).map(function (c) {
-              return '<li><span>' + AW.esc(en ? c.label_en : c.label_ar) + '</span>' +
-                '<span class="status-pill ' + (c.done ? 'status-pill-navy' : 'status-pill-amber') + '">' + (c.done ? (en ? 'Verified' : 'مكتمل') : (en ? 'Pending' : 'معلق')) + '</span></li>';
-            }).join('') +
-          '</ul>' +
+          '<h2 class="adm-acc-chart-title" style="margin:1rem 0 0.55rem;">' + AW.esc(en() ? 'Assigned operations' : 'العمليات المسندة') + '</h2>' +
+          opsList +
         '</section>' +
         '<aside class="sls-card">' +
-          '<h2 class="sls-card-title">' + (en ? 'Executive Decision' : 'قرار الإدارة الفوري') + '</h2>' +
-          '<p class="sls-card-desc" style="margin-bottom:0.85rem;">' + (en ? 'Actions persist locally and update the Accounts Dashboard immediately.' : 'تُحفظ الإجراءات محلياً وتنعكس فوراً على لوحة الحسابات.') + '</p>' +
-          '<div class="adm-acc-form-row" style="margin-bottom:0.8rem;">' +
-            '<label class="adm-acc-label" for="det-op-note">' + (en ? 'Decision Note' : 'ملاحظة القرار') + '</label>' +
-            '<textarea id="det-op-note" class="adm-nl-input adm-acc-textarea" rows="3" placeholder="' + (en ? 'Add audit note or decision reason...' : 'أدخل ملاحظة التدقيق أو سبب القرار...') + '"></textarea>' +
-          '</div>' +
-          '<div class="adm-acc-row-actions">' +
-            '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-det-act="approve">' + (en ? 'Approve' : 'اعتماد') + '</button>' +
-            '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-det-act="return">' + (en ? 'Return' : 'إرجاع') + '</button>' +
-            '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-det-act="escalate">' + (en ? 'Escalate' : 'تصعيد') + '</button>' +
-          '</div>' +
+          '<h2 class="sls-card-title">' + AW.esc(en() ? 'Where these figures come from' : 'من أين جاءت هذه الأرقام') + '</h2>' +
+          '<p class="sls-card-desc">' + AW.esc(en()
+            ? 'The shift window comes from staff_shift_windows, the execution figures from staff_task_timings and the queue depth from accounts_operations. A figure with no rows behind it reads as not recorded.'
+            : 'الوردية من جدول staff_shift_windows، وأرقام التنفيذ من staff_task_timings، وعمق الطابور من accounts_operations. أي رقم بلا صفوف وراءه يُعرض «غير مسجل».') + '</p>' +
         '</aside>' +
       '</div>';
   }
 
-  function renderEmployee(emp) {
-    var en = AW.isEn();
-    var bc = document.getElementById('adm-det-breadcrumb');
-    if (bc) bc.textContent = en ? emp.name_en : emp.name_ar;
-    var assignedOps = D.getOperations().filter(function (o) { return o.employee_id === emp.id; });
-
-    return backBar() +
-      '<div class="adm-det-grid">' +
-        '<section class="sls-card">' +
-          '<div class="sls-card-head">' +
-            '<div>' +
-              '<h1 class="sls-card-title">' + AW.esc(en ? emp.name_en : emp.name_ar) + '</h1>' +
-              '<p class="sls-card-desc">' + AW.esc(en ? emp.role_en : emp.role_ar) + ' • ' + AW.esc(en ? emp.desk_mode_en : emp.desk_mode_ar) + '</p>' +
-            '</div>' +
-            '<span class="status-pill status-pill-navy">' + AW.esc(emp.shift_window) + '</span>' +
-          '</div>' +
-          '<div class="adm-det-kv-grid">' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Completed Today' : 'المنجز اليوم') + '</span><strong>' + AW.formatNumber(emp.completed_today) + '</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'SLA Compliance' : 'الالتزام بـ SLA') + '</span><strong>' + AW.formatNumber(emp.sla_compliance_pct) + '%</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Avg Execution' : 'متوسط زمن التنفيذ') + '</span><strong>' + AW.formatNumber(emp.avg_exec_min) + (en ? ' min' : ' دقيقة') + '</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Operational Error Rate' : 'معدل الأخطاء') + '</span><strong>' + AW.formatNumber(emp.error_rate_pct) + '%</strong></div>' +
-          '</div>' +
-          '<h2 class="adm-acc-chart-title" style="margin:1rem 0 0.55rem;">' + (en ? 'Assigned Operations' : 'العمليات المسندة للموظف') + '</h2>' +
-          '<ul class="adm-det-checklist">' +
-            assignedOps.map(function (o) {
-              return '<li><a class="adm-acc-link" href="admin-accounts-details.html?entity=operation&id=' + encodeURIComponent(o.id) + '">' + AW.esc(o.ref) + ' — ' + AW.esc(en ? o.title_en : o.title_ar) + '</a>' +
-                '<span class="status-pill status-pill-blue">' + AW.esc(o.status) + '</span></li>';
-            }).join('') +
-          '</ul>' +
-        '</section>' +
-        '<aside class="sls-card">' +
-          '<h2 class="sls-card-title">' + (en ? 'Shift Timeline' : 'الخط الزمني للوردية') + '</h2>' +
-          '<div class="adm-acc-feed-list" style="margin-top:0.75rem;">' +
-            (emp.shift_timeline || []).map(function (t) {
-              return '<div class="adm-acc-feed-item">' +
-                '<div class="adm-acc-feed-top"><span class="status-pill status-pill-' + t.status + '">' + AW.esc(t.time) + '</span></div>' +
-                '<div>' + AW.esc(en ? t.label_en : t.label_ar) + '</div>' +
-              '</div>';
-            }).join('') +
-          '</div>' +
-        '</aside>' +
-      '</div>';
-  }
-
-  function renderCustomer(cust) {
-    var en = AW.isEn();
-    var bc = document.getElementById('adm-det-breadcrumb');
-    if (bc) bc.textContent = en ? cust.name_en : cust.name_ar;
-    var ops = D.getOperations().filter(function (o) { return o.customer_id === cust.id; });
-
+  // ------------------------------------------------------- customer & company
+  function renderCustomer(row) {
+    setCrumb(row.customer_name || row.name_ar || row.name);
     return backBar() +
       '<section class="sls-card">' +
         '<div class="sls-card-head">' +
           '<div>' +
-            '<h1 class="sls-card-title">' + AW.esc(en ? cust.name_en : cust.name_ar) + '</h1>' +
-            '<p class="sls-card-desc">' + AW.esc(cust.phone) + ' • ' + AW.esc(en ? cust.governorate_en : cust.governorate_ar) + '</p>' +
+            '<h1 class="sls-card-title">' + AW.esc(row.customer_name || row.name_ar || row.name || row.id) + '</h1>' +
+            '<p class="sls-card-desc">' + AW.esc(row.phone || '—') + '</p>' +
           '</div>' +
-          '<span class="status-pill status-pill-blue">' + AW.esc(cust.payment_status) + '</span>' +
+          statusPill(row.status) +
         '</div>' +
         '<div class="adm-det-kv-grid">' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Total Program Value' : 'إجمالي قيمة البرامج') + '</span><strong>' + AW.formatNumber(cust.total_spent) + ' ' + (en ? 'EGP' : 'ج.م') + '</strong></div>' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Paid Amount' : 'المدفوع') + '</span><strong>' + AW.formatNumber(cust.paid_amount) + ' ' + (en ? 'EGP' : 'ج.م') + '</strong></div>' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Remaining Balance' : 'المتبقي') + '</span><strong>' + AW.formatNumber(cust.remaining) + ' ' + (en ? 'EGP' : 'ج.م') + '</strong></div>' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Risk Flag' : 'مؤشر المخاطر') + '</span><strong>' + AW.esc(cust.risk_flag) + '</strong></div>' +
+          kv(en() ? 'Request reference' : 'رقم الطلب', AW.esc(row.reference || row.id || '—')) +
+          kv(en() ? 'Program' : 'البرنامج', AW.esc(row.program_name || row.program || '—')) +
+          kv(en() ? 'Request status' : 'حالة الطلب', AW.esc(row.status || '—')) +
+          kv(en() ? 'Value' : 'القيمة', AW.esc(row.amount_piastres === undefined ? '—' : money(row.amount_piastres))) +
         '</div>' +
-        '<h2 class="adm-acc-chart-title" style="margin:1rem 0 0.55rem;">' + (en ? 'Linked Financial Operations' : 'العمليات المالية المرتبطة') + '</h2>' +
-        '<ul class="adm-det-checklist">' +
-          ops.map(function (o) {
-            return '<li><a class="adm-acc-link" href="admin-accounts-details.html?entity=operation&id=' + encodeURIComponent(o.id) + '">' + AW.esc(o.ref) + ' — ' + AW.esc(en ? o.title_en : o.title_ar) + '</a>' +
-              '<span class="status-pill status-pill-navy">' + AW.formatNumber(o.amount) + ' ' + (en ? 'EGP' : 'ج.م') + '</span></li>';
-          }).join('') +
-        '</ul>' +
+        '<p class="sls-card-desc" style="margin-top:0.8rem;">' + AW.esc(en()
+          ? 'A customer has no separate accounts record: the rows shown are the request rows the accounts area reads from the requests table.'
+          : 'لا يوجد سجل حسابات منفصل للعميل: الصفوف المعروضة هي صفوف الطلبات التي تقرأها مساحة الحسابات من جدول الطلبات.') + '</p>' +
       '</section>';
   }
 
-  function renderCompany(comp) {
-    var en = AW.isEn();
-    var bc = document.getElementById('adm-det-breadcrumb');
-    if (bc) bc.textContent = en ? comp.name_en : comp.name_ar;
-    var ops = D.getOperations().filter(function (o) { return o.company_id === comp.id; });
-
+  function renderCompany(c) {
+    setCrumb(en() ? (c.company_name_en || c.name_ar) : (c.name_ar || c.company_name));
     return backBar() +
       '<section class="sls-card">' +
         '<div class="sls-card-head">' +
           '<div>' +
-            '<h1 class="sls-card-title">' + AW.esc(en ? comp.name_en : comp.name_ar) + '</h1>' +
-            '<p class="sls-card-desc">' + AW.esc(comp.license_no) + ' • ' + (en ? 'Commission: ' : 'العمولة: ') + AW.formatNumber(comp.commission_pct) + '%</p>' +
+            '<h1 class="sls-card-title">' + AW.esc((en() ? (c.company_name_en || c.name_ar) : (c.name_ar || c.company_name)) || c.id) + '</h1>' +
+            '<p class="sls-card-desc">' + AW.esc(c.governorate || '—') + '</p>' +
           '</div>' +
-          '<span class="status-pill status-pill-amber">' + AW.esc(comp.status) + '</span>' +
+          statusPill(c.status) +
         '</div>' +
         '<div class="adm-det-kv-grid">' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Gross Volume' : 'إجمالي المبيعات') + '</span><strong>' + AW.formatNumber(comp.gross_volume) + ' ' + (en ? 'EGP' : 'ج.م') + '</strong></div>' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Net Payable' : 'صافي المستحق') + '</span><strong>' + AW.formatNumber(comp.net_payable) + ' ' + (en ? 'EGP' : 'ج.م') + '</strong></div>' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Pending Payout' : 'المستحق قيد الصرف') + '</span><strong>' + AW.formatNumber(comp.pending_payout) + ' ' + (en ? 'EGP' : 'ج.م') + '</strong></div>' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Last Settlement' : 'آخر تسوية') + '</span><strong>' + AW.esc(comp.last_settlement_date) + '</strong></div>' +
+          kv(en() ? 'Phone' : 'الهاتف', AW.esc(c.phone || '—')) +
+          kv(en() ? 'Status' : 'الحالة', AW.esc(c.status || '—')) +
+          kv(en() ? 'Agreement status' : 'حالة الاتفاقية', AW.esc(c.contract_status || (en() ? 'not recorded' : 'غير مسجلة'))) +
+          kv(en() ? 'Application' : 'طلب الانضمام', AW.esc(c.application_status || '—')) +
         '</div>' +
-        '<h2 class="adm-acc-chart-title" style="margin:1rem 0 0.55rem;">' + (en ? 'Related Operations' : 'العمليات المرتبطة بالشركة') + '</h2>' +
-        '<ul class="adm-det-checklist">' +
-          ops.map(function (o) {
-            return '<li><a class="adm-acc-link" href="admin-accounts-details.html?entity=operation&id=' + encodeURIComponent(o.id) + '">' + AW.esc(o.ref) + ' — ' + AW.esc(en ? o.title_en : o.title_ar) + '</a>' +
-              '<span class="status-pill status-pill-blue">' + AW.esc(o.status) + '</span></li>';
-          }).join('') +
-        '</ul>' +
+        '<p class="sls-card-desc" style="margin-top:0.8rem;">' + AW.esc(en()
+          ? 'These are the company rows the accounts overview returns. Volume and payouts are counted on the profits pages, from their own tables.'
+          : 'هذه صفوف الشركات التي يرجعها ملخص الحسابات. حجم المبيعات والمستحقات تُحسب في صفحات الأرباح من جداولها.') + '</p>' +
       '</section>';
   }
 
-  function render() {
+  // -------------------------------------------------------------------- draw
+  function draw() {
     var box = document.getElementById('adm-det-container');
     if (!box) return;
-    var en = AW.isEn();
-    document.title = en ? 'Accounts Details | Miqat Control Center' : 'تفاصيل الحسابات | مركز تحكم ميقات';
+    document.title = en() ? 'Accounts Details | Miqat Control Center' : 'تفاصيل الحسابات | مركز تحكم ميقات';
+
+    if (!live.loaded) {
+      box.innerHTML = backBar() + '<section class="sls-card"><p class="sls-card-desc">' +
+        AW.esc(en() ? 'Reading the record from the database...' : 'جارٍ قراءة السجل من قاعدة البيانات...') + '</p></section>';
+      return;
+    }
+    if (live.error) {
+      box.innerHTML = backBar() + '<section class="sls-card"><p class="sls-card-desc">' +
+        AW.esc(en() ? 'The database did not answer, so nothing is shown rather than a stand-in record.' : 'قاعدة البيانات لم تُجب، فما يُعرض شيء بدلاً منها.') + '</p></section>';
+      return;
+    }
 
     if (entity === 'employee') {
-      var emp = D.getEmployee(id) || D.getEmployees()[0];
-      box.innerHTML = renderEmployee(emp);
+      var person = (live.team || []).filter(function (t) { return t.id === id; })[0];
+      box.innerHTML = person ? renderEmployee(person) : notFound('الموظف غير موجود في قاعدة البيانات', 'This person is not in the database');
     } else if (entity === 'customer') {
-      var cust = D.getCustomer(id) || D.getCustomers()[0];
-      box.innerHTML = renderCustomer(cust);
+      var rows = (live.overview && live.overview.requests) || [];
+      var req = rows.filter(function (r) {
+        return (r.id && r.id === id) || (r.customer_id && r.customer_id === id) || (r.person_id && r.person_id === id);
+      })[0];
+      box.innerHTML = req ? renderCustomer(req) : notFound('العميل غير موجود في قاعدة البيانات', 'This customer is not in the database');
     } else if (entity === 'company') {
-      var comp = D.getCompany(id) || D.getCompanies()[0];
-      box.innerHTML = renderCompany(comp);
+      var comps = (live.overview && live.overview.companies) || [];
+      var comp = comps.filter(function (c) { return c.id === id; })[0];
+      box.innerHTML = comp ? renderCompany(comp) : notFound('الشركة غير موجودة في قاعدة البيانات', 'This company is not in the database');
     } else {
-      var op = D.getOperation(id) || D.getOperations()[0];
-      box.innerHTML = renderOperation(op);
-      box.querySelectorAll('[data-det-act]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var noteEl = document.getElementById('det-op-note');
-          D.performOperationAction(op.id, btn.getAttribute('data-det-act'), {
-            note: noteEl ? noteEl.value : ''
-          });
-          AW.showToast(en ? 'Decision saved and synced.' : 'تم حفظ القرار ومزامنته بنجاح.');
-          render();
-        });
-      });
+      var op = (live.operations || []).filter(function (o) { return o.id === id; })[0];
+      box.innerHTML = op ? renderOperation(op) : notFound('العملية غير موجودة في قاعدة البيانات', 'This operation is not in the database');
     }
   }
 
+  function load() {
+    var AW = window.AdminWorkspace;
+    return Promise.all([
+      AW.apiFetch('/api/accounts/team', { method: 'GET' }).catch(function () { return null; }),
+      AW.apiFetch('/api/accounts/operations?limit=200', { method: 'GET' }).catch(function () { return null; }),
+      AW.apiFetch('/api/accounts/overview', { method: 'GET' }).catch(function () { return null; })
+    ]).then(function (res) {
+      var team = res[0], ops = res[1], overview = res[2];
+      if (!team && !ops && !overview) { live.error = 'READ_FAILED'; }
+      live.team = (team && team.team) || [];
+      live.operations = (ops && ops.operations) || [];
+      live.overview = overview || null;
+      live.loaded = true;
+      draw();
+    }).catch(function () {
+      live.error = 'READ_FAILED';
+      live.loaded = true;
+      draw();
+    });
+  }
+
   AW.init().then(function () {
-    render();
-    AW.onRefresh(render);
+    draw();
+    load();
+    AW.onRefresh(function () { load(); });
   }).catch(function () {});
 })();

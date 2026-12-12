@@ -611,7 +611,12 @@
       const hotelTier = isAr ? p.hotel_tier_ar : p.hotel_tier_en;
       const proximity = isAr ? p.proximity_ar : p.proximity_en;
       const transport = isAr ? p.transport_ar : p.transport_en;
-      const priceText = isAr ? p.price_indicative_ar : p.price_indicative_en;
+      // A programme a company publishes may carry no confirmed price. Nothing is
+      // printed for it: no indicative sentence, no dash, no zero, no empty
+      // currency. One short line says the price is confirmed on request.
+      const priceText = String((isAr ? p.price_indicative_ar : p.price_indicative_en) || '').trim();
+      const hasPrice = priceText.length > 0;
+      const priceOnRequest = isAr ? 'يتأكد عند الطلب' : 'Confirmed on request';
       const badge = isAr ? (p.badge_ar || 'برنامج معتمد') : (p.badge_en || 'Certified Program');
       const desc = isAr ? p.description_ar : p.description_en;
       const features = p.features || [];
@@ -685,8 +690,8 @@
             <!-- Pricing & Action Row -->
             <div class="card-footer-row">
               <div class="card-pricing-block">
-                <span class="price-eyebrow">${isAr ? 'الأسعار المقدرة:' : 'Indicative Pricing:'}</span>
-                <span class="price-value">${priceText}</span>
+                <span class="price-eyebrow">${hasPrice ? (isAr ? 'الأسعار المقدرة:' : 'Indicative Pricing:') : (isAr ? 'السعر:' : 'Price:')}</span>
+                <span class="price-value">${hasPrice ? priceText : priceOnRequest}</span>
               </div>
               
               <!-- Primary Action: Request Details -->

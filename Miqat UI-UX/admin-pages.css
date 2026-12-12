@@ -1791,6 +1791,13 @@ html:has(.adm-cc-page) {
   font-weight: 700;
   color: var(--color-text);
   font-variant-numeric: tabular-nums;
+  /* A metric's value keeps its unit on one line: "غير مسجل" or "12 دقيقة" must
+     not break in the middle of the tile. */
+  white-space: nowrap;
+}
+
+.adm-acc-page .adm-acc-mini-stat span {
+  line-height: 1.25;
 }
 
 .adm-acc-page .adm-acc-emp-task {

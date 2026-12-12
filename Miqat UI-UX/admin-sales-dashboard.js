@@ -70,7 +70,7 @@
         title: en ? 'Customers & 12h Rule' : 'العملاء وقاعدة الـ ١٢ ساعة',
         items: [
           { label: en ? 'Assigned Customers' : 'العملاء المسندون', val: AW.formatNumber(totalCustomers), sub: (en ? 'Awaiting contact: ' : 'بانتظار التواصل: ') + AW.formatNumber(notContactedCount), href: 'admin-sales-customers.html' },
-          { label: en ? '12h No-Contact Alerts' : 'تنبيهات ١٢ ساعة بلا تواصل', val: AW.formatNumber(alerts12h.length), sub: (en ? 'Overdue Follow-ups: ' : 'متابعات متأخرة: ') + AW.formatNumber(overdueFuCount), href: 'admin-sales-customers.html?tab=alerts12h' }
+          { label: en ? 'Customer follow-up: 12 hours with no contact' : 'متابعة العميل: ١٢ ساعة بلا تواصل', val: AW.formatNumber(alerts12h.length), sub: (en ? 'Overdue Follow-ups: ' : 'متابعات متأخرة: ') + AW.formatNumber(overdueFuCount), href: 'admin-sales-customers.html?tab=alerts12h' }
         ]
       },
       {

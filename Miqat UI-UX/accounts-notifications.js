@@ -677,10 +677,24 @@
       if (WS.showToast) WS.showToast(t('ntf_marked_all_read_toast'), 'success');
       renderAll();
     });
+    // The button writes a real notification through the API and then re-reads the
+    // list, so what appears is a row from the notifications table.
     document.getElementById('ntf-btn-simulate').addEventListener('click', function () {
-      var created = Data.simulateIncomingNotification();
-      renderAll();
-      showIncomingPopoverToast(created);
+      var btn = this;
+      btn.disabled = true;
+      fetch('/api/accounts/notifications', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'authorization': 'Bearer ' + (localStorage.getItem('miqat_token') || '') },
+        body: '{}'
+      }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); }).then(function (res) {
+        btn.disabled = false;
+        renderAll();
+        if (WS.showToast) {
+          var en = (localStorage.getItem('miqat_lang') || 'ar') === 'en';
+          WS.showToast(res.ok ? (en ? 'A test notification was written to the log.' : 'اتكتب إشعار تجريبي في السجل.')
+            : (en ? 'The notification could not be written.' : 'الإشعار ما اتكتبش.'), res.ok ? 'success' : 'error');
+        }
+      }).catch(function () { btn.disabled = false; });
     });
 
     document.getElementById('ntf-filter-status').addEventListener('change', function (e) {

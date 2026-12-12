@@ -749,7 +749,7 @@
             [
               { id: 'assigned', ar: 'العملاء المسندون', en: 'Assigned Customers' },
               { id: 'followups', ar: 'إدارة المتابعات', en: 'Follow-ups' },
-              { id: 'alerts12h', ar: 'تنبيهات ١٢ ساعة (' + AW.formatNumber(alerts12h.length) + ')', en: '12h Alerts (' + alerts12h.length + ')' },
+              { id: 'alerts12h', ar: 'متابعة العملاء: تنبيهات ١٢ ساعة (' + AW.formatNumber(alerts12h.length) + ')', en: 'Customer follow-up: 12-hour alerts (' + alerts12h.length + ')' },
               { id: 'calls', ar: 'سجل المكالمات', en: 'Calls Monitor' }
             ].map(function (t) {
               return '<button type="button" class="adm-acc-tab' + (tab === t.id ? ' is-active' : '') + '" data-cust-tab="' + t.id + '">' + AW.esc(en ? t.en : t.ar) + '</button>';
@@ -819,7 +819,7 @@
     } else if (tab === 'alerts12h') {
       body.innerHTML = alerts12h.length ? ('<div class="adm-acc-feed-list" style="max-height:none;">' + alerts12h.map(function (a) {
         var emp = D.getEmployee(a.customer.employee_id);
-        return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill('overdue', en) + '<span>' + AW.formatNumber(a.elapsed_hours) + (en ? 'h without actual contact (Rule: 12h)' : ' ساعة بلا تواصل فعلي (القاعدة: ١٢ ساعة)') + '</span></div>' +
+        return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill('overdue', en) + '<span>' + AW.formatNumber(a.elapsed_hours) + (en ? 'Customer follow-up: hours with no contact (rule: 12 hours)' : ' متابعة العميل: ساعة بلا تواصل (القاعدة ١٢ ساعة)') + '</span></div>' +
           '<strong>' + AW.esc(en ? a.customer.name_en : a.customer.name_ar) + '</strong>' +
           '<p class="sls-card-desc">' + (en ? 'Employee: ' : 'الموظف المسؤول: ') + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : '—') + ' • ' + AW.esc(en ? a.customer.last_result_en : a.customer.last_result_ar) + '</p>' +
           '<div class="adm-acc-row-actions"><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-view-tl="' + a.customer.id + '">' + (en ? 'Inspect & Reassign' : 'فحص وإعادة إسناد') + '</button></div></div>';

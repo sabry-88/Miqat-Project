@@ -102,7 +102,7 @@
     // /api/admin/companies/dashboard. Until that answers, the page shows a
     // loading line rather than a prototype figure.
     if (live.error) {
-      root.innerHTML = '<section class="sls-card"><h2 class="sls-card-title">' + AW.esc(en ? 'Companies dashboard' : 'لوحة الشركات والبرامج') + '</h2><p class="sls-card-desc">' + AW.esc(en ? 'Could not read the companies dashboard from the database. Nothing is shown rather than a prototype figure.' : 'تعذر قراءة لوحة الشركات من قاعدة البيانات. مفيش أرقام معروضة بدل ما نعرض أرقام تجريبية.') + '</p></section>';
+      root.innerHTML = '<section class="sls-card"><h2 class="sls-card-title">' + AW.esc(en ? 'Companies dashboard' : 'لوحة الشركات والبرامج') + '</h2><p class="sls-card-desc">' + AW.esc(en ? 'Could not read the companies dashboard from the database. Nothing is shown rather than a prototype figure.' : 'تعذر قراءة لوحة الشركات من قاعدة البيانات. فلا تُعرض أرقام بدلاً من أرقام تجريبية.') + '</p></section>';
       return;
     }
     var L = live.data || {};
@@ -153,7 +153,7 @@
       { label: en ? 'Need Intervention' : 'تتطلب تدخل الإدارة', val: AW.formatNumber(needsIntervention), trend: (en ? AW.formatNumber(highRisks) + ' high risk' : arCount(highRisks, 'خطر مرتفع', 'خطرين مرتفعين', 'مخاطر مرتفعة', 'خطر مرتفع')) + ' • ' + (en ? AW.formatNumber(mediumRisks) + ' medium' : arCount(mediumRisks, 'متوسط', 'متوسطين', 'متوسطة', 'متوسط')) + ' • ' + (en ? AW.formatNumber(suspendedCmps) + ' suspended' : arCount(suspendedCmps, 'موقوفة', 'موقوفتين', 'موقوفة', 'موقوفة')), pct: needsIntervention ? 35 : 0, href: 'admin-companies-governance.html?tab=risk', tip: en ? 'Suspended companies plus companies rated medium or high risk' : 'الشركات الموقوفة زائد الشركات بتقييم متوسط أو مرتفع' },
       { label: en ? 'Active Contracts' : 'العقود السارية', val: AW.formatNumber(activeContracts), trend: AW.formatNumber(renewalContracts) + (en ? ' near renewal' : ' قريب التجديد'), pct: activeContracts ? 70 : 0, href: 'admin-companies-contracts.html', tip: en ? 'Open Contracts Register' : 'فتح سجل العقود' },
       { label: en ? 'Active Programs' : 'البرامج النشطة', val: AW.formatNumber(activePrograms), trend: AW.formatNumber(activeTrips) + (en ? ' active trips' : ' رحلات نشطة'), pct: activePrograms ? 75 : 0, href: 'admin-companies-programs.html', tip: en ? 'Open Programs & Trips' : 'فتح البرامج والرحلات' },
-      { label: en ? 'Capacity Utilization' : 'استغلال السعة التشغيلية', val: capPct === null ? (en ? 'Not recorded' : 'غير مسجل') : AW.formatNumber(capPct) + '%', trend: capPct === null ? (en ? 'No trips on file' : 'مفيش رحلات مسجلة') : AW.formatNumber(totalAvailSeats) + (en ? ' seats left' : ' مقعد متاح'), pct: capPct === null ? 0 : capPct, href: 'admin-companies-programs.html', tip: en ? 'Reserved vs total seats on open trips' : 'المقاعد المحجوزة مقابل السعة الكلية في الرحلات المفتوحة' },
+      { label: en ? 'Capacity Utilization' : 'استغلال السعة التشغيلية', val: capPct === null ? (en ? 'Not recorded' : 'غير مسجل') : AW.formatNumber(capPct) + '%', trend: capPct === null ? (en ? 'No trips on file' : 'لا توجد رحلات مسجلة') : AW.formatNumber(totalAvailSeats) + (en ? ' seats left' : ' مقعد متاح'), pct: capPct === null ? 0 : capPct, href: 'admin-companies-programs.html', tip: en ? 'Reserved vs total seats on open trips' : 'المقاعد المحجوزة مقابل السعة الكلية في الرحلات المفتوحة' },
       { label: en ? 'Pending Decisions' : 'قرارات بانتظار الإدارة', val: AW.formatNumber(approvalsPending), trend: (en ? AW.formatNumber(openCases) + ' open cases' : arCount(openCases, 'حالة مفتوحة', 'حالتين مفتوحتين', 'حالات مفتوحة', 'حالة مفتوحة')) + ' • ' + (en ? AW.formatNumber(highRisks) + ' risks' : arCount(highRisks, 'خطر', 'خطرين', 'مخاطر', 'خطر')), pct: approvalsPending ? 55 : 0, href: 'admin-companies-governance.html?tab=approvals', tip: en ? 'Open Central Approvals' : 'فتح مركز الموافقات' }
     ];
 
@@ -189,7 +189,7 @@
         '<div class="adm-cmd-section adm-cmd-section-identity">' +
           '<div class="adm-cmd-identity">' +
             '<h1 class="adm-cmd-greeting">' + (en ? 'Companies & Programs Management — Command Center' : 'إدارة الشركات والبرامج — مركز القيادة التنفيذي والتشغيلي') + '</h1>' +
-            '<p class="adm-cmd-datetime">' + (en ? 'Unified governance for partner companies, applications, contracts, commercial agreements, programs, trips, and risks. Every figure on this page is read from the database; a card with no rows says so.' : 'حوكمة موحدة للشركات الشريكة، طلبات الانضمام، العقود، الاتفاقيات التجارية، البرامج، الرحلات، والمخاطر. كل رقم في الصفحة مقروء من قاعدة البيانات، والكارت اللي مفيش وراه صفوف بيقول كده.') + '</p>' +
+            '<p class="adm-cmd-datetime">' + (en ? 'Unified governance for partner companies, applications, contracts, commercial agreements, programs, trips, and risks. Every figure on this page is read from the database; a card with no rows says so.' : 'حوكمة موحدة للشركات الشريكة، طلبات الانضمام، العقود، الاتفاقيات التجارية، البرامج، الرحلات، والمخاطر. كل رقم في الصفحة مقروء من قاعدة البيانات، والبطاقة التي لا صفوف وراءها تقول ذلك.') + '</p>' +
           '</div>' +
           '<div class="adm-cmd-status-group">' +
             '<a href="admin-companies-governance.html?tab=search" class="acc-btn acc-btn-secondary acc-btn-sm">' + (en ? 'Global Search' : 'البحث الشامل') + '</a>' +
@@ -244,8 +244,8 @@
       /* Interactive Performance Trend + B. Applications Monitoring */
       '<div class="adm-sls-2col">' +
         '<section class="sls-card">' +
-          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Partner Bookings & Quality Trend' : 'اتجاه حجوزات وجودة الشركات الشريكة') + '</h2><p class="sls-card-desc">' + (en ? 'Bookings per month from the bookings table. Quality is drawn only for months that hold a measured score.' : 'عدد الحجوزات كل شهر من جدول الحجوزات. الجودة بتترسم بس في الشهور اللي فيها درجة مقاسة.') + '</p></div></div>' +
-          (anyBookings ? '' : '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + (en ? 'No bookings are recorded in the last six months, so the line sits at zero.' : 'مفيش حجوزات مسجلة في آخر ست شهور، فالخط على الصفر.') + '</p>') +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Partner Bookings & Quality Trend' : 'اتجاه حجوزات وجودة الشركات الشريكة') + '</h2><p class="sls-card-desc">' + (en ? 'Bookings per month from the bookings table. Quality is drawn only for months that hold a measured score.' : 'عدد الحجوزات كل شهر من جدول الحجوزات. والجودة تُرسم فقط في الشهور التي فيها درجة مقاسة.') + '</p></div></div>' +
+          (anyBookings ? '' : '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + (en ? 'No bookings are recorded in the last six months, so the line sits at zero.' : 'لا توجد حجوزات مسجلة في آخر ستة أشهر، فالخط عند الصفر.') + '</p>') +
           '<svg class="adm-acc-svg-trend-wide" viewBox="0 0 600 185" role="img" aria-label="Partner Trend">' +
             '<line x1="40" y1="43" x2="560" y2="43" stroke="var(--color-border-subtle)" stroke-dasharray="3 3"></line>' +
             '<line x1="40" y1="95" x2="560" y2="95" stroke="var(--color-border-subtle)" stroke-dasharray="3 3"></line>' +
@@ -268,7 +268,7 @@
                 '<strong>' + AW.esc(nm || a.id) + '</strong>' +
                 '<div class="adm-acc-kpi-sub">' + AW.esc(a.notes || AW.formatDate(a.submitted_at)) + '</div>' +
               '</div>';
-            }).join('') : '<div class="adm-acc-feed-item"><strong>' + (en ? 'No applications waiting' : 'مفيش طلبات انضمام معلقة') + '</strong></div>') +
+            }).join('') : '<div class="adm-acc-feed-item"><strong>' + (en ? 'No applications waiting' : 'لا توجد طلبات انضمام معلقة') + '</strong></div>') +
           '</div>' +
         '</section>' +
       '</div>' +
@@ -281,7 +281,7 @@
             ((L.contracts || []).length ? (L.contracts || []).map(function (c) {
               var nm = en ? (c.company_name_en || c.contract_number) : (c.company_name_ar || c.contract_number);
               return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.status, en) + '<span>' + AW.esc(AW.formatDate(c.signed_at || c.created_at)) + '</span></div><strong>' + AW.esc(nm || c.id) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.contract_number || c.id) + '</div></div>';
-            }).join('') : '<div class="adm-acc-feed-item"><strong>' + (en ? 'No contracts on file' : 'مفيش عقود مسجلة') + '</strong></div>') +
+            }).join('') : '<div class="adm-acc-feed-item"><strong>' + (en ? 'No contracts on file' : 'لا توجد عقود مسجلة') + '</strong></div>') +
           '</div>' +
         '</section>' +
         '<section class="sls-card">' +
@@ -296,7 +296,7 @@
                 '<div class="adm-acc-bar-meta"><span>' + AW.esc(title) + ' (' + AW.esc(AW.formatDate(t.departure_date)) + ')</span><span>' + AW.formatNumber(res2) + '/' + AW.formatNumber(cap2) + ' (' + AW.formatNumber(pct) + '%)</span></div>' +
                 '<div class="adm-acc-bar-track"><div class="adm-acc-bar-fill" style="width:' + pct + '%"></div></div>' +
               '</div>';
-            }).join('') : '<div class="adm-acc-feed-item"><strong>' + (en ? 'No trips on file' : 'مفيش رحلات مسجلة') + '</strong></div>') +
+            }).join('') : '<div class="adm-acc-feed-item"><strong>' + (en ? 'No trips on file' : 'لا توجد رحلات مسجلة') + '</strong></div>') +
           '</div>' +
         '</section>' +
       '</div>' +
@@ -307,7 +307,7 @@
           '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'E. Financial Agreements & Accounts Integration' : 'هـ. نظرة عامة على الاتفاقيات المالية والتكامل مع الحسابات') + '</h2><p class="sls-card-desc">' + (en ? 'Commercial visibility only — Accounts executes actual collections and settlements.' : 'رؤية إدارية وتجارية فقط — تتولى إدارة الحسابات التحصيل والتسويات الفعلية.') + '</p></div><a href="admin-companies-contracts.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + (en ? 'Open Agreements' : 'فتح الاتفاقيات') + '</a></div>' +
           '<div class="adm-det-kv-grid">' +
             '<div class="adm-det-kv"><span>' + (en ? 'Contracts signed or active' : 'عقود موقعة أو سارية') + '</span><strong>' + AW.formatNumber((L.agreements || {}).published || 0) + '</strong></div>' +
-            '<div class="adm-det-kv"><span>' + (en ? 'Rule conflicts detected' : 'تعارضات قواعد مكتشفة') + '</span><strong>' + (en ? 'Not recorded' : 'غير مسجل') + '</strong><div class="adm-acc-kpi-sub">' + (en ? 'Nothing records rule conflicts yet.' : 'مفيش حاجة بتسجل تعارضات القواعد لسه.') + '</div></div>' +
+            '<div class="adm-det-kv"><span>' + (en ? 'Rule conflicts detected' : 'تعارضات قواعد مكتشفة') + '</span><strong>' + (en ? 'Not recorded' : 'غير مسجل') + '</strong><div class="adm-acc-kpi-sub">' + (en ? 'Nothing records rule conflicts yet.' : 'لا شيء يسجل تعارضات القواعد بعد.') + '</div></div>' +
           '</div>' +
         '</section>'
       ) : '') +
@@ -321,7 +321,7 @@
               var score = (typeof c.score_pct === 'number') ? AW.formatNumber(c.score_pct) + '%' : (en ? 'Not recorded' : 'غير مسجلة');
               return '<li><a class="adm-acc-link" href="admin-company-profile.html?id=' + c.id + '">' + AW.esc(en ? (c.name_en || c.name_ar) : c.name_ar) + '</a><div class="adm-acc-row-actions">' + SH.statusPill(c.status, en) + '<span class="status-pill status-pill-blue">' + AW.esc(score) + '</span></div></li>';
             }).join('') +
-          '</ul>' : '<p class="sls-card-desc">' + (en ? 'No companies on file.' : 'مفيش شركات مسجلة.') + '</p>') +
+          '</ul>' : '<p class="sls-card-desc">' + (en ? 'No companies on file.' : 'لا توجد شركات مسجلة.') + '</p>') +
           '<p class="sls-card-desc" style="margin:0.6rem 0 0;">' + AW.esc(en
             ? 'Open question for Sabry: how a company quality score is earned has not been defined yet, so only scores already recorded in company_quality_scores are shown; ' + qualityMeasured + ' of ' + companiesTotal + ' companies have one.'
             : 'سؤال مفتوح لصبري: طريقة حساب درجة جودة الشركة لسه ما اتحددتش، فالمعروض بس الدرجات المسجلة في company_quality_scores، وعددها ' + AW.formatNumber(qualityMeasured) + ' من ' + AW.formatNumber(companiesTotal) + ' شركة.') + '</p>' +
@@ -336,7 +336,7 @@
             (L.cases || []).map(function (c) {
               return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.severity, en) + '<span>' + AW.esc(en ? (c.company_name_en || c.company_id) : c.company_name_ar) + '</span></div><strong>' + AW.esc(en ? (c.title_en || c.title_ar) : c.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + SH.statusPill(c.status, en) + '</div></div>';
             }).join('') +
-            ((L.risks || []).length || (L.cases || []).length ? '' : '<div class="adm-acc-feed-item"><strong>' + (en ? 'Nothing in the queue' : 'مفيش حاجة في الطابور') + '</strong><div class="adm-acc-kpi-sub">' + (en ? 'No company is rated medium or high risk, and no case is open.' : 'مفيش شركة بتقييم متوسط أو مرتفع، ومفيش حالة مفتوحة.') + '</div></div>') +
+            ((L.risks || []).length || (L.cases || []).length ? '' : '<div class="adm-acc-feed-item"><strong>' + (en ? 'Nothing in the queue' : 'لا شيء في الطابور') + '</strong><div class="adm-acc-kpi-sub">' + (en ? 'No company is rated medium or high risk, and no case is open.' : 'لا شركة بتقييم متوسط أو مرتفع، ولا حالة مفتوحة.') + '</div></div>') +
           '</div>' +
         '</section>' +
       '</div>' +
@@ -357,7 +357,7 @@
             '<div class="adm-acc-feed-list">' +
               ((L.activity || []).length ? (L.activity || []).map(function (a) {
                 return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top"><span>' + AW.esc(a.actor_name || (en ? 'System' : 'النظام')) + '</span><span>' + AW.esc(AW.formatDateTime(a.created_at)) + '</span></div><strong>' + AW.esc(a.description || a.action) + '</strong></div>';
-              }).join('') : '<div class="adm-acc-feed-item"><strong>' + (en ? 'No activity recorded yet' : 'مفيش نشاط مسجل لسه') + '</strong></div>') +
+              }).join('') : '<div class="adm-acc-feed-item"><strong>' + (en ? 'No activity recorded yet' : 'لا يوجد نشاط مسجل بعد') + '</strong></div>') +
             '</div>' +
           '</section>'
         ) : '') +

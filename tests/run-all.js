@@ -122,19 +122,60 @@ async function main() {
   check(rows(db, 'PRAGMA foreign_key_check').length === 0, 'foreign_key_check clean');
   const tc = one(db, "SELECT count(*) c FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").c;
   check(tc >= 80, 'table count is ' + tc + ' (expected 80 or more)');
-  const seeds = [['programs', 7], ['offers', 7], ['trips', 7], ['roles', 11], ['ledger_accounts', 11], ['working_hours', 7], ['channels', 8]];
+  // A fresh install is the administrator plus the schema's reference data, and
+  // nothing invented. The demo set is loaded by hand, by the command below.
+  const reference = [['roles', 9], ['ledger_accounts', 11], ['working_hours', 7], ['channels', 8], ['sales_badges', 4]];
+  for (const [t, n] of reference) {
+    const c = one(db, 'SELECT count(*) c FROM ' + t).c;
+    check(c === n, 'reference ' + t + ' = ' + n, 'found ' + c);
+  }
+  // One role per job: sales_agent was folded into sales_employee, accountant into
+  // accounts_employee. company and partner_company stay separate.
+  const roleIds = rows(db, 'SELECT id FROM roles ORDER BY id').map((r) => r.id);
+  check(roleIds.length === 9, 'a fresh install holds nine roles, one per job', roleIds.join(','));
+  check(roleIds.indexOf('sales_agent') === -1 && roleIds.indexOf('accountant') === -1, 'the two collapsed keys are not seeded as roles of their own');
+  check(roleIds.indexOf('sales_employee') !== -1 && roleIds.indexOf('accounts_employee') !== -1, 'the surviving keys are seeded');
+  check(roleIds.indexOf('company') !== -1 && roleIds.indexOf('partner_company') !== -1, 'company and partner_company stay separate roles');
+  const roleRow = (id) => one(db, 'SELECT workspace, permissions_json FROM roles WHERE id = ?', id);
+  const permSet = (j) => { try { return JSON.parse(j).sort(); } catch (_) { return []; } };
+  const salesRow = roleRow('sales_employee');
+  const acctRow = roleRow('accounts_employee');
+  check(JSON.stringify(permSet(salesRow.permissions_json)) === JSON.stringify(['sales:bookings', 'sales:customers', 'sales:followups', 'sales:leads']),
+    'sales_employee carries the union of the sales agent and sales employee sets', salesRow.permissions_json);
+  check(JSON.stringify(permSet(acctRow.permissions_json)) === JSON.stringify(['accounts:payments', 'accounts:payroll', 'accounts:refunds', 'accounts:reports', 'accounts:settlements']),
+    'accounts_employee carries the union of the accountant and accounts employee sets', acctRow.permissions_json);
+  const invented = ['companies', 'programs', 'offers', 'trips', 'requests', 'bookings',
+    'notifications', 'company_notifications', 'company_applications', 'company_users',
+    'staff_profiles', 'sales_customers', 'sales_employees', 'sales_program_changelog',
+    'sales_employee_badges'];
+  for (const t of invented) {
+    const c = one(db, 'SELECT count(*) c FROM ' + t).c;
+    check(c === 0, 'fresh install: ' + t + ' holds no invented rows', 'found ' + c);
+  }
+  const uc0 = one(db, 'SELECT count(*) c FROM users').c;
+  check(uc0 === 1, 'fresh install: exactly one account, the administrator', 'found ' + uc0);
+  const adminRow = one(db, "SELECT phone, role, is_demo FROM users WHERE role = 'admin'");
+  check(adminRow && Number(adminRow.is_demo) === 0, 'fresh install: that account is the administrator and not demo', JSON.stringify(adminRow));
+  db.close();
+
+  const demoLoad = node('server/seed-demo.js');
+  check(demoLoad.status === 0 && /\[demo\]/.test(demoLoad.stdout), 'seed-demo.js loads the demo set when asked', (demoLoad.stdout || '').slice(-160));
+  db = openDb();
+  const seeds = [['programs', 7], ['offers', 7], ['trips', 7], ['companies', 1]];
   for (const [t, n] of seeds) {
     const c = one(db, 'SELECT count(*) c FROM ' + t).c;
-    check(c === n, 'seed ' + t + ' = ' + n, 'found ' + c);
+    check(c === n, 'after the demo load: ' + t + ' = ' + n, 'found ' + c);
   }
   const uc = one(db, 'SELECT count(*) c FROM users').c;
-  check(uc === 6, 'users = 6 after migrate + admin bootstrap (5 seeded + admin)', 'found ' + uc);
+  check(uc === 6, 'users = 6 after migrate, admin bootstrap and the demo load (5 demo + admin)', 'found ' + uc);
   db.close();
   const mig2 = node('server/migrate.js');
   node('server/bootstrap-admin.js');
   db = openDb();
   const dups = rows(db, 'SELECT phone, count(*) c FROM users GROUP BY phone HAVING c > 1');
   check(mig2.status === 0 && dups.length === 0 && one(db, 'SELECT count(*) c FROM users').c === 6, 'second migrate creates no duplicate accounts');
+  const companiesAfterMig = one(db, 'SELECT count(*) c FROM companies').c;
+  check(companiesAfterMig === 1, 'second migrate loads no demo rows of its own', 'found ' + companiesAfterMig);
   db.close();
 
   await start();
@@ -2030,7 +2071,7 @@ async function main() {
   check(r.s === 403 || r.s === 200, 'the denial is per employee and never global');
   r = await call('GET', '/api/accounts/profile', { token: tok.admin });
   check(r.s === 200, 'an administrator is not affected by an employee\'s hidden page', 'HTTP ' + r.s);
-  const otherAcc = one(db, "SELECT id FROM users WHERE role = 'accountant' AND id != ? LIMIT 1", accountsUserId);
+  const otherAcc = one(db, "SELECT id FROM users WHERE role = 'accounts_employee' AND id != ? LIMIT 1", accountsUserId);
   if (otherAcc) {
     r = await call('GET', '/api/accounts/profile', { token: tok.admin });
     const otherHidden = one(db, "SELECT count(*) c FROM hidden_ui_items WHERE user_id = ? AND shown_at IS NULL", otherAcc.id).c;
@@ -2182,7 +2223,7 @@ async function main() {
   await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/profits/reconciliation/:id/write-off' } });
 
   await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/users', capability: 'users.create', reason: 'مش من نطاقي' } });
-  r = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'موظف اختبار', phone: '01500000001', role: 'accountant', password: 'TestPass!2026' } });
+  r = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'موظف اختبار', phone: '01500000001', role: 'accounts_employee', password: 'TestPass!2026' } });
   check(r.s === 403 && r.j.error === 'CAPABILITY_HIDDEN', 'creating an account is refused while its capability is hidden', 'HTTP ' + r.s);
   check(one(db, "SELECT count(*) c FROM users WHERE phone = '01500000001'").c === 0, 'the refused account creation wrote no user row');
   await call('POST', '/api/admin/ui-visibility/show', { token: tok.admin, body: { user_id: permAdminId, kind: 'element', target: '/api/admin/users' } });
@@ -3245,6 +3286,57 @@ async function main() {
   const salSqlCalls = one(db, 'SELECT count(*) c FROM sales_calls').c;
   check((salOv.calls || []).length === salSqlCalls,
     'the call list is sales_calls (' + (salOv.calls || []).length + ' vs SQL ' + salSqlCalls + ')');
+
+  // --- the call form prints the product's date shape, not the browser's
+  {
+    const callHtml = fs.readFileSync(path.join(UI, 'sales-call-log.html'), 'utf8');
+    check(callHtml.indexOf('type="datetime-local"') === -1,
+      'the call form does not hand its times to the browser\'s own date control');
+    check(/id="ext-start"[^>]*placeholder="12 Dec 2026, 12:10"/.test(callHtml) && /id="ext-end-iso"/.test(callHtml),
+      'the call times are our own field with a machine value kept beside it');
+    check(/function fmtCallTime/.test(callHtml) && /function parseCallTime/.test(callHtml),
+      'and one formatter and one parser read them');
+  }
+
+  // --- a call's link to the request it is about
+  const linkCustomer = one(db, 'SELECT id, phone FROM sales_customers ORDER BY id LIMIT 1');
+  const linkNow = new Date().toISOString();
+  const oldCall = one(db, 'SELECT id, request_ref FROM sales_calls ORDER BY created_at LIMIT 1');
+  check(oldCall && oldCall.request_ref === 'unlinked',
+    'a call logged before the link existed reads unlinked, not null', JSON.stringify(oldCall));
+  // A lead request for the customer the call will be filed against: the person
+  // carries the same phone, which is how the picker finds it.
+  db.prepare("INSERT INTO persons (id, full_name, phone, created_at, updated_at) VALUES ('per_call_link','عميل مربوط',?,?,?)").run(String(linkCustomer.phone || '01000000088'), linkNow, linkNow);
+  db.prepare("INSERT INTO requests (id, reference, person_id, status, notes, created_at, updated_at) VALUES ('req_call_link','REQ-CALL-0001','per_call_link', 'contacted','طلب مربوط بمكالمة',?,?)").run(linkNow, linkNow);
+  db.prepare("INSERT INTO requests (id, reference, person_id, status, notes, created_at, updated_at) VALUES ('req_call_closed','REQ-CALL-0002','per_call_link', 'booked','طلب مغلق مربوط بمكالمة',?,?)").run(linkNow, linkNow);
+  r = await call('POST', '/api/sales/calls', { token: tok.sales, body: { customerId: linkCustomer.id, direction: 'outbound', durationSeconds: 60, notes: 'مكالمة عن طلب التعديل', request_ref: 'req_call_link' } });
+  const linkedCall = (r.j && r.j.call) || {};
+  check(r.s === 201 && linkedCall.requestRef === 'req_call_link',
+    'a call logged against a request keeps that request id', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  const linkRow = one(db, 'SELECT request_ref FROM sales_calls WHERE id = ?', linkedCall.id);
+  check(linkRow && linkRow.request_ref === 'req_call_link', 'SQL: the call row holds the request id', JSON.stringify(linkRow));
+  r = await call('POST', '/api/sales/calls', { token: tok.sales, body: { customerId: linkCustomer.id, direction: 'inbound', durationSeconds: 30, notes: 'مكالمة بدون طلب' } });
+  check(r.s === 201 && r.j.call.requestRef === 'unlinked',
+    'a call logged without a request says unlinked', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j && r.j.call).slice(0, 120));
+  r = await call('POST', '/api/sales/calls', { token: tok.sales, body: { customerId: linkCustomer.id, direction: 'outbound', durationSeconds: 30, notes: 'طلب غير موجود', request_ref: 'req_no_such_request' } });
+  check(r.s === 400 && String((r.j && r.j.error) || '').includes('CALL_REQUEST_NOT_FOUND'),
+    'a call pointing at a request that does not exist is refused', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  // The picker: this customer's requests, open ones first, closed ones below.
+  r = await call('GET', '/api/sales/customers/' + linkCustomer.id + '/requests', { token: tok.sales });
+  const pick = (r.j && r.j.data && r.j.data.items) || [];
+  check(r.s === 200 && pick.length === 2, 'the picker lists this customer\'s two requests', 'HTTP ' + r.s + ' ' + JSON.stringify(pick).slice(0, 200));
+  check(pick[0] && pick[0].id === 'req_call_link' && pick[0].open === true && pick[1] && pick[1].id === 'req_call_closed' && pick[1].open === false,
+    'the open request is listed before the closed one, and the closed one carries its state', JSON.stringify(pick).slice(0, 240));
+  r = await call('GET', '/api/sales/customers/cus_not_mine/requests', { token: tok.sales });
+  check(r.s === 404, 'another employee\'s customer -> 404', 'HTTP ' + r.s);
+  db.prepare("UPDATE requests SET status = 'lost', updated_at = ? WHERE id = 'req_call_link'").run(new Date().toISOString());
+  const stillLinked = one(db, 'SELECT request_ref FROM sales_calls WHERE id = ?', linkedCall.id);
+  check(stillLinked && stillLinked.request_ref === 'req_call_link',
+    'a call keeps its request id after the customer moves off the request', JSON.stringify(stillLinked));
+  db.prepare("DELETE FROM sales_calls WHERE id = ?").run(linkedCall.id);
+  db.prepare("DELETE FROM sales_calls WHERE request_ref = 'req_call_link'").run();
+  db.prepare("DELETE FROM requests WHERE id IN ('req_call_link','req_call_closed')").run();
+  db.prepare("DELETE FROM persons WHERE id = 'per_call_link'").run();
   const salEmp = (salOv.employees || [])[0] || null;
   if (salEmp) {
     const salSqlCust = one(db, 'SELECT count(*) c FROM sales_customers WHERE owner_employee_id = ?', salEmp.id).c;
@@ -3602,10 +3694,15 @@ async function main() {
   check(slaProbe.status === 0, 'the SLA clock computes', String(slaProbe.stderr || '').slice(0, 200));
   let slaOut = {};
   try { slaOut = JSON.parse(String(slaProbe.stdout).trim().split('\n').pop()); } catch (_) {}
-  check(slaOut.inside && slaOut.inside.dueAt === '2026-12-06T10:00:00.000Z', 'two working hours from 10:00 Cairo is 12:00 the same day', slaOut.inside && slaOut.inside.dueAt);
-  check(slaOut.afterClose && slaOut.afterClose.dueAt === '2026-12-07T09:00:00.000Z', 'a request after closing time starts counting at 09:00 the next working morning', slaOut.afterClose && slaOut.afterClose.dueAt);
-  check(slaOut.reassign && slaOut.reassign.dueAt === '2026-12-08T08:00:00.000Z', 'twelve working hours skip the closed evening', slaOut.reassign && slaOut.reassign.dueAt);
-  check(slaOut.overHoliday && slaOut.overHoliday.dueAt === '2026-12-08T09:00:00.000Z', 'a holiday contributes no minutes', slaOut.overHoliday && slaOut.overHoliday.dueAt);
+  const elapsedMinutes = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 60000);
+  check(slaOut.inside && elapsedMinutes('2026-12-06T08:00:00.000Z', slaOut.inside.dueAt) === slaOut.inside.minutes,
+    'the first window runs straight through the day', slaOut.inside && slaOut.inside.dueAt);
+  check(slaOut.afterClose && elapsedMinutes('2026-12-06T14:00:00.000Z', slaOut.afterClose.dueAt) === slaOut.afterClose.minutes,
+    'a request opened after the desk closes still counts, minute for minute', slaOut.afterClose && slaOut.afterClose.dueAt);
+  check(slaOut.reassign && elapsedMinutes('2026-12-06T08:00:00.000Z', slaOut.reassign.dueAt) === slaOut.reassign.minutes,
+    'the long window crosses the night without pausing', slaOut.reassign && slaOut.reassign.dueAt);
+  check(slaOut.overHoliday && slaOut.afterClose && slaOut.overHoliday.dueAt === slaOut.afterClose.dueAt,
+    'and a holiday on the calendar changes nothing', slaOut.overHoliday && slaOut.overHoliday.dueAt);
 
   // Creating a request starts both clocks.
   const slaRows = rows(db, 'SELECT rule, status, due_at FROM request_sla WHERE request_id = ? ORDER BY rule', probeOut.requestId);
@@ -3639,18 +3736,16 @@ async function main() {
     "const req = c.createRequest({ personId: person.id, travelersCount: 1 });",
     "const row = db.prepare(\"SELECT started_at, due_at FROM request_sla WHERE request_id = ? AND rule = 'first_response_2h'\").get(req.id);",
     "const sla = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'slaRepo')) + ");",
-    "const wm = row ? sla.workingMinutesBetween(Date.parse(row.started_at), Date.parse(row.due_at)) : null;",
+    "const wm = row ? Math.round((Date.parse(row.due_at) - Date.parse(row.started_at)) / 60000) : null;",
     "console.log(JSON.stringify({ id: req.id, row: row, workingMinutes: wm }));"
   ].join('\n'));
   const tuned = spawnSync(process.execPath, [tunedProbeFile], { cwd: ROOT, env: ENV, encoding: 'utf8' });
   let tunedOut = {};
   try { tunedOut = JSON.parse(String(tuned.stdout).trim().split('\n').pop()); } catch (_) {}
-  // This used to expect the wall clock to read 10:30, which was only true when
-  // the suite ran at nine in the morning and the whole target fell inside the
-  // working day. What matters is that the clock counts ninety working minutes,
-  // whatever the hour and whatever the working week leaves of today.
+  // The deadline counts elapsed time, so the distance between the start and the
+  // due time is the target itself, whatever the hour the suite happens to run.
   check(tuned.status === 0 && tunedOut.row && tunedOut.row.due_at !== tunedOut.row.started_at, 'a request created after the change gets its own clock');
-  check(tunedOut.workingMinutes === 90, 'the new ninety-minute target gives the clock ninety working minutes, whatever the hour', String(tunedOut.workingMinutes));
+  check(tunedOut.workingMinutes === 90, 'the new ninety-minute target gives the clock ninety minutes, whatever the hour', String(tunedOut.workingMinutes));
   r = await call('POST', '/api/admin/sla/settings', { token: tok.admin, body: { first_response_minutes: 120 } });
   check(r.s === 200 && r.j.data.first_response_minutes === 120, 'the target is back to two hours');
 
@@ -3945,6 +4040,9 @@ async function main() {
 const { spawn } = require('child_process');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
+  // The demo set is a command now, not a boot side effect: this probe gets its
+  // own database, so it loads the set the documented way before the login.
+  require('child_process').spawnSync(process.execPath, ['server/seed-demo.js'], { cwd: ${JSON.stringify(ROOT)}, env: process.env, stdio: 'ignore' });
   const srv = spawn(process.execPath, ['server/server.js'], { cwd: ${JSON.stringify(ROOT)}, env: process.env, stdio: 'ignore' });
   const base = 'http://127.0.0.1:' + process.env.PORT;
   for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/health')).ok) break; } catch (_) {} await sleep(250); }
@@ -5049,12 +5147,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   check(firstUp, 'a fresh folder with .env copied from the example starts', tailLog(firstLog));
   check(firstSrv.exitCode === null, 'the first-run server is the one answering, not another process', String(firstSrv.exitCode));
-  for (const [label, phone] of [['admin', '01156379995'], ['customer', '01156379992'], ['sales', '01156379994'], ['accounts', '01156379993']]) {
+  const firstLogin = async (phone) => {
     const res = await fetch('http://127.0.0.1:' + firstPort + '/api/auth/login', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ identifier: phone, password: 'Miqat@Test1234' })
     });
-    check(res.status === 200, 'the ' + label + ' account signs in on the first run with the documented password');
+    return res.status;
+  };
+  check(await firstLogin('01156379995') === 200, 'the administrator signs in on the first run with the documented password');
+  for (const [label, phone] of [['customer', '01156379992'], ['sales', '01156379994'], ['accounts', '01156379993'], ['company', '01156379990']]) {
+    const st = await firstLogin(phone);
+    check(st !== 200, 'the first run invents no ' + label + ' account', 'HTTP ' + st);
   }
   await sleep(400);
   const firstRead = spawnSync(process.execPath, ['-e',
@@ -5063,8 +5166,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ], { cwd: firstDir, env: Object.assign({}, firstEnv), encoding: 'utf8' });
   let firstUsers = [];
   try { firstUsers = JSON.parse(String(firstRead.stdout).trim().split('\n').pop()); } catch (_) {}
-  check(firstUsers.length === 6, 'the first run creates all six accounts, administrator included', JSON.stringify(firstUsers) + ' stderr=' + String(firstRead.stderr || '').slice(-160));
+  check(firstUsers.length === 1, 'the first run creates one account and no other', JSON.stringify(firstUsers) + ' stderr=' + String(firstRead.stderr || '').slice(-160));
   check(firstUsers.some((u) => u.role === 'admin'), 'the administrator exists without running any bootstrap command');
+  // The demo set is a command he runs, and it says what it loaded.
+  const firstSeed = spawnSync(process.execPath, ['server/seed-demo.js'], { cwd: firstDir, env: Object.assign({}, firstEnv), encoding: 'utf8' });
+  check(firstSeed.status === 0 && /\[demo\]/.test(firstSeed.stdout), 'the documented demo command runs on that folder', (firstSeed.stdout || '').slice(-160));
+  check(await firstLogin('01156379992') === 200, 'after the demo command the demo customer signs in');
+  const firstRead2 = spawnSync(process.execPath, ['-e',
+    "const { db } = require(" + JSON.stringify(path.join(firstDir, 'server', 'database')) + ");" +
+    "console.log(JSON.stringify(db.prepare('SELECT COUNT(*) c FROM users').get()));"
+  ], { cwd: firstDir, env: Object.assign({}, firstEnv), encoding: 'utf8' });
+  let firstCount = 0;
+  try { firstCount = JSON.parse(String(firstRead2.stdout).trim().split('\n').pop()).c; } catch (_) {}
+  check(firstCount === 6, 'after the demo command the folder holds the five demo accounts and the administrator', 'found ' + firstCount);
   try { firstSrv.kill(); } catch (_) {}
 
   // The package carries one README for the latest phase; older phase notes stay
@@ -5175,6 +5289,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const freshPort = String(Number(PORT) + 7);
   const freshBase = 'http://127.0.0.1:' + freshPort;
   const freshEnv = Object.assign({}, ENV, { PORT: freshPort, MIQAT_DB_PATH: freshDbPath });
+  // A server left behind by an earlier crashed run holds this port and then
+  // answers the readiness probe, which reads as a first-boot failure in this
+  // area. Say plainly that the port is taken instead.
+  let freshPortBusy = false;
+  try { const probe = await fetch(freshBase + '/api/health'); freshPortBusy = probe.status > 0; } catch (_) { freshPortBusy = false; }
+  check(!freshPortBusy, 'the fresh-boot port ' + freshPort + ' is free before this area starts', 'something is already answering there');
   const freshLog = path.join(freshDir, 'server.log');
   const freshFd = fs.openSync(freshLog, 'a');
   const freshSrv = spawn(process.execPath, ['server/server.js'], { cwd: ROOT, env: freshEnv, stdio: ['ignore', freshFd, freshFd] });
@@ -5196,14 +5316,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(freshUp, 'a second server boots on an empty database', freshUp ? '' : tailLog(freshLog));
   if (freshUp) {
     const freshAdmin = (await callFresh('POST', '/api/auth/login', null, { identifier: '01156379995', password: PW })).j.token;
-    const freshSales = (await callFresh('POST', '/api/auth/login', null, { identifier: '01156379994', password: PW })).j.token;
-    check(Boolean(freshAdmin) && Boolean(freshSales), 'the admin and sales accounts sign in on the first boot');
+    check(Boolean(freshAdmin), 'the administrator signs in on the first boot');
+    const freshSalesLogin = await callFresh('POST', '/api/auth/login', null, { identifier: '01156379994', password: PW });
+    check(freshSalesLogin.s !== 200, 'the first boot invents no sales account', 'HTTP ' + freshSalesLogin.s);
     const freshDb = new DatabaseSync(freshDbPath);
-    const freshCompany = freshDb.prepare('SELECT id FROM companies LIMIT 1').get();
+    const freshUsers = freshDb.prepare('SELECT COUNT(*) c FROM users').get().c;
+    const freshCompanies = freshDb.prepare('SELECT COUNT(*) c FROM companies').get().c;
+    check(freshUsers === 1 && freshCompanies === 0, 'the first boot leaves the administrator and no invented rows', 'users=' + freshUsers + ' companies=' + freshCompanies);
+    // A company the operator could have created: the routes are swept against a
+    // database that holds nothing invented, so the row is made here by hand.
+    freshDb.prepare("INSERT INTO companies (id, name_ar, name_en, license_number, commercial_registry, responsible_person, phone, email, status, created_at, updated_at, is_demo) VALUES ('comp_fresh_boot','شركة فحص','Fresh Boot Co','L-1','CR-1','Owner','01000000001','fresh@example.com','active',datetime('now'),datetime('now'),0)").run();
+    const freshCompany = freshDb.prepare("SELECT id FROM companies WHERE id = 'comp_fresh_boot'").get();
     const freshAdminRow = freshDb.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").get();
     freshDb.prepare("INSERT INTO company_cases (id, company_id, kind, severity, status, title_ar, title_en, opened_by_user_id, opened_at, created_at) VALUES ('cc_fresh_boot', ?, 'quality_complaint', 'medium', 'open', 'حالة فحص أول تشغيل', 'Fresh boot case', ?, ?, ?)")
       .run(freshCompany.id, freshAdminRow.id, new Date().toISOString(), new Date().toISOString());
     freshDb.close();
+    // The permission sweep below needs a sales account. A fresh boot has none,
+    // so it is provisioned the documented way: the demo command, run by hand.
+    const freshSeed = spawnSync(process.execPath, ['server/seed-demo.js'], { cwd: ROOT, env: freshEnv, encoding: 'utf8' });
+    check(freshSeed.status === 0, 'the demo command runs on the fresh database', (freshSeed.stdout || '').slice(-120));
+    const freshSales = (await callFresh('POST', '/api/auth/login', null, { identifier: '01156379994', password: PW })).j.token;
+    check(Boolean(freshSales), 'a sales account signs in once the demo set is loaded');
     const freshRoutes = [
       ['GET', '/api/admin/sales-command/cases', null],
       ['GET', '/api/admin/reconciliation/cases', null],
@@ -5250,7 +5383,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     'sales_program_changelog'];
   fs.writeFileSync(flagProbeFile, [
     "const phase = process.argv[2];",
-    'const { db } = require(' + JSON.stringify(path.join(ROOT, 'server', 'db')) + ');',
+    'const mod = require(' + JSON.stringify(path.join(ROOT, 'server', 'db')) + ');',
+    'const db = mod.db;',
+    // The demo set is a command now: the first boot loads it the documented way,
+    // and the second boot must change no flag without loading anything.
+    "if (phase === 'first') mod.loadDemoData({ log: () => {} });",
     'const tables = ' + JSON.stringify(seededTables) + ';',
     'const out = { phase, tables: {}, userRows: {} };',
     'for (const t of tables) {',
@@ -5354,6 +5491,465 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     'a changelog row written by a real simulation run is not flagged as demo content', JSON.stringify(simWritten));
 
   // ---------------------------------------------------------------- 11 restart
+  // ------------------------------------------------------------- 47 demo data
+  area = '47 demo data';
+  {
+    const d2dir = fs.mkdtempSync(path.join(os.tmpdir(), 'miqat-demo-'));
+    const d2db = path.join(d2dir, 'miqat.db');
+    const d2env = Object.assign({}, ENV, { MIQAT_DB_PATH: d2db });
+    const runIn = (script, args) => spawnSync(process.execPath, [script].concat(args || []), { cwd: ROOT, env: d2env, encoding: 'utf8' });
+    const open2 = () => new DatabaseSync(d2db);
+    let d2 = null;
+    const cnt = (t, where) => { try { return d2.prepare('SELECT COUNT(*) c FROM ' + t + (where ? ' WHERE ' + where : '')).get().c; } catch (_) { return -1; } };
+    const snap = () => {
+      const tables = d2.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name);
+      const out = {};
+      for (const t of tables) { try { out[t] = d2.prepare('SELECT COUNT(*) c FROM ' + t).get().c; } catch (_) { out[t] = -1; } }
+      return JSON.stringify(out);
+    };
+
+    const d2mig = runIn('server/migrate.js');
+    check(d2mig.status === 0, 'demo area: migrate.js exits 0 on a scratch database');
+    runIn('-e', ["require('./server/db.js')"]);
+    d2 = open2();
+    const fresh = [['companies', 0], ['programs', 0], ['offers', 0], ['trips', 0], ['requests', 0],
+      ['bookings', 0], ['company_notifications', 0], ['company_users', 0], ['staff_profiles', 0],
+      ['sales_customers', 0], ['sales_employees', 0], ['sales_program_changelog', 0],
+      ['sales_employee_badges', 0], ['users', 1]];
+    for (const [t, n] of fresh) {
+      const c = cnt(t);
+      check(c === n, 'fresh boot: ' + t + ' = ' + n, 'found ' + c);
+    }
+    check(cnt('users', "role = 'admin'") === 1, 'fresh boot: the administrator is there');
+    check(cnt('users', 'is_demo = 1') === 0, 'fresh boot: no account is flagged demo');
+    check(cnt('roles') === 9 && cnt('channels') === 8 && cnt('ledger_accounts') === 11 && cnt('working_hours') === 7, 'fresh boot: the reference data is intact');
+    check(cnt('sales_badges') === 4, 'fresh boot: the badge catalogue is there', 'found ' + cnt('sales_badges'));
+    check(cnt('app_settings') > 0, 'fresh boot: app settings are there');
+
+    // A row that already stores a retired role key keeps its stored value and
+    // still resolves to the surviving role: nothing that was assigned stops
+    // returning, and nothing is rewritten.
+    // An existing install keeps the retired role rows; this is that shape.
+    d2.prepare("INSERT INTO roles (id, title_ar, title_en, workspace, permissions_json, is_system, created_at) VALUES ('sales_agent', 'sales agent', 'Sales Agent', 'sales', '[\"sales:leads\",\"sales:customers\",\"sales:bookings\",\"sales:followups\"]', 1, datetime('now'))").run();
+    d2.prepare("INSERT INTO persons (id, full_name, phone, governorate, created_at, updated_at, is_demo) VALUES ('per_alias_probe', 'Alias Probe', '01500000099', 'cairo', datetime('now'), datetime('now'), 0)").run();
+    d2.prepare("INSERT INTO users (id, person_id, name, phone, email, governorate, role, status, password_salt, password_hash, created_at, updated_at, is_demo) VALUES ('usr_alias_probe', 'per_alias_probe', 'Alias Probe', '01500000099', 'alias@example.com', 'cairo', 'sales_agent', 'active', 'x', 'y', datetime('now'), datetime('now'), 0)").run();
+    const aliasProbe = spawnSync(process.execPath, ['-e',
+      "const { DatabaseSync } = require('node:sqlite');" +
+      "const db = new DatabaseSync(" + JSON.stringify(d2db) + ");" +
+      "const id = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'identityRepo')) + ");" +
+      "const a = id.getRole('sales_agent'); const b = id.getRole('sales_employee'); const c = id.getRole('accountant'); const e = id.getRole('accounts_employee');" +
+      "console.log(JSON.stringify({ alias: a && { id: a.id, workspace: a.workspace, permissions: a.permissions }, survivor: b && { id: b.id, permissions: b.permissions }," +
+      " aliasAcct: c && { id: c.id, workspace: c.workspace, permissions: c.permissions }, survivorAcct: e && { id: e.id, permissions: e.permissions } }));"
+    ], { cwd: ROOT, env: d2env, encoding: 'utf8' });
+    let aliasOut = {};
+    try { aliasOut = JSON.parse(String(aliasProbe.stdout).trim().split('\n').pop()); } catch (_) {}
+    check(aliasProbe.status === 0 && aliasOut.alias && aliasOut.alias.id === 'sales_employee',
+      'a stored sales_agent resolves to sales_employee', String(aliasProbe.stderr || '').slice(-160));
+    check(aliasOut.alias && aliasOut.survivor && JSON.stringify(aliasOut.alias.permissions) === JSON.stringify(aliasOut.survivor.permissions) && aliasOut.alias.workspace === 'sales',
+      'and it carries that role\'s workspace and permissions');
+    check(aliasOut.aliasAcct && aliasOut.aliasAcct.id === 'accounts_employee' && JSON.stringify(aliasOut.aliasAcct.permissions) === JSON.stringify(aliasOut.survivorAcct.permissions),
+      'a stored accountant resolves to accounts_employee with its permissions');
+    runIn('-e', ["require('./server/db.js')"]);
+    d2.close(); d2 = open2();
+    check(cnt('users', "id = 'usr_alias_probe' AND role = 'sales_agent'") === 1, 'a boot leaves the stored retired key exactly as it was');
+    d2.prepare("DELETE FROM users WHERE id = 'usr_alias_probe'").run();
+    d2.prepare("DELETE FROM persons WHERE id = 'per_alias_probe'").run();
+    d2.prepare("DELETE FROM roles WHERE id = 'sales_agent'").run();
+    const beforeDry = snap();
+    const dry = runIn('server/purge-demo.js');
+    check(dry.status === 0 && /dry run/i.test(dry.stdout), 'purge without --confirm is a dry run', (dry.stdout || '').slice(-140));
+    check(snap() === beforeDry, 'the dry run deleted nothing');
+
+    const d2seed = runIn('server/seed-demo.js');
+    check(d2seed.status === 0 && /\[demo\]/.test(d2seed.stdout), 'seed-demo.js loads the demo set', (d2seed.stdout || '').slice(-140));
+    check(cnt('programs') === 7 && cnt('companies') === 1 && cnt('sales_customers') > 0, 'the demo set is present after the load', 'programs=' + cnt('programs'));
+    const loadedSnap = snap();
+    runIn('server/seed-demo.js');
+    check(snap() === loadedSnap, 'loading the demo set twice adds nothing');
+
+    d2.prepare("INSERT INTO companies (id, name_ar, name_en, license_number, commercial_registry, responsible_person, phone, email, status, created_at, updated_at, is_demo) VALUES ('comp_owner_real','شركة المالك','Owner Co','L-9','CR-9','Owner','01000000009','owner@example.com','active',datetime('now'),datetime('now'),0)").run();
+    const withReal = snap();
+    const dry2 = runIn('server/purge-demo.js');
+    check(dry2.status === 0 && /dry run/i.test(dry2.stdout), 'the second dry run is still a dry run');
+    check(/companies: \d+ demo rows/.test(dry2.stdout), 'the dry run reports per table', (dry2.stdout || '').split('\n').filter((l) => /companies/.test(l)).join(' | '));
+    check(snap() === withReal, 'the second dry run deleted nothing');
+
+    const purge = runIn('server/purge-demo.js', ['--confirm']);
+    check(purge.status === 0, 'purge --confirm exits 0', (purge.stdout || '').slice(-200) + (purge.stderr || '').slice(-200));
+    check(cnt('companies') === 1, 'after the purge only the owner-created company is left', 'found ' + cnt('companies'));
+    check(cnt('companies', "id = 'comp_owner_real' AND is_demo = 0") === 1, 'the owner-created row survived untouched');
+    check(cnt('users') === 1 && cnt('users', "role = 'admin'") === 1, 'the administrator survived the purge');
+    check(cnt('programs') === 0 && cnt('trips') === 0 && cnt('offers') === 0, 'the invented catalogue is gone');
+    check(cnt('sales_customers') === 0 && cnt('sales_employees') === 0 && cnt('sales_program_changelog') === 0, 'the invented sales activity is gone');
+    check(cnt('sales_badges') === 4, 'the badge catalogue stays after the purge', 'found ' + cnt('sales_badges'));
+    d2.close(); d2 = null;
+
+    runIn('-e', ["require('./server/db.js')"]);
+    d2 = open2();
+    check(cnt('users') === 1 && cnt('companies') === 1, 'a boot after the purge brings no demo row back', 'users=' + cnt('users') + ' companies=' + cnt('companies'));
+    d2.close(); d2 = null;
+    try { fs.rmSync(d2dir, { recursive: true, force: true }); } catch (_) {}
+  }
+
+  // -------------------------------------------------------- 48 price on request
+  area = '48 price on request';
+  {
+    const progsSrc = fs.readFileSync(path.join(UI, 'programs.js'), 'utf8');
+    check(progsSrc.indexOf('priceOnRequest') !== -1, 'the catalogue has a line for a programme that carries no price');
+    check(/hasPrice\s*=\s*priceText\.length\s*>\s*0/.test(progsSrc), 'the price block is drawn only when a price exists');
+    check(progsSrc.indexOf('<span class="price-value">${hasPrice ? priceText : priceOnRequest}</span>') !== -1,
+      'the price slot holds either the confirmed text or the on-request line, and nothing else');
+    check(!/priceText\s*\|\|\s*0/.test(progsSrc) && !/priceText\s*\|\|\s*'[^']*[0-9][^']*'/.test(progsSrc),
+      'the price block never falls back to a number');
+    check(progsSrc.indexOf('priceOnRequest') !== -1 && !/[0-9]/.test(progsSrc.slice(progsSrc.indexOf('const priceOnRequest'), progsSrc.indexOf('const priceOnRequest') + 90)),
+      'the on-request line carries no digit');
+
+    const unpricedId = 'prog_no_price_' + Date.now();
+    db = openDb();
+    db.prepare("INSERT INTO programs (id, company_id, category, tier, title_ar, title_en, includes_json, details_json, status, created_at, updated_at, is_demo) VALUES (?, 'comp_aldorra_01', 'umrah', 'economy', 'برنامج بدون سعر مؤكد', 'Programme without a confirmed price', '[]', '{}', 'active', datetime('now'), datetime('now'), 0)").run(unpricedId);
+    db.close();
+    const list = await call('GET', '/api/programs');
+    const found = (list.j.data || []).find((x) => x.id === unpricedId);
+    check(list.s === 200 && Boolean(found), 'a published programme with no price is served to the page', 'HTTP ' + list.s);
+    check(found && !String(found.price_indicative_ar || '').trim() && !String(found.price_indicative_en || '').trim(),
+      'that programme carries no price text in either language', JSON.stringify(found && { ar: found.price_indicative_ar, en: found.price_indicative_en }));
+    check(found && !/[0-9\u0660-\u0669]/.test(String(found.price_indicative_ar || '') + String(found.price_indicative_en || '')),
+      'and nothing numeric for the card to print');
+    db = openDb();
+    db.prepare('DELETE FROM programs WHERE id = ?').run(unpricedId);
+    // Leave the suite's handle open, the way this area found it.
+  }
+
+  // ------------------------------------------------------ 49 pages invent nothing
+  area = '49 pages invent nothing';
+  {
+    const payData = fs.readFileSync(path.join(UI, 'admin-payments-data.js'), 'utf8');
+    const payOps = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
+    check(payData.indexOf("id: 'BKP-2026") === -1, 'the payments state holds no seeded backup row');
+    check(!/function runBackup|function simulateRestore/.test(payData), 'the writers that invented a backup row are gone');
+    check(payOps.indexOf("'/api/admin/backups'") !== -1, 'the backup card reads the backup log');
+    check(payOps.indexOf('No backup runs recorded yet') !== -1, 'and says the log is empty instead of drawing a row');
+
+    const notifData = fs.readFileSync(path.join(UI, 'accounts-notifications-data.js'), 'utf8');
+    const notifPage = fs.readFileSync(path.join(UI, 'accounts-notifications.js'), 'utf8');
+    check(notifData.indexOf('SIMULATED_INCOMING') === -1 && notifData.indexOf('simulateIncomingNotification') === -1,
+      'the notifications page invents no incoming alert');
+    check(notifPage.indexOf("fetch('/api/accounts/notifications'") !== -1, 'its button writes a real notification through the API');
+    const notifBefore = await call('GET', '/api/accounts/notifications', { token: tok.accounts });
+    const notifMade = await call('POST', '/api/accounts/notifications', { token: tok.accounts, body: {} });
+    const notifAfter = await call('GET', '/api/accounts/notifications', { token: tok.accounts });
+    check(notifMade.s === 201 && notifMade.j.data && notifMade.j.data.id, 'the test-notification route writes a row', 'HTTP ' + notifMade.s);
+    check(notifAfter.j.count === notifBefore.j.count + 1, 'and the list the page reads grows by exactly that row', notifBefore.j.count + ' -> ' + notifAfter.j.count);
+    check((notifAfter.j.data || []).some((n) => notifMade.j.data && n.id === notifMade.j.data.id), 'the written row is the one the page reads');
+    const notifDenied = await call('POST', '/api/accounts/notifications', { token: tok.customer, body: {} });
+    check(notifDenied.s === 401 || notifDenied.s === 403, 'and it refuses a non-accounts session', 'HTTP ' + notifDenied.s);
+
+    const ctrlData = fs.readFileSync(path.join(UI, 'admin-control-data.js'), 'utf8');
+    const ctrlPage = fs.readFileSync(path.join(UI, 'admin-control-center.js'), 'utf8');
+    check(!/Server Online \(Simulated\)|الخادم يعمل \(محاكاة\)/.test(ctrlData), 'the control centre carries no simulated health label');
+    check(ctrlData.indexOf('Reading the server state') !== -1, 'its health labels say it is reading until the endpoint answers');
+    check(!/latency_ms: 42|error_rate_pct: 0\.4/.test(ctrlData), 'and no invented latency or error rate');
+    check(ctrlPage.indexOf("'/api/admin/control-center/board'") !== -1 && ctrlPage.indexOf('uptime_seconds') !== -1,
+      'the health labels are filled from the endpoint the page already calls');
+    const cmpData = fs.readFileSync(path.join(UI, 'admin-companies-data.js'), 'utf8');
+    check(/trends: \[\]/.test(cmpData) && cmpData.indexOf('quality: 90') === -1,
+      'the companies dashboard holds no planted monthly series');
+    const payAlerts = fs.readFileSync(path.join(UI, 'admin-payments-data.js'), 'utf8');
+    check(/alerts: \[\]/.test(payAlerts) && payAlerts.indexOf('ALT-02') === -1,
+      'the payments alerts state holds no planted alert row');
+    const govSrc = fs.readFileSync(path.join(UI, 'admin-profits-gov.js'), 'utf8');
+    const prfData = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
+    check(govSrc.indexOf("'/api/admin/profits/audit'") !== -1, 'the governance page reads the audit trail from its route');
+    check(govSrc.indexOf('No money movement has been recorded in the audit log yet') !== -1, 'and says the log is empty instead of drawing a row');
+    check(prfData.indexOf("id: 'AUD-") === -1, 'the profits state holds no invented audit row');
+    const auditLive = await call('GET', '/api/admin/profits/audit', { token: tok.admin });
+    check(auditLive.s === 200 && Array.isArray(auditLive.j.rows), 'the audit route answers with rows from audit_log', 'HTTP ' + auditLive.s);
+    const auditDenied = await call('GET', '/api/admin/profits/audit', { token: tok.sales });
+    check(auditDenied.s === 401 || auditDenied.s === 403, 'and refuses a non-admin session', 'HTTP ' + auditDenied.s);
+    const ccHealth = await call('GET', '/api/admin/control-center', { token: tok.admin });
+    check(ccHealth.s === 200 && ccHealth.j.systemHealth && typeof ccHealth.j.systemHealth.uptime_seconds === 'number',
+      'the endpoint answers with the real server state', 'HTTP ' + ccHealth.s);
+
+    // The accounts dashboard's activity feed: activity_events, and nothing else.
+    const wsSrc = fs.readFileSync(path.join(UI, 'accounts-workspace.js'), 'utf8');
+    check(wsSrc.indexOf("'/api/accounts/portal/activity") !== -1, 'the dashboard feed reads the activity route');
+    check(wsSrc.indexOf('No activity has been recorded yet') !== -1, 'and says the log is empty instead of drawing a row');
+    check(wsSrc.indexOf('getFilteredActivities') === -1, 'the feed no longer reads the mock catalogue');
+    const actBefore = await call('GET', '/api/accounts/portal/activity', { token: tok.accounts });
+    check(actBefore.s === 200 && Array.isArray(actBefore.j.rows), 'the activity route answers with rows from activity_events', 'HTTP ' + actBefore.s);
+    const actId = 'aev-proof-' + Date.now();
+    db.prepare("INSERT INTO activity_events (id, actor_user_id, entity_type, entity_id, action, description, created_at) VALUES (?,?,?,?,?,?,?)")
+      .run(actId, null, 'payment', 'PAY-TEST-1', 'payment_verified', 'proof row', new Date().toISOString());
+    const actAfter = await call('GET', '/api/accounts/portal/activity', { token: tok.accounts });
+    check(Array.isArray(actAfter.j.rows) && actAfter.j.rows.length && actAfter.j.rows[0].id === actId,
+      'the row just written is the newest row the page reads', (actAfter.j.rows || [])[0] && actAfter.j.rows[0].id);
+    const actLimited = await call('GET', '/api/accounts/portal/activity?limit=1', { token: tok.accounts });
+    check(actLimited.j.rows.length === 1 && actLimited.j.rows[0].id === actId,
+      'and limit is honoured, so the feed is bounded by the route and not by the page');
+    const actDenied = await call('GET', '/api/accounts/portal/activity', { token: tok.customer });
+    check(actDenied.s === 401 || actDenied.s === 403, 'and a non-accounts session is refused', 'HTTP ' + actDenied.s);
+
+    // The honesty list, item by item: each screen either sums the rows it was
+    // given or says in one line that it cannot, and none of them types a period
+    // or a figure it has no table for.
+    const profGovSrc = fs.readFileSync(path.join(UI, 'admin-profits-gov.js'), 'utf8');
+    check(profGovSrc.indexOf('monthlyMoney') !== -1 && profGovSrc.indexOf("'2026-11': { ar:") === -1,
+      'the profits comparison sums the months its money rows carry instead of six typed periods');
+    check(prfData.indexOf('date: d(r.executed_at') !== -1,
+      'a refund row carries the date the comparison splits it by');
+    check(profGovSrc.indexOf("r.db_status !== 'paid'") !== -1,
+      'and only a refund the database marks paid counts as money out');
+    const payOpsSrc = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
+    check(payOpsSrc.indexOf('presetRange') !== -1 && payOpsSrc.indexOf("from: '2026-11-28'") === -1,
+      'the payments comparison presets are windows around today, not dates typed once');
+    const dashSrc = fs.readFileSync(path.join(UI, 'admin-requests-dashboard.js'), 'utf8');
+    check(dashSrc.indexOf('Ad Spend (Demo)') === -1 && dashSrc.indexOf('pct: 66') === -1,
+      'the daily requests strip draws no ad-spend or verified-outcome figure it has no table for');
+    check(dashSrc.indexOf('ليس لهما جدول في قاعدة البيانات') !== -1,
+      'and names in one line the two figures it cannot show');
+    const detSrc = fs.readFileSync(path.join(UI, 'admin-accounts-details.js'), 'utf8');
+    check(detSrc.indexOf('D.getOperations()[0]') === -1 && detSrc.indexOf("'/api/accounts/team'") !== -1,
+      'the accounts details page reads the person and the operation from their routes, with no catalogue fallback');
+    const detProto = pageFacts.filter((p) => p.file === 'admin-accounts-details.html' && p.proto).length;
+    check(detProto === 0, 'and no longer carries the all-prototype marker it outgrew');
+    // The payments alerts page drew an empty card above its live log and told
+    // the reader about a prototype list that was no longer on the page.
+    check(payOpsSrc.indexOf('(st.alerts.length ?') !== -1,
+      'the prototype alerts card is not drawn at all when it holds no row');
+    const payAlertsHtml = fs.readFileSync(path.join(UI, 'admin-payments-alerts.html'), 'utf8');
+    check(payAlertsHtml.indexOf('القائمة التجريبية') === -1 && payAlertsHtml.indexOf('لا صف في هذا السجل') !== -1,
+      'the live alerts card describes its own empty log instead of a neighbouring list that is gone');
+    // Product strings are MSA: the empty states on the companies screens no
+    // longer speak Egyptian colloquial.
+    const cmpDashSrc = fs.readFileSync(path.join(UI, 'admin-companies-dashboard.js'), 'utf8');
+    const cmpModulesSrc = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
+    const accDashSrc = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
+    check(cmpDashSrc.indexOf('مفيش') === -1 && cmpModulesSrc.indexOf('مفيش') === -1 && accDashSrc.indexOf('مفيش') === -1,
+      'the companies and accounts screens keep their empty states in MSA');
+    check(accDashSrc.indexOf('SLA') === -1,
+      'the accounts team card names the request deadline instead of printing SLA over a figure');
+  }
+
+  // ------------------------------------------------------ 50 the desk calendar
+  // The hours themselves are under review, so nothing here pins a value: every
+  // check compares the screens against the rows.
+  area = '50 the desk calendar';
+  {
+    const slaDue = (iso) => {
+      const probe = path.join(os.tmpdir(), 'sla-cal-' + process.pid + '-' + Date.now() + '.js');
+      fs.writeFileSync(probe, [
+        "const sla = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'slaRepo.js')) + ");",
+        "console.log(JSON.stringify(sla.dueFor('first_response_2h', " + JSON.stringify(iso) + ")));"
+      ].join('\n'));
+      const out = spawnSync(process.execPath, [probe], { cwd: ROOT, env: ENV, encoding: 'utf8' });
+      try { fs.unlinkSync(probe); } catch (_) {}
+      try { return JSON.parse(String(out.stdout || '').trim().split('\n').pop()).dueAt; } catch (_) { return 'UNREADABLE:' + String(out.stderr || '').slice(0, 120); }
+    };
+    const wh = rows(db, 'SELECT day_of_week, is_working_day, open_time, close_time FROM working_hours ORDER BY day_of_week');
+    const span = (r) => r.open_time + '-' + r.close_time;
+    check(wh.length === 7 && wh.every((r) => Number(r.is_working_day) === 1),
+      'seven open days in the desk calendar', wh.map((r) => r.day_of_week + ':' + span(r)).join(' '));
+    check(new Set(wh.map(span)).size === 1,
+      'all seven days carry the same hours, so one sentence can describe the week',
+      Array.from(new Set(wh.map(span))).join(' '));
+    const openAt = wh[0].open_time;
+    const closeAt = wh[0].close_time;
+
+    const slaSettings = await call('GET', '/api/admin/sla/settings', { token: tok.admin });
+    const payloadHours = (slaSettings.j && slaSettings.j.data && slaSettings.j.data.working_hours) || [];
+    check(slaSettings.s === 200 && payloadHours.length === 7 &&
+      payloadHours.every((r) => r.open_time === openAt && r.close_time === closeAt),
+      'the settings payload is those rows', 'HTTP ' + slaSettings.s + ' ' + JSON.stringify(payloadHours.slice(0, 2)));
+
+    const card = await call('GET', '/api/partner-hub/overview', { token: tok['new company'] });
+    const advisor = ((((card.j || {}).data || {}).application || {}).advisor) || {};
+    check((advisor.working_hours_en || '').indexOf(openAt + ' - ' + closeAt) !== -1,
+      'the partner card states the same hours, read from the table', advisor.working_hours_en);
+    check(/[\u0660-\u0669]/.test(advisor.working_hours_ar || ''),
+      'and its Arabic line is built from the same rows rather than typed', advisor.working_hours_ar);
+
+    db.prepare("UPDATE working_hours SET close_time = '17:00' WHERE day_of_week = 3").run();
+    const slaSettings2 = await call('GET', '/api/admin/sla/settings', { token: tok.admin });
+    const card2 = await call('GET', '/api/partner-hub/overview', { token: tok['new company'] });
+    const advisor2 = ((((card2.j || {}).data || {}).application || {}).advisor) || {};
+    const wednesday = ((slaSettings2.j.data && slaSettings2.j.data.working_hours) || []).find((r) => Number(r.day_of_week) === 3) || {};
+    check(wednesday.close_time === '17:00', 'changing a row changes the settings screen', JSON.stringify(wednesday));
+    check((advisor2.working_hours_en || '').indexOf('Wednesday ' + openAt + '-17:00') !== -1,
+      'and changes the partner card on the next request, with no restart', advisor2.working_hours_en);
+    db.prepare("UPDATE working_hours SET close_time = ? WHERE day_of_week = 3").run(closeAt);
+
+    // The hours are display only: the deadlines no longer follow them.
+    const slaCardNow = fs.readFileSync(path.join(UI, 'admin-sla-card.js'), 'utf8');
+    check(slaCardNow.indexOf('adm-sla-hours-form') === -1 && slaCardNow.indexOf('/api/admin/sla/working-hours') === -1,
+      'the hours card has no save path: nothing writes the working week');
+    check(slaCardNow.indexOf('\u0645\u062f\u0627\u0631 \u0662\u0664 \u0633\u0627\u0639\u0629') !== -1,
+      'and says on the card that deadlines are counted around the clock');
+
+    // Sabry's example: 23:00 plus the first-response window is 01:00, and a
+    // Friday night does not wait for a working day.
+    const lateNight = slaDue('2026-12-11T21:00:00.000Z');
+    check(lateNight === '2026-12-11T23:00:00.000Z',
+      'a request opened at 23:00 on a Friday is due two hours later, past midnight', lateNight);
+    const saturdayMorning = slaDue('2026-12-12T02:00:00.000Z');
+    check(saturdayMorning === '2026-12-12T04:00:00.000Z', 'and one opened on a Saturday counts too', saturdayMorning);
+
+    // A chosen day off is not a holiday: it must not move a deadline. The window
+    // is read from the configuration, never typed here as a decided value.
+    const startAt = '2026-12-14T08:30:00.000Z';
+    const dueBefore = slaDue(startAt);
+    const employee = rows(db, 'SELECT id FROM sales_employees LIMIT 1')[0];
+    if (employee) {
+      db.prepare("INSERT INTO employee_requests (id, employee_id, kind, title_ar, status, created_at) VALUES ('er_dayoff_test', ?, 'leave', 'yawm ijaza', 'approved', ?)")
+        .run(employee.id, new Date().toISOString());
+    }
+    const dueAfter = slaDue(startAt);
+    check(dueAfter === dueBefore, 'an employee day off moves no deadline', dueBefore + ' -> ' + dueAfter);
+    db.prepare("DELETE FROM employee_requests WHERE id = 'er_dayoff_test'").run();
+
+    // Two pages that must not describe themselves as prototypes any more.
+    const dashHtml = fs.readFileSync(path.join(UI, 'accounts-dashboard.html'), 'utf8');
+    check(dashHtml.indexOf('demo_badge') === -1 && dashHtml.indexOf('Illustrative Demo Data') === -1,
+      'the accounts dashboard no longer labels itself illustrative while it shows real rows');
+    const stillBadged = fs.readdirSync(UI).filter((f) => f.startsWith('accounts-') && f.endsWith('.html'))
+      .filter((f) => fs.readFileSync(path.join(UI, f), 'utf8').indexOf('accounts_workspace.demo_badge') !== -1)
+      .sort();
+    check(stillBadged.every((f) => ['accounts-report-details.html', 'accounts-report-export.html', 'accounts-trip-change-details.html'].includes(f)),
+      'the illustrative badge is left only on pages that still draw from the browser catalogue',
+      stillBadged.join(', '));
+    const slaCardSrc = fs.readFileSync(path.join(UI, 'admin-sla-card.js'), 'utf8');
+    const slaSentence = (slaCardSrc.split('sls-card-desc')[1] || '').split('</p>')[0];
+    check(!/[0-9\u0660-\u0669]/.test(slaSentence),
+      'the hours card states no window as a rule; the saved values live in the inputs below', slaSentence.slice(0, 160));
+  }
+
+  // ------------------------------------------------------ 51 booking history
+  area = '51 booking history';
+  {
+    const booking = rows(db, 'SELECT id, reference FROM bookings LIMIT 1')[0];
+    check(Boolean(booking), 'the suite has a booking to read the history of');
+    if (booking) {
+      db.prepare("INSERT INTO booking_status_history (id, booking_id, from_status, to_status, reason, created_at) VALUES ('bsh_t1', ?, 'new', 'confirmed', 'first move', '2026-12-01T09:00:00.000Z')").run(booking.id);
+      db.prepare("INSERT INTO booking_status_history (id, booking_id, from_status, to_status, reason, created_at) VALUES ('bsh_t2', ?, 'confirmed', 'modified', 'second move', '2026-12-02T09:00:00.000Z')").run(booking.id);
+      const got = await call('GET', '/api/accounts/portal/bookings/' + encodeURIComponent(booking.id) + '/history', { token: tok.accounts });
+      const data = (got.j && got.j.data) || {};
+      const ids = (data.history || []).map((h) => h.id);
+      check(got.s === 200 && Array.isArray(data.history) && ids.indexOf('bsh_t1') !== -1 && ids.indexOf('bsh_t2') !== -1,
+        'the booking history route answers with the rows the booking went through', 'HTTP ' + got.s + ' ' + ids.join(','));
+      check(ids.indexOf('bsh_t1') < ids.indexOf('bsh_t2'),
+        'in the order they happened', ids.join(','));
+      check(data.booking && data.booking.id === booking.id && data.booking.reference === booking.reference,
+        'and names the booking it belongs to');
+      check(data.cancellation === null || typeof data.cancellation === 'object',
+        'the cancellation field is the row or nothing, never a placeholder');
+      // The two writes the page needs, each proved by the row it leaves behind.
+      db.prepare("INSERT INTO booking_cancellations (id, booking_id, reason, status, created_at) VALUES ('bcl_t1', ?, 'customer changed plans', 'requested', '2026-12-03T09:00:00.000Z')").run(booking.id);
+      const noReason = await call('POST', '/api/accounts/portal/cancellations/bcl_t1/reject', { token: tok.accounts, body: {} });
+      check(noReason.s === 400, 'a rejection with no reason is refused', 'HTTP ' + noReason.s + ' ' + JSON.stringify(noReason.j));
+      const rejected = await call('POST', '/api/accounts/portal/cancellations/bcl_t1/reject', { token: tok.accounts, body: { reason: 'documents incomplete' } });
+      check(rejected.s === 200 && rejected.j.data && rejected.j.data.status === 'rejected' && rejected.j.data.rejection_reason === 'documents incomplete',
+        'a rejection writes the reason onto the cancellation row', 'HTTP ' + rejected.s);
+      const again = await call('POST', '/api/accounts/portal/cancellations/bcl_t1/reject', { token: tok.accounts, body: { reason: 'second try' } });
+      check(again.s === 409, 'and a second decision on the same row is refused', 'HTTP ' + again.s);
+      const noted = await call('POST', '/api/accounts/portal/cancellations/bcl_t1/notes', { token: tok.accounts, body: { text: 'rang the customer twice' } });
+      check(noted.s === 201 && noted.j.data && noted.j.data.action === 'cancellation_note',
+        'a note lands in activity_events with its author', 'HTTP ' + noted.s);
+      const emptyNote = await call('POST', '/api/accounts/portal/cancellations/bcl_t1/notes', { token: tok.accounts, body: { text: '   ' } });
+      check(emptyNote.s === 400, 'an empty note is refused', 'HTTP ' + emptyNote.s);
+      const deniedWrite = await call('POST', '/api/accounts/portal/cancellations/bcl_t1/notes', { token: tok.customer, body: { text: 'hello' } });
+      check(deniedWrite.s === 401 || deniedWrite.s === 403, 'and a non-accounts session cannot write', 'HTTP ' + deniedWrite.s);
+      // The assembled record the page will read.
+      db.prepare("INSERT INTO booking_cancellations (id, booking_id, reason, status, created_at) VALUES ('bcl_t2', ?, 'plans changed', 'requested', '2026-12-04T09:00:00.000Z')").run(booking.id);
+      const rec = await call('GET', '/api/accounts/portal/cancellations/bcl_t2', { token: tok.accounts });
+      const record = (rec.j && rec.j.data) || {};
+      const personRow = rows(db, 'SELECT p.full_name FROM bookings b JOIN persons p ON p.id = b.person_id WHERE b.id = ?', booking.id)[0] || {};
+      check(rec.s === 200 && record.cancellation_status === 'requested', 'the cancellation record route answers', 'HTTP ' + rec.s);
+      check(record.customer_name_ar === (personRow.full_name || null),
+        'the customer name comes from the person on the booking', record.customer_name_ar + ' vs ' + personRow.full_name);
+      check(record.financials && typeof record.financials.booking_total === 'number' && typeof record.financials.refund_due === 'number',
+        'the financial block is numbers from the snapshot and the refunds', JSON.stringify(record.financials));
+      check(record.customer_national_id === null && record.birth_date === null && record.corrective_actions === null && record.customer_whatsapp === null,
+        'the four fields with no source anywhere are null, not a plausible value');
+      check(Array.isArray(record.travelers) && record.travelers.length === record.travelers_count,
+        'the travelers list and its count agree');
+      const recDenied = await call('GET', '/api/accounts/portal/cancellations/bcl_t2', { token: tok.customer });
+      check(recDenied.s === 401 || recDenied.s === 403, 'and a non-accounts session is refused the record', 'HTTP ' + recDenied.s);
+      db.prepare("DELETE FROM booking_cancellations WHERE id = 'bcl_t2'").run();
+      db.prepare("DELETE FROM activity_events WHERE entity_type = 'cancellation' AND entity_id = 'bcl_t1'").run();
+      db.prepare("DELETE FROM booking_cancellations WHERE id = 'bcl_t1'").run();
+      const denied = await call('GET', '/api/accounts/portal/bookings/' + encodeURIComponent(booking.id) + '/history', { token: tok.customer });
+      check(denied.s === 401 || denied.s === 403, 'and a non-accounts session is refused', 'HTTP ' + denied.s);
+      db.prepare("DELETE FROM booking_status_history WHERE id IN ('bsh_t1','bsh_t2')").run();
+    }
+  }
+
+  // ------------------------------------------------------ 52 transfer evidence
+  area = '52 transfer evidence';
+  {
+    const cols = rows(db, "PRAGMA table_info('lead_assignments')").map((c) => c.name);
+    check(cols.indexOf('hours_held_minutes') !== -1 && cols.indexOf('contact_check') !== -1 && cols.indexOf('last_contact_at') !== -1,
+      'the assignment row can record what the transfer decision saw', cols.join(','));
+    const req = rows(db, 'SELECT id FROM requests LIMIT 1')[0];
+    const empUser = rows(db, "SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1")[0];
+    if (req && empUser) {
+      db.prepare("INSERT INTO lead_assignments (id, request_id, employee_user_id, assigned_at, reason, hours_held_minutes, contact_check, last_contact_at) VALUES ('las_ev1', ?, ?, '2026-12-05T09:00:00.000Z', 'moved after the window', 720, 'none', NULL)").run(req.id, empUser.id);
+      const row = rows(db, "SELECT hours_held_minutes, contact_check, last_contact_at FROM lead_assignments WHERE id = 'las_ev1'")[0];
+      check(row && row.hours_held_minutes === 720 && row.contact_check === 'none' && row.last_contact_at === null,
+        'a transfer that looked and found no contact says so in words, not as unknown', JSON.stringify(row));
+      db.prepare("DELETE FROM lead_assignments WHERE id = 'las_ev1'").run();
+    }
+  }
+
+  // ------------------------------------------------------ 53 presence samples
+  // The employee's own screen reports what it saw. A session with no sample has
+  // no measured time, and the response never carries an idle figure.
+  area = '53 presence samples';
+  {
+    const sampleBefore = await call('GET', '/api/accounts/activity/summary?since_minutes=60', { token: tok.accounts });
+    check(sampleBefore.s === 200 && sampleBefore.j.samples === 0 && sampleBefore.j.state === 'no_signals_recorded',
+      'a session with no sample reads as no signals recorded', 'HTTP ' + sampleBefore.s + ' ' + JSON.stringify(sampleBefore.j).slice(0, 140));
+    check(sampleBefore.j.measured_ms === 0 && !('idle_ms' in sampleBefore.j) && !('idle_minutes' in sampleBefore.j),
+      'and it reports no measured time and no idle span computed from a gap');
+
+    const posted = await call('POST', '/api/accounts/activity/sample', {
+      token: tok.accounts,
+      body: { session_id: 'as_proof', interval_ms: 15000, pointer_moves: 12, key_presses: 3, scroll_events: 2, clicks: 1, navigations: 1, visible: true }
+    });
+    check(posted.s === 201 && posted.j.sample && posted.j.sample.id,
+      'a sample the screen posts is stored', 'HTTP ' + posted.s + ' ' + JSON.stringify(posted.j).slice(0, 140));
+
+    const after = await call('GET', '/api/accounts/activity/summary?session_id=as_proof', { token: tok.accounts });
+    check(after.j.samples === 1 && after.j.signals.pointer_moves === 12 && after.j.signals.key_presses === 3 && after.j.total_signals === 19,
+      'the summary returns the counts that were posted', JSON.stringify(after.j.signals));
+    check(after.j.state === 'measured' && after.j.measured_ms === 15000,
+      'and the session reads as measured, with the window it covered', after.j.state + ' ' + after.j.measured_ms);
+
+    const quietPost = await call('POST', '/api/accounts/activity/sample', { token: tok.accounts, body: { session_id: 'as_quiet', interval_ms: 15000, visible: true } });
+    const quiet = await call('GET', '/api/accounts/activity/summary?session_id=as_quiet', { token: tok.accounts });
+    check(quietPost.s === 201 && quiet.j.samples === 1 && quiet.j.total_signals === 0 && quiet.j.state === 'sampled_no_signals',
+      'a window that was sampled with nothing in it says so instead of reading as activity', JSON.stringify(quiet.j).slice(0, 160));
+
+    const bad = await call('POST', '/api/accounts/activity/sample', { token: tok.accounts, body: { interval_ms: 0 } });
+    check(bad.s === 400 && bad.j.error === 'INTERVAL_OUT_OF_RANGE', 'a sample that claims no window is refused', 'HTTP ' + bad.s);
+    const stranger = await call('POST', '/api/accounts/activity/sample', { token: tok.customer, body: { interval_ms: 15000 } });
+    check(stranger.s === 401 || stranger.s === 403, 'a customer session cannot post a presence sample', 'HTTP ' + stranger.s);
+    const otherUser = await call('GET', '/api/accounts/activity/summary?session_id=as_proof', { token: tok.admin });
+    check(otherUser.j.samples === 0, "one person\u2019s samples never show in another person\u2019s summary", String(otherUser.j.samples));
+
+    const sampler = fs.readFileSync(path.join(UI, 'activity-sampler.js'), 'utf8');
+    check(sampler.indexOf("'/api/accounts/activity/sample'") !== -1 && sampler.indexOf('visibilityState') !== -1,
+      'the sampler posts what it saw and posts nothing while the tab is hidden');
+    check(['pointer_moves', 'key_presses', 'scroll_events', 'clicks', 'navigations'].every((k) => sampler.indexOf(k) !== -1),
+      'it counts pointer movement, typing, scrolling, clicks and navigation');
+    check(sampler.indexOf('هذه الجلسة تقيس إشارات الحضور') !== -1,
+      'and the employee screen says the session is being measured');
+    const accPages = fs.readdirSync(UI).filter((f) => /^accounts-.*\.html$/.test(f));
+    const wired = accPages.filter((f) => fs.readFileSync(path.join(UI, f), 'utf8').indexOf('activity-sampler.js') !== -1);
+    check(accPages.length > 0 && wired.length === accPages.length, 'every accounts page loads the sampler', wired.length + '/' + accPages.length);
+    const schemaSrc = fs.readFileSync(path.join(ROOT, 'server', 'schema.sql'), 'utf8');
+    check(/CREATE TABLE IF NOT EXISTS activity_samples/.test(schemaSrc) && !/^\s*idle[a-z_]*\s+(TEXT|INTEGER|REAL)/im.test(schemaSrc),
+      'the samples table holds what was measured, with no idle column to fill in');
+  }
+
   area = '2 auth (restart)';
   db.close(); db = openDb();
   const before = rows(db, "SELECT phone, count(*) c FROM users WHERE phone IN ('01156379990','01156379991','01156379992','01156379993','01156379994','01156379995') GROUP BY phone");
@@ -5366,6 +5962,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   r = await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: PW } });
   check(r.s === 200, 'after restart: admin login still works');
   db.close();
+
+  // The README prints the number this suite reports. A hand-typed count drifts:
+  // a sed that silently did not match left three packages promising a total the
+  // suite had already left behind. This check makes the count the suite's own
+  // and fails the run the moment the document and the run disagree. It counts
+  // itself, so the stated number must include it.
+  const readmeForTotal = path.join(ROOT, 'README.md');
+  if (fs.existsSync(readmeForTotal)) {
+    const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];
+    const expected = results.length + 1;
+    check(stated === String(expected), 'the README states the number this suite reports', 'README says ' + stated + ', the suite reports ' + expected + ' - update the README line');
+  }
 }
 
 function summary() {

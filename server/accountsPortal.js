@@ -1144,6 +1144,171 @@ function bookingRow(id) {
   return row;
 }
 
+/**
+ * One booking's own history: the status changes it went through, the
+ * cancellation filed against it if there is one, and the booking itself. The
+ * cancellation detail page and the trip-change detail page both need this, and
+ * both read the same rows, so they read one answer.
+ */
+/**
+ * The two writes the cancellation page needs before it can be wired: turning a
+ * request down with a reason, and leaving an internal note. The reason goes on
+ * the cancellation row, which is why that column exists; the note goes to
+ * activity_events, the same trail every other portal note uses, so it carries an
+ * author and a time and nothing needs a new table.
+ */
+function rejectCancellation(user, id, reason) {
+  staffFor(user);
+  const text = String(reason || '').trim();
+  if (!text) throw new AccountsError('REJECTION_REASON_REQUIRED', 'A rejection needs a reason.', 400);
+  const row = db.prepare('SELECT * FROM booking_cancellations WHERE id = ?').get(id);
+  if (!row) throw new AccountsError('CANCELLATION_NOT_FOUND', 'No such cancellation.', 404);
+  if (row.status !== 'requested') throw new AccountsError('CANCELLATION_ALREADY_DECIDED', 'This cancellation was already decided.', 409);
+  const now = nowIso();
+  db.prepare("UPDATE booking_cancellations SET status = 'rejected', rejection_reason = ?, reviewed_by_user_id = ?, reviewed_at = ?, updated_at = ? WHERE id = ?")
+    .run(text, user.id, now, now, id);
+  opsRepo.recordActivity({
+    actorUserId: user.id, entityType: 'cancellation', entityId: id,
+    action: 'cancellation_rejected', description: 'Cancellation rejected: ' + text
+  });
+  return db.prepare('SELECT * FROM booking_cancellations WHERE id = ?').get(id);
+}
+
+function addCancellationNote(user, id, text) {
+  staffFor(user);
+  const note = String(text || '').trim();
+  if (!note) throw new AccountsError('NOTE_REQUIRED', 'A note needs text.', 400);
+  const row = db.prepare('SELECT id FROM booking_cancellations WHERE id = ?').get(id);
+  if (!row) throw new AccountsError('CANCELLATION_NOT_FOUND', 'No such cancellation.', 404);
+  const made = opsRepo.recordActivity({
+    actorUserId: user.id, entityType: 'cancellation', entityId: id,
+    action: 'cancellation_note', description: note
+  });
+  return db.prepare('SELECT * FROM activity_events WHERE id = ?').get(made);
+}
+
+/**
+ * The cancellation page's record, assembled from the rows that own each part of
+ * it. The page reads about forty fields off one object; every one of them is
+ * named here with the table it comes from, and the four with no source anywhere
+ * are null rather than a plausible value: national id, birth date, corrective
+ * actions, and WhatsApp as a channel separate from the phone.
+ */
+function cancellationRecord(user, id) {
+  staffFor(user);
+  const c = db.prepare('SELECT * FROM booking_cancellations WHERE id = ?').get(id);
+  if (!c) throw new AccountsError('CANCELLATION_NOT_FOUND', 'No such cancellation.', 404);
+  const b = bookingRow(c.booking_id);
+  const snapshot = db.prepare('SELECT * FROM booking_snapshots WHERE booking_id = ?').get(b.id) || {};
+  const person = db.prepare('SELECT * FROM persons WHERE id = ?').get(b.person_id) || {};
+  const company = db.prepare('SELECT * FROM companies WHERE id = ?').get(b.company_id) || {};
+  const program = db.prepare('SELECT * FROM programs WHERE id = ?').get(b.program_id) || {};
+  const travelers = db.prepare('SELECT * FROM booking_travelers WHERE booking_id = ? ORDER BY is_primary DESC, created_at').all(b.id);
+  const payments = db.prepare('SELECT * FROM payments WHERE booking_id = ? ORDER BY created_at').all(b.id);
+  const refunds = db.prepare('SELECT * FROM refunds WHERE booking_id = ? ORDER BY created_at').all(b.id);
+  const notes = db.prepare("SELECT a.id, a.description, a.created_at, u.name AS author FROM activity_events a " +
+    "LEFT JOIN users u ON u.id = a.actor_user_id WHERE a.entity_type = 'cancellation' AND a.entity_id = ? " +
+    "AND a.action = 'cancellation_note' ORDER BY a.created_at").all(c.id);
+  const trail = db.prepare("SELECT a.id, a.action, a.description, a.created_at, u.name AS actor FROM activity_events a " +
+    "LEFT JOIN users u ON u.id = a.actor_user_id WHERE a.entity_type = 'cancellation' AND a.entity_id = ? " +
+    "ORDER BY a.created_at").all(c.id);
+  const history = db.prepare('SELECT id, from_status, to_status, reason, created_at FROM booking_status_history ' +
+    'WHERE booking_id = ? ORDER BY created_at').all(b.id);
+  const documents = db.prepare("SELECT id, kind, file_path, byte_size, created_at FROM documents WHERE owner_type = 'booking' AND owner_id = ?").all(b.id);
+
+  const paid = (status) => payments.filter((p) => p.status === status).reduce((n, p) => n + Number(p.amount_piastres || 0), 0);
+  const refundOf = (statuses) => refunds.filter((r) => statuses.indexOf(r.status) !== -1).reduce((n, r) => n + Number(r.amount_piastres || 0), 0);
+  const bookingTotal = Number(snapshot.booking_value_piastres || 0);
+  const refundDue = refunds.reduce((n, r) => n + Number(r.amount_piastres || 0), 0);
+  const executed = refundOf(['executed', 'completed']);
+
+  return {
+    id: c.id,
+    booking_id: b.id,
+    booking_reference: b.reference,
+    cancellation_status: c.status,
+    cancellation_reason_ar: c.reason,
+    cancellation_reason_en: c.reason,
+    rejection_reason_ar: c.rejection_reason || null,
+    rejection_reason_en: c.rejection_reason || null,
+    created_at: c.created_at,
+    updated_at: c.updated_at,
+    reviewed_at: c.reviewed_at || null,
+    customer_name_ar: person.full_name || null,
+    customer_name_en: person.full_name || null,
+    customer_phone: person.phone || null,
+    customer_whatsapp: null,
+    customer_email: person.email || null,
+    customer_governorate_ar: person.governorate || null,
+    customer_governorate_en: person.governorate || null,
+    customer_national_id: null,
+    birth_date: null,
+    company_name_ar: company.name_ar || null,
+    company_name_en: company.name_en || null,
+    company_license: company.license_number || null,
+    company_contact: {
+      name_ar: company.responsible_person || null,
+      name_en: company.responsible_person || null,
+      phone: company.phone || null
+    },
+    program_ar: program.title_ar || null,
+    program_en: program.title_en || null,
+    travelers_count: travelers.length,
+    travelers: travelers.map((t) => ({
+      id: t.id,
+      name_ar: t.full_name,
+      name_en: t.full_name,
+      relation_ar: t.relation || null,
+      relation_en: t.relation || null,
+      passport: t.passport_number || null,
+      birth_date: null
+    })),
+    financials: {
+      booking_total: bookingTotal,
+      approved_paid: paid('paid'),
+      pending_paid: paid('pending'),
+      refund_due: refundDue,
+      executed_refund: executed,
+      remaining_refund: Math.max(0, refundDue - executed)
+    },
+    refund_status: refunds.length ? refunds[refunds.length - 1].status : null,
+    refund_operations: refunds,
+    payments_breakdown: payments,
+    internal_notes: notes,
+    activity_log: trail,
+    booking_history: history,
+    attachments: documents,
+    corrective_actions: null
+  };
+}
+
+function bookingHistory(user, id) {
+  staffFor(user);
+  const b = bookingRow(id);
+  const history = db.prepare(
+    'SELECT h.id, h.from_status, h.to_status, h.reason, h.created_at, u.name AS actor_name ' +
+    'FROM booking_status_history h LEFT JOIN users u ON u.id = h.actor_user_id ' +
+    'WHERE h.booking_id = ? ORDER BY h.created_at'
+  ).all(b.id);
+  const cancellation = db.prepare(
+    'SELECT c.id, c.reason, c.status, c.created_at, c.reviewed_at, c.refund_id, u.name AS requested_by_name ' +
+    'FROM booking_cancellations c LEFT JOIN users u ON u.id = c.requested_by_user_id ' +
+    'WHERE c.booking_id = ? ORDER BY c.created_at DESC LIMIT 1'
+  ).get(b.id) || null;
+  return {
+    booking: {
+      id: b.id,
+      reference: b.reference,
+      status: b.status,
+      value_piastres: b.value_piastres,
+      company_name: b.company_name || null,
+      customer_name: b.customer_name || null
+    },
+    history,
+    cancellation
+  };
+}
+
 function activityFor(entityType, entityId, action) {
   const sql = 'SELECT a.*, u.name AS actor_name FROM activity_events a ' +
     'LEFT JOIN users u ON u.id = a.actor_user_id ' +
@@ -2049,6 +2214,45 @@ function modificationRows(companyId) {
     'WHERE r.kind IN (' + placeholders + ')' + (companyId ? ' AND r.company_id = ?' : '') +
     ' ORDER BY r.created_at DESC';
   return companyId ? db.prepare(sql).all(...MODIFICATION_KINDS, companyId) : db.prepare(sql).all(...MODIFICATION_KINDS);
+}
+
+/**
+ * One program or trip change, for its detail page: the internal request itself,
+ * the change it carries (original and requested programme in payload_json), the
+ * company and the person behind it, the payments on the booking, and the trail
+ * of what happened to the request.
+ */
+function tripChangeRecord(user, id) {
+  staffFor(user);
+  const r = db.prepare('SELECT * FROM internal_requests WHERE id = ?').get(id);
+  if (!r || MODIFICATION_KINDS.indexOf(r.kind) === -1) throw new AccountsError('TRIP_CHANGE_NOT_FOUND', 'No such change request.', 404);
+  const payload = (() => { try { return JSON.parse(r.payload_json || '{}'); } catch (_) { return {}; } })();
+  const company = r.company_id ? db.prepare('SELECT * FROM companies WHERE id = ?').get(r.company_id) || {} : {};
+  const requester = r.requested_by_user_id ? db.prepare('SELECT u.*, p.full_name, p.phone, p.email FROM users u LEFT JOIN persons p ON p.id = u.person_id WHERE u.id = ?').get(r.requested_by_user_id) || {} : {};
+  const booking = r.booking_id ? db.prepare('SELECT b.*, p.full_name, p.phone FROM bookings b LEFT JOIN persons p ON p.id = b.person_id WHERE b.id = ?').get(r.booking_id) || {} : {};
+  const payments = r.booking_id ? db.prepare('SELECT id, reference, amount_piastres, status, verification_status, method, created_at FROM payments WHERE booking_id = ? ORDER BY created_at').all(r.booking_id) : [];
+  const activity = db.prepare("SELECT a.id, a.action, a.description, a.created_at, u.name AS actor FROM activity_events a " +
+    "LEFT JOIN users u ON u.id = a.actor_user_id WHERE a.entity_type = 'internal_request' AND a.entity_id = ? ORDER BY a.created_at").all(r.id);
+  const history = db.prepare('SELECT from_status, to_status, note, created_at FROM request_status_history WHERE request_id = ? ORDER BY created_at').all(r.id);
+  return {
+    id: r.id,
+    reference: r.reference,
+    kind: r.kind,
+    status: r.status,
+    title: r.title,
+    details: r.details,
+    created_at: r.created_at,
+    updated_at: r.updated_at,
+    closed_at: r.closed_at || null,
+    sla_due_at: r.sla_due_at || null,
+    payload: payload,
+    company: { id: company.id || null, name_ar: company.name_ar || null, name_en: company.name_en || null, license: company.license_number || null, phone: company.phone || null, responsible_person: company.responsible_person || null },
+    requester: { name: requester.full_name || requester.name || null, phone: requester.phone || null, email: requester.email || null },
+    booking: { id: booking.id || null, reference: booking.reference || null, status: booking.status || null, customer_name: booking.full_name || null, customer_phone: booking.phone || null },
+    payments: payments,
+    activity: activity,
+    history: history
+  };
 }
 
 function tripChangeCompanies(user) {
@@ -3136,6 +3340,7 @@ function dashboard(user) {
 }
 
 module.exports = {
+  bookingHistory, tripChangeRecord, cancellationRecord, rejectCancellation, addCancellationNote,
   AccountsError,
   PARTIAL_REFUND_MIN_PIASTRES,
   partialRefundMinPiastres,

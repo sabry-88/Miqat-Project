@@ -198,6 +198,18 @@ function recordActivity({ actorUserId = null, entityType, entityId = null, actio
   return id;
 }
 
+// The same feed with the actor's name attached, for the desk dashboard.
+function listActivityWithActor({ limit = 100 } = {}) {
+  return db.prepare(`
+    SELECT a.id, a.entity_type, a.entity_id, a.action, a.description, a.created_at,
+           u.name AS actor_name, u.name_en AS actor_name_en
+    FROM activity_events a
+    LEFT JOIN users u ON u.id = a.actor_user_id
+    ORDER BY a.created_at DESC
+    LIMIT ?
+  `).all(limit);
+}
+
 function listActivity({ entityType = null, limit = 100 } = {}) {
   if (entityType) {
     return db.prepare('SELECT * FROM activity_events WHERE entity_type = ? ORDER BY created_at DESC LIMIT ?')
@@ -213,5 +225,5 @@ module.exports = {
   notifyCompany, listCompanyNotifications, companyNotificationSummary,
   markCompanyNotificationRead, markAllCompanyNotificationsRead,
   createTask, listTasks, updateTaskStatus,
-  recordActivity, listActivity
+  recordActivity, listActivity, listActivityWithActor
 };

@@ -164,7 +164,7 @@
       '<p class="sls-item-meta" style="margin:0 0 0.75rem;">' +
         AW.esc(en
           ? 'Companies and their status come from the companies table, and the quality score comes from the company quality table (companies with no measured score say "not recorded"). Risk level and compliance have no table, so the page says that instead of showing a score.'
-          : 'الشركات وحالتها من جدول الشركات، ودرجة الجودة من جدول درجات جودة الشركات (والشركة اللي ملهاش قياس مكتوب عليها «غير مسجلة»). أما مستوى المخاطر والامتثال فمفيش جداول بتسجلهم، فالصفحة بتقول كده بدل ما تعرض درجة.') +
+          : 'الشركات وحالتها من جدول الشركات، ودرجة الجودة من جدول درجات جودة الشركات (والشركة اللي ملهاش قياس مكتوب عليها «غير مسجلة»). أما مستوى المخاطر والامتثال فلا توجد جداول تسجلهما، فالصفحة تقول ذلك بدلاً من عرض درجة.') +
       '</p>' +
       header(
         'دليل الشركات والمحفظة والمقارنة',
@@ -195,7 +195,7 @@
         (ui.view === 'table' ? (
           '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Company' : 'الشركة') + '</th><th>' + (en ? 'License' : 'الترخيص') + '</th><th>' + (en ? 'Quality' : 'الجودة') + '</th><th>' + (en ? 'Risk' : 'المخاطر') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Profile' : 'الملف الشامل') + '</th></tr></thead><tbody>' +
             list.map(function (c) {
-              return '<tr><td><strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.id + ' • ' + (en ? c.city_en : c.city_ar)) + '</div></td><td>' + AW.esc(c.license_no) + '</td><td class="adm-acc-num">' + qualityCell(c, en) + '</td><td>' + AW.esc(en ? 'no table records risk' : 'مفيش جدول بيسجل المخاطر') + '</td><td>' + SH.statusPill(c.status, en) + '</td><td><a class="acc-btn acc-btn-primary acc-btn-sm" href="admin-company-profile.html?id=' + c.id + '">' + (en ? 'Comprehensive Profile' : 'الملف الشامل للشركة') + '</a></td></tr>';
+              return '<tr><td><strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.id + ' • ' + (en ? c.city_en : c.city_ar)) + '</div></td><td>' + AW.esc(c.license_no) + '</td><td class="adm-acc-num">' + qualityCell(c, en) + '</td><td>' + AW.esc(en ? 'no table records risk' : 'لا يوجد جدول يسجل المخاطر') + '</td><td>' + SH.statusPill(c.status, en) + '</td><td><a class="acc-btn acc-btn-primary acc-btn-sm" href="admin-company-profile.html?id=' + c.id + '">' + (en ? 'Comprehensive Profile' : 'الملف الشامل للشركة') + '</a></td></tr>';
             }).join('') +
           '</tbody></table></div>'
         ) : (
@@ -470,7 +470,7 @@
               var code = err && err.message ? err.message : '';
               var text = {
                 DOCUMENT_ALREADY_APPROVED: en ? 'That document is already approved.' : 'المستند معتمد بالفعل.',
-                DOCUMENT_NOT_FOUND: en ? 'That document no longer exists.' : 'المستند مش موجود.'
+                DOCUMENT_NOT_FOUND: en ? 'That document no longer exists.' : 'المستند غير موجود.'
               }[code];
               var msg = el.querySelector('#adm-doc-msg');
               if (msg) msg.textContent = text || ((en ? 'Not approved: ' : 'لم يتم الاعتماد: ') + code);
@@ -541,13 +541,13 @@
       header(
         'الفروع وجهات الاتصال ومستودع المستندات',
         'Branches, Contact Directory & Central Document Repository',
-        'إدارة فروع الشركات وجهات الاتصال الأساسية والاحتياطية ومستنداتها. جدول المستندات مابيسجلش تاريخ انتهاء، فمفيش مراقبة انتهاء هنا.',
+        'إدارة فروع الشركات وجهات الاتصال الأساسية والاحتياطية ومستنداتها. جدول المستندات مابيسجلش تاريخ انتهاء، فلا توجد مراقبة انتهاء هنا.',
         'Manage company branches, primary/backup contacts and their documents. The documents table records no expiry date, so nothing here monitors expiry.'
       ) +
       '<div id="adm-docs-live"></div>' +
       '<p class="sls-card-desc" id="bd-note" style="margin:0 0 0.75rem;">' + AW.esc(en
         ? 'Branches, contacts and data-update requests are read from the database. An empty list means nothing has been entered yet.'
-        : 'الفروع وجهات الاتصال وطلبات تحديث البيانات مقروءة من قاعدة البيانات. القائمة الفاضية معناها إن مفيش حاجة مسجلة لسه.') + '</p>' +
+        : 'الفروع وجهات الاتصال وطلبات تحديث البيانات مقروءة من قاعدة البيانات. والقائمة الفارغة تعني أنه لا يوجد شيء مسجل بعد.') + '</p>' +
       '<div class="adm-sls-2col">' +
         '<section class="sls-card"><div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Branches' : 'الفروع') + '</h2></div></div>' +
           '<ul class="adm-det-checklist" id="bd-branches"><li class="sls-card-desc">' + (en ? 'Loading...' : 'جارٍ التحميل...') + '</li></ul>' +
@@ -581,7 +581,7 @@
 
       put('bd-branches', branches.length ? branches.map(function (b) {
         return '<li><div><strong>' + AW.esc(en ? (b.name_en || b.name_ar) : b.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((en ? (b.manager_en || b.manager_ar || '—') : (b.manager_ar || '—')) + ' • ' + (b.phone || '—') + ' • ' + (en ? (b.company_name_en || b.company_id) : b.company_name_ar)) + '</div></div>' + SH.statusPill(b.status, en) + '</li>';
-      }).join('') : empty(en ? 'No branches recorded.' : 'مفيش فروع مسجلة.'));
+      }).join('') : empty(en ? 'No branches recorded.' : 'لا توجد فروع مسجلة.'));
 
       put('bd-updates', updates.length ? updates.map(function (u) {
         var label = en ? (u.field_label_en || u.field_name) : (u.field_label_ar || u.field_name);
@@ -589,15 +589,15 @@
           ? '<div class="adm-acc-row-actions"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-upd-dec="approved" data-upd-id="' + AW.esc(u.id) + '">' + (en ? 'Approve' : 'اعتماد') + '</button><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-upd-dec="rejected" data-upd-id="' + AW.esc(u.id) + '">' + (en ? 'Reject' : 'رفض') + '</button></div>'
           : '';
         return '<li><div><strong>' + AW.esc(label) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((en ? (u.company_name_en || u.company_id) : u.company_name_ar) + ' • ' + (u.new_value || '')) + '</div></div><div class="adm-acc-row-actions">' + SH.statusPill(u.status, en) + act + '</div></li>';
-      }).join('') : empty(en ? 'No data update requests.' : 'مفيش طلبات تحديث بيانات.'));
+      }).join('') : empty(en ? 'No data update requests.' : 'لا توجد طلبات تحديث بيانات.'));
 
       var docRows = (d.documents || []);
       put('bd-docs', docRows.length ? docRows.map(function (x) {
         return '<li><div><strong>' + AW.esc(x.filename || x.id) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((x.kind || '') + ' • ' + (x.review_status || '')) + '</div></div></li>';
-      }).join('') : empty(en ? 'No documents on file.' : 'مفيش مستندات مسجلة.'));
+      }).join('') : empty(en ? 'No documents on file.' : 'لا توجد مستندات مسجلة.'));
       put('bd-contacts', contacts.length ? contacts.map(function (c) {
         return '<tr><td><strong>' + AW.esc(en ? (c.name_en || c.name_ar) : c.name_ar) + '</strong></td><td>' + AW.esc(en ? (c.company_name_en || c.company_id) : c.company_name_ar) + '</td><td>' + AW.esc(en ? (c.role_en || c.role_ar || '—') : (c.role_ar || '—')) + '</td><td>' + AW.esc(c.phone || '—') + '</td><td>' + AW.esc(c.email || '—') + '</td></tr>';
-      }).join('') : '<tr><td colspan="5" class="sls-card-desc">' + (en ? 'No contacts recorded.' : 'مفيش جهات اتصال مسجلة.') + '</td></tr>');
+      }).join('') : '<tr><td colspan="5" class="sls-card-desc">' + (en ? 'No contacts recorded.' : 'لا توجد جهات اتصال مسجلة.') + '</td></tr>');
 
       root.querySelectorAll('[data-upd-dec]').forEach(function (b) {
         b.addEventListener('click', function () {
@@ -817,8 +817,8 @@
       body = '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Company' : 'الشركة') + '</th><th>' + (en ? 'Quality' : 'الجودة') + '</th><th>' + (en ? 'Compliance' : 'الامتثال') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th></tr></thead><tbody>' +
         (liveGov.companies.length ? liveGov.companies.map(function (c) {
           return '<tr><td>' + AW.esc(en ? (c.name_en || c.name_ar) : c.name_ar) + '</td><td class="adm-acc-num">' + qualityCell(c, en) + '</td>' +
-            '<td class="adm-acc-kpi-sub">' + AW.esc(en ? 'nothing records it' : 'مفيش حاجة بتسجّله') + '</td><td>' + SH.statusPill(c.status, en) + '</td></tr>';
-        }).join('') : '<tr><td colspan="4" class="sls-card-desc">' + (en ? 'No companies on file.' : 'مفيش شركات مسجلة.') + '</td></tr>') +
+            '<td class="adm-acc-kpi-sub">' + AW.esc(en ? 'nothing records it' : 'لا شيء يسجله') + '</td><td>' + SH.statusPill(c.status, en) + '</td></tr>';
+        }).join('') : '<tr><td colspan="4" class="sls-card-desc">' + (en ? 'No companies on file.' : 'لا توجد شركات مسجلة.') + '</td></tr>') +
       '</tbody></table></div>';
     } else if (ui.govTab === 'risk') {
       var counts = (liveRisk.signals && liveRisk.signals.counts) || {};
@@ -828,7 +828,7 @@
       body =
         '<p class="sls-card-desc" style="margin:0 0 0.75rem;">' + AW.esc(en
           ? 'Security rating, not a commercial one: it comes from denied access attempts, suspected injection against the database or against JavaScript, and request volume above a threshold in a short window, over the last 30 days. A company with no signal is low. A signal whose caller belongs to no company counts on the platform-wide side only and enters no company rating.'
-          : 'تقييم أمني وليس تجارياً: بيتبني من محاولات الوصول المرفوضة، ومحاولات الحقن على قاعدة البيانات أو على JavaScript، وارتفاع عدد الطلبات فوق حد في وقت قصير، خلال آخر ٣٠ يوم. والشركة اللي ملهاش إشارات تقييمها منخفض. والإشارة اللي جاية من مصدر مش تابع لأي شركة بتتحسب على مستوى المنصة بس، وما بتدخلش في تقييم أي شركة.') + '</p>' +
+          : 'تقييم أمني وليس تجارياً: يُبنى من محاولات الوصول المرفوضة، ومحاولات الحقن على قاعدة البيانات أو على JavaScript، وارتفاع عدد الطلبات فوق حد في وقت قصير، خلال آخر ٣٠ يوم. والشركة التي لا إشارات لها تقييمها منخفض. والإشارة التي تأتي من مصدر غير تابع لأي شركة تُحسب على مستوى المنصة فقط، ولا تدخل في تقييم أي شركة.') + '</p>' +
         (ratings.length
           ? '<div class="adm-acc-table-wrap" style="margin-bottom:0.9rem;"><table class="adm-acc-table"><thead><tr>' +
               '<th>' + (en ? 'Company' : 'الشركة') + '</th><th>' + (en ? 'Rating' : 'التقييم') + '</th>' +
@@ -842,7 +842,7 @@
                 '<td class="adm-acc-num">' + AW.formatNumber(r.injection_js_count) + '</td>' +
                 '<td class="adm-acc-num">' + AW.formatNumber(r.volume_count) + '</td></tr>';
             }).join('') + '</tbody></table></div>'
-          : '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + AW.esc(en ? 'No rating has been computed yet. Computing it reads the recorded signals and writes one row per company.' : 'مفيش تقييم محسوب لسه. حسابه بيقرا الإشارات المسجلة ويكتب صف لكل شركة.') + '</p>' +
+          : '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + AW.esc(en ? 'No rating has been computed yet. Computing it reads the recorded signals and writes one row per company.' : 'لا يوجد تقييم محسوب بعد. حسابه يقرأ الإشارات المسجلة ويكتب صفاً لكل شركة.') + '</p>' +
             '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="cmp-risk-recompute" style="margin-bottom:0.9rem;">' + AW.esc(en ? 'Compute ratings now' : 'احسب التقييمات الآن') + '</button>') +
         '<div class="adm-det-kv-grid" style="margin-bottom:0.75rem;">' +
           '<div class="adm-det-kv"><span>' + (en ? 'Denied access attempts (30 days)' : 'محاولات وصول مرفوضة (٣٠ يوم)') + '</span><strong>' + AW.formatNumber(counts.denied_access || 0) + '</strong></div>' +
@@ -855,29 +855,29 @@
               return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top"><span class="status-pill status-pill-slate">' + AW.esc(e.kind) + '</span><span>' + AW.esc(AW.formatDateTime(e.created_at)) + '</span></div>' +
                 '<div style="font-size:0.78rem;">' + AW.esc((e.path || '') + (e.detail ? ' — ' + e.detail : '')) + '</div></div>';
             }).join('') + '</div>'
-          : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No security signal has been recorded in the last 30 days.' : 'مفيش إشارات أمنية مسجلة في آخر ٣٠ يوم.') + '</p>');
+          : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No security signal has been recorded in the last 30 days.' : 'لا توجد إشارات أمنية مسجلة في آخر ٣٠ يوماً.') + '</p>');
     } else if (ui.govTab === 'cases') {
       body = '<p class="sls-card-desc" style="margin:0 0 0.75rem;">' + AW.esc(en
         ? 'Cases are read from the company_cases table. A corrective action plan (CAPA) is not recorded anywhere yet, so none is shown.'
-        : 'الحالات مقروءة من جدول company_cases. خطة الإجراء التصحيحي (CAPA) مش مسجلة في أي مكان لسه، فمفيش حاجة معروضة.') + '</p>' +
+        : 'الحالات مقروءة من جدول company_cases. خطة الإجراء التصحيحي (CAPA) غير مسجلة في أي مكان بعد، فلا شيء معروض.') + '</p>' +
         (liveGov.cases.length ? '<div class="adm-acc-feed-list">' + liveGov.cases.map(function (c) {
           return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top">' + SH.statusPill(c.severity, en) + SH.statusPill(c.status, en) + '<span>' + AW.esc(en ? (c.company_name_en || c.company_id) : c.company_name_ar) + '</span></div><strong>' + AW.esc(en ? (c.title_en || c.title_ar) : c.title_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(AW.formatDate(c.opened_at) + ' • ' + c.kind) + '</div></div>';
-        }).join('') + '</div>' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No cases are open or recorded.' : 'مفيش حالات مفتوحة أو مسجلة.') + '</p>');
+        }).join('') + '</div>' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No cases are open or recorded.' : 'لا توجد حالات مفتوحة أو مسجلة.') + '</p>');
     } else if (ui.govTab === 'tasks') {
       var tasks = liveGov.tasks || [];
       body = tasks.length ? '<ul class="adm-det-checklist">' + tasks.map(function (t) {
         return '<li><div><strong>' + AW.esc(t.title) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((t.assignee_name || (en ? 'Unassigned' : 'غير مسندة')) + ' • ' + AW.formatDate(t.due_at || t.created_at)) + '</div></div><div class="adm-acc-row-actions">' + SH.statusPill(t.status, en) + '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-done-task="' + AW.esc(t.id) + '">' + (en ? 'Complete' : 'إتمام') + '</button></div></li>';
-      }).join('') + '</ul>' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No open tasks in the tasks table.' : 'مفيش مهام مفتوحة في جدول المهام.') + '</p>';
+      }).join('') + '</ul>' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No open tasks in the tasks table.' : 'لا توجد مهام مفتوحة في جدول المهام.') + '</p>';
     } else if (ui.govTab === 'approvals') {
       var approvals = liveGov.approvals || [];
       body = approvals.length ? '<ul class="adm-det-checklist">' + approvals.map(function (a) {
         return '<li><div><strong>' + AW.esc(a.target_type + ' • ' + (a.target_id || '')) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((a.note || '') + ' • ' + AW.formatDateTime(a.created_at) + (a.requested_by_name ? ' • ' + a.requested_by_name : '')) + '</div></div><div class="adm-acc-row-actions">' + SH.statusPill(a.status, en) + '</div></li>';
-      }).join('') + '</ul>' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No approvals recorded. Approving or rejecting an approval here is not wired yet; the decisions happen on the page that owns each request.' : 'مفيش موافقات مسجلة. اعتماد أو رفض الموافقة من هنا لسه مش موصول؛ القرار بيتاخد في الصفحة اللي بتخص الطلب.') + '</p>';
+      }).join('') + '</ul>' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No approvals recorded. Approving or rejecting an approval here is not wired yet; the decisions happen on the page that owns each request.' : 'لا توجد موافقات مسجلة. اعتماد الموافقة أو رفضها من هنا غير موصول بعد؛ القرار يُتخذ في الصفحة التي تخص الطلب.') + '</p>';
     } else if (ui.govTab === 'audit') {
       var acts = liveGov.activity || [];
       body = acts.length ? '<div class="adm-acc-feed-list">' + acts.map(function (a) {
         return '<div class="adm-acc-feed-item"><div class="adm-acc-feed-top"><span>' + AW.esc(a.actor_name || (en ? 'System' : 'النظام')) + '</span><span>' + AW.esc(AW.formatDateTime(a.created_at)) + '</span></div><strong>' + AW.esc(a.description || a.action) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc((a.entity_type || '') + (a.entity_id ? ' • ' + a.entity_id : '')) + '</div></div>';
-      }).join('') + '</div>' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No activity recorded yet.' : 'مفيش نشاط مسجل لسه.') + '</p>';
+      }).join('') + '</div>' : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No activity recorded yet.' : 'لا يوجد نشاط مسجل بعد.') + '</p>';
     } else if (ui.govTab === 'reports') {
       body = '<p class="sls-card-desc" style="margin-bottom:0.85rem;">' + (en ? 'Export permission-aware Companies & Programs CSV report.' : 'تصدير تقرير الشركات والبرامج بصيغة CSV متوافقة مع العربية.') + '</p>' +
         '<button type="button" id="cmp-export-csv" class="acc-btn acc-btn-primary acc-btn-sm">' + (en ? 'Export Companies CSV' : 'تصدير تقرير الشركات CSV') + '</button>';
@@ -893,7 +893,7 @@
         }).join('') + '</ul>' : '') +
         '<div class="adm-det-kv-grid">' +
           '<div class="adm-det-kv"><span>' + (en ? 'Company data completeness' : 'اكتمال بيانات الشركات') + '</span><strong id="gov-completeness-value">' + (en ? 'Loading...' : 'جارٍ التحميل...') + '</strong><div class="adm-acc-kpi-sub" id="gov-completeness-note">' + (en ? 'Companies with licence, commercial registry, responsible person, phone and email all filled.' : 'الشركات اللي عندها رقم ترخيص وسجل تجاري ومسؤول ورقم هاتف وبريد كلهم مسجلين.') + '</div></div>' +
-          '<div class="adm-det-kv"><span>' + (en ? 'Expiring / expired documents' : 'مستندات منتهية أو قريبة الانتهاء') + '</span><strong>' + (en ? 'Not recorded' : 'غير مسجل') + '</strong><div class="adm-acc-kpi-sub">' + (en ? 'The documents table records no expiry date, so there is nothing to count.' : 'جدول المستندات مابيسجلش تاريخ انتهاء، فمفيش حاجة تتحسب.') + '</div></div>' +
+          '<div class="adm-det-kv"><span>' + (en ? 'Expiring / expired documents' : 'مستندات منتهية أو قريبة الانتهاء') + '</span><strong>' + (en ? 'Not recorded' : 'غير مسجل') + '</strong><div class="adm-acc-kpi-sub">' + (en ? 'The documents table records no expiry date, so there is nothing to count.' : 'جدول المستندات مابيسجلش تاريخ انتهاء، فلا شيء يُحسب.') + '</div></div>' +
           '<div class="adm-det-kv"><span>' + (en ? 'Company documents on file' : 'مستندات الشركات المسجلة') + '</span><strong id="gov-docs-value">' + (en ? 'Loading...' : 'جارٍ التحميل...') + '</strong><div class="adm-acc-kpi-sub" id="gov-docs-note">' + (en ? 'Read from the documents table, with how many are awaiting review.' : 'مقروءة من جدول المستندات، ومعاها عدد المستندات اللي مستنية مراجعة.') + '</div></div>' +
         '</div>' +
         '<p class="sls-card-desc" style="margin:0.85rem 0 0;">' + AW.esc(en
@@ -912,7 +912,7 @@
         '<h2 class="sls-card-title" style="margin-bottom:0.6rem;">' + AW.esc(en ? 'Performance, risk and governance cards' : 'الأداء والمخاطر والحوكمة') + '</h2>' +
         '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + AW.esc(en
           ? 'Every tab is read from the database: the risk rating and the security signals, the quality scores, the cases, the tasks, the approvals, the activity trail, the report export and the global search. Where a value has no table behind it - a compliance score, a corrective action plan - the tab says so instead of showing a figure.'
-          : 'كل تبويب مقروء من قاعدة البيانات: التقييم الأمني وإشارات الأمن، ودرجات الجودة، والحالات، والمهام، والموافقات، وسجل النشاط، وتصدير التقرير، والبحث الشامل. وأي قيمة مفيش جدول وراها — زي درجة الامتثال وخطة الإجراء التصحيحي — التبويب بيقول كده بدل ما يعرض رقم.') + '</p>' +
+          : 'كل تبويب مقروء من قاعدة البيانات: التقييم الأمني وإشارات الأمن، ودرجات الجودة، والحالات، والمهام، والموافقات، وسجل النشاط، وتصدير التقرير، والبحث الشامل. وأي قيمة لا جدول وراءها — زي درجة الامتثال وخطة الإجراء التصحيحي — التبويب بيقول كده بدل ما يعرض رقم.') + '</p>' +
         '<div class="adm-acc-tabs">' +
           tabs.map(function (t) { return '<button type="button" class="adm-acc-tab' + (ui.govTab === t.id ? ' is-active' : '') + '" data-gov-tab="' + t.id + '">' + AW.esc(en ? t.en : t.ar) + '</button>'; }).join('') +
         '</div>' +
@@ -945,7 +945,7 @@
         if (!el) return;
         if (d.pct === null || d.pct === undefined) {
           el.textContent = en ? 'Nothing recorded' : 'غير مسجل';
-          if (note) note.textContent = en ? 'No companies on file yet, so there is no figure to compute.' : 'مفيش شركات مسجلة لسه، فمفيش رقم يتحسب.';
+          if (note) note.textContent = en ? 'No companies on file yet, so there is no figure to compute.' : 'لا توجد شركات مسجلة بعد، فلا رقم يُحسب.';
         } else {
           el.textContent = AW.formatNumber(d.pct) + '%';
           if (note) note.textContent = (en ? 'Companies with licence, commercial registry, responsible person, phone and email all filled: ' : 'الشركات اللي عندها رقم ترخيص وسجل تجاري ومسؤول ورقم هاتف وبريد كلهم مسجلين: ') + AW.formatNumber(d.complete) + ' / ' + AW.formatNumber(d.total);

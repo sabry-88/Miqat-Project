@@ -172,16 +172,21 @@
         elSlaBadge.textContent = t('modifications.sla_completed_msg', 'مكتمل', 'Completed');
         elSlaBadge.className = 'acc-status-pill status-pill-slate';
       } else if (r.request_status === 'in_progress') {
-        elSlaBadge.textContent = t('modifications.sla_in_progress_msg', 'قيد المعالجة (توقف عداد المهلة)', 'In Progress (SLA paused)');
+        elSlaBadge.textContent = t('modifications.sla_in_progress_msg', 'قيد المعالجة (عداد مهلة تعديل الطلب متوقف)', 'In progress (trip-change deadline clock paused)');
         elSlaBadge.className = 'acc-status-pill status-pill-navy';
       } else if (r.sla && r.sla.is_overdue) {
-        elSlaBadge.textContent = t('modifications.sla_exceeded', 'متأخر عن المهلة', 'SLA Deadline Exceeded');
+        elSlaBadge.textContent = t('modifications.sla_exceeded', 'متأخر عن مهلة تعديل الطلب', 'Past the trip-change deadline');
         elSlaBadge.className = 'acc-status-pill status-pill-amber acc-badge-overdue';
       } else {
-        const remainingMin = (r.sla && r.sla.remaining_minutes) ? r.sla.remaining_minutes : 95;
+        const remainingMin = (r.sla && r.sla.remaining_minutes) ? r.sla.remaining_minutes : null;
         const hours = Math.floor(remainingMin / 60);
         const mins = remainingMin % 60;
-        const timeStr = lang === 'ar' ? `باقي ${hours} س و ${mins} د` : `${hours}h ${mins}m remaining`;
+        // The clock says which clock it is. A number of minutes with no name on it
+        // is the defect the labels table exists to fix.
+        const dueSet = Boolean(r.sla && r.sla.due_set);
+        const timeStr = remainingMin === null
+          ? (lang === 'ar' ? 'مهلة تعديل الطلب: غير محددة' : 'Trip-change deadline: not set')
+          : (lang === 'ar' ? `مهلة تعديل الطلب: باقي ${hours} س و ${mins} د` : `Trip-change deadline: ${hours}h ${mins}m remaining`);
         elSlaBadge.textContent = timeStr;
         elSlaBadge.className = 'acc-status-pill status-pill-slate';
       }
@@ -355,6 +360,8 @@
     const orig = r.original_program || {};
     const mod = r.new_program || {};
 
+    const dash = '—';
+    const has = (v) => v !== null && v !== undefined && v !== '';
     const fields = [
       {
         label: t('modifications.comp_program_name', 'اسم البرنامج والباقة'),
@@ -378,33 +385,33 @@
       },
       {
         label: t('modifications.comp_travel_date', 'تاريخ الذهاب والسفر'),
-        orig: orig.travel_date || '2027-01-18',
-        mod: mod.travel_date || '2027-01-20'
+        orig: has(orig.travel_date) ? orig.travel_date : dash,
+        mod: has(mod.travel_date) ? mod.travel_date : dash
       },
       {
         label: t('modifications.comp_return_date', 'تاريخ العودة'),
-        orig: orig.return_date || '2027-01-28',
-        mod: mod.return_date || '2027-01-31'
+        orig: has(orig.return_date) ? orig.return_date : dash,
+        mod: has(mod.return_date) ? mod.return_date : dash
       },
       {
         label: t('modifications.comp_room_type', 'عدد المسافرين بالبرنامج'),
-        orig: formatNum(orig.travelers_count || 2),
-        mod: formatNum(mod.travelers_count || 2)
+        orig: has(orig.travelers_count) ? formatNum(orig.travelers_count) : dash,
+        mod: has(mod.travelers_count) ? formatNum(mod.travelers_count) : dash
       },
       {
         label: t('modifications.comp_total_price', 'السعر الإجمالي للبرنامج'),
-        orig: formatCurr(orig.total_price || 0),
-        mod: formatCurr(mod.total_price || 0)
+        orig: has(orig.total_price) ? formatCurr(orig.total_price) : dash,
+        mod: has(mod.total_price) ? formatCurr(mod.total_price) : dash
       }
     ];
 
     const reason = lang === 'ar'
-      ? (mod.modification_reason_ar || r.modification_reason_ar || 'طلب العميل ترقية فندق الإقامة لظروف صحية.')
-      : (mod.modification_reason_en || r.modification_reason_en || 'Customer requested upgrade due to medical needs.');
+      ? (mod.modification_reason_ar || r.modification_reason_ar || dash)
+      : (mod.modification_reason_en || r.modification_reason_en || dash);
 
     const notes = lang === 'ar'
-      ? (r.modification_notes_ar || 'تم التنسيق المسبق مع إدارة الحجوزات بميقات وتوفير الغرف البديلة.')
-      : (r.modification_notes_en || 'Pre-coordinated with Miqat reservations management.');
+      ? (r.modification_notes_ar || dash)
+      : (r.modification_notes_en || dash);
 
     container.innerHTML = `
       <!-- Comparison Table -->
@@ -831,7 +838,7 @@
 
     if (repName) repName.textContent = lang === 'ar' ? contact.name_ar : (contact.name_en || contact.name_ar);
     if (repLicense) repLicense.textContent = lang === 'ar' ? 'ترخيص سياحي رقم ٤١٨ فئة (أ)' : 'Tourism License #418 Category A';
-    if (repPhone) repPhone.textContent = contact.phone || '01198765432';
+    if (repPhone) repPhone.textContent = contact.phone || '—';
 
     // Internal notes (format string or array)
     if (notesTextarea) {
@@ -849,7 +856,7 @@
       btnStart.addEventListener('click', function () {
         window.AccountsMockData.updateModificationStatus(currentRequestId, 'in_progress', 'أحمد صبري');
         if (window.AccountsWorkspace && typeof window.AccountsWorkspace.showToast === 'function') {
-          window.AccountsWorkspace.showToast(getLang() === 'ar' ? 'تم بدء معالجة الطلب وتوقف عداد الـ SLA بنجاح.' : 'Processing started and SLA timer stopped.');
+          window.AccountsWorkspace.showToast(getLang() === 'ar' ? 'تم بدء معالجة الطلب وتوقف عداد مهلة تعديل الطلب.' : 'Processing started and the trip-change deadline clock stopped.');
         }
         loadRequest();
       });
@@ -890,7 +897,8 @@
     if (btnWhatsApp) {
       btnWhatsApp.addEventListener('click', function () {
         const contact = requestData.company_employee || {};
-        const phone = contact.whatsapp || contact.phone || '01198765432';
+        const phone = contact.whatsapp || contact.phone;
+        if (!phone || phone === '—') return; // no number on the record, nothing to open
         const msg = `مرحباً ${contact.name_ar || ''} بخصوص طلب تعديل البرنامج رقم ${currentRequestId}`;
 
         // Log access
@@ -898,25 +906,9 @@
           window.AccountsMockData.sendMockWhatsAppNotification(phone, msg);
         }
 
-        // Add to activity
-        if (requestData && requestData.activity_log) {
-          requestData.activity_log.unshift({
-            id: 'ACT-MOD-' + Date.now(),
-            date: new Date().toISOString().replace('T', ' ').slice(0, 16),
-            title_ar: 'التواصل مع موظف الشركة عبر واتساب',
-            title_en: 'WhatsApp Channel Opened with Company Rep',
-            desc_ar: 'تم فتح قناة التواصل المباشر مع ' + (contact.name_ar || 'مسؤول الشركة') + ' بخصوص هذا الطلب.',
-            desc_en: 'Communication channel opened with ' + (contact.name_en || 'company rep') + ' for this request.',
-            actor_ar: 'أحمد صبري',
-            actor_en: 'Ahmed Sabry',
-            type: 'contact'
-          });
-        }
-
-        if (window.AccountsWorkspace && typeof window.AccountsWorkspace.showToast === 'function') {
-          window.AccountsWorkspace.showToast(t('modifications.contact_logged_toast', 'تم تسجيل فتح قناة التواصل مع موظف الشركة في سجل التدقيق.'));
-        }
-
+        // Opening WhatsApp is the whole action. Nothing is written to the activity
+        // trail here: that trail is the record of what the server stored, and no
+        // row is stored for a chat opened on someone's phone.
         window.open(`https://wa.me/${phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
         populateTab7();
       });

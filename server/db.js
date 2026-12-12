@@ -22,7 +22,7 @@ const commissions = require('./repos/commissionRepo');
 const crm = require('./repos/crmRepo');
 const ops = require('./repos/opsRepo');
 const liveFeed = require('./repos/liveFeedRepo');
-const { createSalesRepository } = require('./salesCrmRepo');
+const { createSalesRepository, seedProgramChangelog } = require('./salesCrmRepo');
 
 const db = database.db;
 const nowIso = database.nowIso;
@@ -1613,6 +1613,75 @@ function createAccountsOperation(payload = {}, adminUser = null) {
 
 
 // ---------------------------------------------------------------------------
+// Presence samples. The employee's screen posts one row per sample window with
+// the signals it saw; nothing is inferred from the gaps between business rows.
+// ---------------------------------------------------------------------------
+function countOrZero(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(Math.round(n), 100000);
+}
+
+function recordActivitySample(user, payload = {}) {
+  const interval = Number(payload.interval_ms);
+  if (!Number.isFinite(interval) || interval < 1000 || interval > 600000) {
+    const err = new Error('INTERVAL_OUT_OF_RANGE');
+    err.code = 'INTERVAL_OUT_OF_RANGE';
+    throw err;
+  }
+  const row = {
+    id: 'acs_' + crypto.randomBytes(8).toString('hex'),
+    user_id: user.id,
+    session_id: payload.session_id ? String(payload.session_id).slice(0, 64) : null,
+    sampled_at: payload.sampled_at && !Number.isNaN(Date.parse(payload.sampled_at)) ? new Date(payload.sampled_at).toISOString() : nowIso(),
+    interval_ms: Math.round(interval),
+    pointer_moves: countOrZero(payload.pointer_moves),
+    key_presses: countOrZero(payload.key_presses),
+    scroll_events: countOrZero(payload.scroll_events),
+    clicks: countOrZero(payload.clicks),
+    navigations: countOrZero(payload.navigations),
+    visible: payload.visible === false || payload.visible === 0 ? 0 : 1
+  };
+  db.prepare(`INSERT INTO activity_samples
+    (id, user_id, session_id, sampled_at, interval_ms, pointer_moves, key_presses, scroll_events, clicks, navigations, visible)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+    row.id, row.user_id, row.session_id, row.sampled_at, row.interval_ms,
+    row.pointer_moves, row.key_presses, row.scroll_events, row.clicks, row.navigations, row.visible
+  );
+  return row;
+}
+
+// What one person's samples add up to. measured_ms is the sum of the windows the
+// screen reported it was visible for, and it stays 0 when there is no row: the
+// response never carries an idle duration, because idle time is not measured.
+function getActivitySummary(user, { sessionId = null, sinceMinutes = 60 } = {}) {
+  const since = new Date(Date.now() - Math.max(1, Math.min(Number(sinceMinutes) || 60, 10080)) * 60000).toISOString();
+  const rows = sessionId
+    ? db.prepare('SELECT * FROM activity_samples WHERE user_id = ? AND session_id = ? AND sampled_at >= ? ORDER BY sampled_at ASC').all(user.id, String(sessionId), since)
+    : db.prepare('SELECT * FROM activity_samples WHERE user_id = ? AND sampled_at >= ? ORDER BY sampled_at ASC').all(user.id, since);
+  const sum = (key) => rows.reduce((n, r) => n + Number(r[key] || 0), 0);
+  const signals = {
+    pointer_moves: sum('pointer_moves'),
+    key_presses: sum('key_presses'),
+    scroll_events: sum('scroll_events'),
+    clicks: sum('clicks'),
+    navigations: sum('navigations')
+  };
+  const totalSignals = Object.keys(signals).reduce((n, k) => n + signals[k], 0);
+  return {
+    samples: rows.length,
+    measured_ms: rows.filter((r) => Number(r.visible) === 1).reduce((n, r) => n + Number(r.interval_ms || 0), 0),
+    signals,
+    total_signals: totalSignals,
+    first_sample_at: rows.length ? rows[0].sampled_at : null,
+    last_sample_at: rows.length ? rows[rows.length - 1].sampled_at : null,
+    // The page reads this instead of inventing an idle figure.
+    state: rows.length === 0 ? 'no_signals_recorded' : (totalSignals === 0 ? 'sampled_no_signals' : 'measured'),
+    since_minutes: Math.max(1, Math.min(Number(sinceMinutes) || 60, 10080))
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Access review campaigns and the break-glass log
 // ---------------------------------------------------------------------------
 function getBreakGlassLog({ limit = 50 } = {}) {
@@ -2856,8 +2925,55 @@ function flagKnownSeedRows() {
   } catch (_) {}
 }
 
-function boot() {
-  seedAdminAccount();
+// ---------------------------------------------------------------------------
+// demo set
+//
+// Everything below is the demo content the installer used to plant at boot. It
+// no longer runs on its own: a fresh install holds the administrator account and
+// the schema's reference data, and nothing invented. The demo set is loaded by
+// hand with `node server/seed-demo.js`, and counted or removed with
+// `node server/purge-demo.js`.
+// ---------------------------------------------------------------------------
+
+// Every table that can hold a planted row. Only rows with is_demo = 1 are ever
+// counted or removed; a row a person created is is_demo = 0 and is never
+// touched, and the administrator is is_demo = 0 by construction.
+const DEMO_TABLES = [
+  // children first: a purge deletes in this order so foreign keys hold
+  'sales_activity_log', 'sales_notifications', 'sales_employee_badges',
+  'sales_points_ledger', 'sales_work_sessions', 'sales_followups', 'sales_calls',
+  'sales_customers', 'sales_employees', 'sales_program_changelog',
+  'company_notifications', 'employee_requests', 'company_applications',
+  'company_settlements', 'internal_requests', 'accounts_operations',
+  'company_risk_ratings', 'security_signal_events', 'company_cases',
+  'company_branches', 'company_contacts', 'company_data_update_requests',
+  'company_quality_scores', 'staff_profiles', 'bookings', 'contracts',
+  'requests', 'notifications', 'agreement_commission_rules',
+  'agreement_history', 'agreements', 'offers', 'trips', 'programs',
+  'company_users', 'companies', 'persons', 'users'
+];
+
+function demoTableCounts() {
+  const out = [];
+  for (const table of DEMO_TABLES) {
+    try {
+      const row = db.prepare('SELECT COUNT(*) AS c FROM ' + table + ' WHERE is_demo = 1').get();
+      out.push({ table, rows: row ? row.c : 0 });
+    } catch (_) {
+      // No is_demo column (or no table) means the table cannot hold demo rows.
+    }
+  }
+  return out;
+}
+
+function demoRowTotal(counts) {
+  return (counts || []).reduce((n, r) => n + r.rows, 0);
+}
+
+// Loads the demo set. Idempotent: the seed functions each check for their own
+// rows first, so a second run adds nothing. Returns what it loaded.
+function loadDemoData({ log = console.log } = {}) {
+  const before = demoTableCounts();
   seedCompanies();
   seedPrograms();
   seedTestCompany();
@@ -2866,6 +2982,57 @@ function boot() {
   seedAccountsEmployeeTestAccount();
   seedSalesEmployeeFromEnv();
   seedCompanyNotifications();
+  try { seedProgramChangelog(db); } catch (err) { log('[demo] changelog rows: ' + err.message); }
+  backfillDemoFlags();
+  flagKnownSeedRows();
+  const after = demoTableCounts();
+  const beforeMap = {};
+  for (const r of before) beforeMap[r.table] = r.rows;
+  const loaded = after
+    .map((r) => ({ table: r.table, rows: r.rows, added: r.rows - (beforeMap[r.table] || 0) }))
+    .filter((r) => r.rows > 0);
+  if (log) {
+    for (const r of loaded) log('[demo] ' + r.table + ': ' + r.rows + ' demo rows' + (r.added ? ' (+' + r.added + ' now)' : ''));
+    log('[demo] ' + demoRowTotal(after) + ' demo rows in the database. Loaded by hand; nothing else was written.');
+  }
+  return { tables: loaded, total: demoRowTotal(after) };
+}
+
+// Counts the demo set and, only when `confirm` is true, removes it. A row with
+// is_demo = 0 is never in the WHERE clause, so nothing a person created and
+// nothing belonging to the administrator can be removed here.
+function purgeDemoData({ confirm = false, log = console.log } = {}) {
+  const counts = demoTableCounts();
+  const total = demoRowTotal(counts);
+  if (log) {
+    for (const r of counts) if (r.rows > 0) log('[purge] ' + r.table + ': ' + r.rows + ' demo rows');
+    log('[purge] ' + total + ' demo rows in total' + (confirm ? '' : ' (dry run: nothing was deleted)'));
+  }
+  if (!confirm) return { dryRun: true, tables: counts, total, deleted: 0 };
+  let deleted = 0;
+  const failed = [];
+  for (const r of counts) {
+    if (!r.rows) continue;
+    try {
+      const res = db.prepare('DELETE FROM ' + r.table + ' WHERE is_demo = 1').run();
+      deleted += res.changes || 0;
+    } catch (err) {
+      failed.push({ table: r.table, error: err.message });
+    }
+  }
+  if (log) {
+    log('[purge] deleted ' + deleted + ' demo rows' + (failed.length ? '; ' + failed.length + ' table(s) could not be cleared' : '') + '.');
+    for (const f of failed) log('[purge]   ' + f.table + ': ' + f.error);
+  }
+  return { dryRun: false, tables: counts, total, deleted, failed };
+}
+
+function boot() {
+  // The operator, and nothing else. A fresh install holds the administrator
+  // account from MIQAT_ADMIN_PASSWORD plus the schema's reference data; every
+  // invented row now comes from `node server/seed-demo.js`.
+  seedAdminAccount();
+  // These two only mark rows that already exist; they never write a new row.
   backfillDemoFlags();
   flagKnownSeedRows();
 }
@@ -2874,6 +3041,10 @@ boot();
 
 module.exports = {
   db,
+  loadDemoData,
+  purgeDemoData,
+  demoTableCounts,
+  DEMO_TABLES,
   normalizePhone,
   verifyPassword,
   hashPassword,
@@ -2946,6 +3117,8 @@ module.exports = {
   setReconciliationStatus,
   getAccountsTeam,
   getAccountsOperations,
+  recordActivitySample,
+  getActivitySummary,
   createAccountsOperation,
   getBreakGlassLog,
   createBreakGlass,

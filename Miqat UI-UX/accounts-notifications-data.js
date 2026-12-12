@@ -152,39 +152,9 @@
   // Nothing in this file seeds a task any more.
   const TASKS_SEED = [];
 
-  const SIMULATED_INCOMING_TEMPLATES = [
-    {
-      eventType: 'refund_request',
-      priority: 'urgent',
-      title_ar: 'تنبيه فوري (محاكاة): طلب استرداد مالي جديد REF-2026-002',
-      title_en: 'Instant Alert (Simulated): New Refund Request REF-2026-002',
-      message_ar: 'محاكاة لوصول إشعار فوري بارتفاع أولوية طلب استرداد جديد للمراجعة.',
-      message_en: 'Simulated instant alert for a newly arrived urgent refund request.',
-      linkedRecord: { type: 'refund', id: 'REF-2026-002' }
-    },
-    {
-      eventType: 'cancellation_request',
-      priority: 'urgent',
-      title_ar: 'تنبيه فوري (محاكاة): طلب إلغاء جديد CAN-2026-002',
-      title_en: 'Instant Alert (Simulated): New Cancellation Request CAN-2026-002',
-      message_ar: 'محاكاة لوصول طلب إلغاء حجز عاجل يتطلب احتساب التسوية.',
-      message_en: 'Simulated urgent booking cancellation request awaiting settlement review.',
-      linkedRecord: { type: 'cancellation', id: 'CAN-2026-002' }
-    },
-    {
-      eventType: 'trip_change_request',
-      priority: 'important',
-      title_ar: 'تنبيه فوري (محاكاة): طلب تعديل برنامج CHG-2026-002',
-      title_en: 'Instant Alert (Simulated): Program Modification CHG-2026-002',
-      message_ar: 'محاكاة لوصول إشعار مهم حول طلب تعديل برنامج بفارق مالي.',
-      message_en: 'Simulated important alert for a program modification with price difference.',
-      linkedRecord: { type: 'trip_change', id: 'CHG-2026-002' }
-    }
-  ];
 
   const listeners = [];
   let storageWarningShown = false;
-  let simCounter = 0;
 
   function clone(obj) {
     return JSON.parse(JSON.stringify(obj));
@@ -309,28 +279,6 @@
     return true;
   }
 
-  function simulateIncomingNotification() {
-    const tpl = SIMULATED_INCOMING_TEMPLATES[simCounter % SIMULATED_INCOMING_TEMPLATES.length];
-    simCounter += 1;
-    const list = loadNotificationsState();
-    const newNotif = {
-      id: 'NTF-SIM-' + Date.now().toString().slice(-5),
-      eventType: tpl.eventType,
-      priority: tpl.priority,
-      status: 'unread',
-      isNew: true,
-      deleted: false,
-      title_ar: tpl.title_ar,
-      title_en: tpl.title_en,
-      message_ar: tpl.message_ar,
-      message_en: tpl.message_en,
-      createdAt: MOCK_NOW_ISO,
-      linkedRecord: clone(tpl.linkedRecord)
-    };
-    list.unshift(newNotif);
-    saveNotificationsState(list);
-    return newNotif;
-  }
 
   // --- Tasks State ---
   function loadTasksStore() {
@@ -614,7 +562,6 @@
     markNotificationUnread: markNotificationUnread,
     markAllNotificationsRead: markAllNotificationsRead,
     deleteNotification: deleteNotification,
-    simulateIncomingNotification: simulateIncomingNotification,
     getTasks: getTasks,
     getTaskById: getTaskById,
     isTaskOverdue: isTaskOverdue,

@@ -118,7 +118,10 @@ function dueFor(rule, startedAt) {
   if (!cfg) throw new Error('unknown SLA rule: ' + rule);
   const minutes = settingMinutes(cfg.setting, cfg.minutes);
   const startMs = Date.parse(startedAt);
-  const due = addWorkingMinutes(startMs, minutes);
+  // Deadlines count elapsed time around the clock: no overnight pause, no
+  // weekend, no holiday. The working-week tables still describe when the desk
+  // opens, and no longer move these two clocks.
+  const due = startMs + minutes * 60000;
   return { minutes, dueAt: new Date(due).toISOString() };
 }
 
@@ -207,6 +210,42 @@ function boardSummary() {
   };
 }
 
+const DAY_NAMES = {
+  0: ['الأحد', 'Sunday'], 1: ['الاثنين', 'Monday'], 2: ['الثلاثاء', 'Tuesday'],
+  3: ['الأربعاء', 'Wednesday'], 4: ['الخميس', 'Thursday'], 5: ['الجمعة', 'Friday'], 6: ['السبت', 'Saturday']
+};
+
+function arabicDigits(text) {
+  return String(text).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+}
+
+/**
+ * The hours the desk runs on, as one sentence built from the working_hours rows.
+ * The partner-onboarding card and the SLA settings panel both read this, so the
+ * two screens cannot disagree about the calendar.
+ */
+function workingHoursSummary() {
+  const rows = db.prepare('SELECT day_of_week, is_working_day, open_time, close_time FROM working_hours ORDER BY day_of_week').all();
+  const open = rows.filter((r) => Number(r.is_working_day) === 1);
+  if (!open.length) return { all_days_same: false, ar: null, en: null };
+  const same = open.length === 7 && open.every((r) => r.open_time === open[0].open_time && r.close_time === open[0].close_time);
+  if (same) {
+    return {
+      all_days_same: true,
+      ar: 'يومياً من ' + arabicDigits(open[0].open_time) + ' حتى ' + arabicDigits(open[0].close_time) + ' (بتوقيت القاهرة)',
+      en: 'Daily ' + open[0].open_time + ' - ' + open[0].close_time + ' (' + TZ + ')'
+    };
+  }
+  const ar = [];
+  const en = [];
+  for (const r of open) {
+    const names = DAY_NAMES[r.day_of_week] || ['', ''];
+    ar.push(names[0] + ' ' + arabicDigits(r.open_time) + '-' + arabicDigits(r.close_time));
+    en.push(names[1] + ' ' + r.open_time + '-' + r.close_time);
+  }
+  return { all_days_same: false, ar: ar.join('، '), en: en.join(', ') };
+}
+
 /** The settings panel reads and writes these two numbers. */
 function getSettings() {
   const hours = db.prepare('SELECT day_of_week, is_working_day, open_time, close_time FROM working_hours ORDER BY day_of_week').all();
@@ -234,5 +273,5 @@ module.exports = {
   TZ, RULES,
   addWorkingMinutes, workingMinutesBetween, dueFor,
   ensureRule, ensureRequestSla, completeRule, cancelForRequest,
-  listForRequest, boardSummary, getSettings, saveSetting
+  listForRequest, boardSummary, getSettings, saveSetting, workingHoursSummary
 };

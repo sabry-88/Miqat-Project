@@ -173,23 +173,51 @@
     document.getElementById('prf-rep-pdf').addEventListener('click', function () { window.print(); });
   }
 
+  // The audit trail is audit_log, read through the route that already serves it.
+  // Nothing on this page invents an audit row.
+  var liveAudit = { loaded: false, loading: false, rows: [], total: 0, error: null };
+  function loadAudit(then) {
+    if (liveAudit.loading) return;
+    liveAudit.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/profits/audit', { method: 'GET' }).then(function (r) {
+      liveAudit.rows = (r && r.rows) || [];
+      liveAudit.total = (r && typeof r.total === 'number') ? r.total : liveAudit.rows.length;
+      liveAudit.error = null;
+    }).catch(function () {
+      liveAudit.rows = [];
+      liveAudit.total = 0;
+      liveAudit.error = 'READ_FAILED';
+    }).then(function () {
+      liveAudit.loaded = true;
+      liveAudit.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderGovernance() {
     var root = document.getElementById('prf-page-root');
     var AW = window.AdminWorkspace, D = window.AdminProfitsData;
     var en = AW.isEn(), st = D.getState();
+    if (!liveAudit.loaded && !liveAudit.loading) loadAudit(function () { renderGovernance(); });
 
     root.innerHTML =
       hdr('الحوكمة وسجل التدقيق المالي', 'Financial Governance & Audit Trail',
         'تسجيل القيمة السابقة والجديدة والفاعل والسبب لكل تغيير مالي، مع فصل صلاحيات العرض والإنشاء والمراجعة والاعتماد والتصدير.',
         'Tracks previous/new values, actor, and reason per change; enforces separation of duties under Super Admin.') +
       '<section class="sls-card"><div style="display:flex;flex-direction:column;gap:0.65rem;">' +
-        st.auditLogs.map(function (a) {
-          return '<div class="adm-usr-feed-item">' +
-            '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? a.actor_en : a.actor_ar) + '</strong><span class="status-pill status-pill-slate">' + AW.esc(en ? 'Simulated' : 'محاكاة') + '</span></div>' +
-            '<div style="font-size:0.84rem;font-weight:700;">' + AW.esc(en ? a.action_en : a.action_ar) + '</div>' +
-            '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(a.prev_val + ' → ' + a.new_val + ' • ' + (en ? a.reason_en : a.reason_ar) + ' • ' + AW.formatDateTime(a.at)) + '</div>' +
-          '</div>';
-        }).join('') +
+        (!liveAudit.loaded
+          ? '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the audit log…' : 'جارٍ قراءة سجل التدقيق…') + '</p>'
+          : (liveAudit.error
+            ? '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'The audit log could not be read. Reload to try again.' : 'تعذّرت قراءة سجل التدقيق. أعد تحميل الصفحة.') + '</p>'
+            : (!liveAudit.rows.length
+              ? '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No money movement has been recorded in the audit log yet.' : 'لا توجد حركة مالية مسجلة في سجل التدقيق حتى الآن.') + '</p>'
+              : liveAudit.rows.map(function (a) {
+                  return '<div class="adm-usr-feed-item">' +
+                    '<div class="adm-usr-kpi-top"><strong>' + AW.esc((en ? a.actor_en : a.actor) || (en ? 'Unknown actor' : 'منفذ غير معروف')) + '</strong><span class="status-pill status-pill-slate">' + AW.esc(a.entity || '') + '</span></div>' +
+                    '<div style="font-size:0.84rem;font-weight:700;">' + AW.esc(en ? a.action_en : a.action_ar) + '</div>' +
+                    '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc([a.entity_id, a.reason].filter(Boolean).join(' • ') + ' • ' + AW.formatDateTime(a.at)) + '</div>' +
+                  '</div>';
+                }).join('')))) +
       '</div></section>';
   }
 
@@ -209,54 +237,116 @@
       '</div></section>';
   }
 
+  // The comparison is the money rows the database returned, summed by the month
+  // each row carries: payments by the day they were paid, approved expenses by
+  // their spend date, refunds by the day they were paid out. Only months with a
+  // row are offered, and a state that never reached the database draws nothing.
+  var CMP_MONTHS = {
+    ar: ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'],
+    en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  };
+  var cmpSel = [];
+
+  function monthLabel(key, en, AW) {
+    var parts = String(key).split('-');
+    var idx = Number(parts[1]) - 1;
+    var names = en ? CMP_MONTHS.en : CMP_MONTHS.ar;
+    return (names[idx] || key) + ' ' + AW.formatNumber(Number(parts[0]));
+  }
+
+  function monthOf(iso) {
+    var v = iso ? String(iso).slice(0, 7) : '';
+    return /^\d{4}-\d{2}$/.test(v) ? v : '';
+  }
+
+  function monthlyMoney(st) {
+    var months = {};
+    function touch(key) {
+      if (!months[key]) months[key] = { rev: 0, exp: 0, ref: 0, rows: 0 };
+      return months[key];
+    }
+    (st.revenues || []).forEach(function (r) {
+      var k = monthOf(r.received_at);
+      if (!k) return;
+      var m = touch(k); m.rev += Number(r.amount) || 0; m.rows += 1;
+    });
+    (st.expenses || []).forEach(function (e) {
+      if (e.status !== 'approved') return;
+      var k = monthOf(e.date);
+      if (!k) return;
+      var m = touch(k); m.exp += Number(e.amount) || 0; m.rows += 1;
+    });
+    (st.refunds || []).forEach(function (r) {
+      if (r.db_status !== 'paid') return; // only money that actually left
+      var k = monthOf(r.date);
+      if (!k) return;
+      var m = touch(k); m.ref += Number(r.requested_amount) || 0; m.rows += 1;
+    });
+    return months;
+  }
+
   function renderCompare() {
     var root = document.getElementById('prf-page-root');
-    var AW = window.AdminWorkspace, SH = window.AdminProfitsShell;
+    var AW = window.AdminWorkspace, SH = window.AdminProfitsShell, D = window.AdminProfitsData;
+    if (!root || !AW || !SH || !D) return;
     var en = AW.isEn();
-    var catalog = {
-      '2026-11': { ar: 'نوفمبر ٢٠٢٦', en: 'Nov 2026', rev: 310000, exp: 48500, prof: 86000, cash: 960000, comm: 31200 },
-      '2026-10': { ar: 'أكتوبر ٢٠٢٦', en: 'Oct 2026', rev: 260000, exp: 46500, prof: 71000, cash: 890000, comm: 26400 },
-      '2026-09': { ar: 'سبتمبر ٢٠٢٦', en: 'Sep 2026', rev: 225000, exp: 44000, prof: 59000, cash: 810000, comm: 22100 },
-      '2026-08': { ar: 'أغسطس ٢٠٢٦', en: 'Aug 2026', rev: 190000, exp: 42000, prof: 48000, cash: 745000, comm: 18500 },
-      'Q4-2026': { ar: 'الربع الرابع ٢٠٢٦', en: 'Q4 2026', rev: 570000, exp: 95000, prof: 157000, cash: 960000, comm: 57600 },
-      'Q3-2026': { ar: 'الربع الثالث ٢٠٢٦', en: 'Q3 2026', rev: 415000, exp: 86000, prof: 107000, cash: 810000, comm: 40600 }
-    };
-    var baseProf = (catalog[comparePeriods[comparePeriods.length - 1]] || catalog['2026-08']).prof;
+    var st = D.getState();
+    var fromDb = !!(st.live && st.live.revenues);
+    var months = fromDb ? monthlyMoney(st) : {};
+    var keys = Object.keys(months).sort().reverse();
+
+    if (!cmpSel.length && keys.length) cmpSel = keys.slice(0, Math.min(4, keys.length));
+    cmpSel = cmpSel.filter(function (k) { return keys.indexOf(k) !== -1; });
+    if (!cmpSel.length && keys.length) cmpSel = keys.slice(0, Math.min(4, keys.length));
+
+    var sums = cmpSel.map(function (k) {
+      var m = months[k];
+      return { key: k, rev: m.rev, exp: m.exp, ref: m.ref, net: m.rev - m.exp - m.ref };
+    });
+    var base = sums.length ? sums[sums.length - 1] : null;
+
+    var emptyLine = !fromDb
+      ? (en ? 'The database has not answered yet, so no period is compared.' : 'قاعدة البيانات لم تُجب بعد، فلا تُقارن فترة.')
+      : (en ? 'No payment, approved expense or paid refund carries a date yet, so there is nothing to compare.' : 'لا يوجد صف دفعة أو مصروف معتمد أو استرداد بتاريخ بعد، فلا يوجد ما يُقارن.');
+
+    var cards = sums.map(function (p, idx) {
+      var diff = base ? p.net - base.net : 0;
+      var pct = base && base.net !== 0 ? Math.round((diff / Math.abs(base.net)) * 100) : null;
+      var badge = (idx === 0 || pct === null)
+        ? '<span class="status-pill ' + (idx === 0 ? 'status-pill-navy' : 'status-pill-slate') + '">' + AW.esc(idx === 0 ? (en ? 'First period' : 'الفترة الأولى') : (en ? 'base is zero' : 'الأساس صفر')) + '</span>'
+        : '<span class="status-pill status-pill-slate">' + AW.esc((diff >= 0 ? '+' : '') + AW.formatNumber(pct) + '%') + '</span>';
+      return '<div class="adm-usr-dir-card">' +
+        '<div class="adm-usr-kpi-top"><strong>' + AW.esc(monthLabel(p.key, en, AW)) + '</strong>' + badge + '</div>' +
+        '<div style="font-size:1.2rem;font-weight:800;">' + AW.esc(SH.formatMoney(p.net, en)) + '</div>' +
+        '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Revenue: ' : 'الإيرادات: ') + SH.formatMoney(p.rev, en) + ' • ' + (en ? 'Expenses: ' : 'المصروفات: ') + SH.formatMoney(p.exp, en)) + '</div>' +
+        '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Refunds paid: ' : 'استردادات مدفوعة: ') + SH.formatMoney(p.ref, en) + ' • ' + (en ? 'Net = revenue - expenses - refunds' : 'الصافي = الإيرادات - المصروفات - الاستردادات')) + '</div>' +
+      '</div>';
+    }).join('');
 
     root.innerHTML =
       hdr('مقارنة الفترات المالية (باختيار المستخدم)', 'User-Controlled Period Comparison',
-        'اختر حتى أربع فترات مالية لمقارنة صافي الربح والإيرادات والمصروفات والسيولة والعمولات في وقت واحد.',
-        'Select up to 4 periods to compare Net Profit, Revenue, Expenses, Cash Flow, and Commissions.',
-        '<a href="admin-profits-dashboard.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Back to Dashboard' : 'العودة للوحة الأرباح') + '</a>') +
-      '<section class="sls-card">' +
-        '<div class="adm-usr-2col" style="margin-bottom:0.85rem;">' +
-          comparePeriods.map(function (selKey, idx) {
-            return '<div><label class="adm-usr-kpi-label" for="cmp-slot-' + idx + '">' + AW.esc(en ? ('Period ' + (idx + 1)) : ('الفترة ' + AW.formatNumber(idx + 1))) + '</label>' +
-              '<select id="cmp-slot-' + idx + '" class="adm-usr-select cmp-slot" data-slot="' + idx + '" style="width:100%;margin-top:0.25rem;">' +
-                Object.keys(catalog).map(function (k) {
-                  return '<option value="' + k + '"' + (selKey === k ? ' selected' : '') + '>' + AW.esc(en ? catalog[k].en : catalog[k].ar) + '</option>';
-                }).join('') +
-              '</select></div>';
-          }).join('') +
-        '</div>' +
-        '<div class="adm-usr-2col">' +
-          comparePeriods.map(function (k, idx) {
-            var p = catalog[k] || catalog['2026-11'];
-            var diffAbs = p.prof - baseProf;
-            var diffPct = baseProf > 0 ? Math.round((diffAbs / baseProf) * 100) : 0;
-            return '<div class="adm-usr-dir-card">' +
-              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? p.en : p.ar) + '</strong><span class="status-pill ' + (idx === 0 ? 'status-pill-navy' : 'status-pill-slate') + '">' + AW.esc(baseProf > 0 ? ((diffAbs >= 0 ? '+' : '') + AW.formatNumber(diffPct) + '%') : '—') + '</span></div>' +
-              '<div style="font-size:1.2rem;font-weight:800;">' + AW.esc(SH.formatMoney(p.prof, en)) + '</div>' +
-              '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? ('Revenue: ' + SH.formatMoney(p.rev, en) + ' • Expenses: ' + SH.formatMoney(p.exp, en)) : ('الإيرادات: ' + SH.formatMoney(p.rev, en) + ' • المصروفات: ' + SH.formatMoney(p.exp, en))) + '</div>' +
-              '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? ('Cash: ' + SH.formatMoney(p.cash, en) + ' • Commissions: ' + SH.formatMoney(p.comm, en)) : ('السيولة: ' + SH.formatMoney(p.cash, en) + ' • العمولات: ' + SH.formatMoney(p.comm, en))) + '</div>' +
-            '</div>';
-          }).join('') +
-        '</div>' +
-      '</section>';
+        'اختر حتى أربع فترات شهرية لمقارنة صافي الحركة: الإيرادات والمصروفات والاستردادات في وقت واحد. كل رقم مجموع صفوف في قاعدة البيانات، والفترة هي شهر تاريخ الصف.',
+        'Select up to 4 monthly periods to compare the net movement: revenue, expenses and refunds at once. Every figure sums database rows, and the period is the month on the row.',
+        '<a href="admin-profits-dashboard.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Back to Dashboard' : 'العودة إلى لوحة الأرباح') + '</a>') +
+      (keys.length
+        ? '<section class="sls-card">' +
+            '<div class="adm-usr-2col" style="margin-bottom:0.85rem;">' +
+              cmpSel.map(function (selKey, idx) {
+                return '<div><label class="adm-usr-kpi-label" for="cmp-slot-' + idx + '">' + AW.esc(en ? ('Period ' + (idx + 1)) : ('الفترة ' + AW.formatNumber(idx + 1))) + '</label>' +
+                  '<select id="cmp-slot-' + idx + '" class="adm-usr-select cmp-slot" data-slot="' + idx + '" style="width:100%;margin-top:0.25rem;">' +
+                    keys.map(function (k) {
+                      return '<option value="' + k + '"' + (selKey === k ? ' selected' : '') + '>' + AW.esc(monthLabel(k, en, AW)) + '</option>';
+                    }).join('') +
+                  '</select></div>';
+              }).join('') +
+            '</div>' +
+            '<div class="adm-usr-2col">' + cards + '</div>' +
+          '</section>'
+        : '<section class="sls-card"><p class="sls-card-desc">' + AW.esc(emptyLine) + '</p></section>');
 
     root.querySelectorAll('.cmp-slot').forEach(function (sel) {
       sel.addEventListener('change', function () {
-        comparePeriods[Number(sel.getAttribute('data-slot'))] = sel.value;
+        cmpSel[Number(sel.getAttribute('data-slot'))] = sel.value;
         renderCompare();
       });
     });

@@ -67,8 +67,8 @@
         </div>
 
         <div id="external-call-panel" hidden style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.75rem;">
-          <div><label for="ext-start" class="sls-kpi-label" data-i18n="sales_crm.call_ext_start">وقت بدء المكالمة</label><input type="datetime-local" id="ext-start" class="acc-filter-input"></div>
-          <div><label for="ext-end" class="sls-kpi-label" data-i18n="sales_crm.call_ext_end">وقت انتهاء المكالمة</label><input type="datetime-local" id="ext-end" class="acc-filter-input"></div>
+          <div><label for="ext-start" class="sls-kpi-label" data-i18n="sales_crm.call_ext_start">وقت بدء المكالمة</label><input type="text" id="ext-start" class="acc-filter-input" placeholder="12 Dec 2026, 12:10" dir="ltr"><input type="hidden" id="ext-start-iso"></div>
+          <div><label for="ext-end" class="sls-kpi-label" data-i18n="sales_crm.call_ext_end">وقت انتهاء المكالمة</label><input type="text" id="ext-end" class="acc-filter-input" placeholder="12 Dec 2026, 12:10" dir="ltr"><input type="hidden" id="ext-end-iso"></div>
           <div class="sls-item-meta" id="ext-calc-dur" style="grid-column:1 / -1;"></div>
         </div>
       </section>
@@ -79,6 +79,13 @@
           <div>
             <label for="call-customer" class="sls-kpi-label" data-i18n="sales_crm.call_lbl_customer">العميل</label>
             <select id="call-customer" class="acc-filter-select" style="margin-block-start:0.35rem;"></select>
+          </div>
+          <div>
+            <label for="call-request" class="sls-kpi-label" data-i18n="sales_crm.call_lbl_request">الطلب الذي تتحدث عنه المكالمة</label>
+            <select id="call-request" class="acc-filter-select" style="margin-block-start:0.35rem;">
+              <option value="unlinked" data-i18n="sales_crm.call_request_none">بدون ربط</option>
+            </select>
+            <p id="call-request-note" class="sls-item-meta" style="margin:0.35rem 0 0;" hidden></p>
           </div>
           <div>
             <label for="call-dir" class="sls-kpi-label" data-i18n="sales_crm.call_lbl_direction">نوع المكالمة</label>
@@ -135,12 +142,42 @@
       var callEndIso = '';
       var callTimer = null;
 
+      // One date formatter for the product: 12 Dec 2026, 12:10. The field shows it
+      // and keeps the machine value in a hidden input, so what the employee reads
+      // is the same shape the rest of the product prints.
+      function fmtCallTime(d) {
+        if (!d || isNaN(d.getTime())) return '';
+        var loc = WS.getLang() === 'en' ? 'en-GB' : 'ar-EG';
+        return d.toLocaleString(loc, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+      }
+      function parseCallTime(text) {
+        var v = String(text || '').trim();
+        if (!v) return null;
+        var m = v.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+        if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+        var n = v.match(/^(\d{1,2})\s+([A-Za-z\u0600-\u06FF]+)\s+(\d{4})[,\s]+(\d{1,2}):(\d{2})/);
+        if (n) {
+          var months = { jan:0, feb:1, mar:2, apr:3, may:4, jun:5, jul:6, aug:7, sep:8, oct:9, nov:10, dec:11 };
+          var key = n[2].slice(0, 3).toLowerCase();
+          var mi = months[key];
+          if (mi === undefined) mi = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'].findIndex(function (mm) { return n[2].indexOf(mm.slice(0, 3)) === 0; });
+          if (mi >= 0) return new Date(Number(n[3]), mi, Number(n[1]), Number(n[4]), Number(n[5]));
+        }
+        return null;
+      }
+      function readExt(kind) {
+        var el = document.getElementById('ext-' + kind);
+        var hidden = document.getElementById('ext-' + kind + '-iso');
+        var d = parseCallTime(el.value);
+        hidden.value = d ? d.toISOString() : '';
+        return d;
+      }
       function updateExtDuration() {
-        var s = document.getElementById('ext-start').value;
-        var e = document.getElementById('ext-end').value;
+        var s = readExt('start');
+        var e = readExt('end');
         var lbl = document.getElementById('ext-calc-dur');
         if (s && e) {
-          var sec = Math.max(0, Math.round((Date.parse(e) - Date.parse(s)) / 1000));
+          var sec = Math.max(0, Math.round((e.getTime() - s.getTime()) / 1000));
           lbl.textContent = WS.t('call_auto_dur', 'Calculated Duration') + ': ' + WS.formatDuration(sec);
         } else {
           lbl.textContent = '';
@@ -161,9 +198,37 @@
         var custParam = params.get('customerId');
         if (custParam) sel.value = custParam;
 
+        // The picker lists this customer's own requests: open ones first, closed
+        // ones below them with their state, and «بدون ربط» at the top. Nothing is
+        // chosen for the employee, and the value sent is the explicit statement.
+        var reqSel = document.getElementById('call-request');
+        var reqNote = document.getElementById('call-request-note');
+        async function loadRequests() {
+          var cid = sel.value;
+          reqSel.innerHTML = '<option value="unlinked">' + (WS.getLang() === 'en' ? 'Not linked' : 'بدون ربط') + '</option>';
+          reqNote.hidden = true;
+          if (!cid) return;
+          var res = await WS.apiFetch('/api/sales/customers/' + encodeURIComponent(cid) + '/requests', { method: 'GET' });
+          var items = (res && res.data && res.data.items) || [];
+          var reason = res && res.data && res.data.reason;
+          if (!items.length) {
+            reqNote.textContent = reason === 'customer_has_no_phone'
+              ? (WS.getLang() === 'en' ? 'This customer has no phone on file, so no request can be matched to them.' : 'لا يوجد رقم هاتف لهذا العميل، فلا يمكن مطابقة طلب له.')
+              : (WS.getLang() === 'en' ? 'This customer has no requests.' : 'لا توجد طلبات لهذا العميل.');
+            reqNote.hidden = false;
+            return;
+          }
+          reqSel.innerHTML += items.map(function (r) {
+            var state = r.open ? '' : (WS.getLang() === 'en' ? ' — closed: ' : ' — مغلق: ') + r.status;
+            return '<option value="' + r.id + '">' + r.reference + state + '</option>';
+          }).join('');
+        }
+        sel.addEventListener('change', loadRequests);
+        await loadRequests();
+
         var now = new Date();
-        document.getElementById('ext-end').value = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-        document.getElementById('ext-start').value = new Date(now.getTime() - 180000 - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        document.getElementById('ext-end').value = fmtCallTime(now);
+        document.getElementById('ext-start').value = fmtCallTime(new Date(now.getTime() - 180000));
         updateExtDuration();
 
         document.getElementById('call-mode-tabs').addEventListener('click', function (e) {
@@ -232,8 +297,17 @@
           var sIso = callStartIso;
           var eIso = callEndIso;
           if (callMode === 'external') {
-            sIso = new Date(document.getElementById('ext-start').value).toISOString();
-            eIso = new Date(document.getElementById('ext-end').value).toISOString();
+            var sd = readExt('start'), ed = readExt('end');
+            if (!sd || !ed) {
+              var st0 = document.getElementById('call-status');
+              st0.textContent = WS.getLang() === 'en'
+                ? 'The call times could not be read. Use the shape 12 Dec 2026, 12:10.'
+                : 'تعذّر قراءة وقتي المكالمة. استخدم الشكل 12 Dec 2026, 12:10.';
+              st0.hidden = false;
+              return;
+            }
+            sIso = sd.toISOString();
+            eIso = ed.toISOString();
           } else if (callState === 'connected' && callStartIso && !callEndIso) {
             eIso = new Date().toISOString();
           }
@@ -247,6 +321,7 @@
               outcome: document.getElementById('call-outcome').value,
               outcomeOtherNote: document.getElementById('outcome-other-note').value.trim(),
               nextStatus: document.getElementById('call-next-status').value,
+              request_ref: reqSel.value,
               notes: notes
             })
           });

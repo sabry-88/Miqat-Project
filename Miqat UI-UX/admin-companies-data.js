@@ -651,12 +651,7 @@
       { id: 'CLS-02', required: true, title_ar: 'بند الالتزام بسقف السعة ومنع الحجز الزائد', title_en: 'Capacity Ceiling & Overselling Prevention Clause' },
       { id: 'CLS-03', required: false, title_ar: 'بند الحوافز الموسمية للرحلات المكتملة', title_en: 'Seasonal Full-Trip Incentive Clause' }
     ],
-    trends: [
-      { label_ar: 'أغسطس', label_en: 'Aug', bookings: 82, contracts: 4, quality: 84 },
-      { label_ar: 'سبتمبر', label_en: 'Sep', bookings: 96, contracts: 4, quality: 86 },
-      { label_ar: 'أكتوبر', label_en: 'Oct', bookings: 118, contracts: 5, quality: 88 },
-      { label_ar: 'نوفمبر', label_en: 'Nov', bookings: 136, contracts: 5, quality: 90 }
-    ]
+    trends: []
   };
 
   function clone(v) { return JSON.parse(JSON.stringify(v)); }

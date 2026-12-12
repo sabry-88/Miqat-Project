@@ -86,7 +86,7 @@
       body = '<div class="adm-usr-2col">' + liveRecon.cases.map(function (c) {
         var company = en ? (c.company_name_en || c.company_name_ar) : c.company_name_ar;
         var diff = (Number(c.difference_piastres) || 0) / 100;
-        return '<div class="adm-usr-dir-card"><div class="adm-usr-kpi-top"><strong>' + AW.esc(company || (en ? 'No company on the booking' : 'مفيش شركة على الحجز')) + '</strong>' + SH.statusPill(c.status, en) + '</div>' +
+        return '<div class="adm-usr-dir-card"><div class="adm-usr-kpi-top"><strong>' + AW.esc(company || (en ? 'No company on the booking' : 'لا شركة على الحجز')) + '</strong>' + SH.statusPill(c.status, en) + '</div>' +
           '<div style="font-size:0.82rem;">' + AW.esc(c.kind + ' — ' + SH.formatMoney(diff, en)) + '</div>' +
           '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Owner: ' : 'المسؤول: ') + (c.owner_name ? (en ? (c.owner_name_en || c.owner_name) : c.owner_name) : (en ? 'unassigned' : 'غير مُسند')) + ' • ' + (c.booking_id || c.payment_id || c.settlement_id || '—')) + '</div>' +
           (c.explanation ? '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(c.explanation) + '</div>' : '') +
@@ -183,7 +183,7 @@
     } else if (liveBackup.error) {
       body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'The backup log could not be read. Reload to try again.' : 'تعذّرت قراءة سجل النسخ. أعد تحميل الصفحة للمحاولة مرة أخرى.') + '</p>';
     } else if (!liveBackup.rows.length) {
-      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No backup runs recorded yet. The backup_runs table is empty.' : 'مفيش عمليات نسخ مسجلة لحد الآن. جدول backup_runs فاضي.') + '</p>';
+      body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No backup runs recorded yet. The backup_runs table is empty.' : 'لا توجد عمليات نسخ مسجلة حتى الآن. جدول backup_runs فاضي.') + '</p>';
     } else {
       body = '<div style="display:grid;gap:0.55rem;">' + liveBackup.rows.map(function (b) {
         var when = String(b.created_at || '').replace('T', ' ').slice(0, 16);
@@ -259,13 +259,13 @@
       hdr('مركز التنبيهات والإشعارات المالية', 'Financial Alerts & Notifications',
         'متابعة الدفعات غير الموثقة، التحويلات المتأخرة، العمولات المستحقة، وحدود سعة النسخ الاحتياطي.',
         'Unverified receipts, overdue transfers, eligible commissions, and backup storage warnings.') +
-      '<section class="sls-card"><div style="display:grid;gap:0.6rem;">' +
+      (st.alerts.length ? '<section class="sls-card"><div style="display:grid;gap:0.6rem;">' +
         st.alerts.map(function (a) {
           return '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? a.title_en : a.title_ar) + '</strong>' + SH.statusPill(a.priority, en) + '</div>' +
             '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((en ? a.owner_en : a.owner_ar) + ' • ' + AW.formatDate(a.date) + ' • ' + (a.read ? (en ? 'Read' : 'مقروء') : (en ? 'Unread' : 'غير مقروء'))) + '</div>' +
             '<div class="adm-acc-row-actions"><a href="' + a.href + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open Record' : 'فتح السجل') + '</a><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-tog-al="' + a.id + '">' + AW.esc(a.read ? (en ? 'Mark Unread' : 'تحديد كغير مقروء') : (en ? 'Mark Read' : 'تحديد كمقروء')) + '</button></div></div>';
         }).join('') +
-      '</div></section>';
+      '</div></section>' : '');
 
     root.querySelectorAll('[data-tog-al]').forEach(function (b) { b.addEventListener('click', function () { D.toggleAlertRead(b.getAttribute('data-tog-al')); renderAlerts(); }); });
   }
@@ -416,7 +416,7 @@
               var comparable = results[0].metrics.count > 0 && baseRes.metrics.count > 0;
               var varianceCell = comparable
                 ? varianceBadge(p1Val, baseVal, def.favorable) + ' <span style="font-size:0.74rem;color:var(--color-text-muted);">(' + AW.esc((absDiff >= 0 ? '+' : '') + fmtMetric(def, absDiff)) + ')</span>'
-                : '<span style="color:var(--color-text-muted);">' + AW.esc(en ? 'No comparison: a period has no transactions' : 'مفيش مقارنة: فيه فترة بدون معاملات') + '</span>';
+                : '<span style="color:var(--color-text-muted);">' + AW.esc(en ? 'No comparison: a period has no transactions' : 'لا مقارنة: توجد فترة بدون معاملات') + '</span>';
               return '<tr><td><strong>' + AW.esc(en ? def.en : def.ar) + '</strong></td>' +
                 results.map(function (r) {
                   return '<td>' + (r.metrics.count === 0 ? '<span style="color:var(--color-text-muted);">—</span>' : AW.esc(fmtMetric(def, r.metrics[def.key]))) + '</td>';

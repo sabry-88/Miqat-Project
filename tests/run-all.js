@@ -5712,6 +5712,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the accounts details page reads the person and the operation from their routes, with no catalogue fallback');
     const detProto = pageFacts.filter((p) => p.file === 'admin-accounts-details.html' && p.proto).length;
     check(detProto === 0, 'and no longer carries the all-prototype marker it outgrew');
+    // The payments alerts page drew an empty card above its live log and told
+    // the reader about a prototype list that was no longer on the page.
+    check(payOpsSrc.indexOf('(st.alerts.length ?') !== -1,
+      'the prototype alerts card is not drawn at all when it holds no row');
+    const payAlertsHtml = fs.readFileSync(path.join(UI, 'admin-payments-alerts.html'), 'utf8');
+    check(payAlertsHtml.indexOf('القائمة التجريبية') === -1 && payAlertsHtml.indexOf('لا صف في هذا السجل') !== -1,
+      'the live alerts card describes its own empty log instead of a neighbouring list that is gone');
+    // Product strings are MSA: the empty states on the companies screens no
+    // longer speak Egyptian colloquial.
+    const cmpDashSrc = fs.readFileSync(path.join(UI, 'admin-companies-dashboard.js'), 'utf8');
+    const cmpModulesSrc = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
+    check(cmpDashSrc.indexOf('مفيش') === -1 && cmpModulesSrc.indexOf('مفيش') === -1,
+      'the companies screens keep their empty states in MSA');
   }
 
   // ------------------------------------------------------ 50 the desk calendar

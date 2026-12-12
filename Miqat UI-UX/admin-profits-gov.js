@@ -210,7 +210,7 @@
           : (liveAudit.error
             ? '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'The audit log could not be read. Reload to try again.' : 'تعذّرت قراءة سجل التدقيق. أعد تحميل الصفحة.') + '</p>'
             : (!liveAudit.rows.length
-              ? '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No money movement has been recorded in the audit log yet.' : 'مفيش حركة مالية مسجلة في سجل التدقيق لحد الآن.') + '</p>'
+              ? '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No money movement has been recorded in the audit log yet.' : 'لا توجد حركة مالية مسجلة في سجل التدقيق حتى الآن.') + '</p>'
               : liveAudit.rows.map(function (a) {
                   return '<div class="adm-usr-feed-item">' +
                     '<div class="adm-usr-kpi-top"><strong>' + AW.esc((en ? a.actor_en : a.actor) || (en ? 'Unknown actor' : 'منفذ غير معروف')) + '</strong><span class="status-pill status-pill-slate">' + AW.esc(a.entity || '') + '</span></div>' +

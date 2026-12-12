@@ -1,6 +1,7 @@
 /* ==========================================================================
    Miqat Admin Workspace — Page 7: Centralized Payment Records & Backup Data
-   NOTE: Interconnected simulated prototype data persisted in localStorage.
+   NOTE: Every figure on these pages comes from /api/admin/payments/overview.
+   The localStorage state is a cache of that read, never a source of rows.
    Enforces: 3-condition Sales commission eligibility, Accounts zero-commission,
    multi-currency EGP equivalents, non-destructive corrections, & backup archive.
    ========================================================================== */
@@ -9,54 +10,25 @@
 
   var STORAGE_KEY = 'miqat_adm_pay_state_v1';
 
+  // Nothing here is money. A page that cannot read the tables shows an empty
+  // state or a line saying what is missing; it never falls back to a stored
+  // sample of rows, because a sample row of money is indistinguishable from a
+  // real one on the screen.
   var DEFAULT_DATA = {
-    lastUpdated: '2026-12-02T11:30:00.000Z',
-    storageQuotaMb: 2048,
-    storageUsedMb: 1510, // ~73.7% -> triggers 70% warning threshold cleanly
-    autoBackupSchedule: '12h',
-    companies: [
-      { id: 'CMP-NOUR', name_ar: 'شركة النور للسياحة الدينية', name_en: 'Al-Nour Religious Travel', city_ar: 'القاهرة', city_en: 'Cairo', status: 'verified', customer_paid: 330000, expected_dues: 333000, transferred: 204000, miqat_comm_due: 57000, miqat_comm_received: 36000, refunds: 0, disputes_count: 0 },
-      { id: 'CMP-RAHMA', name_ar: 'شركة الرحمة للحج والعمرة', name_en: 'Al-Rahma Hajj & Umrah', city_ar: 'الجيزة', city_en: 'Giza', status: 'discrepancy', customer_paid: 180000, expected_dues: 154800, transferred: 100000, miqat_comm_due: 25200, miqat_comm_received: 25200, refunds: 0, disputes_count: 1 },
-      { id: 'CMP-MARWA', name_ar: 'شركة المروة للسياحة', name_en: 'Al-Marwa Travel', city_ar: 'الإسكندرية', city_en: 'Alexandria', status: 'verified', customer_paid: 210000, expected_dues: 180600, transferred: 180600, miqat_comm_due: 29400, miqat_comm_received: 29400, refunds: 15000, disputes_count: 0 },
-      { id: 'CMP-SAFWA', name_ar: 'شركة الصفوة لكبار الشخصيات', name_en: 'Al-Safwa VIP Tours', city_ar: 'القاهرة', city_en: 'Cairo', status: 'overdue', customer_paid: 95000, expected_dues: 80750, transferred: 40000, miqat_comm_due: 14250, miqat_comm_received: 0, refunds: 10000, disputes_count: 1 }
-    ],
-    accounts: [
-      { id: 'FA-BANK-CIB', name_ar: 'الحساب البنكي الرئيسي (CIB)', name_en: 'Primary Bank Account (CIB)', type: 'bank', balance: 685000, costs_period: 32500, prev_costs: 29800 },
-      { id: 'FA-CASH-HQ', name_ar: 'الخزينة النقدية — المقر الرئيسي', name_en: 'HQ Cash Vault', type: 'cash', balance: 142000, costs_period: 6800, prev_costs: 7200 },
-      { id: 'FA-INSTAPAY', name_ar: 'حساب إنستا باي التجاري', name_en: 'InstaPay Business Account', type: 'instapay', balance: 94500, costs_period: 4200, prev_costs: 3900 },
-      { id: 'FA-WALLET', name_ar: 'محفظة إلكترونية (فودافون كاش)', name_en: 'E-Wallet (Vodafone Cash)', type: 'ewallet', balance: 38500, costs_period: 1500, prev_costs: 1400 }
-    ],
-    transactions: [
-      { id: 'TXN-9001', ref: 'TRX-CIB-8841', type: 'collection', direction: 'incoming', orig_currency: 'EGP', orig_amount: 240000, fx_rate: 1, fx_date: '2026-10-15', amount_egp: 240000, method: 'bank_transfer', account_id: 'FA-BANK-CIB', company_id: 'CMP-NOUR', company_ar: 'شركة النور للسياحة الدينية', company_en: 'Al-Nour Religious Travel', customer_ar: 'طارق العتيبي', customer_en: 'Tariq Al-Otaibi', employee_id: 'EMP-SLS-02', employee_ar: 'سارة منصور', employee_en: 'Sara Mansour', booking_id: 'BKG-901', contract_id: 'CNT-501', program_ar: 'عمرة النخبة ٥ نجوم', program_en: 'VIP 5-Star Umrah', status: 'verified', approval: 'approved', date: '2026-10-15', proof: 'DOC-8841', notes_ar: 'سداد كامل لعقد عمرة النخبة.', notes_en: 'Full settlement for VIP Umrah contract.', corrected_from: null },
-      { id: 'TXN-9002', ref: 'WIRE-601', type: 'company_transfer', direction: 'outgoing', orig_currency: 'EGP', orig_amount: 204000, fx_rate: 1, fx_date: '2026-10-20', amount_egp: 204000, method: 'bank_transfer', account_id: 'FA-BANK-CIB', company_id: 'CMP-NOUR', company_ar: 'شركة النور للسياحة الدينية', company_en: 'Al-Nour Religious Travel', customer_ar: 'طارق العتيبي', customer_en: 'Tariq Al-Otaibi', employee_id: 'ACC-EMP-1', employee_ar: 'محمود الشاذلي', employee_en: 'Mahmoud El-Shazly', booking_id: 'BKG-901', contract_id: 'CNT-501', program_ar: 'عمرة النخبة ٥ نجوم', program_en: 'VIP 5-Star Umrah', status: 'completed', approval: 'approved', date: '2026-10-20', proof: 'WIRE-601', notes_ar: 'تحويل مستحقات شركة النور بالكامل.', notes_en: 'Full transfer of Al-Nour dues.', corrected_from: null },
-      { id: 'TXN-9003', ref: 'IPN-44109', type: 'collection', direction: 'incoming', orig_currency: 'SAR', orig_amount: 13846, fx_rate: 13.0, fx_date: '2026-11-06', amount_egp: 180000, method: 'instapay', account_id: 'FA-INSTAPAY', company_id: 'CMP-RAHMA', company_ar: 'شركة الرحمة للحج والعمرة', company_en: 'Al-Rahma Hajj & Umrah', customer_ar: 'محمود عبد الفتاح', customer_en: 'Mahmoud Abdel Fattah', employee_id: 'EMP-SLS-01', employee_ar: 'أحمد صبري', employee_en: 'Ahmed Sabry', booking_id: 'BKG-902', contract_id: 'CNT-502', program_ar: 'عمرة رجب العائلية', program_en: 'Rajab Family Umrah', status: 'verified', approval: 'approved', date: '2026-11-06', proof: 'IPN-44109', notes_ar: 'تحصيل بعملة الريال مع حفظ المعادل بالجنيه.', notes_en: 'Collected in SAR with EGP equivalent preserved.', corrected_from: null },
-      { id: 'TXN-9004', ref: 'RCPT-3012', type: 'collection', direction: 'incoming', orig_currency: 'EGP', orig_amount: 90000, fx_rate: 1, fx_date: '2026-11-21', amount_egp: 90000, method: 'cash', account_id: 'FA-CASH-HQ', company_id: 'CMP-NOUR', company_ar: 'شركة النور للسياحة الدينية', company_en: 'Al-Nour Religious Travel', customer_ar: 'فاطمة الزهراء حسن', customer_en: 'Fatima Hassan', employee_id: 'EMP-SLS-02', employee_ar: 'سارة منصور', employee_en: 'Sara Mansour', booking_id: 'BKG-903', contract_id: 'CNT-503', program_ar: 'عمرة رمضان الاقتصادية', program_en: 'Ramadan Economy Umrah', status: 'unverified', approval: 'pending', date: '2026-11-21', proof: 'RCPT-3012', notes_ar: 'دفعة أولى نقدية بانتظار توثيق الخزينة.', notes_en: 'Cash deposit awaiting vault verification.', corrected_from: null },
-      { id: 'TXN-9005', ref: 'REF-TRX-701', type: 'refund', direction: 'outgoing', orig_currency: 'EGP', orig_amount: 15000, fx_rate: 1, fx_date: '2026-11-12', amount_egp: 15000, method: 'bank_transfer', account_id: 'FA-BANK-CIB', company_id: 'CMP-MARWA', company_ar: 'شركة المروة للسياحة', company_en: 'Al-Marwa Travel', customer_ar: 'خالد عبد الرحمن', customer_en: 'Khalid Abdelrahman', employee_id: 'EMP-SLS-01', employee_ar: 'أحمد صبري', employee_en: 'Ahmed Sabry', booking_id: 'BKG-904', contract_id: 'CNT-504', program_ar: 'برنامج الحج الميسر', program_en: 'Economy Hajj Program', status: 'paid', approval: 'approved', date: '2026-11-12', proof: 'REF-TRX-701', notes_ar: 'رد جزئي للعميل بعد تعديل مواصفات الفندق.', notes_en: 'Partial refund after hotel spec modification.', corrected_from: null }
-    ],
-    installments: [
-      { id: 'INS-01', booking_id: 'BKG-903', contract_id: 'CNT-503', customer_ar: 'فاطمة الزهراء حسن', customer_en: 'Fatima Hassan', total: 150000, paid: 90000, remaining: 60000, due_date: '2026-12-05', status: 'partial' },
-      { id: 'INS-02', booking_id: 'BKG-905', contract_id: 'CNT-505', customer_ar: 'هشام السعيد', customer_en: 'Hisham El-Said', total: 95000, paid: 45000, remaining: 50000, due_date: '2026-11-25', status: 'overdue' }
-    ],
-    modifications: [
-      { id: 'MOD-01', booking_id: 'BKG-904', company_ar: 'شركة المروة للسياحة', company_en: 'Al-Marwa Travel', customer_ar: 'خالد عبد الرحمن', customer_en: 'Khalid Abdelrahman', orig_prog_ar: 'حج فاخر', orig_prog_en: 'Luxury Hajj', final_prog_ar: 'الحج الميسر', final_prog_en: 'Economy Hajj', price_diff: -15000, miqat_comm_impact: -2100, sales_comm_impact: -600, reason_ar: 'تعديل البرنامج بناءً على طلب العميل', reason_en: 'Customer requested program downgrade' }
-    ],
-    commissions: [
-      { id: 'PCOM-01', employee_id: 'EMP-SLS-02', employee_ar: 'سارة منصور', employee_en: 'Sara Mansour', booking_id: 'BKG-901', company_ar: 'شركة النور للسياحة الدينية', company_en: 'Al-Nour Religious Travel', amount: 9600, booking_completed: true, miqat_commission_received: true, company_balance_transferred: true, status: 'paid', date: '2026-11-18' },
-      { id: 'PCOM-02', employee_id: 'EMP-SLS-01', employee_ar: 'أحمد صبري', employee_en: 'Ahmed Sabry', booking_id: 'BKG-902', company_ar: 'شركة الرحمة للحج والعمرة', company_en: 'Al-Rahma Hajj & Umrah', amount: 7200, booking_completed: true, miqat_commission_received: true, company_balance_transferred: false, status: 'not_eligible', date: '2026-11-28' },
-      { id: 'PCOM-03', employee_id: 'EMP-SLS-01', employee_ar: 'أحمد صبري', employee_en: 'Ahmed Sabry', booking_id: 'BKG-904', company_ar: 'شركة المروة للسياحة', company_en: 'Al-Marwa Travel', amount: 8400, booking_completed: true, miqat_commission_received: true, company_balance_transferred: true, status: 'payout_eligible', date: '2026-11-29' }
-    ],
-    bonuses: [
-      { id: 'BON-01', employee_id: 'ACC-EMP-1', employee_ar: 'محمود الشاذلي', employee_en: 'Mahmoud El-Shazly', dept_ar: 'الحسابات', dept_en: 'Accounts', type_ar: 'مكافأة أداء وانضباط', type_en: 'Performance Bonus', amount: 1500, reason_ar: 'إغلاق تسويات الربع الرابع بدقة عالية', reason_en: 'Accurate Q4 reconciliation closure', status: 'approved', paid: false, date: '2026-11-30' },
-      { id: 'BON-02', employee_id: 'EMP-SLS-02', employee_ar: 'سارة منصور', employee_en: 'Sara Mansour', dept_ar: 'المبيعات', dept_en: 'Sales', type_ar: 'مكافأة تقديرية', type_en: 'Discretionary Bonus', amount: 2500, reason_ar: 'أعلى معدل رضا عملاء VIP', reason_en: 'Top VIP customer satisfaction', status: 'paid', paid: true, date: '2026-11-25' }
-    ],
-    disputes: [
-      { id: 'DSP-01', company_ar: 'شركة الرحمة للحج والعمرة', company_en: 'Al-Rahma Hajj & Umrah', booking_id: 'BKG-902', amount: 54800, reason_ar: 'تأخر تأكيد استلام الدفعة الثانية من التحويل', reason_en: 'Delayed confirmation of second transfer tranche', owner_ar: 'نورهان طارق', owner_en: 'Nourhan Tarek', status: 'open', date: '2026-11-29' },
-      { id: 'DSP-02', company_ar: 'شركة الصفوة لكبار الشخصيات', company_en: 'Al-Safwa VIP Tours', booking_id: 'BKG-905', amount: 10000, reason_ar: 'نزاع على خصم إلغاء برنامج VIP', reason_en: 'Dispute over VIP cancellation deduction', owner_ar: 'محمود الشاذلي', owner_en: 'Mahmoud El-Shazly', status: 'pending', date: '2026-11-26' }
-    ],
+    lastUpdated: null,
+    storageQuotaMb: null,
+    storageUsedMb: null,
+    autoBackupSchedule: null,
+    companies: [],
+    accounts: [],
+    transactions: [],
+    installments: [],
+    modifications: [],
+    commissions: [],
+    bonuses: [],
+    disputes: [],
     alerts: [],
-    auditLogs: [
-      { id: 'AUD-701', actor_ar: 'المشرف العام للنظام', actor_en: 'Super Admin', action_ar: 'اعتماد تحويل شركة النور ٢٠٤,٠٠٠ ج.م', action_en: 'Approved Al-Nour transfer 204,000 EGP', old_val: 'pending', new_val: 'completed', reason_ar: 'مطابقة إشعار البنك', reason_en: 'Bank wire matched', at: '2026-10-20T15:00:00.000Z', simulated: true }
-    ]
+    auditLogs: []
   };
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -262,9 +234,9 @@
         company_en: p.company_name_en || null,
         customer_ar: p.payer_name || null,
         customer_en: p.payer_name || null,
-        employee_id: null,
-        employee_ar: null,
-        employee_en: null,
+        employee_id: p.received_by_user_id || null,
+        employee_ar: p.received_by_name || null,
+        employee_en: p.received_by_name || null,
         booking_id: p.booking_id || null,
         contract_id: null,
         program_ar: null,

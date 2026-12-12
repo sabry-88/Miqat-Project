@@ -122,6 +122,24 @@
     }
     var selP = periods[selectedPeriodIdx] || periods[periods.length - 1];
     var aMax = Math.max.apply(null, periods.map(function (p) { return Math.max(p.rev, p.cost, 1); }));
+    // A change figure is only printed when the month before the selected one
+    // actually holds rows. Against an empty month there is no percentage to
+    // report, so the badge is left out rather than filled with a number.
+    var prevP = selectedPeriodIdx > 0 ? periods[selectedPeriodIdx - 1] : null;
+    var prevHasRows = Boolean(prevP && (prevP.rev !== 0 || prevP.cost !== 0));
+    function pctBadge(cur, prev) {
+      if (!prevHasRows || !prev || prev === 0) return '';
+      var pct = Math.round(((cur - prev) / Math.abs(prev)) * 100);
+      var txt = en ? ((pct > 0 ? '+' : '') + pct + '%') : ((pct > 0 ? '+' : '') + AW.formatNumber(pct) + '٪');
+      return semanticBadge(pct >= 0 ? 'up' : 'down', txt, pct >= 0, en);
+    }
+    function ppBadge(cur, prev) {
+      if (!prevHasRows) return '';
+      var pp = Math.round((cur - prev) * 10) / 10;
+      var txt = en ? ((pp > 0 ? '+' : '') + pp + ' pp') : ((pp > 0 ? '+' : '') + AW.formatNumber(pp) + ' نقطة');
+      return semanticBadge(pp >= 0 ? 'up' : 'down', txt, pp >= 0, en);
+    }
+
 
     // Component B Dual-Line Margin points, from the same monthly rows.
     var mSeries = periods.map(function (p) { return { ar: p.ar, en: p.en, op: p.opMargin, gr: p.grossMargin }; });
@@ -287,7 +305,7 @@
             '<div class="adm-pay-seg"><button type="button" class="adm-pay-seg-btn' + (compAMode === 'rev_cost' ? ' is-active' : '') + '" data-ca-mode="rev_cost">' + AW.esc(en ? 'Revenue & Costs' : 'الإيرادات والتكاليف') + '</button><button type="button" class="adm-pay-seg-btn' + (compAMode === 'profit_trend' ? ' is-active' : '') + '" data-ca-mode="profit_trend">' + AW.esc(en ? 'Profit Trend' : 'اتجاه الأرباح') + '</button></div>' +
           '</div>' +
           '<div class="adm-pay-kpi-split" style="margin-bottom:0.25rem;">' +
-            '<div><span class="sls-card-desc">' + AW.esc(en ? 'Collections' : 'المتحصلات') + '</span> <strong>' + AW.esc(SH.formatMoney(dash.incoming, en)) + '</strong> ' + semanticBadge('up', '+١٢٪', true, en) + '</div>' +
+            '<div><span class="sls-card-desc">' + AW.esc(en ? 'Collections' : 'المتحصلات') + '</span> <strong>' + AW.esc(SH.formatMoney(dash.incoming, en)) + '</strong> ' + pctBadge(selP.rev, prevP && prevP.rev) + '</div>' +
             '<div class="adm-pay-kpi-split-sep" aria-hidden="true"></div>' +
             '<div><span class="sls-card-desc">' + AW.esc(en ? 'Costs & Outgoing' : 'التكاليف والصادر') + '</span> <strong>' + AW.esc(SH.formatMoney(dash.outgoing + dash.totalCosts, en)) + '</strong></div>' +
           '</div>' +
@@ -329,11 +347,11 @@
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Operating Profit & Margins' : 'الربح التشغيلي والهوامش') + '</h2>' +
           '<div style="display:flex;justify-content:space-between;align-items:center;">' +
             '<div><div class="sls-card-desc">' + AW.esc(en ? 'Operating Profit' : 'الربح التشغيلي') + '</div><div style="font-size:1.3rem;font-weight:800;color:var(--color-text);">' + AW.esc(SH.formatMoney(dash.opProfit, en)) + '</div></div>' +
-            semanticBadge('up', '+١٤٪', true, en) +
+            pctBadge(selP.prof, prevP && prevP.prof) +
           '</div>' +
           '<div style="display:flex;justify-content:space-between;align-items:center;padding-top:0.45rem;border-top:1px solid var(--color-border-subtle);">' +
             '<div><div class="sls-card-desc">' + AW.esc(en ? 'Operating / Gross Margin' : 'هامش التشغيل / الهامش الإجمالي') + '</div><div style="font-size:1.15rem;font-weight:800;">' + AW.formatNumber(dash.opMargin) + '% / ' + AW.formatNumber(dash.grossMargin) + '%</div></div>' +
-            semanticBadge('up', en ? '+3.2 pp' : '+٣٫٢ نقطة', true, en) +
+            ppBadge(selP.opMargin, prevP && prevP.opMargin) +
           '</div>' +
           '<div class="adm-prf-legend-row" style="padding-top:0.35rem;border-top:1px solid var(--color-border-subtle);">' +
             '<span><i class="adm-acc-legend-dot" style="background:var(--color-primary);"></i>' + AW.esc(en ? ('Operating (' + dash.opMargin + '%)') : ('التشغيل (' + AW.formatNumber(dash.opMargin) + '٪)')) + '</span>' +

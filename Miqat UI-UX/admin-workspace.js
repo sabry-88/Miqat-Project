@@ -234,7 +234,13 @@
     if (val === null || val === undefined || val === '') return '—';
     var num = Number(val);
     if (isNaN(num)) return String(val == null ? '' : val);
-    return num.toLocaleString(currentLang === 'ar' ? 'ar-EG' : 'en-US');
+    // Arabic-Indic digits, but with a plain comma between groups: the
+    // Arabic thousands separator (U+066C) renders as an ellipsis in some of
+    // the fonts this product falls back to, and a money figure that reads
+    // like "٣٣,٠..." is a number nobody can read.
+    return num.toLocaleString(currentLang === 'ar' ? 'ar-EG' : 'en-US')
+      .replace(/\u066C/g, ',')
+      .replace(/\u066B/g, '.');
   }
 
   function formatDateTime(iso) {

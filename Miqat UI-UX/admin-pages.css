@@ -5325,3 +5325,26 @@ dialog.adm-usr-dialog::backdrop {
     gap: 0.25rem;
   }
 }
+
+
+/* Money is never truncated. An amount shown with an ellipsis is a number
+   nobody can read, on the one screen where reading it matters: the value gets
+   the room it needs, and a long amount wraps instead of being cut. */
+.adm-money,
+.adm-det-kv strong,
+.adm-acc-kpi-num,
+.adm-pay-kpi-split strong,
+.adm-usr-kpi-top strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  overflow: visible;
+}
+
+/* An Arabic-Indic zero is a dot, so a small money figure reads like an
+   ellipsis. Money is set larger than the label beside it. */
+.adm-det-kv strong.adm-money,
+.adm-pay-kpi-split strong {
+  font-size: 1.08rem;
+  letter-spacing: 0.01em;
+}

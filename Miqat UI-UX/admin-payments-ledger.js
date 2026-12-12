@@ -37,7 +37,7 @@
         list.map(function (t) {
           return '<tr><td data-label="' + AW.esc(en ? 'Ref' : 'المرجع') + '"><strong>' + AW.esc(t.ref) + '</strong><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc((en ? t.customer_en : t.customer_ar) + ' • ' + (en ? t.company_en : t.company_ar)) + '</div></td>' +
             '<td data-label="' + AW.esc(en ? 'Amount' : 'المبلغ') + '">' + AW.esc(SH.formatMoney(t.orig_amount, en, t.orig_currency)) + ' → <strong>' + AW.esc(SH.formatMoney(t.amount_egp, en)) + '</strong></td>' +
-            '<td data-label="' + AW.esc(en ? 'Employee' : 'الموظف') + '">' + AW.esc(en ? t.employee_en : t.employee_ar) + '</td>' +
+            '<td data-label="' + AW.esc(en ? 'Employee' : 'الموظف') + '">' + AW.esc((en ? t.employee_en : t.employee_ar) || '—') + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(t.status, en) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Receipt' : 'السند') + '"><a href="admin-payments-transaction.html?id=' + t.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Inspect' : 'عرض') + '</a></td></tr>';
         }).join('') +
@@ -62,13 +62,14 @@
       '<section class="sls-card">' +
         '<div class="adm-usr-3col" style="margin-bottom:0.85rem;">' +
           '<div class="adm-det-kv"><span class="sls-card-desc">' + AW.esc(en ? 'Customer & Company' : 'العميل والشركة') + '</span><strong>' + AW.esc((en ? t.customer_en : t.customer_ar) + ' • ' + (en ? t.company_en : t.company_ar)) + '</strong></div>' +
-          '<div class="adm-det-kv"><span class="sls-card-desc">' + AW.esc(en ? 'Original Amount & FX' : 'العملة الأصلية وسعر الصرف') + '</span><strong>' + AW.esc(SH.formatMoney(t.orig_amount, en, t.orig_currency) + ' (×' + t.fx_rate + ' = ' + SH.formatMoney(t.amount_egp, en) + ')') + '</strong></div>' +
-          '<div class="adm-det-kv"><span class="sls-card-desc">' + AW.esc(en ? 'Responsible Employee' : 'الموظف المسؤول') + '</span><strong>' + AW.esc(en ? t.employee_en : t.employee_ar) + '</strong></div>' +
+          '<div class="adm-det-kv"><span class="sls-card-desc">' + AW.esc(en ? 'Original Amount & FX' : 'العملة الأصلية وسعر الصرف') + '</span><strong class="adm-money">' + AW.esc(SH.formatMoney(t.orig_amount, en, t.orig_currency)) + '</strong><span class="sls-card-desc" style="display:block;font-size:0.78rem;">' + AW.esc((en ? 'rate ' : 'سعر الصرف ') + t.fx_rate + ' → ' + SH.formatMoney(t.amount_egp, en)) + '</span></div>' +
+          '<div class="adm-det-kv"><span class="sls-card-desc">' + AW.esc(en ? 'Responsible Employee' : 'الموظف المسؤول') + '</span><strong>' + AW.esc((en ? t.employee_en : t.employee_ar) || '—') + '</strong></div>' +
         '</div>' +
-        '<p class="sls-card-desc" style="margin-bottom:0.85rem;">' + AW.esc(en ? t.notes_en : t.notes_ar) + '</p>' +
+        (t.employee_id ? '' : '<p class="sls-card-desc" style="margin-bottom:0.85rem;">' + AW.esc(en ? 'No employee is recorded on this payment: it came in through the client portal.' : 'لم يُسجَّل موظف استلم هذه الدفعة: وصلت عبر بوابة العميل.') + '</p>') +
+        ((t.notes_ar || t.notes_en) ? '<p class="sls-card-desc" style="margin-bottom:0.85rem;">' + AW.esc(en ? t.notes_en : t.notes_ar) + '</p>' : '') +
         '<div class="adm-acc-row-actions">' +
           '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="txn-cor-btn">' + AW.esc(en ? 'Create Linked Correction (Super Admin)' : 'إنشاء قيد تصحيحي مرتبط (المشرف العام)') + '</button>' +
-          '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="txn-prt-btn">' + AW.esc(en ? 'Simulated Receipt Print' : 'طباعة الإيصال (محاكاة)') + '</button>' +
+          '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="txn-prt-btn">' + AW.esc(en ? 'Print Receipt' : 'طباعة الإيصال') + '</button>' +
         '</div>' +
       '</section>';
 

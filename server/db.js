@@ -3284,10 +3284,17 @@ function getAdminPaymentsOverview() {
     FROM bookings b JOIN companies c ON c.id = b.company_id WHERE b.id = ?
   `).get(bookingId) || {};
 
+  const userOf = (userId) => {
+    if (!userId) return null;
+    const row = db.prepare('SELECT name FROM users WHERE id = ?').get(userId);
+    return row ? row.name : null;
+  };
+
   const payments = money.listPayments({ limit: 300 }).map((p) => {
     const bk = bookingOf(p.booking_id);
     return Object.assign({}, p, {
       payer_name: nameOf(p.payer_person_id),
+      received_by_name: userOf(p.received_by_user_id),
       booking_reference: bk.reference || null,
       company_id: bk.company_id || null,
       company_name_ar: bk.company_ar || null,

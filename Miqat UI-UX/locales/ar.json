@@ -3256,7 +3256,12 @@
     "rep_bk_table_subtitle": "سجل كامل ودائم لكافة العمليات المنفذة آلياً ويدوياً",
     "rep_bk_init_devops": "فريق الدعم الفني (DevOps)",
     "rep_bk_integ_compromised": "غير مكتمل / خطأ فحص",
-    "rep_company_val_msg": "يرجى اختيار شركة السياحة المتعاقدة لتوليد التقرير المعزول."
+    "rep_company_val_msg": "يرجى اختيار شركة السياحة المتعاقدة لتوليد التقرير المعزول.",
+    "opt_method_fawry": "فوري",
+    "can_method_fawry": "فوري",
+    "can_method_etisalat_cash": "اتصالات كاش",
+    "col_method_fawry": "فوري",
+    "col_method_etisalat_cash": "اتصالات كاش"
   },
   "modifications": {
     "title_companies_overview": "تعديلات البرامج والرحلات - دليل شركات السياحة",
@@ -3854,7 +3859,9 @@
     "prf_req_error_reason": "يرجى إدخال سبب الطلب (١٠ أحرف على الأقل).",
     "prf_req_submitted": "تم إرسال طلب تعديل الصلاحية بنجاح وحفظه بحالة (بانتظار مراجعة الإدارة).",
     "empty_requests_title": "لا توجد طلبات تعديل لهذه الشركة",
-    "empty_requests_desc": "لسه مفيش طلب تعديل برنامج أو رحلة متسجل على الشركة دي. أول ما يتسجل طلب هيظهر هنا."
+    "empty_requests_desc": "لسه مفيش طلب تعديل برنامج أو رحلة متسجل على الشركة دي. أول ما يتسجل طلب هيظهر هنا.",
+    "can_method_fawry": "فوري",
+    "can_method_etisalat_cash": "اتصالات كاش"
   },
   "sales_crm": {
     "brand_title": "ميقات للمبيعات ومركز الاتصال",

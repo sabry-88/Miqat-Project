@@ -70,6 +70,8 @@
       card: { ar: 'بطاقة بنكية', en: 'Bank card' },
       instapay: { ar: 'إنستاباي', en: 'InstaPay' },
       vodafone_cash: { ar: 'فودافون كاش', en: 'Vodafone Cash' },
+      etisalat_cash: { ar: 'اتصالات كاش', en: 'Etisalat Cash' },
+      fawry: { ar: 'فوري', en: 'Fawry' },
       wallet: { ar: 'محفظة إلكترونية', en: 'Digital wallet' },
       bank_transfer: { ar: 'تحويل بنكي', en: 'Bank transfer' },
       cash: { ar: 'نقداً بمقر ميقات', en: 'Cash at office' }

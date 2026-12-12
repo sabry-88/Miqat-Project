@@ -467,6 +467,70 @@ function ensureReportsAndBackups() {
   `);
 }
 
+// The payment channels Miqat offers. A database created before Fawry and
+// Etisalat Cash were named still carries the old CHECK, and SQLite cannot widen
+// a CHECK in place, so the table is rebuilt the way company_settlements was:
+// views and triggers step aside, rows are copied across, and everything comes
+// back exactly as it was.
+function ensurePaymentMethods() {
+  if (!tableExists('payments')) return;
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payments'").get();
+  if (row && String(row.sql || '').includes("'fawry'")) return;
+  const dependents = db.prepare(
+    "SELECT type, name, sql FROM sqlite_master WHERE type IN ('view','trigger') AND sql LIKE '%payments%'"
+  ).all();
+  db.exec('PRAGMA foreign_keys = OFF;');
+  dependents.forEach((d) => db.exec('DROP ' + (d.type === 'view' ? 'VIEW' : 'TRIGGER') + ' IF EXISTS ' + d.name + ';'));
+  db.exec(`
+    BEGIN;
+    CREATE TABLE payments_upgrade (
+      id                  TEXT PRIMARY KEY,
+      reference           TEXT NOT NULL UNIQUE,
+      booking_id          TEXT NOT NULL REFERENCES bookings(id) ON DELETE RESTRICT,
+      schedule_id         TEXT REFERENCES payment_schedule(id) ON DELETE SET NULL,
+      payer_person_id     TEXT NOT NULL REFERENCES persons(id) ON DELETE RESTRICT,
+      method              TEXT NOT NULL CHECK (method IN
+                          ('card','fawry','instapay','vodafone_cash','etisalat_cash',
+                           'bank_transfer','cash','wallet')),
+      amount_piastres     INTEGER NOT NULL CHECK (amount_piastres > 0),
+      gateway_fee_piastres INTEGER NOT NULL DEFAULT 0 CHECK (gateway_fee_piastres >= 0),
+      currency            TEXT NOT NULL DEFAULT 'EGP',
+      status              TEXT NOT NULL DEFAULT 'initiated'
+                          CHECK (status IN ('initiated','pending','paid','failed','cancelled',
+                                            'refunded','partially_refunded')),
+      external_reference  TEXT,
+      idempotency_key     TEXT UNIQUE,
+      fee_charged_to      TEXT NOT NULL DEFAULT 'customer'
+                          CHECK (fee_charged_to IN ('customer','miqat')),
+      verification_status TEXT NOT NULL DEFAULT 'pending_review'
+                          CHECK (verification_status IN ('pending_review','verified','flagged')),
+      verification_notes  TEXT,
+      received_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      verified_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      verified_at         TEXT,
+      paid_at             TEXT,
+      failure_reason      TEXT,
+      created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    ) STRICT;
+    INSERT INTO payments_upgrade
+      SELECT id, reference, booking_id, schedule_id, payer_person_id, method, amount_piastres,
+             gateway_fee_piastres, currency, status, external_reference, idempotency_key,
+             fee_charged_to, verification_status, verification_notes, received_by_user_id,
+             verified_by_user_id, verified_at, paid_at, failure_reason, created_at, updated_at
+      FROM payments;
+    DROP TABLE payments;
+    ALTER TABLE payments_upgrade RENAME TO payments;
+    CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments(booking_id, status);
+    CREATE INDEX IF NOT EXISTS idx_payments_status  ON payments(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_payments_payer   ON payments(payer_person_id);
+    COMMIT;
+  `);
+  db.exec('PRAGMA foreign_keys = ON;');
+  dependents.forEach((d) => db.exec(d.sql + ';'));
+  console.log('[database] payments method set widened to card/fawry/instapay/wallets');
+}
+
 function ensureStaffPresence() {
   const cols = db.prepare("PRAGMA table_info('staff_profiles')").all().map((c) => c.name);
   if (!cols.length || cols.includes('presence')) return;
@@ -582,6 +646,7 @@ ensurePermissionRequestDecisionNote();
 ensureStaffPreferences();
 ensureStaffPresence();
 ensureSettlementStates();
+ensurePaymentMethods();
 ensureAccountsOpsTables();
 ensureActivitySampleTable();
 ensureGovernanceTables();

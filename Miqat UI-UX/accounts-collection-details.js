@@ -72,6 +72,8 @@
       'bank_transfer': isAr ? 'تحويل بنكي' : 'Bank Transfer',
       'instapay': isAr ? 'إنستاباي (InstaPay)' : 'InstaPay',
       'vodafone_cash': isAr ? 'فودافون كاش' : 'Vodafone Cash',
+      'etisalat_cash': isAr ? 'اتصالات كاش' : 'Etisalat Cash',
+      'fawry': isAr ? 'فوري' : 'Fawry',
       'wallet': isAr ? 'محفظة إلكترونية' : 'E-Wallet'
     };
     return map[method] || method;

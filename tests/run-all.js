@@ -1312,7 +1312,7 @@ async function main() {
   check(adapterJs.includes('applyEmptyStates') && adapterJs.includes('No bookings'),
     'an empty table prints words on the card instead of a zero');
   if (tok.customer) {
-    r = await call('GET', accBase + '/dashboard', { token: tok.customer });
+    r = await call('GET', accBase + '/dashboard', { token: tok.client });
     check(r.s === 403, 'a customer cannot read the accounts dashboard -> 403', 'HTTP ' + r.s);
   }
 
@@ -1332,7 +1332,7 @@ async function main() {
   const apiCustBookings = custRows.reduce((n, c) => n + Number(c.bookings_count || 0), 0);
   check(apiCustBookings === sqlCustBookings, 'the directory booking counts add up to the bookings table (' + apiCustBookings + ' = ' + sqlCustBookings + ')');
   if (tok.customer) {
-    r = await call('GET', accBase + '/customers', { token: tok.customer });
+    r = await call('GET', accBase + '/customers', { token: tok.client });
     check(r.s === 403, 'a customer cannot read the accounts customer directory -> 403', 'HTTP ' + r.s);
   }
 
@@ -1357,7 +1357,7 @@ async function main() {
   const sqlPaidSum2 = one(db, "SELECT COALESCE(SUM(amount_piastres),0) s FROM payments WHERE status = 'paid' AND verification_status = 'verified'").s;
   check(apiPaidSum === sqlPaidSum2, 'the approved-collections total ' + apiPaidSum + ' = SQL verified paid ' + sqlPaidSum2);
   if (tok.customer) {
-    r = await call('GET', accBase + '/collections', { token: tok.customer });
+    r = await call('GET', accBase + '/collections', { token: tok.client });
     check(r.s === 403, 'a customer cannot read the accounts collections -> 403', 'HTTP ' + r.s);
   }
 
@@ -1475,7 +1475,7 @@ async function main() {
   check(bookData.parked_filters && bookData.parked_filters.season === true && (bookData.parked_filters.booking_status || []).includes('deposit_paid'),
     'the register names the filters it cannot answer instead of inventing states');
   if (tok.customer) {
-    r = await call('GET', accBase + '/bookings', { token: tok.customer });
+    r = await call('GET', accBase + '/bookings', { token: tok.client });
     check(r.s === 403, 'a customer cannot read the accounts bookings register -> 403', 'HTTP ' + r.s);
   }
 
@@ -1554,7 +1554,7 @@ async function main() {
       'the settlements listed add up to the SQL total');
   }
   if (tok.customer) {
-    r = await call('GET', accBase + '/settlements', { token: tok.customer });
+    r = await call('GET', accBase + '/settlements', { token: tok.client });
     check(r.s === 403, 'a customer cannot read the settlements list -> 403', 'HTTP ' + r.s);
   }
 
@@ -1593,7 +1593,7 @@ async function main() {
     r = await call('GET', accBase + '/bookings/bkg_not_a_booking', { token: tok.accounts });
     check(r.s === 404, 'an unknown booking -> 404', 'HTTP ' + r.s);
     if (tok.customer) {
-      r = await call('GET', accBase + '/bookings/' + detailBooking.id, { token: tok.customer });
+      r = await call('GET', accBase + '/bookings/' + detailBooking.id, { token: tok.client });
       check(r.s === 403, 'a customer cannot read the accounts booking detail -> 403', 'HTTP ' + r.s);
     }
 
@@ -1634,13 +1634,13 @@ async function main() {
     r = await call('GET', accBase + '/customers/per_not_a_person', { token: tok.accounts });
     check(r.s === 404, 'an unknown customer -> 404', 'HTTP ' + r.s);
     if (tok.customer) {
-      r = await call('GET', accBase + '/customers/' + custPerson.id, { token: tok.customer });
+      r = await call('GET', accBase + '/customers/' + custPerson.id, { token: tok.client });
       check(r.s === 403, 'a customer cannot read the accounts customer detail -> 403', 'HTTP ' + r.s);
     }
   }
 
   if (tok.customer) {
-    r = await call('GET', accBase + '/settlements/summary', { token: tok.customer });
+    r = await call('GET', accBase + '/settlements/summary', { token: tok.client });
     check(r.s === 403, 'a customer cannot read the settlement board -> 403', 'HTTP ' + r.s);
   }
 
@@ -2552,7 +2552,7 @@ async function main() {
   const userSql = one(db, 'SELECT u.phone, s.employee_code FROM users u LEFT JOIN staff_profiles s ON s.user_id = u.id WHERE u.id = ?', accountsUserId);
   check(r.s === 200 && r.j.data.phone === userSql.phone && r.j.data.employee_code === userSql.employee_code,
     'the profile page reads the signed-in employee row, not an invented employee', 'HTTP ' + r.s);
-  r = await call('GET', accBase + '/profile', { token: tok.customer });
+  r = await call('GET', accBase + '/profile', { token: tok.client });
   check(r.s === 401 || r.s === 403, 'a customer token cannot read the accounts staff profile', 'HTTP ' + r.s);
 
   // --- one settlement, in full, and the ladder it walks
@@ -2661,7 +2661,7 @@ async function main() {
   r = await call('GET', accBase + '/collections/pay_not_a_collection', { token: tok.accounts });
   check(r.s === 404, 'an unknown collection -> 404', 'HTTP ' + r.s);
   if (tok.customer) {
-    r = await call('GET', accBase + '/collections/pay_col_ok', { token: tok.customer });
+    r = await call('GET', accBase + '/collections/pay_col_ok', { token: tok.client });
     check(r.s === 403, 'a customer cannot read the accounts collection detail -> 403', 'HTTP ' + r.s);
   }
 
@@ -2725,7 +2725,7 @@ async function main() {
     'the task list returns ' + taskRows.length + ' rows = SQL accounts tasks ' + sqlTasks);
   check(taskRows.every((t) => t.status_bucket && t.status_raw), 'every row carries its stored status and the bucket the page filters by');
   if (tok.customer) {
-    r = await call('GET', '/api/accounts/tasks', { token: tok.customer });
+    r = await call('GET', '/api/accounts/tasks', { token: tok.client });
     check(r.s === 403, 'a customer cannot read the accounts task list -> 403', 'HTTP ' + r.s);
   }
 
@@ -2767,7 +2767,7 @@ async function main() {
   check(assignableAdapter.includes('/api/accounts/tasks/assignees') && /tsk-f-assignee/.test(assignableAdapter),
     'the form turns its assignee box into a list of those users');
   if (tok.customer) {
-    r = await call('GET', '/api/accounts/tasks/assignees', { token: tok.customer });
+    r = await call('GET', '/api/accounts/tasks/assignees', { token: tok.client });
     check(r.s === 403, 'a customer cannot read the assignee list -> 403', 'HTTP ' + r.s);
   }
 
@@ -5641,7 +5641,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(notifMade.s === 201 && notifMade.j.data && notifMade.j.data.id, 'the test-notification route writes a row', 'HTTP ' + notifMade.s);
     check(notifAfter.j.count === notifBefore.j.count + 1, 'and the list the page reads grows by exactly that row', notifBefore.j.count + ' -> ' + notifAfter.j.count);
     check((notifAfter.j.data || []).some((n) => notifMade.j.data && n.id === notifMade.j.data.id), 'the written row is the one the page reads');
-    const notifDenied = await call('POST', '/api/accounts/notifications', { token: tok.customer, body: {} });
+    const notifDenied = await call('POST', '/api/accounts/notifications', { token: tok.client, body: {} });
     check(notifDenied.s === 401 || notifDenied.s === 403, 'and it refuses a non-accounts session', 'HTTP ' + notifDenied.s);
 
     const ctrlData = fs.readFileSync(path.join(UI, 'admin-control-data.js'), 'utf8');
@@ -5686,7 +5686,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const actLimited = await call('GET', '/api/accounts/portal/activity?limit=1', { token: tok.accounts });
     check(actLimited.j.rows.length === 1 && actLimited.j.rows[0].id === actId,
       'and limit is honoured, so the feed is bounded by the route and not by the page');
-    const actDenied = await call('GET', '/api/accounts/portal/activity', { token: tok.customer });
+    const actDenied = await call('GET', '/api/accounts/portal/activity', { token: tok.client });
     check(actDenied.s === 401 || actDenied.s === 403, 'and a non-accounts session is refused', 'HTTP ' + actDenied.s);
 
     // The honesty list, item by item: each screen either sums the rows it was
@@ -5855,7 +5855,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         'a note lands in activity_events with its author', 'HTTP ' + noted.s);
       const emptyNote = await call('POST', '/api/accounts/portal/cancellations/bcl_t1/notes', { token: tok.accounts, body: { text: '   ' } });
       check(emptyNote.s === 400, 'an empty note is refused', 'HTTP ' + emptyNote.s);
-      const deniedWrite = await call('POST', '/api/accounts/portal/cancellations/bcl_t1/notes', { token: tok.customer, body: { text: 'hello' } });
+      const deniedWrite = await call('POST', '/api/accounts/portal/cancellations/bcl_t1/notes', { token: tok.client, body: { text: 'hello' } });
       check(deniedWrite.s === 401 || deniedWrite.s === 403, 'and a non-accounts session cannot write', 'HTTP ' + deniedWrite.s);
       // The assembled record the page will read.
       db.prepare("INSERT INTO booking_cancellations (id, booking_id, reason, status, created_at) VALUES ('bcl_t2', ?, 'plans changed', 'requested', '2026-12-04T09:00:00.000Z')").run(booking.id);
@@ -5871,12 +5871,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         'the four fields with no source anywhere are null, not a plausible value');
       check(Array.isArray(record.travelers) && record.travelers.length === record.travelers_count,
         'the travelers list and its count agree');
-      const recDenied = await call('GET', '/api/accounts/portal/cancellations/bcl_t2', { token: tok.customer });
+      const recDenied = await call('GET', '/api/accounts/portal/cancellations/bcl_t2', { token: tok.client });
       check(recDenied.s === 401 || recDenied.s === 403, 'and a non-accounts session is refused the record', 'HTTP ' + recDenied.s);
       db.prepare("DELETE FROM booking_cancellations WHERE id = 'bcl_t2'").run();
       db.prepare("DELETE FROM activity_events WHERE entity_type = 'cancellation' AND entity_id = 'bcl_t1'").run();
       db.prepare("DELETE FROM booking_cancellations WHERE id = 'bcl_t1'").run();
-      const denied = await call('GET', '/api/accounts/portal/bookings/' + encodeURIComponent(booking.id) + '/history', { token: tok.customer });
+      const denied = await call('GET', '/api/accounts/portal/bookings/' + encodeURIComponent(booking.id) + '/history', { token: tok.client });
       check(denied.s === 401 || denied.s === 403, 'and a non-accounts session is refused', 'HTTP ' + denied.s);
       db.prepare("DELETE FROM booking_status_history WHERE id IN ('bsh_t1','bsh_t2')").run();
     }
@@ -5930,7 +5930,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     const bad = await call('POST', '/api/accounts/activity/sample', { token: tok.accounts, body: { interval_ms: 0 } });
     check(bad.s === 400 && bad.j.error === 'INTERVAL_OUT_OF_RANGE', 'a sample that claims no window is refused', 'HTTP ' + bad.s);
-    const stranger = await call('POST', '/api/accounts/activity/sample', { token: tok.customer, body: { interval_ms: 15000 } });
+    const stranger = await call('POST', '/api/accounts/activity/sample', { token: tok.client, body: { interval_ms: 15000 } });
     check(stranger.s === 401 || stranger.s === 403, 'a customer session cannot post a presence sample', 'HTTP ' + stranger.s);
     const otherUser = await call('GET', '/api/accounts/activity/summary?session_id=as_proof', { token: tok.admin });
     check(otherUser.j.samples === 0, "one person\u2019s samples never show in another person\u2019s summary", String(otherUser.j.samples));
@@ -6101,7 +6101,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     const bad = await call('POST', '/api/accounts/operations/' + op.id + '/status', { token: tok.accounts, body: { status: 'nonsense' } });
     check(bad.s === 400, 'an unknown status is refused', 'HTTP ' + bad.s);
-    const forbidden = await call('POST', '/api/accounts/operations/' + op.id + '/status', { token: tok.customer, body: { status: 'in_progress' } });
+    const forbidden = await call('POST', '/api/accounts/operations/' + op.id + '/status', { token: tok.client, body: { status: 'in_progress' } });
     check(forbidden.s === 401 || forbidden.s === 403, 'a customer cannot move an accounts operation', 'HTTP ' + forbidden.s);
     const missing = await call('POST', '/api/accounts/operations/op_does_not_exist/status', { token: tok.accounts, body: { status: 'in_progress' } });
     check(missing.s === 404, 'moving a row that does not exist is a 404', 'HTTP ' + missing.s);
@@ -6177,6 +6177,54 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(dashSrc.indexOf('a.target_user_id') === -1, 'the card never prints a target user id');
     check(dashSrc.indexOf("AW.esc(au.action)") !== -1,
       'the audit badge prints the labelled action it built');
+  }
+
+  // ---------------------------------------- 55 the payment channels are named
+  area = '55 the payment channels are named';
+  {
+    const pmDb = openDb();
+    const schemaRow = pmDb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payments'").get();
+    const ddl = String((schemaRow && schemaRow.sql) || '');
+    for (const m of ['card', 'fawry', 'instapay', 'vodafone_cash', 'etisalat_cash']) {
+      check(ddl.indexOf("'" + m + "'") !== -1, 'the payments table accepts ' + m);
+    }
+    check(ddl.indexOf("'bank_transfer'") !== -1 && ddl.indexOf("'cash'") !== -1,
+      'the transfer and treasury channels stay in the list');
+
+    // The table itself has to accept the new channel and refuse anything else.
+    const bk = await call('POST', '/api/client/bookings', {
+      token: tok.client,
+      body: { programId: 'umrah_economy', travelersCount: 1, planType: 'full', method: 'card', travelers: [{ full_name: 'أحمد بكر', relation: 'self', passport_number: 'A1234567' }] }
+    });
+    const bookingId = bk.j && bk.j.data && bk.j.data.id;
+    check(bk.s === 201 && Boolean(bookingId), 'a booking exists to attach a payment to', 'HTTP ' + bk.s);
+    const personRow = pmDb.prepare('SELECT payer_person_id FROM payments LIMIT 1').get();
+    const payer = (personRow && personRow.payer_person_id) || (pmDb.prepare('SELECT id FROM persons LIMIT 1').get() || {}).id;
+    let fawryOk = false, badRefused = false;
+    try {
+      pmDb.prepare(`INSERT INTO payments (id, reference, booking_id, payer_person_id, method, amount_piastres, status)
+        VALUES ('pay_method_test', 'MQT-PAY-METHOD-TEST', ?, ?, 'fawry', 100000, 'initiated')`).run(bookingId, payer);
+      fawryOk = true;
+    } catch (err) { fawryOk = false; }
+    check(fawryOk, 'a Fawry row can be stored in the payments table');
+    try {
+      pmDb.prepare(`INSERT INTO payments (id, reference, booking_id, payer_person_id, method, amount_piastres, status)
+        VALUES ('pay_method_bad', 'MQT-PAY-METHOD-BAD', ?, ?, 'bitcoin', 100000, 'initiated')`).run(bookingId, payer);
+      badRefused = false;
+    } catch (err) { badRefused = true; }
+    check(badRefused, 'a method outside the list is refused by the table');
+    try { pmDb.prepare("DELETE FROM payments WHERE id IN ('pay_method_test','pay_method_bad')").run(); } catch (_) {}
+
+    const uiFiles = ['accounts-collections.js', 'accounts-collection-details.js', 'accounts-live-verification.js'];
+    let missing = [];
+    for (const f of uiFiles) {
+      const src = fs.readFileSync(path.join(UI, f), 'utf8');
+      for (const m of ['fawry', 'etisalat_cash']) if (src.indexOf(m) === -1) missing.push(f + ': ' + m);
+    }
+    check(missing.length === 0, 'every screen that names a method names the new channels', missing.join(', '));
+    check(fs.readFileSync(path.join(UI, 'accounts-collections.html'), 'utf8').indexOf('value="fawry"') !== -1,
+      'the collection form offers Fawry');
+    pmDb.close();
   }
 
   const readmeForTotal = path.join(ROOT, 'README.md');

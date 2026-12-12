@@ -3256,7 +3256,12 @@
     "rep_bk_table_subtitle": "Permanent complete log of all automated and manual operations",
     "rep_bk_init_devops": "Technical Support Team (DevOps)",
     "rep_bk_integ_compromised": "Incomplete / Verification Error",
-    "rep_company_val_msg": "Please select the contracted tourism company to generate the isolated report."
+    "rep_company_val_msg": "Please select the contracted tourism company to generate the isolated report.",
+    "opt_method_fawry": "Fawry",
+    "can_method_fawry": "Fawry",
+    "can_method_etisalat_cash": "Etisalat Cash",
+    "col_method_fawry": "Fawry",
+    "col_method_etisalat_cash": "Etisalat Cash"
   },
   "modifications": {
     "title_companies_overview": "Program & Itinerary Modifications - Tourism Companies Directory",
@@ -3854,7 +3859,9 @@
     "prf_req_error_reason": "Please enter a reason (at least 10 characters).",
     "prf_req_submitted": "Permission change request submitted and saved as (Pending Admin Review).",
     "empty_requests_title": "No Change Requests for This Company",
-    "empty_requests_desc": "No program or trip change request is recorded for this company yet. It will appear here as soon as one is."
+    "empty_requests_desc": "No program or trip change request is recorded for this company yet. It will appear here as soon as one is.",
+    "can_method_fawry": "Fawry",
+    "can_method_etisalat_cash": "Etisalat Cash"
   },
   "sales_crm": {
     "brand_title": "Miqat Sales & Call Center",

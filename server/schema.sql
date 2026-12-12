@@ -866,8 +866,15 @@ CREATE TABLE payments (
   booking_id          TEXT NOT NULL REFERENCES bookings(id) ON DELETE RESTRICT,
   schedule_id         TEXT REFERENCES payment_schedule(id) ON DELETE SET NULL,
   payer_person_id     TEXT NOT NULL REFERENCES persons(id) ON DELETE RESTRICT,
+  -- The channels Miqat offers, kept apart by kind: a card or Fawry is a direct
+  -- merchant channel, a wallet or a transfer only looks like one. 'wallet' stays
+  -- for rows written before the named wallets existed.
+  --
+  -- InstaPay is stored but not confirmed: no gateway has said in writing that it
+  -- covers it, so nothing may present it as covered.
   method              TEXT NOT NULL CHECK (method IN
-                      ('instapay','vodafone_cash','card','bank_transfer','cash','wallet')),
+                      ('card','fawry','instapay','vodafone_cash','etisalat_cash',
+                       'bank_transfer','cash','wallet')),
   amount_piastres     INTEGER NOT NULL CHECK (amount_piastres > 0),
   gateway_fee_piastres INTEGER NOT NULL DEFAULT 0 CHECK (gateway_fee_piastres >= 0),
   currency            TEXT NOT NULL DEFAULT 'EGP',

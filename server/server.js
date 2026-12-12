@@ -2613,6 +2613,40 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, ...data });
   }
 
+  // The requests a sales customer can be talking about. The call form's picker
+  // reads this: a customer is matched to requests through the phone number they
+  // share with a person row, and a customer with no phone is told so plainly
+  // rather than shown an empty list with no reason.
+  const salesCustReq = pathname.match(/^\/api\/sales\/customers\/([^/]+)\/requests$/);
+  if (salesCustReq && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      const custId = decodeURIComponent(salesCustReq[1]);
+      const row = db.prepare('SELECT id, owner_employee_id, phone FROM sales_customers WHERE id = ?').get(custId);
+      if (!row || row.owner_employee_id !== ctx.employee.id) {
+        return sendJson(res, 404, { success: false, error: 'CUSTOMER_NOT_FOUND' });
+      }
+      const phone = String(row.phone || '').trim();
+      if (!phone) return sendJson(res, 200, { success: true, data: { items: [], reason: 'customer_has_no_phone' } });
+      const items = db.prepare(`
+        SELECT r.id, r.reference, r.status, r.created_at
+          FROM requests r JOIN persons p ON p.id = r.person_id
+         WHERE p.phone = ?
+         ORDER BY r.created_at DESC
+         LIMIT 50
+      `).all(phone).map((r) => ({
+        id: r.id,
+        reference: r.reference,
+        status: r.status,
+        open: !['booked', 'completed', 'lost', 'cancelled'].includes(r.status)
+      }));
+      return sendJson(res, 200, { success: true, data: { items, reason: items.length ? null : 'customer_has_no_requests' } });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'CUSTOMER_REQUESTS_FAILED' });
+    }
+  }
+
   if (pathname === '/api/sales/customers/bulk' && req.method === 'POST') {
     const ctx = requireSalesContext(req, res);
     if (!ctx) return;

@@ -6227,6 +6227,55 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     pmDb.close();
   }
 
+  // ------------------------------------- 56 the call form links to a request
+  area = '56 the call form links to a request';
+  {
+    const cdb = openDb();
+    const salesUser = cdb.prepare("SELECT id FROM users WHERE phone = '01156379994'").get();
+    const emp = cdb.prepare('SELECT id FROM sales_employees WHERE user_id = ?').get(salesUser.id);
+    const cust = cdb.prepare('SELECT id, phone FROM sales_customers WHERE owner_employee_id = ? AND phone IS NOT NULL LIMIT 1').get(emp.id);
+    check(Boolean(cust && cust.phone), 'the sales employee has a customer with a phone on file');
+
+    // a person with the same phone, and a request on that person
+    const personId = 'per_pick_' + Date.now();
+    const reqId = 'req_pick_' + Date.now();
+    const digits = String(cust.phone);
+    cdb.prepare('INSERT INTO persons (id, full_name, phone) VALUES (?, ?, ?)').run(personId, 'عميل المكالمة', digits);
+    cdb.prepare(`INSERT INTO requests (id, reference, person_id, travelers_count, status, created_at, updated_at)
+      VALUES (?, ?, ?, 1, 'assigned', ?, ?)`).run(reqId, 'MQT-REQ-PICK-' + Date.now(), personId, new Date().toISOString(), new Date().toISOString());
+
+    const picker = await call('GET', '/api/sales/customers/' + cust.id + '/requests', { token: tok.sales });
+    const items = (picker.j && picker.j.data && picker.j.data.items) || [];
+    check(picker.s === 200 && items.some((x) => x.id === reqId),
+      'the picker returns the customer requests the form offers', 'HTTP ' + picker.s + ' ' + JSON.stringify(items).slice(0, 120));
+    const offered = items.find((x) => x.id === reqId) || {};
+    check(offered.reference && offered.open === true, 'an open request is offered as open with its reference');
+
+    const anon = await call('GET', '/api/sales/customers/' + cust.id + '/requests');
+    check(anon.s === 401, 'the picker route refuses an anonymous call', 'HTTP ' + anon.s);
+
+    const noPhoneId = 'cust_nophone_' + Date.now();
+    cdb.prepare("INSERT INTO sales_customers (id, owner_employee_id, name_ar, name_en, phone, governorate, source, stage, created_at, updated_at) VALUES (?,?,?,?,NULL,'القاهرة','call','new',?,?)")
+      .run(noPhoneId, emp.id, 'عميل بلا رقم', 'No phone customer', new Date().toISOString(), new Date().toISOString());
+    const noPhoneRes = await call('GET', '/api/sales/customers/' + noPhoneId + '/requests', { token: tok.sales });
+    check(noPhoneRes.s === 200 && noPhoneRes.j && noPhoneRes.j.data && noPhoneRes.j.data.reason === 'customer_has_no_phone',
+      'a customer with no phone gets a reason, not an empty list', 'HTTP ' + noPhoneRes.s);
+
+    const logged = await call('POST', '/api/sales/calls', {
+      token: tok.sales,
+      body: { customerId: cust.id, direction: 'outbound', startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), outcome: 'answered', notes: 'مكالمة مرتبطة بطلب', request_ref: reqId }
+    });
+    check(logged.s === 200 || logged.s === 201, 'a call linked to that request is accepted', 'HTTP ' + logged.s + ' ' + JSON.stringify(logged.j).slice(0, 140));
+    check(one(cdb, "SELECT count(*) c FROM sales_calls WHERE request_ref = ?", reqId).c === 1,
+      'SQL: the logged call carries the request it was about');
+
+    const formSrc = fs.readFileSync(path.join(UI, 'sales-call-log.html'), 'utf8');
+    check(formSrc.indexOf("'/requests'") !== -1 && formSrc.indexOf('call-request') !== -1,
+      'the call form asks the picker route and offers what it returns');
+    check(formSrc.indexOf('request_ref: reqSel.value') !== -1, 'the form sends the chosen request with the call');
+    cdb.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

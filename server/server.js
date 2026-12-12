@@ -3439,6 +3439,22 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  const accOpStatusMatch = pathname.match(/^\/api\/accounts\/operations\/([^/]+)\/status$/);
+  if (accOpStatusMatch && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      const row = db.setAccountsOperationStatus(decodeURIComponent(accOpStatusMatch[1]), body && body.status, {
+        actorUserId: user.id, note: body && body.note
+      });
+      return sendJson(res, 200, { success: true, operation: row });
+    } catch (err) {
+      const code = err.code || 'OPERATION_STATUS_FAILED';
+      return sendJson(res, code === 'OPERATION_NOT_FOUND' ? 404 : 400, { success: false, error: code });
+    }
+  }
+
   if (pathname === '/api/accounts/overview' && req.method === 'GET') {
     const user = requireAccountsContext(req, res);
     if (!user) return;

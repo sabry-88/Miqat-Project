@@ -1611,6 +1611,68 @@ function createAccountsOperation(payload = {}, adminUser = null) {
   return getAccountsOperations({ limit: 1 })[0];
 }
 
+// ---------------------------------------------------------------------------
+// Moving an operations-queue item
+//
+// The employee presses start and finish on the queue row. Each press is one
+// status transition plus one staff_task_timings row carrying operation_id: the
+// row opens when the item enters in_progress and closes with the measured
+// duration when it leaves. An item that never started has no timing row, so a
+// page shows nothing for it rather than a zero.
+// ---------------------------------------------------------------------------
+const OPERATION_STATUSES = ['pending', 'in_progress', 'approved', 'rejected', 'completed'];
+
+function setAccountsOperationStatus(id, status, { actorUserId = null, note = null } = {}) {
+  const clean = String(status || '').trim();
+  if (!OPERATION_STATUSES.includes(clean)) {
+    const err = new Error('STATUS_INVALID');
+    err.code = 'STATUS_INVALID';
+    throw err;
+  }
+  const before = db.prepare('SELECT * FROM accounts_operations WHERE id = ?').get(id);
+  if (!before) {
+    const err = new Error('OPERATION_NOT_FOUND');
+    err.code = 'OPERATION_NOT_FOUND';
+    throw err;
+  }
+  if (before.status === clean) return getAccountsOperations({ limit: 500 }).find((o) => o.id === id) || before;
+
+  const at = nowIso();
+  db.prepare('UPDATE accounts_operations SET status = ?, updated_at = ? WHERE id = ?').run(clean, at, id);
+
+  if (clean === 'in_progress') {
+    const open = db.prepare("SELECT id FROM staff_task_timings WHERE operation_id = ? AND finished_at IS NULL").get(id);
+    if (!open && actorUserId) {
+      db.prepare(`INSERT INTO staff_task_timings
+        (id, user_id, operation_id, operation_kind, started_at, finished_at, duration_seconds, sla_due_at, outcome, created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?)`).run(
+        'stt_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex'),
+        before.assigned_user_id || actorUserId, id, before.kind || 'operation',
+        at, null, null, before.sla_due_at || null, null, at
+      );
+    }
+  } else if (before.status === 'in_progress') {
+    const open = db.prepare("SELECT * FROM staff_task_timings WHERE operation_id = ? AND finished_at IS NULL ORDER BY started_at DESC LIMIT 1").get(id);
+    if (open) {
+      const seconds = Math.max(0, Math.round((Date.parse(at) - Date.parse(open.started_at)) / 1000));
+      const outcome = clean === 'rejected' ? 'rejected' : (clean === 'approved' || clean === 'completed' ? 'completed' : null);
+      db.prepare('UPDATE staff_task_timings SET finished_at = ?, duration_seconds = ?, outcome = ?, sla_due_at = ? WHERE id = ?')
+        .run(at, seconds, outcome, open.sla_due_at || before.sla_due_at || null, open.id);
+    }
+  }
+
+  if (actorUserId) {
+    recordAuditLog({
+      actorUserId,
+      actorRole: null,
+      targetUserId: null,
+      action: 'ACCOUNTS_OPERATION_STATUS',
+      reason: before.reference + ' ' + before.status + ' -> ' + clean + (note ? ' (' + String(note).slice(0, 200) + ')' : '')
+    });
+  }
+  return getAccountsOperations({ limit: 500 }).find((o) => o.id === id) || null;
+}
+
 
 // ---------------------------------------------------------------------------
 // Presence samples. The employee's screen posts one row per sample window with
@@ -3120,6 +3182,7 @@ module.exports = {
   recordActivitySample,
   getActivitySummary,
   createAccountsOperation,
+  setAccountsOperationStatus,
   getBreakGlassLog,
   createBreakGlass,
   getAccessReviewCampaigns,

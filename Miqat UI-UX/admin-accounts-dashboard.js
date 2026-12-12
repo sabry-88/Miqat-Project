@@ -818,13 +818,13 @@
       body = '<div class="adm-usr-2col">' +
         '<div class="adm-usr-chart-box"><h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.55rem;">' + AW.esc(en ? 'Operations queue by type' : 'طابور العمليات حسب النوع') + '</h3>' +
           (ops.length ? kinds.map(function (k) { return bar(KIND[k.key], k.count + ' • ' + egp(k.amount), (k.amount / maxKind) * 100); }).join('')
-            : '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no rows yet.' : 'طابور العمليات مفيهوش صفوف لسه.') + '</p>') +
+            : '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no rows yet.' : 'لا توجد صفوف في طابور العمليات حتى الآن.') + '</p>') +
         '</div>' +
         '<div class="adm-usr-chart-box"><h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.55rem;">' + AW.esc(en ? 'Operations queue by status' : 'طابور العمليات حسب الحالة') + '</h3>' +
           (ops.length ? Object.keys(STATUS).map(function (k2) {
             var c = ops.filter(function (o) { return o.status === k2; }).length;
             return bar(STATUS[k2], String(c), ops.length ? (c / ops.length) * 100 : 0);
-          }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no rows yet.' : 'طابور العمليات مفيهوش صفوف لسه.') + '</p>') +
+          }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no rows yet.' : 'لا توجد صفوف في طابور العمليات حتى الآن.') + '</p>') +
         '</div>' +
       '</div>';
     } else if (state.anTab === 'workforce') {
@@ -1199,6 +1199,20 @@
       adjustment: en ? 'Adjustment' : 'تسوية يدوية'
     };
     if (!rows.length) return '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no row for this tab.' : 'لا توجد صفوف في هذا القسم.') + '</p>';
+    // The buttons below post one status change each; the row that comes back is
+    // re-read from the route rather than redrawn from what the page assumed.
+    window.MiqatOpsMove = function (id, status) {
+      return AW.apiFetch('/api/accounts/operations/' + encodeURIComponent(id) + '/status', {
+        method: 'POST', body: JSON.stringify({ status: status })
+      }).then(function () {
+        return AW.apiFetch('/api/accounts/operations?limit=200', { method: 'GET' });
+      }).then(function (r) {
+        if (r && r.success && Array.isArray(r.operations)) {
+          state.liveOps = r.operations;
+          renderAll();
+        }
+      }).catch(function () {});
+    };
     return '<div class="adm-acc-table-wrap"><table class="adm-acc-table">' +
       '<thead><tr>' +
         '<th>' + (en ? 'Operation' : 'العملية') + '</th>' +
@@ -1207,16 +1221,30 @@
         '<th>' + (en ? 'Amount' : 'القيمة') + '</th>' +
         '<th>' + (en ? 'Status' : 'الحالة') + '</th>' +
         '<th>' + (en ? 'Accounts operation deadline' : 'مهلة عملية الحسابات') + '</th>' +
+        '<th>' + (en ? 'Recorded work' : 'العمل المسجل') + '</th>' +
       '</tr></thead><tbody>' +
       rows.map(function (o) {
         var slaText = o.sla_due_at ? AW.formatDateTime(o.sla_due_at) : '—';
+        var STATUS = {
+          pending: en ? 'Waiting' : 'بانتظار البدء',
+          in_progress: en ? 'In progress' : 'قيد التنفيذ',
+          approved: en ? 'Approved' : 'معتمدة',
+          rejected: en ? 'Rejected' : 'مرفوضة',
+          completed: en ? 'Completed' : 'منتهية'
+        };
+        var action = o.status === 'pending'
+          ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-op-start="' + AW.esc(o.id) + '">' + AW.esc(en ? 'Start' : 'بدء') + '</button>'
+          : (o.status === 'in_progress'
+            ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-op-finish="' + AW.esc(o.id) + '">' + AW.esc(en ? 'Finish' : 'إنهاء') + '</button>'
+            : '<span class="adm-acc-kpi-sub">' + AW.esc(en ? 'No open interval' : 'لا فترة مفتوحة') + '</span>');
         return '<tr>' +
           '<td><strong>' + AW.esc(o.reference) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(en ? o.title_en : o.title_ar) + '</div></td>' +
           '<td>' + AW.esc(KIND[o.kind] || o.kind) + '</td>' +
           '<td>' + AW.esc(o.customer_name || (en ? o.company_name_en : o.company_name_ar) || '—') + '</td>' +
           '<td class="adm-acc-num">' + AW.formatNumber(Math.round(o.amount_piastres / 100)) + ' ' + tr('egp') + '</td>' +
-          '<td><span class="status-pill status-pill-slate">' + AW.esc(o.status) + '</span></td>' +
+          '<td><span class="status-pill status-pill-slate">' + AW.esc(STATUS[o.status] || o.status) + '</span></td>' +
           '<td class="adm-acc-num">' + AW.esc(slaText) + '</td>' +
+          '<td>' + action + '</td>' +
         '</tr>';
       }).join('') +
       '</tbody></table></div>';
@@ -1282,6 +1310,15 @@
     });
 
     var live = state.liveOps;
+    setTimeout(function () {
+      var panelEl = document.querySelector('#adm-acc-ops-panel') || document;
+      panelEl.querySelectorAll('[data-op-start]').forEach(function (b) {
+        b.addEventListener('click', function () { window.MiqatOpsMove(b.getAttribute('data-op-start'), 'in_progress'); });
+      });
+      panelEl.querySelectorAll('[data-op-finish]').forEach(function (b) {
+        b.addEventListener('click', function () { window.MiqatOpsMove(b.getAttribute('data-op-finish'), 'completed'); });
+      });
+    }, 0);
     if (state.tab === 'approvals') {
       var queue = live ? live.filter(function (o) { return o.status === 'pending' || o.status === 'in_progress'; }) : ops.filter(function (o) { return o.status !== 'approved'; });
       if (countPill) countPill.textContent = AW.formatNumber(queue.length);

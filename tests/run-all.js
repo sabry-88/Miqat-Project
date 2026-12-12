@@ -6062,6 +6062,58 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the CSV header is written in words, not field keys');
   }
 
+  // ------------------------------------ 52 operations queue moves with a press
+  area = '52 operations queue moves with a press';
+  {
+    const odb = openDb();
+    const made = await call('POST', '/api/accounts/operations', {
+      token: tok.admin,
+      body: { kind: 'collection', title_ar: 'عملية قياس زمن', amount_piastres: 150000, sla_due_at: new Date(Date.now() + 7200 * 1000).toISOString() }
+    });
+    const op = (made.j && (made.j.operation || made.j.data)) || {};
+    check(made.s === 201 && Boolean(op.id), 'an operations-queue item is created to move', 'HTTP ' + made.s + ' ' + JSON.stringify(made.j).slice(0, 120));
+    check(one(odb, 'SELECT count(*) c FROM staff_task_timings WHERE operation_id = ?', op.id).c === 0,
+      'a queue item that has not started has no timing row');
+
+    let mv = await call('POST', '/api/accounts/operations/' + op.id + '/status', { token: tok.accounts, body: { status: 'in_progress' } });
+    check(mv.s === 200 && mv.j && mv.j.operation && mv.j.operation.status === 'in_progress',
+      'start writes the status the queue reads', 'HTTP ' + mv.s + ' ' + JSON.stringify(mv.j).slice(0, 120));
+    const openRow = odb.prepare('SELECT * FROM staff_task_timings WHERE operation_id = ?').get(op.id);
+    check(Boolean(openRow) && Boolean(openRow.started_at) && openRow.finished_at === null && openRow.operation_id === op.id,
+      'start opens one timing row carrying the operation id');
+    check(Boolean(openRow) && Boolean(openRow.sla_due_at), 'that row carries the item deadline it was given');
+
+    await call('POST', '/api/accounts/operations/' + op.id + '/status', { token: tok.accounts, body: { status: 'in_progress' } });
+    check(one(odb, 'SELECT count(*) c FROM staff_task_timings WHERE operation_id = ?', op.id).c === 1,
+      'pressing start again does not open a second row');
+
+    mv = await call('POST', '/api/accounts/operations/' + op.id + '/status', { token: tok.accounts, body: { status: 'completed' } });
+    const closed = odb.prepare('SELECT * FROM staff_task_timings WHERE operation_id = ?').get(op.id);
+    check(mv.s === 200 && Boolean(closed) && Boolean(closed.finished_at) && Number(closed.duration_seconds) >= 0 && closed.outcome === 'completed',
+      'finish closes the row with a measured duration and an outcome');
+
+    const made2 = await call('POST', '/api/accounts/operations', { token: tok.admin, body: { kind: 'refund', title_ar: 'عملية رفض', amount_piastres: 1000 } });
+    const op2 = (made2.j && (made2.j.operation || made2.j.data)) || {};
+    await call('POST', '/api/accounts/operations/' + op2.id + '/status', { token: tok.accounts, body: { status: 'in_progress' } });
+    await call('POST', '/api/accounts/operations/' + op2.id + '/status', { token: tok.accounts, body: { status: 'rejected' } });
+    const rejRow = odb.prepare('SELECT * FROM staff_task_timings WHERE operation_id = ?').get(op2.id);
+    check(Boolean(rejRow) && rejRow.outcome === 'rejected', 'a rejected finish records the rejection as the outcome');
+
+    const bad = await call('POST', '/api/accounts/operations/' + op.id + '/status', { token: tok.accounts, body: { status: 'nonsense' } });
+    check(bad.s === 400, 'an unknown status is refused', 'HTTP ' + bad.s);
+    const forbidden = await call('POST', '/api/accounts/operations/' + op.id + '/status', { token: tok.customer, body: { status: 'in_progress' } });
+    check(forbidden.s === 401 || forbidden.s === 403, 'a customer cannot move an accounts operation', 'HTTP ' + forbidden.s);
+    const missing = await call('POST', '/api/accounts/operations/op_does_not_exist/status', { token: tok.accounts, body: { status: 'in_progress' } });
+    check(missing.s === 404, 'moving a row that does not exist is a 404', 'HTTP ' + missing.s);
+
+    const dashSrc = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
+    check(dashSrc.indexOf('data-op-start') !== -1 && dashSrc.indexOf('data-op-finish') !== -1,
+      'the queue row carries a start control and a finish control');
+    check(dashSrc.indexOf("pending: en ? 'Waiting' : 'بانتظار البدء'") !== -1,
+      'the queue prints a labelled status instead of the stored key');
+    odb.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

@@ -590,7 +590,7 @@
         num: Number(L.pendingRequestsCount || 0), pct: 0, spark: false, badge: 'live',
         trend: en ? 'From the requests table' : 'من جدول الطلبات',
         sub: en ? 'Requests waiting for assignment' : 'طلبات تنتظر الإسناد',
-        tip: en ? 'Requests whose status is still waiting for assignment.' : 'الطلبات اللي حالتها لسه بانتظار الإسناد.'
+        tip: en ? 'Requests whose status is still waiting for assignment.' : 'الطلبات التي حالتها لا تزال بانتظار الإسناد.'
       });
       cards[2] = Object.assign({}, cards[2], {
         num: Number(L.slaOverdueCount || 0), pct: 0, spark: false, badge: 'live',
@@ -628,7 +628,7 @@
         num: Number(L.openReconciliationCount || 0), pct: 0, spark: false, badge: 'live',
         trend: en ? 'From reconciliation_cases' : 'من جدول المطابقة',
         sub: en ? 'Open reconciliation cases' : 'حالات مطابقة مفتوحة',
-        tip: en ? 'Reconciliation cases whose status is still open.' : 'حالات المطابقة اللي حالتها لسه مفتوحة.'
+        tip: en ? 'Reconciliation cases whose status is still open.' : 'حالات المطابقة التي حالتها لا تزال مفتوحة.'
       });
     }
 
@@ -687,13 +687,13 @@
               '<div class="adm-acc-emp-avatar">' + AW.esc(String(name).charAt(0)) + '</div>' +
               '<div>' +
                 '<h3 class="adm-acc-emp-name">' + AW.esc(name) + '</h3>' +
-                '<p class="adm-acc-emp-role">' + AW.esc(t.role) + ' • ' + AW.esc(t.shift_window || (en ? 'no shift window recorded' : 'مفيش وردية مسجلة')) + '</p>' +
+                '<p class="adm-acc-emp-role">' + AW.esc(t.role) + ' • ' + AW.esc(t.shift_window || (en ? 'no shift window recorded' : 'لا توجد وردية مسجلة')) + '</p>' +
               '</div>' +
             '</div>' +
             '<span class="status-pill ' + (t.online ? 'status-pill-green' : 'status-pill-slate') + '">' + AW.esc(t.online ? (en ? 'Online' : 'متصل') : (en ? 'Offline' : 'غير متصل')) + '</span>' +
           '</div>' +
           '<div class="adm-acc-emp-metrics">' +
-            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Completed today' : 'المكتمل النهاردة') + '</span><strong>' + AW.formatNumber(t.completed_today) + '</strong></div>' +
+            '<div class="adm-acc-mini-stat"><span>' + (en ? 'Completed today' : 'المكتمل اليوم') + '</span><strong>' + AW.formatNumber(t.completed_today) + '</strong></div>' +
             '<div class="adm-acc-mini-stat"><span>' + (en ? 'Avg time' : 'متوسط التنفيذ') + '</span><strong>' + AW.esc(dash(t.avg_exec_min, tr('min_unit'))) + '</strong></div>' +
             '<div class="adm-acc-mini-stat"><span>SLA</span><strong>' + AW.esc(dash(t.sla_compliance_pct, '%')) + '</strong></div>' +
             '<div class="adm-acc-mini-stat"><span>' + (en ? 'Errors' : 'الأخطاء') + '</span><strong>' + AW.esc(dash(t.error_rate_pct, '%')) + '</strong></div>' +
@@ -704,7 +704,7 @@
             '<a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-accounts-details.html?entity=employee&id=' + encodeURIComponent(t.id) + '">' + AW.esc(tr('view_profile')) + '</a>' +
           '</div>' +
         '</article>';
-      }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No accounts staff row in the database yet.' : 'مفيش صفوف موظفين حسابات في قاعدة البيانات لسه.') + '</p>';
+      }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No accounts staff row in the database yet.' : 'لا توجد صفوف موظفين حسابات في قاعدة البيانات بعد.') + '</p>';
       return;
     }
 
@@ -759,7 +759,7 @@
     var ops = state.liveOps || [];
     var team = state.liveTeam || [];
     var egp = function (piastres) { return AW.formatNumber(Math.round((Number(piastres) || 0) / 100)) + ' ' + tr('egp'); };
-    var notRecorded = en ? 'nothing records it' : 'مفيش حاجة بتسجّله';
+    var notRecorded = en ? 'nothing records it' : 'لا شيء يسجله';
 
     var tabs = [
       { id: 'financial', ar: 'الأداء المالي والتحصيل', en: 'Financial & Collections' },
@@ -833,8 +833,8 @@
           return team.map(function (t) {
             return bar((en ? t.name_en : t.name_ar), AW.formatNumber(t.completed_today), (t.completed_today / maxDone) * 100);
           }).join('');
-        })() : '<p class="sls-card-desc">' + AW.esc(en ? 'No staff rows in the database yet.' : 'مفيش صفوف موظفين في قاعدة البيانات لسه.') + '</p>') +
-        '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Average execution time and SLA compliance come from staff_task_timings; with no timing rows they are not recorded rather than zero.' : 'متوسط التنفيذ والالتزام بالـSLA من جدول staff_task_timings؛ ولو مفيش صفوف توقيتات بيتعرضوا «غير مسجل» مش صفر.') + '</p>' +
+        })() : '<p class="sls-card-desc">' + AW.esc(en ? 'No staff rows in the database yet.' : 'لا توجد صفوف موظفين في قاعدة البيانات بعد.') + '</p>') +
+        '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Average execution time and SLA compliance come from staff_task_timings; with no timing rows they are not recorded rather than zero.' : 'متوسط التنفيذ والالتزام بالـSLA من جدول staff_task_timings؛ ولو لا توجد صفوف توقيتات تُعرض «غير مسجل» لا صفر.') + '</p>' +
         (team.length ? team.map(function (t) {
           return '<div class="adm-acc-bar-meta"><span>' + AW.esc((en ? t.name_en : t.name_ar) + ' — ' + (en ? 'avg time' : 'متوسط التنفيذ')) + '</span><span>' +
             AW.esc(t.avg_exec_min === null ? (en ? 'not recorded' : 'غير مسجل') : AW.formatNumber(t.avg_exec_min) + tr('min_unit')) + ' • SLA ' +
@@ -844,7 +844,7 @@
     } else if (state.anTab === 'companies') {
       body = '<div class="adm-usr-chart-box"><h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.55rem;">' + AW.esc(en ? 'Companies on record' : 'الشركات المسجلة') + '</h3>' +
         '<div class="adm-acc-bar-meta"><span>' + AW.esc(en ? 'Companies in the table' : 'شركات في الجدول') + '</span><span>' + AW.formatNumber(sum.companiesCount || 0) + '</span></div>' +
-        '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Quality scores, delays and branch performance are not recorded: no table holds them.' : 'درجات الجودة والتأخيرات وأداء الفروع غير مسجلة: مفيش جداول بتحملها.') + '</p>' +
+        '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Quality scores, delays and branch performance are not recorded: no table holds them.' : 'درجات الجودة والتأخيرات وأداء الفروع غير مسجلة: لا توجد جداول تحملها.') + '</p>' +
       '</div>';
     } else {
       var series = sum.paymentsSeries || [];
@@ -852,7 +852,7 @@
       body = '<div class="adm-usr-chart-box"><h3 class="sls-card-title" style="font-size:0.92rem;margin-bottom:0.55rem;">' + AW.esc(en ? 'Paid payments by month' : 'المدفوعات المسددة شهرياً') + '</h3>' +
         (series.length ? series.map(function (p) {
           return bar(p.month, AW.formatNumber(p.payments_count) + ' • ' + egp(p.paid_piastres), ((Number(p.paid_piastres) || 0) / maxPaid) * 100);
-        }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No paid payment yet, so there is no month to plot.' : 'مفيش مدفوعة مسددة لسه، فمفيش شهور تترسم.') + '</p>') +
+        }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No paid payment yet, so there is no month to plot.' : 'لا توجد مدفوعة مسددة بعد، فلا شهور تُرسم.') + '</p>') +
         '<p class="sls-card-desc" style="margin-top:0.5rem;">' + AW.esc(en ? 'Branch and channel revenue are not shown: the payments table holds no branch or channel column.' : 'إيراد الفروع والقنوات مش معروض: جدول المدفوعات مفيهوش عمود للفرع أو القناة.') + '</p>' +
       '</div>';
     }

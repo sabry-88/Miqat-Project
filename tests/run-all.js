@@ -5723,8 +5723,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // longer speak Egyptian colloquial.
     const cmpDashSrc = fs.readFileSync(path.join(UI, 'admin-companies-dashboard.js'), 'utf8');
     const cmpModulesSrc = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
-    check(cmpDashSrc.indexOf('مفيش') === -1 && cmpModulesSrc.indexOf('مفيش') === -1,
-      'the companies screens keep their empty states in MSA');
+    const accDashSrc = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
+    check(cmpDashSrc.indexOf('مفيش') === -1 && cmpModulesSrc.indexOf('مفيش') === -1 && accDashSrc.indexOf('مفيش') === -1,
+      'the companies and accounts screens keep their empty states in MSA');
   }
 
   // ------------------------------------------------------ 50 the desk calendar

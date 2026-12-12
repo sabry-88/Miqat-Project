@@ -14,11 +14,35 @@
   var cmpPeriodA = null;
   var cmpPeriodB = null;
 
+  // The assistant is a seam to a server-side adapter. The page knows only
+  // whether it is connected and which synthetic briefs it may send. When it is
+  // not connected it says so and generates nothing: no canned plan, no sample
+  // answer, nothing to fill the gap.
+  var liveAi = { loaded: false, loading: false, configured: false, fixtures: [], error: null, answer: null, answerError: null, busy: false };
+  function loadAssistantStatus(then) {
+    if (liveAi.loading) return;
+    liveAi.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/ai/assistant/status', { method: 'GET' }).then(function (r) {
+      liveAi.configured = Boolean(r && r.configured);
+      liveAi.fixtures = (r && r.fixtures) || [];
+      liveAi.error = null;
+    }).catch(function () {
+      liveAi.configured = false;
+      liveAi.fixtures = [];
+      liveAi.error = 'READ_FAILED';
+    }).then(function () {
+      liveAi.loaded = true;
+      liveAi.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderAi() {
     var root = document.getElementById('req-page-root');
     var AW = window.AdminWorkspace, D = window.AdminRequestsData, SH = window.AdminRequestsShell;
     if (!root || !AW || !D || !SH) return;
     var en = AW.isEn(), st = D.getState(), perms = SH.getPermissions();
+    if (!liveAi.loaded && !liveAi.loading) loadAssistantStatus(function () { renderAi(); });
 
     root.innerHTML =
       '<div class="sls-card adm-usr-header">' +
@@ -71,10 +95,28 @@
         '</section>' +
 
         '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'AI Marketing Plan & Strategy Assistant (Local Engine)' : 'مساعد خطة التسويق والتحليل الاستراتيجي (محرك محلي)') + '</h2>' +
-          '<textarea id="ai-prompt" class="adm-crt-textarea" placeholder="' + AW.esc(en ? 'Ask for a daily media-buying action plan, audience split, or lost-lead recovery...' : 'اطلب خطة عمل يومية لمشتري الإعلانات، أو تحليل الجماهير، أو استعادة الفرص المفقودة...') + '"></textarea>' +
-          '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="ai-ask-btn">' + AW.esc(en ? 'Generate Structured AI Plan' : 'توليد خطة وتوصية مهيكلة') + '</button>' +
-          '<div id="ai-ans-box" class="adm-crt-inner-card" style="font-size:0.8rem;display:none;"></div>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'AI Marketing Plan & Strategy Assistant' : 'مساعد خطة التسويق والتحليل الاستراتيجي') + '</h2>' +
+          (!liveAi.loaded
+            ? '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Checking the assistant connection…' : 'جارٍ فحص اتصال المساعد…') + '</p>'
+            : (liveAi.configured
+              ? '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+                  ? 'Connected to the configured assistant. In this build it may only send the synthetic briefs below: no Miqat data leaves the platform until the destination and the data scope are approved.'
+                  : 'متصل بالمساعد المهيّأ. في النسخة دي بيبعت الملخصات التجريبية اللي تحت بس: مفيش بيانات ميقات بتطلع من المنصة قبل اعتماد الوجهة ونطاق البيانات.') + '</p>' +
+                '<select id="ai-fixture" class="adm-usr-select">' +
+                  liveAi.fixtures.map(function (f) {
+                    return '<option value="' + AW.esc(f.id) + '">' + AW.esc(en ? f.label_en : f.label_ar) + '</option>';
+                  }).join('') +
+                '</select>' +
+                '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="ai-ask-btn"' + (liveAi.busy ? ' disabled' : '') + '>' + AW.esc(liveAi.busy ? (en ? 'Waiting for the assistant…' : 'في انتظار المساعد…') : (en ? 'Send the synthetic brief' : 'إرسال الملخص التجريبي')) + '</button>'
+              : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+                  ? 'The assistant is not connected. No endpoint, model or credential is configured on the server, so this card generates nothing rather than a sample plan.'
+                  : 'المساعد مش موصول. مفيش endpoint أو model أو مفتاح مهيّأ على السيرفر، فالكارت مش بيولّد أي حاجة بدل خطة نموذجية.') + '</p>') ) +
+          (liveAi.answer
+            ? '<div class="adm-crt-inner-card" style="font-size:0.82rem;white-space:pre-wrap;">' + AW.esc(liveAi.answer) + '</div>'
+            : '') +
+          (liveAi.answerError
+            ? '<div class="adm-crt-inner-card" style="font-size:0.8rem;color:var(--color-warning);">' + AW.esc(liveAi.answerError) + '</div>'
+            : '') +
         '</section>' +
       '</div>' +
 
@@ -128,13 +170,32 @@
         '</div>' +
       '</section>';
 
-    document.getElementById('ai-ask-btn').addEventListener('click', function () {
-      var box = document.getElementById('ai-ans-box');
-      box.style.display = 'block';
-      box.innerHTML =
-        '<div><strong>' + AW.esc(en ? '1. Verified Data: ' : '١. بيانات النظام الفعلية: ') + '</strong>' + AW.esc(en ? '2 unassigned hot/warm leads + 1 overdue 2h SLA lead (REQ-9003).' : 'طلبان غير موزعين + طلب متجاوز لمهلة ساعتين عمل (REQ-9003).') + '</div>' +
-        '<div><strong>' + AW.esc(en ? '2. Recommended Media Action: ' : '٢. إجراء الميديا باير المقترح: ') + '</strong>' + AW.esc(en ? 'Reallocate 25k EGP to Google Tourist Hajj Search & pause low-intent TikTok Economy hook.' : 'إعادة توجيه ٢٥ ألف ج.م لبحث جوجل (الحج السياحي) وإيقاف إعلان تيك توك منخفض الجودة.') + '</div>' +
-        '<div><strong>' + AW.esc(en ? '3. Expected Forecast (78% conf): ' : '٣. التوقع التقديري (ثقة ٧٨٪): ') + '</strong>' + AW.esc(en ? '+4 completed bookings over 30 days.' : '+٤ حجوزات مكتملة خلال ٣٠ يوماً.') + '</div>';
+    var askBtn = document.getElementById('ai-ask-btn');
+    if (askBtn) askBtn.addEventListener('click', function () {
+      var sel = document.getElementById('ai-fixture');
+      var fixtureId = sel ? sel.value : '';
+      if (!fixtureId) return;
+      liveAi.busy = true;
+      liveAi.answer = null;
+      liveAi.answerError = null;
+      renderAi();
+      window.AdminWorkspace.apiFetch('/api/admin/ai/assistant/complete', {
+        method: 'POST',
+        body: JSON.stringify({ fixture_id: fixtureId, lang: en ? 'en' : 'ar' })
+      }).then(function (r) {
+        liveAi.busy = false;
+        liveAi.answer = (r && typeof r.content === 'string') ? r.content : null;
+        if (!liveAi.answer) liveAi.answerError = en ? 'The assistant answered without text.' : 'المساعد رد من غير نص.';
+        renderAi();
+      }).catch(function (err) {
+        liveAi.busy = false;
+        liveAi.answer = null;
+        var code = (err && err.message) || '';
+        liveAi.answerError = code === 'AI_NOT_CONFIGURED'
+          ? (en ? 'The assistant is not connected.' : 'المساعد مش موصول.')
+          : (en ? 'The assistant did not answer. Nothing was generated. (' + code + ')' : 'المساعد مردّش. مفيش أي حاجة اتولّدت. (' + code + ')');
+        renderAi();
+      });
     });
 
     root.querySelectorAll('[data-ai-flt]').forEach(function (b) {

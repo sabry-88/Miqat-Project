@@ -1375,16 +1375,58 @@
     var grid = document.getElementById('adm-acc-stream-grid');
     if (!grid) return;
     var acts = D.getActivities();
+    var liveActs = state.liveActivity && state.liveActivity.length ? state.liveActivity.map(function (a) {
+      var label = auditLabel(a.action);
+      return {
+        actor_ar: a.actor_name || (en ? 'System' : 'النظام'),
+        actor_en: a.actor_name_en || a.actor_name || 'System',
+        action_ar: a.description || label,
+        action_en: a.description || label,
+        time_iso: a.created_at
+      };
+    }) : null;
     var audit = D.getAuditLog();
     var en = AW.isEn();
     var liveAuditRows = null;
+    // A labelled action, and the person who took it. No stored key, no role
+    // code, no internal id and never a session token: an audit line a manager
+    // reads has to say what happened and who did it.
+    var ACTION_LABELS = {
+      ACCOUNTS_OPERATION_CREATED: en ? 'Accounts operation created' : 'إنشاء عملية في طابور الحسابات',
+      ACCOUNTS_OPERATION_STATUS: en ? 'Accounts operation moved' : 'تغيير حالة عملية في طابور الحسابات',
+      LOGIN_SUCCESS: en ? 'Signed in' : 'تسجيل دخول ناجح',
+      LOGIN_FAILED: en ? 'Sign-in refused' : 'محاولة دخول مرفوضة',
+      LOGOUT: en ? 'Signed out' : 'تسجيل خروج',
+      PASSWORD_CHANGED: en ? 'Password changed' : 'تغيير كلمة المرور',
+      USER_CREATED: en ? 'Account created' : 'إنشاء حساب',
+      USER_UPDATED: en ? 'Account updated' : 'تعديل حساب',
+      USER_SUSPENDED: en ? 'Account suspended' : 'إيقاف حساب',
+      USER_ACTIVATED: en ? 'Account activated' : 'تنشيط حساب',
+      ROLE_CHANGED: en ? 'Role changed' : 'تغيير الدور',
+      document_approve: en ? 'Document approved' : 'اعتماد مستند',
+      'document.approve': en ? 'Document approved' : 'اعتماد مستند',
+      PAYMENT_VERIFIED: en ? 'Payment verified' : 'توثيق دفعة',
+      payment_verified: en ? 'Payment verified' : 'توثيق دفعة',
+      PAYMENT_CREATED: en ? 'Payment recorded' : 'تسجيل دفعة',
+      BOOKING_CREATED: en ? 'Booking created' : 'إنشاء حجز',
+      REFUND_DECIDED: en ? 'Refund decided' : 'قرار استرداد',
+      EXPENSE_DECIDED: en ? 'Expense decided' : 'قرار مصروف',
+      BACKUP_CREATED: en ? 'Backup taken' : 'تنفيذ نسخة احتياطية',
+      SETTLEMENT_APPROVED: en ? 'Settlement approved' : 'اعتماد تسوية'
+    };
+    function auditLabel(key) {
+      if (!key) return en ? 'Recorded action' : 'إجراء مسجل';
+      if (ACTION_LABELS[key]) return ACTION_LABELS[key];
+      var plain = String(key).toLowerCase().replace(/[._]+/g, ' ').trim();
+      return plain.charAt(0).toUpperCase() + plain.slice(1);
+    }
     if (state.liveAudit) {
       liveAuditRows = state.liveAudit.map(function (a) {
         return {
-          action: a.action,
+          action: auditLabel(a.action),
           time_iso: a.created_at,
-          ref: a.actor_role || '—',
-          note: (a.details && a.details.text) ? a.details.text : (a.target_user_id || '')
+          ref: (en ? (a.actor_name_en || a.actor_name) : a.actor_name) || (en ? 'System' : 'النظام'),
+          note: a.reason ? String(a.reason) : ''
         };
       });
     }
@@ -1393,12 +1435,12 @@
       '<div>' +
         '<h3 class="adm-acc-chart-title" style="margin-bottom:0.65rem;">' + AW.esc(tr('feed_title')) + '</h3>' +
         '<div class="adm-acc-feed-list">' +
-          acts.slice(0, 10).map(function (a) {
+          (liveActs ? liveActs.slice(0, 10).map(function (a) {
             return '<div class="adm-acc-feed-item">' +
               '<div class="adm-acc-feed-top"><span>' + AW.esc(en ? a.actor_en : a.actor_ar) + '</span><span>' + AW.esc(AW.formatDateTime(a.time_iso)) + '</span></div>' +
               '<div>' + AW.esc(en ? a.action_en : a.action_ar) + '</div>' +
             '</div>';
-          }).join('') +
+          }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'No operational activity is recorded yet.' : 'لا يوجد نشاط تشغيلي مسجل حتى الآن.') + '</p>') +
         '</div>' +
       '</div>' +
       '<div>' +
@@ -1407,10 +1449,10 @@
         '<div class="adm-acc-feed-list">' +
           (liveAuditRows ? (liveAuditRows.length ? liveAuditRows.map(function (au) {
             return '<div class="adm-acc-feed-item">' +
-              '<div class="adm-acc-feed-top"><span class="status-pill status-pill-navy">' + AW.esc(String(au.action || '').toUpperCase()) + '</span><span>' + AW.esc(AW.formatDateTime(au.time_iso)) + '</span></div>' +
+              '<div class="adm-acc-feed-top"><span class="status-pill status-pill-navy">' + AW.esc(au.action) + '</span><span>' + AW.esc(AW.formatDateTime(au.time_iso)) + '</span></div>' +
               '<div><strong>' + AW.esc(au.ref) + '</strong>' + (au.note ? ' — ' + AW.esc(au.note) : '') + '</div>' +
             '</div>';
-          }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'The audit table holds no rows yet.' : 'جدول التدقيق ما فيهوش صفوف لسه.') + '</p>')
+          }).join('') : '<p class="sls-card-desc">' + AW.esc(en ? 'The audit table holds no rows yet.' : 'لا توجد صفوف في سجل التدقيق حتى الآن.') + '</p>')
             : (audit.length ? audit.slice(0, 10).map(function (au) {
             return '<div class="adm-acc-feed-item">' +
               '<div class="adm-acc-feed-top"><span class="status-pill status-pill-navy">' + AW.esc(au.action.toUpperCase()) + '</span><span>' + AW.esc(AW.formatDateTime(au.time_iso)) + '</span></div>' +
@@ -1781,6 +1823,14 @@
       if (al && al.success && Array.isArray(al.data)) state.liveAudit = al.data;
     } catch (err) {
       state.liveAudit = null;
+    }
+    // The stream beside the audit card is activity_events, not a sample list.
+    state.liveActivity = null;
+    try {
+      var ac = await AW.apiFetch('/api/accounts/portal/activity?limit=10', { method: 'GET' });
+      if (ac && ac.success && Array.isArray(ac.rows)) state.liveActivity = ac.rows;
+    } catch (err) {
+      state.liveActivity = null;
     }
     // The team card and the operations queue read their own routes. A metric
     // with no rows behind it arrives as null and is printed as "not recorded".

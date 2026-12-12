@@ -2822,14 +2822,18 @@ function adminReviewCompanyApplication(targetUserId, decision, notes = '', admin
   return getUserById(targetUserId);
 }
 
+// The audit rows a screen shows. Internal ids stay out of the payload: a page
+// prints a person's name and a labelled action, never a user id, a token or a
+// stored action key.
 function getAccountAuditLogs({ limit = 50, action = null } = {}) {
   return getAuditCenterLogs({ limit, action }).rows.map(a => ({
-    id: a.id, actor_user_id: a.actor_user_id, actor_role: a.actor_role,
-    actor_name: a.actor_name, actor_name_en: a.actor_name_en,
-    target_user_id: a.entity_id, action: a.action,
-    entity_type: a.entity_type, entity_id: a.entity_id,
-    status: 'success', created_at: a.created_at, reason: a.reason || null,
-    details: a.reason ? { text: a.reason } : null
+    id: a.id,
+    actor_name: a.actor_name || null,
+    actor_name_en: a.actor_name_en || null,
+    actor_role: a.actor_role || null,
+    action: a.action,
+    created_at: a.created_at,
+    reason: a.reason || null
   }));
 }
 

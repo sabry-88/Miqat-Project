@@ -6158,6 +6158,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     ddb.close();
   }
 
+  // ------------------------------------------ 54 the audit card names people
+  area = '54 the audit card names people';
+  {
+    const logs = await call('GET', '/api/admin/audit-logs?limit=10', { token: tok.admin });
+    const rows = (logs.j && logs.j.data) || [];
+    check(logs.s === 200 && Array.isArray(rows) && rows.length > 0, 'the audit route returns rows', 'HTTP ' + logs.s);
+    check(rows.every((r) => !('actor_user_id' in r) && !('target_user_id' in r) && !('entity_id' in r)),
+      'the audit payload carries no internal user or entity ids');
+    check(rows.every((r) => Boolean(r.action)), 'every row carries the action the card will label');
+    check(rows.some((r) => Boolean(r.actor_name)), 'a row carries the actor name the card prints');
+
+    const dashSrc = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
+    check(dashSrc.indexOf('ACCOUNTS_OPERATION_STATUS') !== -1 && dashSrc.indexOf('تغيير حالة عملية') !== -1,
+      'the card labels the actions the server writes');
+    check(dashSrc.indexOf('String(au.action || \'\').toUpperCase()') === -1,
+      'the card no longer upper-cases a raw key into the badge');
+    check(dashSrc.indexOf('a.target_user_id') === -1, 'the card never prints a target user id');
+    check(dashSrc.indexOf("AW.esc(au.action)") !== -1,
+      'the audit badge prints the labelled action it built');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

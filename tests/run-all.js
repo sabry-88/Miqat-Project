@@ -3294,8 +3294,12 @@ async function main() {
       'the call form does not hand its times to the browser\'s own date control');
     check(/id="ext-start"[^>]*placeholder="12 Dec 2026, 12:10"/.test(callHtml) && /id="ext-end-iso"/.test(callHtml),
       'the call times are our own field with a machine value kept beside it');
-    check(/function fmtCallTime/.test(callHtml) && /function parseCallTime/.test(callHtml),
-      'and one formatter and one parser read them');
+    const dateFieldSrc = fs.readFileSync(path.join(UI, 'date-field.js'), 'utf8');
+    check(/function format\(/.test(dateFieldSrc) && /function parse\(/.test(dateFieldSrc) && callHtml.indexOf('date-field.js') !== -1,
+      'and one shared formatter and one parser read them, on this page and on every other date field');
+    const repExpSrc2 = fs.readFileSync(path.join(UI, 'accounts-report-export.js'), 'utf8');
+    check(repExpSrc2.indexOf('MiqatDateField.markup') !== -1 && repExpSrc2.indexOf('type="date"') === -1,
+      'the report export page uses the same field instead of the browser date control');
   }
 
   // --- a call's link to the request it is about

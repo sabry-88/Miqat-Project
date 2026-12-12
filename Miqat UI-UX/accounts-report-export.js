@@ -86,9 +86,9 @@
         '<label style="display:grid;gap:0.25rem;font-size:0.8rem;">' + esc(en() ? 'Report kind' : 'نوع التقرير') +
           '<select id="rep-exp-kind" class="acc-select" style="padding:0.45rem 0.6rem;border-radius:8px;border:1px solid var(--color-border-subtle);">' + options + '</select></label>' +
         '<label style="display:grid;gap:0.25rem;font-size:0.8rem;">' + esc(en() ? 'From' : 'من تاريخ') +
-          '<input id="rep-exp-from" type="date" value="' + esc(from) + '" class="acc-input" style="padding:0.45rem 0.6rem;border-radius:8px;border:1px solid var(--color-border-subtle);"></label>' +
+          window.MiqatDateField.markup('rep-exp-from', from, { withTime: false }) + '</label>' +
         '<label style="display:grid;gap:0.25rem;font-size:0.8rem;">' + esc(en() ? 'To' : 'إلى تاريخ') +
-          '<input id="rep-exp-to" type="date" value="' + esc(to) + '" class="acc-input" style="padding:0.45rem 0.6rem;border-radius:8px;border:1px solid var(--color-border-subtle);"></label>' +
+          window.MiqatDateField.markup('rep-exp-to', to, { withTime: false }) + '</label>' +
         '<button type="button" id="rep-exp-run" class="btn btn-primary btn-sm" style="height:2.3rem;"' + (state.busy ? ' disabled' : '') + '>' +
           esc(state.busy ? (en() ? 'Writing the file...' : 'جارٍ كتابة الملف...') : (en() ? 'Generate' : 'إنشاء')) + '</button>' +
       '</div>' +
@@ -154,13 +154,17 @@
   }
 
   function bind() {
+    if (window.MiqatDateField) {
+      window.MiqatDateField.bind('rep-exp-from');
+      window.MiqatDateField.bind('rep-exp-to');
+    }
     var btn = document.getElementById('rep-exp-run');
     if (!btn) return;
     btn.addEventListener('click', function () {
       var kind = document.getElementById('rep-exp-kind');
-      var from = document.getElementById('rep-exp-from');
-      var to = document.getElementById('rep-exp-to');
-      var body = { kind: kind ? kind.value : '', from: from ? from.value : '', to: to ? to.value : '' };
+      var fromIso = window.MiqatDateField ? window.MiqatDateField.iso('rep-exp-from') : '';
+      var toIso = window.MiqatDateField ? window.MiqatDateField.iso('rep-exp-to') : '';
+      var body = { kind: kind ? kind.value : '', from: fromIso, to: toIso };
       state.busy = true;
       state.formError = null;
       draw();

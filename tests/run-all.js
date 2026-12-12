@@ -5948,6 +5948,59 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const schemaSrc = fs.readFileSync(path.join(ROOT, 'server', 'schema.sql'), 'utf8');
     check(/CREATE TABLE IF NOT EXISTS activity_samples/.test(schemaSrc) && !/^\s*idle[a-z_]*\s+(TEXT|INTEGER|REAL)/im.test(schemaSrc),
       'the samples table holds what was measured, with no idle column to fill in');
+
+    // The report details page reads the runs and the catalogue the server holds.
+    // The typed catalogue of sample reports that used to fill it is gone, and an
+    // id the database does not hold says so instead of drawing a stand-in.
+    const repDetSrc = fs.readFileSync(path.join(UI, 'accounts-report-details.js'), 'utf8');
+    check(repDetSrc.indexOf('/api/accounts/portal/reports/runs') !== -1 && repDetSrc.indexOf('/api/accounts/portal/reports/catalogue') !== -1,
+      'the report details page reads the runs and the catalogue from their routes');
+    check(repDetSrc.indexOf('REP-20261123-01') === -1 && repDetSrc.indexOf('REPORTS_CATALOG') === -1 && repDetSrc.indexOf('TOURISM_COMPANIES') === -1,
+      'and holds no typed catalogue, sample report or invented company list');
+    check(repDetSrc.indexOf('هذا التقرير غير موجود في قاعدة البيانات') !== -1,
+      'an id the database does not hold says so rather than drawing a stand-in report');
+    const repDetHtml = fs.readFileSync(path.join(UI, 'accounts-report-details.html'), 'utf8');
+    check(repDetHtml.indexOf('بيانات توضيحية تجريبية') === -1,
+      'the page no longer carries the demo-data notice it outgrew');
+    const runBefore = await call('GET', '/api/accounts/portal/reports/runs', { token: tok.accounts });
+    const madeRun = await call('POST', '/api/accounts/portal/reports/generate', { token: tok.accounts, body: { kind: 'overview', from: '2026-12-01', to: '2026-12-12' } });
+    const runAfter = await call('GET', '/api/accounts/portal/reports/runs', { token: tok.accounts });
+    const newRun = (runAfter.j.data || []).filter((r) => madeRun.j.data && r.reference === madeRun.j.data.reference)[0];
+    check(madeRun.s === 201 && newRun && Number(newRun.row_count) >= 0 && newRun.period && newRun.period.from === '2026-12-01',
+      'a generated report is the row the details page opens, with its own period and row count',
+      'HTTP ' + madeRun.s + ' ' + JSON.stringify(newRun || {}).slice(0, 160));
+    check(Array.isArray(runBefore.j.data) && runAfter.j.data.length === runBefore.j.data.length + 1,
+      'and the runs list grows by exactly that row', (runBefore.j.data || []).length + ' -> ' + (runAfter.j.data || []).length);
+
+    // The export page writes a report through the route and shows the file it
+    // got back. No typed catalogue, no simulated export, no demo wording.
+    const repExpSrc = fs.readFileSync(path.join(UI, 'accounts-report-export.js'), 'utf8');
+    check(repExpSrc.indexOf('/api/accounts/portal/reports/generate') !== -1 && repExpSrc.indexOf('/api/accounts/portal/reports/catalogue') !== -1,
+      'the export page generates a report through the route and reads the catalogue');
+    check(repExpSrc.indexOf('REPORTS_CATALOG') === -1 && repExpSrc.indexOf('Mock') === -1 && repExpSrc.indexOf('محاكاة') === -1,
+      'and holds no typed catalogue and no simulated export flow');
+    const repExpHtml = fs.readFileSync(path.join(UI, 'accounts-report-export.html'), 'utf8');
+    check(repExpHtml.indexOf('تجريبي') === -1 && repExpHtml.indexOf('acc-pill-retired') === -1,
+      'the export page carries no demo badge or demo wording');
+    check(fs.readFileSync(path.join(UI, 'accounts-report-details.html'), 'utf8').indexOf('تجريبي') === -1,
+      'and neither does the details page');
+
+    // One switch for every development notice. The build ships production, the
+    // helper returns nothing there, and the notices that remain go through it.
+    const envSrc = fs.readFileSync(path.join(UI, 'build-env.js'), 'utf8');
+    check(/window\.MIQAT_ENV\s*=\s*'production'/.test(envSrc),
+      'the build environment ships as production');
+    const noticeSrc = fs.readFileSync(path.join(UI, 'dev-notice.js'), 'utf8');
+    check(noticeSrc.indexOf("!== 'production'") !== -1 && noticeSrc.indexOf("if (!text || !on()) return '';") !== -1,
+      'and one helper returns no markup at all when the environment is production');
+    const dashSrc2 = fs.readFileSync(path.join(UI, 'admin-requests-dashboard.js'), 'utf8');
+    const cmpModSrc2 = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
+    check(dashSrc2.indexOf('window.MiqatDevNotice(') !== -1 && cmpModSrc2.indexOf('window.MiqatDevNotice(') !== -1,
+      'the notices we draw for ourselves go through that helper');
+    const adminPages2 = fs.readdirSync(UI).filter((f) => /^(admin|accounts)-.*\.html$/.test(f));
+    const wired2 = adminPages2.filter((f) => fs.readFileSync(path.join(UI, f), 'utf8').indexOf('dev-notice.js') !== -1);
+    check(adminPages2.length > 0 && wired2.length === adminPages2.length,
+      'every admin and accounts page loads the switch', wired2.length + '/' + adminPages2.length);
   }
 
   area = '2 auth (restart)';

@@ -153,9 +153,9 @@
           '</button>';
         }).join('') +
       '</div>' +
-        '<p class="sls-card-desc" style="margin:0.6rem 0 0;">' + AW.esc(en
+        (window.MiqatDevNotice ? window.MiqatDevNotice('<p class="sls-card-desc" style="margin:0.6rem 0 0;">' + AW.esc(en
           ? 'Ad spend and a verified financial outcome per request have no table, so they are not shown here as figures.'
-          : 'الإنفاق الإعلاني والعائد المالي الموثق لكل طلب ليس لهما جدول في قاعدة البيانات، فما يُعرضا هنا كأرقام.') + '</p>' +
+          : 'الإنفاق الإعلاني والعائد المالي الموثق لكل طلب ليس لهما جدول في قاعدة البيانات، فما يُعرضا هنا كأرقام.') + '</p>') : '') +
       '</section>' +
 
       /* B & C: Workforce Capacity + Marketing & Conversion Funnel */

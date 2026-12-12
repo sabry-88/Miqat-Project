@@ -6013,6 +6013,55 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     tdb.close();
   }
 
+  // ------------------------------------- 51 payments pages carry no internals
+  area = '51 payments pages carry no internals';
+  {
+    const payFiles = ['admin-payments-ops.js', 'admin-payments-entities.js', 'admin-payments-ledger.js',
+      'admin-payments-dashboard.js', 'admin-payments-data.js', 'admin-payments-shell.js'];
+    const readStripped = (f) => {
+      let src = fs.readFileSync(path.join(UI, f), 'utf8');
+      src = src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/gm, ' ');
+      return src;
+    };
+    const quotedStrings = (src) => (src.match(/'[^'\n]*'|"[^"\n]*"/g) || []);
+
+    const tables = ['backup_runs', 'reconciliation_cases', 'shift_bonuses', 'staff_task_timings',
+      'ledger_entries', 'company_settlements', 'payment_schedule', 'activity_samples', 'sales_work_sessions',
+      'reconciliation_cases', 'expense_rows', 'internal_requests'];
+    let tableHits = [];
+    for (const f of payFiles) {
+      for (const q of quotedStrings(readStripped(f))) {
+        for (const t of tables) if (q.indexOf(t) !== -1) tableHits.push(f + ': ' + t);
+      }
+    }
+    check(tableHits.length === 0, 'no payments page prints a table name in anything it renders', tableHits.slice(0, 4).join(', '));
+
+    let keyHits = [];
+    for (const f of payFiles) {
+      for (const q of quotedStrings(readStripped(f))) {
+        if (!/[\u0600-\u06FF]/.test(q)) continue;
+        if (/[a-z]+_[a-z]+/.test(q)) keyHits.push(f + ': ' + q.slice(0, 40));
+      }
+    }
+    check(keyHits.length === 0, 'no Arabic copy on a payments page carries a raw field key', keyHits.slice(0, 4).join(' | '));
+
+    const isoHits = [];
+    for (const f of payFiles) {
+      const src = readStripped(f);
+      if (/\.slice\(0,\s*16\)/.test(src)) isoHits.push(f + ': slice(0, 16)');
+      if (/replace\('T', ' '\)/.test(src)) isoHits.push(f + ": replace('T',' ')");
+    }
+    check(isoHits.length === 0, 'no payments page cuts a timestamp into a raw string', isoHits.join(', '));
+
+    const opsSrc = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
+    check(opsSrc.indexOf("booking: 'حجز'") !== -1 && opsSrc.indexOf("expense: 'مصروف'") !== -1,
+      'the reconciliation card prints a labelled kind, not the stored enum');
+    check(opsSrc.indexOf("'غير مسجل') : AW.formatNumber(pct) + '%'") !== -1 && opsSrc.indexOf('pct === null') !== -1,
+      'an unknown disk share reads as not recorded instead of 0%');
+    check(opsSrc.indexOf("['المرجع', 'العميل', 'الشركة', 'المبلغ بالجنيه', 'الحالة']") !== -1,
+      'the CSV header is written in words, not field keys');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

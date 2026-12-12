@@ -87,8 +87,8 @@
         var company = en ? (c.company_name_en || c.company_name_ar) : c.company_name_ar;
         var diff = (Number(c.difference_piastres) || 0) / 100;
         return '<div class="adm-usr-dir-card"><div class="adm-usr-kpi-top"><strong>' + AW.esc(company || (en ? 'No company on the booking' : 'لا شركة على الحجز')) + '</strong>' + SH.statusPill(c.status, en) + '</div>' +
-          '<div style="font-size:0.82rem;">' + AW.esc(c.kind + ' — ' + SH.formatMoney(diff, en)) + '</div>' +
-          '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Owner: ' : 'المسؤول: ') + (c.owner_name ? (en ? (c.owner_name_en || c.owner_name) : c.owner_name) : (en ? 'unassigned' : 'غير مُسند')) + ' • ' + (c.booking_id || c.payment_id || c.settlement_id || '—')) + '</div>' +
+          '<div style="font-size:0.82rem;">' + AW.esc((en ? ({ booking: 'Booking', payment: 'Payment', transfer: 'Transfer', refund: 'Refund', expense: 'Expense', payroll: 'Payroll' }[c.kind] || c.kind || '') : ({ booking: 'حجز', payment: 'دفعة', transfer: 'تحويل', refund: 'مرتجع', expense: 'مصروف', payroll: 'رواتب' }[c.kind] || c.kind || '')) + ' — ' + SH.formatMoney(diff, en)) + '</div>' +
+          '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Owner: ' : 'المسؤول: ') + (c.owner_name ? (en ? (c.owner_name_en || c.owner_name) : c.owner_name) : (en ? 'unassigned' : 'غير مُسند')) + (c.created_at ? ' • ' + AW.formatDateTime(c.created_at) : '')) + '</div>' +
           (c.explanation ? '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(c.explanation) + '</div>' : '') +
           (c.status !== 'resolved' && c.status !== 'written_off' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-res-dsp="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Mark Resolved' : 'إغلاق الحالة') + '</button>' : '') +
         '</div>';
@@ -126,16 +126,18 @@
 
     root.innerHTML =
       hdr('مركز ومنشئ التقارير المالية', 'Financial Report Builder & Center',
-        'معاينة وملخصات وإجماليات مع تصدير محاكى (CSV / XLSX / PDF).',
-        'Preview, summary, totals, and clearly labeled simulated exports (CSV / XLSX / PDF).') +
+        'معاينة وملخصات وإجماليات مع تصدير CSV محاكى وطباعة PDF.',
+        'Preview, summary, totals, a simulated CSV export and a PDF print.') +
       '<section class="sls-card"><div class="adm-usr-3col" style="margin-bottom:0.85rem;">' +
         '<select id="p7-rep-type" class="adm-usr-select"><option value="ledger">' + AW.esc(en ? 'Central Ledger' : 'الدفتر المالي المركزي') + '</option><option value="companies">' + AW.esc(en ? 'Company Balances' : 'أرصدة الشركات') + '</option></select>' +
         '<select id="p7-rep-range" class="adm-usr-select"><option value="monthly">' + AW.esc(en ? 'Monthly' : 'شهري') + '</option><option value="quarterly">' + AW.esc(en ? 'Quarterly' : 'ربع سنوي') + '</option><option value="all">' + AW.esc(en ? 'All Records' : 'كل السجلات') + '</option></select>' +
-        '<div class="adm-acc-row-actions"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="p7-rep-csv">' + AW.esc(en ? 'Simulated CSV Export' : 'تصدير CSV (محاكاة)') + '</button><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="p7-rep-pdf">' + AW.esc(en ? 'Simulated PDF Print' : 'طباعة PDF (محاكاة)') + '</button></div>' +
+        '<div class="adm-acc-row-actions"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="p7-rep-csv">' + AW.esc(en ? 'Simulated CSV Export' : 'تصدير CSV (محاكاة)') + '</button><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="p7-rep-pdf">' + AW.esc(en ? 'Print PDF' : 'طباعة PDF') + '</button></div>' +
       '</div><div class="adm-usr-feed-item"><strong>' + AW.esc(en ? 'Report Preview Summary' : 'ملخص معاينة التقرير') + '</strong><p class="sls-card-desc">' + AW.esc(en ? (st.transactions.length + ' ledger movements ready for export.') : (AW.formatNumber(st.transactions.length) + ' حركة مالية جاهزة للتصدير.')) + '</p></div></section>';
 
     document.getElementById('p7-rep-csv').addEventListener('click', function () {
-      SH.downloadCsv('miqat-payment-records.csv', [['Ref', 'Customer', 'Company', 'AmountEGP', 'Status']].concat(
+      SH.downloadCsv('miqat-payment-records.csv', [(en
+        ? ['Reference', 'Customer', 'Company', 'Amount (EGP)', 'Status']
+        : ['المرجع', 'العميل', 'الشركة', 'المبلغ بالجنيه', 'الحالة'])].concat(
         st.transactions.map(function (t) { return [t.ref, en ? t.customer_en : t.customer_ar, en ? t.company_en : t.company_ar, t.amount_egp, t.status]; })
       ));
       AW.showToast(en ? 'Simulated CSV downloaded.' : 'تم تنزيل ملف CSV المحاكى.');
@@ -175,7 +177,9 @@
     var dbBytes = (stg.database && stg.database.bytes) || 0;
     var bkBytes = (stg.backups && stg.backups.bytes) || 0;
     var diskFree = stg.disk ? stg.disk.free_bytes : null;
-    var pct = diskFree && (diskFree + dbBytes + bkBytes) ? Math.round(((dbBytes + bkBytes) / (diskFree + dbBytes + bkBytes)) * 100) : 0;
+    // A disk that did not report its free space leaves the share unknown, and it
+    // is printed as not recorded rather than 0%, which would read as an empty disk.
+    var pct = diskFree && (diskFree + dbBytes + bkBytes) ? Math.round(((dbBytes + bkBytes) / (diskFree + dbBytes + bkBytes)) * 100) : null;
 
     var body;
     if (!liveBackup.loaded) {
@@ -186,10 +190,13 @@
       body = '<p class="sls-card-desc" style="margin:0;">' + (en ? 'No backup runs recorded yet.' : 'لا توجد عمليات نسخ مسجلة حتى الآن.') + '</p>';
     } else {
       body = '<div style="display:grid;gap:0.55rem;">' + liveBackup.rows.map(function (b) {
-        var when = String(b.created_at || '').replace('T', ' ').slice(0, 16);
+        var when = b.created_at ? AW.formatDateTime(b.created_at) : (en ? 'not recorded' : 'غير مسجل');
+        var kindAr = { backup: 'نسخة', restore: 'استعادة' };
+        var srcAr = { manual: 'يدوي', scheduled: 'مجدول' };
+        var integAr = { verified: 'سلامة مؤكدة', mismatch: 'عدم تطابق', pending: 'قيد التحقق' };
         var sizeMb = b.size_bytes ? (Math.round((b.size_bytes / (1024 * 1024)) * 10) / 10) : null;
-        return '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(b.reference + ' • ' + b.kind + ' • ' + (b.trigger_source || '')) + '</strong>' + SH.statusPill(b.status === 'success' ? 'success' : (b.status === 'failed' ? 'failed' : 'pending'), en) + '</div>' +
-          '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((b.actor_name || (en ? 'system' : 'النظام')) + ' • ' + (sizeMb != null ? AW.formatNumber(sizeMb) + (en ? ' MB' : ' م.ب') : '—') + ' • ' + when + (b.integrity ? (' • ' + b.integrity) : '')) + '</div>' +
+        return '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(b.reference + ' • ' + (en ? (b.kind || '') : (kindAr[b.kind] || b.kind || '')) + ' • ' + (en ? (b.trigger_source || '') : (srcAr[b.trigger_source] || b.trigger_source || ''))) + '</strong>' + SH.statusPill(b.status === 'success' ? 'success' : (b.status === 'failed' ? 'failed' : 'pending'), en) + '</div>' +
+          '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((b.actor_name || (en ? 'system' : 'النظام')) + ' • ' + (sizeMb != null ? AW.formatNumber(sizeMb) + (en ? ' MB' : ' م.ب') : '—') + ' • ' + when + (b.integrity ? (' • ' + (en ? b.integrity : (integAr[b.integrity] || b.integrity))) : '')) + '</div>' +
           (b.kind === 'backup' && b.status === 'success' ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" style="align-self:flex-start;" data-rst-bkp="' + AW.esc(b.id) + '">' + AW.esc(en ? 'Verify Restore' : 'التحقق من الاستعادة') + '</button>' : '') +
         '</div>';
       }).join('') + '</div>';
@@ -200,11 +207,11 @@
         'نسخ يدوي وقبل النشر، سجل دائم بدون حذف تلقائي، وفحص استعادة موثّق بالتحقق من سلامة النسخة.',
         'Manual and pre-deployment backups, a permanent archive with no auto-deletion, and a verified restore check.') +
       '<section class="sls-card">' +
-        '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? 'Storage on disk' : 'التخزين على القرص') + '</strong><span class="status-pill status-pill-amber">' + AW.formatNumber(pct) + '%</span></div>' +
-        '<div class="adm-pay-storage-bar"><div class="adm-pay-storage-fill' + (pct >= 70 ? ' is-warn' : '') + '" style="width:' + pct + '%;"></div></div>' +
+        '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? 'Storage on disk' : 'التخزين على القرص') + '</strong><span class="status-pill status-pill-amber">' + (pct === null ? AW.esc(en ? 'not recorded' : 'غير مسجل') : AW.formatNumber(pct) + '%') + '</span></div>' +
+        (pct === null ? '' : '<div class="adm-pay-storage-bar"><div class="adm-pay-storage-fill' + (pct >= 70 ? ' is-warn' : '') + '" style="width:' + pct + '%;"></div></div>') +
         '<p class="sls-card-desc" style="margin:0.5rem 0 0;">' + AW.esc(en
-          ? 'Database ' + Math.round(dbBytes / 1024) + ' KB • backups folder ' + Math.round(bkBytes / 1024) + ' KB • ' + ((stg.backups && stg.backups.count) || 0) + ' successful backups • ' + (stg.restores || 0) + ' restore checks.'
-          : 'قاعدة البيانات ' + Math.round(dbBytes / 1024) + ' ك.ب • مجلد النسخ ' + Math.round(bkBytes / 1024) + ' ك.ب • ' + AW.formatNumber((stg.backups && stg.backups.count) || 0) + ' نسخة ناجحة • ' + AW.formatNumber(stg.restores || 0) + ' فحص استعادة.') + '</p>' +
+          ? 'Database ' + AW.formatNumber(Math.round(dbBytes / 1024)) + ' KB • backups folder ' + AW.formatNumber(Math.round(bkBytes / 1024)) + ' KB • ' + ((stg.backups && stg.backups.count) || 0) + ' successful backups • ' + (stg.restores || 0) + ' restore checks.'
+          : 'قاعدة البيانات ' + AW.formatNumber(Math.round(dbBytes / 1024)) + ' ك.ب • مجلد النسخ ' + AW.formatNumber(Math.round(bkBytes / 1024)) + ' ك.ب • ' + AW.formatNumber((stg.backups && stg.backups.count) || 0) + ' نسخة ناجحة • ' + AW.formatNumber(stg.restores || 0) + ' فحص استعادة.') + '</p>' +
         '<div class="adm-usr-2col" style="margin-top:0.85rem;">' +
           '<select id="bkp-scope" class="adm-usr-select"><option value="page7"' + (bkpScope === 'page7' ? ' selected' : '') + '>' + AW.esc(en ? 'Scope 1: Page 7 Only' : 'النطاق ١: الصفحة السابعة فقط') + '</option><option value="financial"' + (bkpScope === 'financial' ? ' selected' : '') + '>' + AW.esc(en ? 'Scope 2: Financial Data' : 'النطاق ٢: البيانات المالية') + '</option><option value="comprehensive"' + (bkpScope === 'comprehensive' ? ' selected' : '') + '>' + AW.esc(en ? 'Scope 3: Comprehensive Miqat' : 'النطاق ٣: منصة ميقات الشاملة') + '</option></select>' +
           '<div class="adm-acc-row-actions"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="bkp-run-man">' + AW.esc(en ? 'Run Manual Backup' : 'تنفيذ نسخة يدوية') + '</button><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="bkp-run-pre">' + AW.esc(en ? 'Pre-Deployment Backup' : 'نسخة ما قبل التحديث') + '</button></div>' +
@@ -265,7 +272,7 @@
             '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((en ? a.owner_en : a.owner_ar) + ' • ' + AW.formatDate(a.date) + ' • ' + (a.read ? (en ? 'Read' : 'مقروء') : (en ? 'Unread' : 'غير مقروء'))) + '</div>' +
             '<div class="adm-acc-row-actions"><a href="' + a.href + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open Record' : 'فتح السجل') + '</a><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-tog-al="' + a.id + '">' + AW.esc(a.read ? (en ? 'Mark Unread' : 'تحديد كغير مقروء') : (en ? 'Mark Read' : 'تحديد كمقروء')) + '</button></div></div>';
         }).join('') +
-      '</div></section>' : '');
+      '</div></section>' : '<section class="sls-card"><p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No alert is recorded yet.' : 'لا توجد تنبيهات مسجلة حتى الآن.') + '</p></section>');
 
     root.querySelectorAll('[data-tog-al]').forEach(function (b) { b.addEventListener('click', function () { D.toggleAlertRead(b.getAttribute('data-tog-al')); renderAlerts(); }); });
   }

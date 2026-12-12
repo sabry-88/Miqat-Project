@@ -96,34 +96,34 @@
         'لا تستحق عمولة المبيعات للصرف إلا عند تحقق الشروط الثلاثة: اكتمال الحجز، استلام ميقات لعمولتها، وتحويل المتبقي للشركة.',
         'Payout-eligible only when: (1) Booking completed, (2) Miqat commission received, (3) Remaining transferred to company.') +
       '<section class="sls-card"><div class="adm-usr-table-wrap" tabindex="0"><table class="adm-usr-table"><thead><tr><th>' + AW.esc(en ? 'Sales Employee' : 'موظف المبيعات') + '</th><th>' + AW.esc(en ? 'Amount' : 'المبلغ') + '</th><th>' + AW.esc(en ? '1. Completed' : '١. الاكتمال') + '</th><th>' + AW.esc(en ? '2. Miqat Comm' : '٢. عمولة ميقات') + '</th><th>' + AW.esc(en ? '3. Transferred' : '٣. التحويل') + '</th><th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th></tr></thead><tbody>' +
-      st.commissions.map(function (c) {
+      (st.commissions.length ? st.commissions.map(function (c) {
         return '<tr><td data-label="' + AW.esc(en ? 'Employee' : 'الموظف') + '"><a href="admin-payments-employee-profile.html?id=' + c.employee_id + '" style="font-weight:700;color:var(--color-link);">' + AW.esc(en ? c.employee_en : c.employee_ar) + '</a><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? c.company_en : c.company_ar) + '</div></td>' +
           '<td data-label="' + AW.esc(en ? 'Amount' : 'المبلغ') + '"><strong>' + AW.esc(SH.formatMoney(c.amount, en)) + '</strong></td>' +
           '<td data-label="' + AW.esc(en ? 'Completed' : 'الاكتمال') + '">' + SH.statusPill(c.booking_completed ? 'verified' : 'pending', en) + '</td>' +
           '<td data-label="' + AW.esc(en ? 'Miqat Comm' : 'عمولة ميقات') + '">' + SH.statusPill(c.miqat_commission_received ? 'verified' : 'pending', en) + '</td>' +
           '<td data-label="' + AW.esc(en ? 'Transferred' : 'التحويل') + '">' + SH.statusPill(c.company_balance_transferred ? 'verified' : 'not_eligible', en) + '</td>' +
           '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(c.status, en) + '</td></tr>';
-      }).join('') + '</tbody></table></div></section>';
+      }).join('') : '<tr><td colspan="6" style="padding:0.9rem;color:var(--color-text-muted);">' + AW.esc(en ? 'No sales commission is recorded yet.' : 'لا توجد عمولات مبيعات مسجلة حتى الآن.') + '</td></tr>') + '</tbody></table></div></section>';
   }
 
   function renderEmployeeProfile() {
     var root = document.getElementById('pay-page-root');
     var AW = window.AdminWorkspace, D = window.AdminPaymentsData, SH = window.AdminPaymentsShell;
     var en = AW.isEn(), st = D.getState(), qs = new URLSearchParams(window.location.search);
-    var eid = qs.get('id') || 'EMP-SLS-02';
+    var eid = qs.get('id') || '';
     var isAccounts = eid.indexOf('ACC-') === 0;
     var comms = isAccounts ? [] : st.commissions.filter(function (c) { return c.employee_id === eid; });
     var bons = st.bonuses.filter(function (b) { return b.employee_id === eid; });
-    var empName = (comms[0] && (en ? comms[0].employee_en : comms[0].employee_ar)) || (bons[0] && (en ? bons[0].employee_en : bons[0].employee_ar)) || (en ? 'Sara Mansour' : 'سارة منصور');
+    var empName = (comms[0] && (en ? comms[0].employee_en : comms[0].employee_ar)) || (bons[0] && (en ? bons[0].employee_en : bons[0].employee_ar)) || (en ? 'Employee' : 'موظف');
 
     root.innerHTML =
       hdr(empName, empName, isAccounts ? 'ملف موظف حسابات (راتب ثابت + مكافآت فقط، بدون عمولات مبيعات).' : 'الملف المالي لموظف المبيعات (العمولات والمكافآت المرتبطة).',
         isAccounts ? 'Accounts employee profile: fixed salary & bonuses only — never Sales commissions.' : 'Sales employee financial profile: commissions & bonuses.',
         '<a href="admin-payments-commissions.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Back' : 'عودة') + '</a>') +
       '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(isAccounts ? (en ? 'Bonuses (Accounts: 0% Sales Commission)' : 'المكافآت (الحسابات: ٠٪ عمولة مبيعات)') : (en ? 'Commissions & Bonuses' : 'العمولات والمكافآت')) + '</h2>' +
-        comms.concat(bons).map(function (it) {
+        (comms.concat(bons).length ? comms.concat(bons).map(function (it) {
           return '<div class="adm-usr-feed-item" style="margin-bottom:0.45rem;"><div class="adm-usr-kpi-top"><strong>' + AW.esc(SH.formatMoney(it.amount, en)) + '</strong>' + SH.statusPill(it.status, en) + '</div><div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((it.reason_ar || it.company_ar || '') + ' • ' + AW.formatDate(it.date)) + '</div></div>';
-        }).join('') +
+        }).join('') : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No commission or bonus is recorded for this employee yet.' : 'لا توجد عمولات أو مكافآت مسجلة لهذا الموظف حتى الآن.') + '</p>') +
       '</section>';
   }
 
@@ -142,8 +142,8 @@
         'Discretionary and performance bonuses, separate from Sales commissions.') +
       '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Discretionary and performance bonuses' : 'مكافآت تقديرية وأداء') + '</h2>' +
         '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
-          ? 'No bonus is stored yet. Nothing in the database records a discretionary or performance bonus: shift_bonuses only holds overtime decisions against a single work session, which is a different record. The card shows no amounts rather than a sample list.'
-          : 'لا توجد مكافآت مخزّنة حتى الآن. لا يوجد جدول يسجّل مكافأة تقديرية أو أداء؛ جدول مكافآت الورديات يحفظ قرارات الوقت الإضافي لوردية واحدة، وهو سجل مختلف. لا تعرض هذه البطاقة أي مبلغ.') + '</p>' +
+          ? 'No bonus is recorded yet. The card shows no amount because no row exists for one.'
+          : 'لا توجد مكافآت مسجلة حتى الآن. لا تعرض هذه البطاقة أي مبلغ لعدم توفر بيانات مسجلة.') + '</p>' +
       '</section>';
   }
 

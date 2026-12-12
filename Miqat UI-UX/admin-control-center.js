@@ -110,7 +110,7 @@
       'sec-intelligence': { ar: 'الذكاء والصحة والنسخ', en: 'Intelligence & Health' }
     },
     data_mode: {
-      live_sim: { ar: 'مباشر (محاكاة)', en: 'Live (Simulated)' },
+      live_sim: { ar: 'مباشر', en: 'Live' },
       periodic: { ar: 'تحديث دوري', en: 'Periodic' },
       manual: { ar: 'يدوي', en: 'Manual' }
     },

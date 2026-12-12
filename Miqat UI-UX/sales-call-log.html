@@ -56,7 +56,7 @@
 
         <div id="live-call-panel" style="display:flex; flex-direction:column; gap:0.75rem; padding:0.9rem; border-radius:12px; background:var(--color-surface-secondary); border:1px solid var(--color-border-subtle);">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
-            <span class="status-pill status-pill-slate" id="live-call-state-pill">Ready / جاهز</span>
+            <span class="status-pill status-pill-slate" id="live-call-state-pill">جاهز</span>
             <strong class="sls-timer-readout" id="live-call-timer" style="font-size:1.35rem;"><bdi dir="ltr">00:00:00</bdi></strong>
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:0.5rem;">
@@ -97,14 +97,14 @@
           <div>
             <label for="call-outcome" class="sls-kpi-label" data-i18n="sales_crm.tbl_outcome">نتيجة المكالمة (إلزامي)</label>
             <select id="call-outcome" class="acc-filter-select" required style="margin-block-start:0.35rem;">
-              <option value="answered">Answered / تم الرد</option>
-              <option value="no_answer">No Answer / لا يرد</option>
-              <option value="busy">Busy / مشغول</option>
-              <option value="switched_off">Switched Off / مغلق</option>
-              <option value="invalid_number">Invalid Number / رقم غير صحيح</option>
-              <option value="callback_requested">Call Back Requested / طلب معاودة الاتصال</option>
-              <option value="cancelled">Cancelled / ملغي</option>
-              <option value="other">Other / أخرى</option>
+              <option value="answered" data-ar="تم الرد" data-en="Answered">تم الرد</option>
+              <option value="no_answer" data-ar="لا يرد" data-en="No answer">لا يرد</option>
+              <option value="busy" data-ar="مشغول" data-en="Busy">مشغول</option>
+              <option value="switched_off" data-ar="مغلق" data-en="Switched off">مغلق</option>
+              <option value="invalid_number" data-ar="رقم غير صحيح" data-en="Invalid number">رقم غير صحيح</option>
+              <option value="callback_requested" data-ar="طلب معاودة الاتصال" data-en="Call back requested">طلب معاودة الاتصال</option>
+              <option value="cancelled" data-ar="ملغي" data-en="Cancelled">ملغي</option>
+              <option value="other" data-ar="أخرى" data-en="Other">أخرى</option>
             </select>
           </div>
           <div id="outcome-other-wrap" hidden>
@@ -114,9 +114,9 @@
           <div>
             <label for="call-next-status" class="sls-kpi-label" data-i18n="sales_crm.call_next_status">تحديث حالة العميل بعد المكالمة</label>
             <select id="call-next-status" class="acc-filter-select" style="margin-block-start:0.35rem;">
-              <option value="">Keep Current / الإبقاء على الحالية</option>
-              <option value="follow_up">Follow-up / متابعة</option>
-              <option value="contacted">Contacted / تم التواصل</option>
+              <option value="" data-ar="الإبقاء على الحالية" data-en="Keep current">الإبقاء على الحالية</option>
+              <option value="follow_up" data-ar="متابعة" data-en="Follow-up">متابعة</option>
+              <option value="contacted" data-ar="تم التواصل" data-en="Contacted">تم التواصل</option>
             </select>
           </div>
           <div>
@@ -201,6 +201,18 @@
         // The picker lists this customer's own requests: open ones first, closed
         // ones below them with their state, and «بدون ربط» at the top. Nothing is
         // chosen for the employee, and the value sent is the explicit statement.
+        // Option text follows the page language. A half-English option in an
+        // Arabic form is a raw label like any other, so each option carries both
+        // strings and one function picks the right one.
+        function applyOptionLang() {
+          var en = WS.getLang() === 'en';
+          document.querySelectorAll('#call-form option[data-ar]').forEach(function (o) {
+            o.textContent = en ? (o.getAttribute('data-en') || o.getAttribute('data-ar')) : o.getAttribute('data-ar');
+          });
+        }
+        applyOptionLang();
+        if (WS.onLangChange) WS.onLangChange(applyOptionLang);
+
         var reqSel = document.getElementById('call-request');
         var reqNote = document.getElementById('call-request-note');
         async function loadRequests() {
@@ -251,7 +263,7 @@
 
         bStart.addEventListener('click', function () {
           callState = 'ringing';
-          pill.textContent = 'Ringing / جاري الاتصال...';
+          pill.textContent = WS.getLang() === 'en' ? 'Ringing…' : 'جاري الاتصال…';
           pill.className = 'status-pill status-pill-amber';
           bStart.hidden = true;
           bConn.hidden = false;
@@ -262,7 +274,7 @@
         bConn.addEventListener('click', function () {
           callState = 'connected';
           callStartIso = new Date().toISOString();
-          pill.textContent = 'Connected / متصل الآن';
+          pill.textContent = WS.getLang() === 'en' ? 'Connected' : 'متصل الآن';
           pill.className = 'status-pill status-pill-navy';
           bConn.hidden = true;
           if (callTimer) clearInterval(callTimer);
@@ -277,7 +289,7 @@
           callEndIso = new Date().toISOString();
           if (!callStartIso) callStartIso = callEndIso;
           callState = 'ended';
-          pill.textContent = 'Ended / انتهت المكالمة';
+          pill.textContent = WS.getLang() === 'en' ? 'Call ended' : 'انتهت المكالمة';
           pill.className = 'status-pill status-pill-slate';
           bEnd.hidden = true;
           bConn.hidden = true;

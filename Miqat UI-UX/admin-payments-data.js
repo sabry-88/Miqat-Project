@@ -230,6 +230,215 @@
     };
   }
 
+  // ------------------------------------------------------------------
+  // The payments area as the database holds it. Every list below is mapped
+  // from /api/admin/payments/overview: payments, refunds and settlements as
+  // transactions, the commission rows, the companies with their balances, the
+  // expenses, and the ledger accounts. A value the tables do not carry stays
+  // null so the page prints a dash instead of a number it made up.
+  // ------------------------------------------------------------------
+  function piastresToEgp(v) { return Math.round(Number(v || 0)) / 100; }
+  function dayOf(iso) { return iso ? String(iso).slice(0, 10) : null; }
+
+  function mapPaymentsOverview(data) {
+    var en = false;
+    var pay = ((data.transactions || {}).payments || []).map(function (p) {
+      var verified = p.verification_status === 'verified';
+      return {
+        id: p.id,
+        ref: p.reference || p.id,
+        type: 'collection',
+        direction: 'incoming',
+        orig_currency: p.currency || 'EGP',
+        orig_amount: piastresToEgp(p.amount_piastres),
+        fx_rate: 1,
+        fx_date: dayOf(p.paid_at || p.created_at),
+        amount_egp: piastresToEgp(p.amount_piastres),
+        gateway_fee_egp: null,
+        method: p.method || null,
+        account_id: null,
+        company_id: p.company_id || null,
+        company_ar: p.company_name_ar || null,
+        company_en: p.company_name_en || null,
+        customer_ar: p.payer_name || null,
+        customer_en: p.payer_name || null,
+        employee_id: null,
+        employee_ar: null,
+        employee_en: null,
+        booking_id: p.booking_id || null,
+        contract_id: null,
+        program_ar: null,
+        program_en: null,
+        status: verified ? 'verified' : (p.status || 'pending'),
+        approval: verified ? 'approved' : 'pending',
+        date: dayOf(p.paid_at || p.created_at),
+        proof: p.reference || null,
+        notes_ar: null,
+        notes_en: null,
+        corrected_from: null
+      };
+    });
+
+    var refunds = ((data.transactions || {}).refunds || []).map(function (r) {
+      return {
+        id: r.id,
+        ref: r.reference || r.id,
+        type: 'refund',
+        direction: 'outgoing',
+        orig_currency: r.currency || 'EGP',
+        orig_amount: piastresToEgp(r.amount_piastres),
+        fx_rate: 1,
+        fx_date: dayOf(r.executed_at || r.created_at),
+        amount_egp: piastresToEgp(r.amount_piastres),
+        gateway_fee_egp: null,
+        method: null,
+        account_id: null,
+        company_id: r.company_id || null,
+        company_ar: r.company_name_ar || null,
+        company_en: r.company_name_en || null,
+        customer_ar: null,
+        customer_en: null,
+        employee_id: null,
+        employee_ar: null,
+        employee_en: null,
+        booking_id: r.booking_id || null,
+        contract_id: null,
+        program_ar: null,
+        program_en: null,
+        status: r.status || 'pending',
+        approval: r.status === 'approved' || r.status === 'paid' ? 'approved' : 'pending',
+        date: dayOf(r.executed_at || r.created_at),
+        proof: r.reference || null,
+        notes_ar: r.reason || null,
+        notes_en: r.reason || null,
+        corrected_from: null
+      };
+    });
+
+    var settlements = ((data.transactions || {}).settlements || []).map(function (x) {
+      return {
+        id: x.id,
+        ref: x.reference || x.id,
+        type: 'company_transfer',
+        direction: 'outgoing',
+        orig_currency: x.currency || 'EGP',
+        orig_amount: piastresToEgp(x.amount_piastres),
+        fx_rate: 1,
+        fx_date: dayOf(x.executed_at || x.created_at),
+        amount_egp: piastresToEgp(x.amount_piastres),
+        gateway_fee_egp: null,
+        method: null,
+        account_id: null,
+        company_id: x.company_id || null,
+        company_ar: x.company_name_ar || null,
+        company_en: x.company_name_en || null,
+        customer_ar: x.customer_name || null,
+        customer_en: x.customer_name || null,
+        employee_id: null,
+        employee_ar: null,
+        employee_en: null,
+        booking_id: x.booking_id || null,
+        contract_id: null,
+        program_ar: x.program_ar || null,
+        program_en: x.program_en || null,
+        status: x.status || 'pending',
+        approval: x.status === 'executed' || x.status === 'confirmed' ? 'approved' : 'pending',
+        date: dayOf(x.executed_at || x.created_at),
+        proof: x.bank_reference || null,
+        notes_ar: null,
+        notes_en: null,
+        corrected_from: null
+      };
+    });
+
+    var commissions = (data.commissions || []).map(function (c) {
+      return {
+        id: c.booking_id,
+        booking_id: c.booking_id,
+        booking_reference: c.booking_reference || null,
+        employee_id: c.sales_user_id || null,
+        employee_ar: c.employee_name || null,
+        employee_en: c.employee_name || null,
+        company_ar: c.company_ar || null,
+        company_en: c.company_en || null,
+        amount: piastresToEgp(c.sales_commission_piastres),
+        miqat_commission: piastresToEgp(c.company_commission_piastres),
+        date: null,
+        status: c.booking_status === 'completed' ? 'eligible' : 'accrued'
+      };
+    });
+
+    var companies = (data.companies || []).map(function (c) {
+      return {
+        id: c.id,
+        name_ar: c.name_ar,
+        name_en: c.name_en || c.name_ar,
+        city_ar: c.city_ar,
+        city_en: c.city_en,
+        status: c.status,
+        customer_paid: piastresToEgp(c.customer_paid_piastres),
+        payments_count: Number(c.payments_count || 0),
+        expected_dues: piastresToEgp(c.expected_dues_piastres),
+        miqat_comm_due: piastresToEgp(c.miqat_comm_due_piastres),
+        transferred: piastresToEgp(c.transferred_piastres),
+        refunds: piastresToEgp(c.refunds_piastres),
+        disputes_count: Number(c.disputes_count || 0)
+      };
+    });
+
+    var expenses = (data.expenses || []).map(function (e) {
+      return {
+        id: e.id,
+        category: e.category || null,
+        description: e.description || null,
+        amount: piastresToEgp(e.amount_piastres),
+        date: dayOf(e.spent_on),
+        status: e.status === 'approved' || e.status === 'paid' ? 'approved' : 'pending'
+      };
+    });
+
+    var accounts = (data.accounts || []).map(function (a) {
+      return {
+        id: a.code,
+        code: a.code,
+        name_ar: a.name_ar,
+        name_en: a.name_en,
+        kind: a.kind,
+        balance: piastresToEgp(a.balance_piastres)
+      };
+    });
+
+    return {
+      transactions: pay.concat(refunds).concat(settlements).sort(function (a, b) {
+        return String(b.date || '').localeCompare(String(a.date || ''));
+      }),
+      commissions: commissions,
+      companies: companies,
+      expenses: expenses,
+      accounts: accounts,
+      live: { transactions: true, commissions: true, companies: true, expenses: true, accounts: true }
+    };
+  }
+
+  async function syncFromBackend() {
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return false;
+    try {
+      var data = await window.AdminWorkspace.apiFetch('/api/admin/payments/overview', { method: 'GET' });
+      if (!data) return false;
+      var payload = data.data !== undefined ? data.data : data;
+      var mapped = mapPaymentsOverview(payload);
+      var st = load();
+      Object.keys(mapped).forEach(function (k) { st[k] = mapped[k]; });
+      st.lastUpdated = new Date().toISOString();
+      save(st);
+      if (window.AdminWorkspace.refresh) window.AdminWorkspace.refresh();
+      return true;
+    } catch (err) {
+      console.warn('[AdminPaymentsData] syncFromBackend:', err && err.message);
+      return false;
+    }
+  }
+
   function getSavedFilters() {
     var st = load();
     return st.savedFilters || [
@@ -557,6 +766,8 @@
     isCommissionEligible: isCommissionEligible,
     computeDashboard: computeDashboard,
     computePeriodMetrics: computePeriodMetrics,
+    syncFromBackend: syncFromBackend,
+    mapPaymentsOverview: mapPaymentsOverview,
     getSavedFilters: getSavedFilters,
     saveFilterConfig: saveFilterConfig,
     getDashboardPrefs: getDashboardPrefs,

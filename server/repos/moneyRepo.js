@@ -241,6 +241,10 @@ function createExpense({ category, description, amountPiastres, spentOn, paidByU
   return db.prepare('SELECT * FROM expenses WHERE id = ?').get(id);
 }
 
+function getExpense(id) {
+  return db.prepare('SELECT * FROM expenses WHERE id = ?').get(id) || null;
+}
+
 function listExpenses({ status = null, limit = 100 } = {}) {
   let sql = 'SELECT * FROM expenses WHERE 1=1';
   const params = [];
@@ -323,6 +327,6 @@ module.exports = {
   postEntry, postGroup, listLedger, accountBalance,
   createRefund, getRefund, getRefundByPayment, listRefunds, decideRefund, markRefundPaid,
   prepareSettlement, getSettlement, listSettlements, approveSettlement, executeSettlement,
-  createExpense, listExpenses, decideExpense,
+  createExpense, getExpense, listExpenses, decideExpense,
   createApproval, decideApproval, listApprovals
 };

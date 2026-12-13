@@ -118,18 +118,25 @@
         '<thead><tr><th>' + AW.esc(en ? 'Company / Customer' : 'الشركة / العميل') + '</th><th>' + AW.esc(en ? 'Expected / Transferred / Confirmed' : 'المستحق / المحول / المؤكد') + '</th><th>' + AW.esc(en ? 'Prepared / Reviewed' : 'الإعداد / المراجعة') + '</th><th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th><th>' + AW.esc(en ? 'Approval' : 'الاعتماد') + '</th></tr></thead><tbody>' +
         st.settlements.map(function (s) {
           return '<tr><td data-label="' + AW.esc(en ? 'Company' : 'الشركة') + '"><strong>' + AW.esc(en ? s.company_en : s.company_ar) + '</strong><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(joinParts([en ? s.customer_en : s.customer_ar, s.booking_id])) + '</div></td>' +
-            '<td data-label="' + AW.esc(en ? 'Amounts' : 'المبالغ') + '">' + AW.esc(SH.formatMoney(s.expected_amount, en)) + ' / <strong>' + AW.esc(SH.formatMoney(s.transferred_amount, en)) + '</strong> / ' + AW.esc(SH.formatMoney(s.company_confirmed_amount, en)) + '</td>' +
-            '<td data-label="' + AW.esc(en ? 'Staff' : 'الموظفون') + '">' + AW.esc((en ? s.miqat_emp_en : s.miqat_emp_ar) + ' ↔ ' + (en ? s.company_rep_en : s.company_rep_ar)) + '</td>' +
+            // The three amounts were squeezed into a cell too narrow to hold
+            // them and the last one was cut off. The cell now keeps its line
+            // whole and the table scrolls inside its own frame if it must.
+            '<td data-label="' + AW.esc(en ? 'Amounts' : 'المبالغ') + '" style="white-space:nowrap;">' + AW.esc(SH.formatMoney(s.expected_amount, en)) + ' / <strong>' + AW.esc(SH.formatMoney(s.transferred_amount, en)) + '</strong> / ' + AW.esc(SH.formatMoney(s.company_confirmed_amount, en)) + '</td>' +
+            '<td data-label="' + AW.esc(en ? 'Staff' : 'الموظفون') + '">' + AW.esc(joinParts([en ? s.miqat_emp_en : s.miqat_emp_ar, en ? s.company_rep_en : s.company_rep_ar]).replace(' • ', ' ↔ ')) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(s.status, en) + '</td>' +
-            '<td data-label="' + AW.esc(en ? 'Action' : 'الإجراء') + '">' + (s.status === 'awaiting_approval' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-set-app="' + s.id + '">' + AW.esc(en ? 'Super Admin Approve' : 'اعتماد المشرف العام') + '</button>' : '<a href="admin-profits-record.html?type=settlement&id=' + s.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Inspect' : 'عرض') + '</a>') + '</td></tr>';
+            '<td data-label="' + AW.esc(en ? 'Action' : 'الإجراء') + '">' + (s.db_status === 'prepared' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-set-app="' + s.id + '">' + AW.esc(en ? 'Super Admin Approve' : 'اعتماد المشرف العام') + '</button>' : '<a href="admin-profits-record.html?type=settlement&id=' + s.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Inspect' : 'عرض') + '</a>') + '</td></tr>';
         }).join('') +
       '</tbody></table></div></section>';
 
     root.querySelectorAll('[data-set-app]').forEach(function (b) {
       b.addEventListener('click', function () {
-        D.approveSettlement(b.getAttribute('data-set-app'), SH.isSuperAdmin(), 'Super Admin approval');
-        AW.showToast(en ? 'Settlement approved.' : 'تم اعتماد تسوية الشركة.');
-        renderSettlements();
+        if (b.disabled) return;
+        b.disabled = true;
+        D.approveSettlement(b.getAttribute('data-set-app'), SH.isSuperAdmin(), 'Super Admin approval').then(function (res) {
+          if (res && res.ok) AW.showToast(en ? 'Settlement approved.' : 'تم اعتماد تسوية الشركة.');
+          else AW.showToast(decisionFailure(res && res.error, en));
+          renderSettlements();
+        });
       });
     });
   }
@@ -149,11 +156,17 @@
           return '<div class="adm-usr-dir-card">' +
             '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? r.customer_en : r.customer_ar) + '</strong>' + SH.statusPill(r.status, en) + '</div>' +
             '<div style="font-size:0.82rem;">' + AW.esc(en ? r.reason_en : r.reason_ar) + '</div>' +
-            '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? ('Requested: ' + SH.formatMoney(r.requested_amount, en) + ' • Responsibility: ' + r.responsibility) : ('المطلوب: ' + SH.formatMoney(r.requested_amount, en) + ' • المسؤولية: ' + (respAr[r.responsibility] || r.responsibility))) + '</div>' +
-            '<div style="font-size:0.76rem;">' + AW.esc(en ? ('Evidence: ' + r.evidence_en) : ('الدليل: ' + r.evidence_ar)) + '</div>' +
-            (r.status === 'pending' ? '<div class="adm-acc-row-actions">' +
-              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-ref="' + r.id + '" data-dec="approved">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
-              '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ref="' + r.id + '" data-dec="returned">' + AW.esc(en ? 'Return' : 'إرجاع') + '</button>' +
+            '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? ('Requested: ' + SH.formatMoney(r.requested_amount, en) + (r.responsibility ? ' • Responsibility: ' + r.responsibility : '')) : ('المطلوب: ' + SH.formatMoney(r.requested_amount, en) + (r.responsibility ? ' • المسؤولية: ' + (respAr[r.responsibility] || r.responsibility) : ''))) + '</div>' +
+            // The refunds table has no evidence column and no responsibility
+            // column, so both are empty for a real row. An empty line is not
+            // printed at all: «الدليل: null» is a word nothing measured.
+            ((en ? r.evidence_en : r.evidence_ar) ? '<div style="font-size:0.76rem;">' + AW.esc((en ? 'Evidence: ' : 'الدليل: ') + (en ? r.evidence_en : r.evidence_ar)) + '</div>' : '') +
+            // The refunds table allows requested, approved, rejected and paid:
+            // there is no returned state, so the old Return button offered a
+            // decision the database cannot hold. Approving here pays the
+            // refund, which is what the accounts route does in one transaction.
+            (r.db_status === 'requested' ? '<div class="adm-acc-row-actions">' +
+              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-ref="' + r.id + '" data-dec="approved">' + AW.esc(en ? 'Approve & Pay' : 'اعتماد وصرف') + '</button>' +
               '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ref="' + r.id + '" data-dec="rejected">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' +
             '</div>' : '') +
           '</div>';
@@ -162,9 +175,13 @@
 
     root.querySelectorAll('[data-ref]').forEach(function (b) {
       b.addEventListener('click', function () {
-        D.decideRefund(b.getAttribute('data-ref'), b.getAttribute('data-dec'), SH.isSuperAdmin(), 'Super Admin decision');
-        AW.showToast(en ? 'Refund decision saved.' : 'تم تسجيل قرار الاسترداد.');
-        renderRefunds();
+        if (b.disabled) return;
+        b.disabled = true;
+        D.decideRefund(b.getAttribute('data-ref'), b.getAttribute('data-dec'), SH.isSuperAdmin(), 'Super Admin decision').then(function (res) {
+          if (res && res.ok) AW.showToast(en ? 'Refund decision recorded.' : 'تم تسجيل قرار الاسترداد.');
+          else AW.showToast(decisionFailure(res && res.error, en));
+          renderRefunds();
+        });
       });
     });
   }
@@ -306,6 +323,29 @@
     });
   }
 
+  // What a refused money decision says. The server's code is the truth; the
+  // page only translates it. Every one of these says the row did not change,
+  // because that is what a refusal means.
+  var DECISION_FAIL = {
+    SUPER_ADMIN_REQUIRED: { ar: 'الاعتماد من صلاحية المشرف العام فقط، ولم يتغيّر شيء.', en: 'Super Admin approval only. Nothing changed.' },
+    NO_API: { ar: 'تعذّر الوصول إلى الخادم، ولم يتغيّر شيء.', en: 'The server was unreachable. Nothing changed.' },
+    REQUEST_FAILED: { ar: 'لم يقبل الخادم الطلب، ولم يتغيّر شيء.', en: 'The server refused the request. Nothing changed.' },
+    AUTH_REQUIRED: { ar: 'انتهت الجلسة، ولم يتغيّر شيء.', en: 'The session ended. Nothing changed.' },
+    SETTLEMENT_NOT_PREPARED: { ar: 'هذه التسوية ليست في مرحلة تنتظر الاعتماد.', en: 'This settlement is not waiting for approval.' },
+    SETTLEMENT_NOT_FOUND: { ar: 'لا توجد تسوية بهذا الرقم.', en: 'No settlement with that number.' },
+    REFUND_NOT_FOUND: { ar: 'لا يوجد طلب استرداد بهذا الرقم.', en: 'No refund with that number.' },
+    REFUND_ALREADY_DECIDED: { ar: 'هذا الطلب حُسم من قبل، ولم يتغيّر شيء.', en: 'This request was already decided. Nothing changed.' },
+    REFUND_DISPUTE_OPEN: { ar: 'على هذا الطلب اعتراض مفتوح، ولا يمكن اعتماده قبل حسمه.', en: 'This refund has an open dispute and cannot be approved before it is resolved.' },
+    SELF_APPROVAL_FORBIDDEN: { ar: 'من أعدّ الطلب لا يعتمده.', en: 'Whoever prepared the request cannot approve it.' },
+    EXPENSE_ALREADY_DECIDED: { ar: 'هذا المصروف حُسم من قبل، ولم يتغيّر شيء.', en: 'This expense was already decided. Nothing changed.' },
+    NOT_FOUND: { ar: 'لا يوجد سجل بهذا الرقم.', en: 'No record with that number.' }
+  };
+  function decisionFailure(code, en) {
+    var hit = DECISION_FAIL[code];
+    if (hit) return en ? hit.en : hit.ar;
+    return (en ? 'The request was refused (' : 'رُفض الطلب (') + (code || 'REQUEST_FAILED') + (en ? '). Nothing changed.' : ')، ولم يتغيّر شيء.');
+  }
+
   function joinParts(parts) {
     var kept = [];
     for (var i = 0; i < parts.length; i++) {
@@ -334,16 +374,20 @@
             '<div style="font-size:1.05rem;font-weight:800;">' + AW.esc(SH.formatMoney(ex.amount, en)) + '</div>' +
             '<div style="font-size:0.8rem;">' + AW.esc(en ? ex.reason_en : ex.reason_ar) + '</div>' +
             '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(joinParts([en ? ex.dept_en : ex.dept_ar, AW.formatDate(ex.date), ex.proof])) + '</div>' +
-            (ex.status === 'pending' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-exp-app="' + ex.id + '">' + AW.esc(en ? 'Super Admin Approve' : 'اعتماد المشرف العام') + '</button>' : '') +
+            ((ex.db_status === 'pending_approval' || ex.db_status === 'draft') ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-exp-app="' + ex.id + '">' + AW.esc(en ? 'Super Admin Approve' : 'اعتماد المشرف العام') + '</button>' : '') +
           '</div>';
         }).join('') +
       '</div></section>';
 
     root.querySelectorAll('[data-exp-app]').forEach(function (b) {
       b.addEventListener('click', function () {
-        D.approveExpense(b.getAttribute('data-exp-app'), SH.isSuperAdmin(), 'Super Admin expense approval');
-        AW.showToast(en ? 'Expense approved.' : 'تم اعتماد المصروف.');
-        renderExpenses();
+        if (b.disabled) return;
+        b.disabled = true;
+        D.approveExpense(b.getAttribute('data-exp-app'), SH.isSuperAdmin(), 'Super Admin expense approval').then(function (res) {
+          if (res && res.ok) AW.showToast(en ? 'Expense approved.' : 'تم اعتماد المصروف.');
+          else AW.showToast(decisionFailure(res && res.error, en));
+          renderExpenses();
+        });
       });
     });
   }

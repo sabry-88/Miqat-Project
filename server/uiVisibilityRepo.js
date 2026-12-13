@@ -247,6 +247,7 @@ const CAPABILITIES = {
   'settlements.approve': 'Approve or return a company settlement',
   'settlements.execute': 'Execute a company settlement',
   'refunds.decide': 'Approve or reject a refund',
+  'expenses.approve': 'Approve or reject an operating expense',
   'refunds.transfer': 'Send, retry or flag a refund transfer',
   'bookings.complete': 'Mark a booking complete',
   'sales.permission_requests.create': 'File a permission request from the sales workspace',

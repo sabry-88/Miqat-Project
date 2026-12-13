@@ -7242,6 +7242,255 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'a cancellation waiting on a decision appears in the action items');
   }
 
+  area = '71 a money button asks the server';
+  {
+    // The four money decisions on the profits screens used to change a row in
+    // localStorage and save it, which is the screen agreeing with itself: the
+    // database never heard about the decision, the row came back on the next
+    // read, and nothing recorded who decided. These cases run the shipped page
+    // controllers with only the network stubbed, then the routes themselves.
+    const vm = require('vm');
+    const uiDir = path.join(ROOT, 'Miqat UI-UX');
+    const dataSrc = fs.readFileSync(path.join(uiDir, 'admin-profits-data.js'), 'utf8');
+    const opsSrc = fs.readFileSync(path.join(uiDir, 'admin-profits-ops.js'), 'utf8');
+    const commSrc = fs.readFileSync(path.join(uiDir, 'admin-profits-commissions.js'), 'utf8');
+
+    function openProfitsPage(pageFile, source, overview, opts) {
+      const posts = [];
+      const toasts = [];
+      const store = {};
+      let html = '';
+      let dispatch = null;
+      const answer = (opts && opts.answer) ? opts.answer : () => Promise.resolve({ success: true });
+      function overviewBody() {
+        return Object.assign({ success: true, generated_at: '2026-12-13T00:00:00.000Z' }, overview);
+      }
+      const root = {
+        lastBound: {},
+        get innerHTML() { return html; },
+        set innerHTML(v) { html = String(v); },
+        addEventListener() {},
+        querySelectorAll(sel) {
+          const attr = (sel.match(/\[([a-zA-Z-]+)\]/) || [])[1];
+          const out = [];
+          const re = /<button([^>]*)>/gi;
+          let m;
+          while ((m = re.exec(html))) {
+            const attrs = {};
+            (m[1].match(/([a-zA-Z-]+)="([^"]*)"/g) || []).forEach((a) => {
+              const i = a.indexOf('=');
+              attrs[a.slice(0, i)] = a.slice(i + 1).replace(/^"|"$/g, '');
+            });
+            if (attr && Object.prototype.hasOwnProperty.call(attrs, attr)) {
+              const b = {
+                disabled: false,
+                getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+                addEventListener(type, fn) { if (type === 'click') b.click = fn; }
+              };
+              out.push(b);
+            }
+          }
+          root.lastBound[sel] = out;
+          return out;
+        }
+      };
+      const doc = {
+        readyState: 'complete',
+        body: { getAttribute: (k) => (k === 'data-prf-route' ? pageFile : null) },
+        getElementById: (id) => (id === 'prf-page-root' ? root : { innerHTML: '', addEventListener() {}, querySelectorAll: () => [] }),
+        addEventListener() {},
+        querySelectorAll: () => [],
+        createElement: () => ({ style: {}, addEventListener() {}, remove() {}, click() {} })
+      };
+      const sandbox = {
+        console: { log() {}, warn() {}, error() {} },
+        localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
+        sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+        document: doc,
+        Date: Date, JSON: JSON, Math: Math, Promise: Promise, Object: Object, Array: Array,
+        String: String, Number: Number, RegExp: RegExp, encodeURIComponent: encodeURIComponent,
+        parseInt: parseInt, parseFloat: parseFloat, isNaN: isNaN
+      };
+      sandbox.window = sandbox;
+      sandbox.AdminWorkspace = {
+        isEn: () => false,
+        esc: (s) => (s === null || s === undefined ? '' : String(s)),
+        formatDate: () => '—',
+        formatMonth: (m) => String(m || '—'),
+        formatDateTime: () => '—',
+        formatNumber: (n) => String(n),
+        showToast: (m) => { toasts.push(String(m)); },
+        refresh() { if (dispatch) dispatch(); },
+        apiFetch(url, o) {
+          const method = (o && o.method) || 'GET';
+          if (method === 'POST') {
+            posts.push({ url, body: o && o.body ? JSON.parse(o.body) : null });
+            return answer(url, o);
+          }
+          return Promise.resolve(overviewBody());
+        }
+      };
+      sandbox.AdminProfitsShell = {
+        formatMoney: (n) => (n === null || n === undefined ? '—' : String(n)),
+        statusPill: (s) => '<span class="pill">' + String(s) + '</span>',
+        isSuperAdmin: () => true,
+        renderSearchBox: () => '',
+        mountPage: (r, fn) => { dispatch = fn; dispatch(); }
+      };
+      vm.createContext(sandbox);
+      vm.runInContext(dataSrc, sandbox, { filename: 'admin-profits-data.js' });
+      vm.runInContext(source, sandbox, { filename: 'admin-profits-page.js' });
+      return { sandbox, root, posts, toasts, html: () => html };
+    }
+
+    const refundRow = {
+      id: 'ref_live_1', reference: 'MQT-REF-1', booking_id: 'b1', status: 'requested',
+      amount: 1500, refund_type: 'full', reason: 'سبب مسجل', customer_name: 'عميل',
+      created_at: '2026-12-12T09:00:00.000Z'
+    };
+    let refundOverview = { refunds: [refundRow], settlements: [], expenses: [], payouts: [] };
+    const refundsPage = openProfitsPage('admin-profits-refunds.html', opsSrc, refundOverview, {
+      answer: () => {
+        // the same object the page reads back, mutated: the read after the
+        // decision is the database's answer, not the page's own note
+        refundOverview.refunds = [Object.assign({}, refundRow, { status: 'paid' })];
+        return Promise.resolve({ success: true });
+      }
+    });
+    await sleep(20);
+    check(refundsPage.root.lastBound['[data-ref]'] && refundsPage.root.lastBound['[data-ref]'].length === 2,
+      'a refund the database says is waiting offers a decision',
+      'buttons: ' + (refundsPage.root.lastBound['[data-ref]'] || []).length);
+    check(refundsPage.html().indexOf('data-dec="returned"') === -1,
+      'no button offers a refund decision the refunds table cannot hold');
+    const approveRefund = (refundsPage.root.lastBound['[data-ref]'] || []).find((b) => b.getAttribute('data-dec') === 'approved');
+    if (approveRefund) approveRefund.click();
+    await sleep(20);
+    check(refundsPage.posts.length === 1 &&
+      refundsPage.posts[0].url === '/api/accounts/portal/refunds/ref_live_1/decision' &&
+      refundsPage.posts[0].body && refundsPage.posts[0].body.approved === true,
+      'the approve button posts the decision to the route', JSON.stringify(refundsPage.posts));
+    check((refundsPage.root.lastBound['[data-ref]'] || []).length === 0,
+      'once the database answers paid, the card stops offering a decision');
+
+    const settlementOverview = {
+      refunds: [], expenses: [], payouts: [],
+      settlements: [
+        { id: 'set_live_1', reference: 'MQT-SET-1', status: 'prepared', amount: 5000, company_ar: 'شركة', customer_name: 'عميل', booking_id: 'b1', created_at: '2026-12-12T09:00:00.000Z' },
+        { id: 'set_live_2', reference: 'MQT-SET-2', status: 'eligible', amount: 7000, company_ar: 'شركة', customer_name: 'عميل', booking_id: 'b2', created_at: '2026-12-12T09:00:00.000Z' }
+      ]
+    };
+    const settlementsPage = openProfitsPage('admin-profits-settlements.html', opsSrc, settlementOverview);
+    await sleep(20);
+    const setButtons = settlementsPage.root.lastBound['[data-set-app]'] || [];
+    check(setButtons.length === 1 && setButtons[0].getAttribute('data-set-app') === 'set_live_1',
+      'only the settlement the route would accept offers approval',
+      'buttons: ' + setButtons.map((b) => b.getAttribute('data-set-app')).join(','));
+    if (setButtons[0]) setButtons[0].click();
+    await sleep(20);
+    check(settlementsPage.posts.length === 1 && settlementsPage.posts[0].url === '/api/accounts/portal/settlements/set_live_1/approve',
+      'the settlement approve button posts to the route', JSON.stringify(settlementsPage.posts));
+    // The settlements and refunds tables carry no staff names and no evidence
+    // column, so those cells are empty for a real row. Empty prints a dash; the
+    // word null is a value nothing measured.
+    check(settlementsPage.html().indexOf('null') === -1,
+      'a name the settlement row does not carry prints a dash, not the word null');
+    const amountCell = settlementsPage.html().split('<td').map((c) => c.split('</td>')[0])
+      .find((c) => (c.match(/ \/ /g) || []).length === 2) || '';
+    check((amountCell.match(/\d[\d,.]*/g) || []).length === 3,
+      'the settlement row shows all three amounts it carries, none of them cut off',
+      amountCell.slice(-140));
+    check(refundsPage.html().indexOf('null') === -1,
+      'a responsibility or evidence the refund row does not carry is left off the card');
+
+    const expenseRow = { id: 'exp_live_1', status: 'pending_approval', amount: 4200, category: 'تشغيل', description: 'اشتراكات', spent_on: '2026-12-01', created_at: '2026-12-01T09:00:00.000Z' };
+    const expenseOverview = { refunds: [], settlements: [], payouts: [], expenses: [expenseRow] };
+    const expensesPage = openProfitsPage('admin-profits-expenses.html', opsSrc, expenseOverview);
+    await sleep(20);
+    const expButtons = expensesPage.root.lastBound['[data-exp-app]'] || [];
+    check(expButtons.length === 1, 'an expense waiting on approval offers the decision');
+    if (expButtons[0]) expButtons[0].click();
+    await sleep(20);
+    check(expensesPage.posts.length === 1 && expensesPage.posts[0].url === '/api/admin/profits/expenses/exp_live_1/decision' &&
+      expensesPage.posts[0].body && expensesPage.posts[0].body.approved === true,
+      'the expense approve button posts to the route', JSON.stringify(expensesPage.posts));
+
+    // A refusal is not a local edit: the row stays and the screen says why.
+    const refusedPage = openProfitsPage('admin-profits-expenses.html', opsSrc, expenseOverview, {
+      answer: () => Promise.reject(new Error('EXPENSE_ALREADY_DECIDED'))
+    });
+    await sleep(20);
+    const refusedBtn = (refusedPage.root.lastBound['[data-exp-app]'] || [])[0];
+    if (refusedBtn) refusedBtn.click();
+    await sleep(20);
+    check(refusedPage.toasts.some((t) => t.indexOf('حُسم من قبل') !== -1),
+      'a refused approval says the expense was already decided', refusedPage.toasts.join(' | '));
+    check((refusedPage.root.lastBound['[data-exp-app]'] || []).length === 1,
+      'a refused approval leaves the row where it was');
+
+    // A payout has a table but no route that approves one. The screen says so
+    // in one line rather than offering a button that only changes the screen.
+    const payoutOverview = {
+      refunds: [], settlements: [], expenses: [],
+      payouts: [{ id: 'pay_live_1', status: 'draft', total: 900, employee_ar: 'سارة', employee_en: 'Sara', period_start: '2026-11-01', period_end: '2026-11-30', created_at: '2026-12-01T09:00:00.000Z' }]
+    };
+    const payoutsPage = openProfitsPage('admin-profits-payouts.html', commSrc, payoutOverview);
+    await sleep(20);
+    check(payoutsPage.html().indexOf('data-pay-app') === -1,
+      'the payouts screen offers no approve control that has no route behind it');
+    check(payoutsPage.html().indexOf('اعتماد الصرف غير متاح في هذه النسخة') !== -1,
+      'the payouts screen says approval is not in this build, in one line');
+    check(payoutsPage.posts.length === 0, 'the payouts screen sends nothing', JSON.stringify(payoutsPage.posts));
+    check(!/\d{4}-\d{2}-\d{2}/.test(payoutsPage.html()),
+      'the payout period is printed as a date, not the raw value the table stores',
+      (payoutsPage.html().match(/\d{4}-\d{2}-\d{2}[^<]{0,12}/) || [])[0] || '');
+
+    // The routes, not the pages, hold the rule.
+    const gateDb = openDb();
+    const gateNow = new Date().toISOString();
+    const gateExpenseId = 'exp_gate_' + Date.now();
+    gateDb.prepare('INSERT INTO expenses (id, category, description, amount_piastres, spent_on, status, created_at) VALUES (?,?,?,?,?,?,?)')
+      .run(gateExpenseId, 'تشغيل', 'case 71', 420000, '2026-12-13', 'pending_approval', gateNow);
+    const adminRow = one(gateDb, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    gateDb.close();
+
+    let g = await call('POST', '/api/admin/profits/expenses/' + gateExpenseId + '/decision', { body: { approved: true } });
+    check(g.s === 401, 'the expense route refuses an anonymous caller', 'HTTP ' + g.s);
+    g = await call('POST', '/api/admin/profits/expenses/' + gateExpenseId + '/decision', { token: tok.sales, body: { approved: true } });
+    check(g.s === 403, 'the expense route refuses a sales employee', 'HTTP ' + g.s);
+    g = await call('POST', '/api/admin/profits/expenses/nope_' + Date.now() + '/decision', { token: tok.admin, body: { approved: true } });
+    check(g.s === 404, 'the expense route refuses an id that is not there', 'HTTP ' + g.s);
+    g = await call('POST', '/api/admin/profits/expenses/' + gateExpenseId + '/decision', { token: tok.admin, body: { approved: true } });
+    const afterDb = openDb();
+    const afterRow = one(afterDb, 'SELECT status, approved_by_user_id FROM expenses WHERE id = ?', gateExpenseId) || {};
+    afterDb.close();
+    check(g.s === 200 && afterRow.status === 'approved' && afterRow.approved_by_user_id === adminRow.id,
+      'the admin approves and the database keeps it, with who did it', 'HTTP ' + g.s + ' ' + JSON.stringify(afterRow));
+    g = await call('POST', '/api/admin/profits/expenses/' + gateExpenseId + '/decision', { token: tok.admin, body: { approved: false } });
+    const afterDb2 = openDb();
+    const afterRow2 = one(afterDb2, 'SELECT status FROM expenses WHERE id = ?', gateExpenseId) || {};
+    afterDb2.close();
+    check(g.s === 409 && afterRow2.status === 'approved',
+      'a second click cannot rewrite a recorded decision', 'HTTP ' + g.s + ' ' + JSON.stringify(afterRow2));
+
+    const hideDb = openDb();
+    hideDb.prepare('INSERT INTO hidden_ui_items (id, user_id, kind, target, capability, capability_scope, hidden_at) VALUES (?,?,?,?,?,?,?)')
+      .run('hui_' + Date.now(), adminRow.id, 'element', '[data-exp-app]', 'expenses.approve', '*', gateNow);
+    hideDb.close();
+    g = await call('POST', '/api/admin/profits/expenses/' + gateExpenseId + '/decision', { token: tok.admin, body: { approved: true } });
+    check(g.s === 403 && g.j.error === 'CAPABILITY_HIDDEN',
+      'a hidden capability refuses the action on the route, not only the button',
+      'HTTP ' + g.s + ' ' + JSON.stringify(g.j).slice(0, 120));
+    const unhideDb = openDb();
+    unhideDb.prepare("DELETE FROM hidden_ui_items WHERE user_id = ? AND capability = 'expenses.approve'").run(adminRow.id);
+    unhideDb.close();
+
+    g = await call('POST', '/api/accounts/portal/refunds/ref_none_71/decision', { token: tok.sales, body: { approved: true } });
+    check(g.s === 403, 'the refund decision route refuses a sales employee', 'HTTP ' + g.s);
+    g = await call('POST', '/api/accounts/portal/settlements/set_none_71/approve', { token: tok.sales });
+    check(g.s === 403, 'the settlement approval route refuses a sales employee', 'HTTP ' + g.s);
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

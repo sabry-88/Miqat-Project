@@ -5220,6 +5220,40 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // An expense decision is the same shape as the other money decisions: an
+  // active administrator, a capability the visibility rules can take away, and
+  // a row that is still waiting on an answer. The route refuses an expense that
+  // was already decided, so a second click cannot rewrite a recorded decision.
+  const profitsExpenseDecision = pathname.match(/^\/api\/admin\/profits\/expenses\/([^/]+)\/decision$/);
+  if (profitsExpenseDecision && req.method === 'POST') {
+    const approver = requireAdminContext(req, res);
+    if (!approver) return;
+    try { uiVisibilityRepo.requireCapability(approver, 'expenses.approve'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const money = require('./repos/moneyRepo');
+    const expenseId = decodeURIComponent(profitsExpenseDecision[1]);
+    const before = money.getExpense(expenseId);
+    if (!before) return sendJson(res, 404, { success: false, error: 'NOT_FOUND' });
+    if (before.status !== 'draft' && before.status !== 'pending_approval') {
+      return sendJson(res, 409, { success: false, error: 'EXPENSE_ALREADY_DECIDED' });
+    }
+    try {
+      const body = await parseJsonBody(req);
+      const approved = Boolean(body && body.approved === true);
+      const decided = money.decideExpense(expenseId, { approved, approvedByUserId: approver.id });
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: approver.id, entityType: 'expense', entityId: expenseId,
+          action: approved ? 'expense_approved' : 'expense_rejected',
+          description: (approved ? 'Expense approved: ' : 'Expense rejected: ') + before.amount_piastres + ' piastres'
+        });
+      } catch (_) {}
+      return sendJson(res, 200, { success: true, data: decided });
+    } catch (err) {
+      return sendJson(res, 409, { success: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/admin/companies/overview' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

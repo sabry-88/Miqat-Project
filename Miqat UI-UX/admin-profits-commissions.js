@@ -134,19 +134,21 @@
           return '<tr><td data-label="' + AW.esc(en ? 'Employee' : 'الموظف') + '"><strong>' + AW.esc(en ? p.employee_en : p.employee_ar) + '</strong><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? p.dept_en : p.dept_ar) + '</div></td>' +
             '<td data-label="' + AW.esc(en ? 'Type' : 'النوع') + '">' + AW.esc(en ? p.type : (pTypeAr[p.type] || p.type)) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Amount' : 'المبلغ') + '"><strong>' + AW.esc(SH.formatMoney(p.amount, en)) + '</strong> / ' + AW.esc(SH.formatMoney(p.remaining, en)) + '</td>' +
-            '<td data-label="' + AW.esc(en ? 'Proof' : 'الإثبات') + '">' + AW.esc(p.proof + ' • ' + AW.formatDate(p.date)) + '</td>' +
+            // The period is the row's own span, printed through the shared
+            // date field: a raw 2026-11-01 belongs in the database, not on a screen.
+            '<td data-label="' + AW.esc(en ? 'Proof' : 'الإثبات') + '">' + AW.esc((p.period_start ? AW.formatDate(p.period_start) + ' → ' + AW.formatDate(p.period_end) : '—') + ' • ' + AW.formatDate(p.date)) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(p.status, en) + '</td>' +
-            '<td data-label="' + AW.esc(en ? 'Action' : 'إجراء') + '">' + (p.status === 'awaiting_approval' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-pay-app="' + p.id + '">' + AW.esc(en ? 'Approve & Pay' : 'اعتماد وصرف') + '</button>' : '<a href="admin-profits-record.html?type=payout&id=' + p.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Details' : 'التفاصيل') + '</a>') + '</td></tr>';
+            // A commission payout row is real (commission_payouts: draft,
+            // approved, paid) but no route approves one. What a payout is, and
+            // whether approving it also pays it, is the product owner's call,
+            // so the row says that in one line instead of offering a button
+            // that would only change the screen.
+            '<td data-label="' + AW.esc(en ? 'Action' : 'إجراء') + '">' + (p.status === 'awaiting_approval' ? '<span style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Approving a payout is not available in this build.' : 'اعتماد الصرف غير متاح في هذه النسخة.') + '</span>' : '<a href="admin-profits-record.html?type=payout&id=' + p.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Details' : 'التفاصيل') + '</a>') + '</td></tr>';
         }).join('') +
       '</tbody></table></div></section>';
 
-    root.querySelectorAll('[data-pay-app]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var res = D.approvePayout(b.getAttribute('data-pay-app'), SH.isSuperAdmin(), 'ADM-1');
-        AW.showToast(res.ok ? (en ? 'Payout approved and recorded.' : 'تم اعتماد الصرف وتسجيله.') : (en ? 'Restricted.' : 'مقيد.'));
-        renderPayouts();
-      });
-    });
+    // No approve handler: there is no route behind it, and a handler that only
+    // rewrote the row is the defect this page is being cleaned of.
   }
 
   function dispatch() {

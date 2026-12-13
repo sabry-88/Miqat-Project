@@ -141,56 +141,61 @@
     };
   }
 
-  function approveExpense(id, isSuperAdmin, reason) {
-    if (!isSuperAdmin) return { ok: false, error: 'SUPER_ADMIN_REQUIRED' };
-    var st = load();
-    var ex = st.expenses.find(function (x) { return x.id === id; });
-    if (!ex) return { ok: false };
-    var prev = ex.status;
-    ex.status = 'approved';
-    ex.payment_state = 'paid';
-    ex.approved_by = 'ADM-1';
-    save(st);
-    return { ok: true };
+  /* -------------------------------------------------------------------------
+     The four money decisions ask the server.
+
+     Each one used to find the row in localStorage, change its status and save,
+     which is a screen agreeing with itself: the database never heard about it,
+     the row came back on the next sync, and nothing recorded who decided.
+     They now post to the route that owns the rule, wait for its answer, and
+     re-read. A refused call changes nothing and the row stays where it was, so
+     the failure is visible instead of being a quiet local edit.
+     ------------------------------------------------------------------------- */
+
+  function apiPost(path, body) {
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) {
+      return Promise.reject(new Error('NO_API'));
+    }
+    return window.AdminWorkspace.apiFetch(path, { method: 'POST', body: JSON.stringify(body || {}) });
   }
 
-  function approveSettlement(id, isSuperAdmin, reason) {
-    if (!isSuperAdmin) return { ok: false, error: 'SUPER_ADMIN_REQUIRED' };
-    var st = load();
-    var s = st.settlements.find(function (x) { return x.id === id; });
-    if (!s) return { ok: false };
-    var prev = s.status;
-    s.status = 'completed';
-    s.approved_by = 'ADM-1';
-    save(st);
-    return { ok: true };
+  function decided(res, err) {
+    if (err) return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' };
+    return { ok: true, synced: res === true };
   }
 
-  function decideRefund(id, decision, isSuperAdmin, reason) {
-    if (!isSuperAdmin) return { ok: false, error: 'SUPER_ADMIN_REQUIRED' };
-    var st = load();
-    var r = st.refunds.find(function (x) { return x.id === id; });
-    if (!r) return { ok: false };
-    var prev = r.status;
-    r.status = decision;
-    save(st);
-    return { ok: true };
+  // Approving a refund pays it: the accounts route posts the ledger entry and
+  // marks the refund paid in one transaction, so the screen never shows an
+  // approval the money did not follow.
+  function decideRefund(id, decision, isSuperAdmin, note) {
+    if (!isSuperAdmin) return Promise.resolve({ ok: false, error: 'SUPER_ADMIN_REQUIRED' });
+    if (decision !== 'approved' && decision !== 'rejected') {
+      return Promise.resolve({ ok: false, error: 'DECISION_NOT_SUPPORTED' });
+    }
+    return apiPost('/api/accounts/portal/refunds/' + encodeURIComponent(id) + '/decision',
+      { approved: decision === 'approved', note: note || null })
+      .then(syncFromBackend).then(function (r) { return decided(r, null); }, function (e) { return decided(null, e); });
   }
 
-  function approvePayout(id, isSuperAdmin, actorId) {
-    if (!isSuperAdmin) return { ok: false, error: 'SUPER_ADMIN_REQUIRED' };
-    var st = load();
-    var p = st.payouts.find(function (x) { return x.id === id; });
-    if (!p) return { ok: false };
-    if (p.prepared_by === actorId) return { ok: false, error: 'SOD_VIOLATION' };
-    var prev = p.status;
-    p.status = 'paid';
-    p.remaining = 0;
-    p.approved_by = actorId || 'ADM-1';
-    var com = st.commissions.find(function (c) { return c.id === p.ref_id; });
-    if (com) com.state = 'paid';
-    save(st);
-    return { ok: true };
+  function approveSettlement(id, isSuperAdmin, note) {
+    if (!isSuperAdmin) return Promise.resolve({ ok: false, error: 'SUPER_ADMIN_REQUIRED' });
+    return apiPost('/api/accounts/portal/settlements/' + encodeURIComponent(id) + '/approve', { note: note || null })
+      .then(syncFromBackend).then(function (r) { return decided(r, null); }, function (e) { return decided(null, e); });
+  }
+
+  function approveExpense(id, isSuperAdmin, note) {
+    if (!isSuperAdmin) return Promise.resolve({ ok: false, error: 'SUPER_ADMIN_REQUIRED' });
+    return apiPost('/api/admin/profits/expenses/' + encodeURIComponent(id) + '/decision', { approved: true, note: note || null })
+      .then(syncFromBackend).then(function (r) { return decided(r, null); }, function (e) { return decided(null, e); });
+  }
+
+  // A commission payout has a table (commission_payouts: draft, approved,
+  // paid) but no route that approves one: what a payout is, and whether
+  // approving it also pays it, is the product owner's decision and not
+  // something this page may invent. The screen says so in one line instead of
+  // offering a button that would only change the screen.
+  function approvePayout() {
+    return Promise.resolve({ ok: false, error: 'PAYOUT_APPROVAL_NOT_BUILT' });
   }
 
   function resolveReconciliation(id, note) {
@@ -500,7 +505,10 @@
         prepared_by: null,
         approved_by: null,
         status: p.status === 'paid' ? 'paid' : 'awaiting_approval',
+        db_status: txt(p.status),
         date: d(p.paid_at || p.created_at),
+        period_start: p.period_start || null,
+        period_end: p.period_end || null,
         proof: txt(p.period_start) + ' → ' + txt(p.period_end)
       };
     });
@@ -549,6 +557,7 @@
         reviewed_by: null,
         approved_by: null,
         status: done ? 'completed' : 'awaiting_approval',
+        db_status: txt(s.status),
         date: d(s.executed_at || s.created_at),
         proof: txt(s.bank_reference)
       };

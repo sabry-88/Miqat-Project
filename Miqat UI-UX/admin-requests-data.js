@@ -442,19 +442,66 @@
 
   function txt(v, fallback) { return (v === null || v === undefined || v === '') ? (fallback || '—') : v; }
 
+  // A count inside an Arabic sentence uses the same digits as the rest of the
+  // product, so "20 hours" is written the way every other number on the page is.
+  function num(n) {
+    try { if (window.AdminWorkspace && window.AdminWorkspace.formatNumber) return window.AdminWorkspace.formatNumber(n); } catch (_) {}
+    return String(n);
+  }
+
   // The request file's timeline: the creation line plus every status change the
   // database recorded, newest facts in order. Never a fabricated history.
   function timelineFor(req, createdAtFallback) {
     var base = [{ ts: (req && req.created_at) || createdAtFallback, type: 'created', ar: 'تم إنشاء الطلب في قاعدة البيانات', en: 'Request created in the database' }];
     var rows = (req && req.status_history) || [];
-    return base.concat(rows.map(function (h) {
+    var statusLines = rows.map(function (h) {
       return {
         ts: h.created_at,
         type: h.to_status,
         ar: 'تغيّرت الحالة من ' + getStageLabel(h.from_status, false) + ' إلى ' + getStageLabel(h.to_status, false) + (h.actor_name ? ' — ' + h.actor_name : ''),
         en: 'Status changed from ' + getStageLabel(h.from_status, true) + ' to ' + getStageLabel(h.to_status, true) + (h.actor_name ? ' — ' + h.actor_name : '')
       };
-    }));
+    });
+
+    // Every holder the request passed through, from lead_assignments. The hours
+    // and the contact check are the ones the transfer recorded; when the record
+    // carries no hours the line says so instead of printing a zero.
+    var assignments = (req && req.assignment_history) || [];
+    var assignLines = [];
+    assignments.forEach(function (a) {
+      var who = a.holder_name || a.holder_code || null;
+      if (a.assigned_at) {
+        assignLines.push({
+          ts: a.assigned_at,
+          type: 'assigned',
+          ar: who ? ('أُسند الطلب إلى ' + who + (a.reason ? ' — ' + a.reason : '')) : 'أُسند الطلب إلى موظف غير مسجل الاسم',
+          en: who ? ('Assigned to ' + who + (a.reason ? ' — ' + a.reason : '')) : 'Assigned to an employee with no recorded name'
+        });
+      }
+      if (a.unassigned_at) {
+        var hours = (a.hours_held_minutes === null || a.hours_held_minutes === undefined)
+          ? null : Math.round(Number(a.hours_held_minutes) / 60);
+        var contact = a.contact_check === 'found'
+          ? 'آخر تواصل مسجل على الطلب'
+          : (a.contact_check === 'none' ? 'لم يُسجل تواصل مؤهل على الطلب' : 'لم يُجرَ تحقق التواصل');
+        var contactEn = a.contact_check === 'found'
+          ? 'A qualifying contact was recorded'
+          : (a.contact_check === 'none' ? 'No qualifying contact was recorded' : 'The contact check did not run');
+        assignLines.push({
+          ts: a.unassigned_at,
+          type: 'reassigned',
+          ar: (who ? ('انتقل الطلب من ' + who) : 'انتقل الطلب من موظف غير مسجل الاسم') +
+              (hours === null ? ' — مدة الحمل غير مسجلة' : ' بعد ' + num(hours) + ' ساعة') + ' — ' + contact,
+          en: (who ? ('Moved from ' + who) : 'Moved from an employee with no recorded name') +
+              (hours === null ? ' — hours held not recorded' : ' after ' + hours + ' hours') + ' — ' + contactEn
+        });
+      }
+    });
+
+    var all = statusLines.concat(assignLines).sort(function (a, b) {
+      return String(a.ts || '').localeCompare(String(b.ts || ''));
+    });
+    return base.concat(all);
   }
 
   function leadFromApi(l, req) {

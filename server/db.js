@@ -3649,6 +3649,23 @@ function getAdminRequestsOverview() {
   historyRows.forEach((h) => { (historyByRequest[h.request_id] = historyByRequest[h.request_id] || []).push(h); });
   requests.forEach((r) => { r.status_history = historyByRequest[r.id] || []; });
 
+  // Who held each request and for how long, oldest first, so the request file
+  // can show the transfer as a fact with the hours and the contact check that
+  // justified it instead of one unexplained name. A row with no unassigned_at is
+  // the current holder.
+  const assignmentRows = db.prepare(`
+    SELECT a.request_id, a.assigned_at, a.unassigned_at, a.hours_held_minutes,
+           a.contact_check, a.last_contact_at, a.reason,
+           u.name AS holder_name, e.employee_code AS holder_code
+      FROM lead_assignments a
+      LEFT JOIN users u ON u.id = a.employee_user_id
+      LEFT JOIN sales_employees e ON e.user_id = a.employee_user_id
+     ORDER BY a.assigned_at
+  `).all();
+  const assignmentsByRequest = {};
+  assignmentRows.forEach((a) => { (assignmentsByRequest[a.request_id] = assignmentsByRequest[a.request_id] || []).push(a); });
+  requests.forEach((r) => { r.assignment_history = assignmentsByRequest[r.id] || []; });
+
   const byStatus = {};
   requests.forEach((r) => { byStatus[r.status] = (byStatus[r.status] || 0) + 1; });
   const byLeadStatus = {};

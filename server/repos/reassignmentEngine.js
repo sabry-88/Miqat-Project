@@ -31,6 +31,7 @@
  * notice that the request moved, without naming who took it.
  */
 const { db, nowIso, newId } = require('../database');
+const opsRepo = require('./opsRepo');
 
 const CLOSED_REQUEST_STATUSES = ['booked', 'completed', 'lost', 'cancelled'];
 const ACTIVE_ASSIGNMENT_STATUSES = ['assigned', 'contacted', 'qualified', 'opportunity', 'booking_in_progress'];
@@ -46,6 +47,14 @@ function settings() {
     sweep_minutes: Number(readSetting('reassignment_sweep_minutes', '15')) || 15,
     enabled: String(readSetting('reassignment_enabled', '1')) !== '0'
   };
+}
+
+/** The name the notice should use for a holder, falling back to the account name. */
+function formerName(userId) {
+  const emp = salesEmployeeFor(userId);
+  if (emp && (emp.name_ar || emp.name_en)) return emp.name_ar || emp.name_en;
+  const user = db.prepare('SELECT name FROM users WHERE id = ?').get(userId);
+  return (user && user.name) || 'موظف سابق';
 }
 
 /** The sales employee behind a user id, when there is one. */
@@ -146,6 +155,32 @@ function notifyUser(userId, { titleAr, titleEn, bodyAr, bodyEn, href }) {
 }
 
 /**
+ * The administrator's copy of a move. It cites what the transfer saw: who held
+ * the request, how long, and whether the contact check found anything. A notice
+ * that cannot be written must never fail the move.
+ */
+function notifyAdmins({ requestReference, fromName, toName, heldMinutes, contactAt, reason }) {
+  try {
+    const heldHours = Math.max(0, Math.round(heldMinutes / 60));
+    const contactLine = contactAt
+      ? 'آخر تواصل مسجل: ' + String(contactAt).slice(0, 16).replace('T', ' ')
+      : 'لم يُسجل تواصل مؤهل على الطلب';
+    opsRepo.notifyUsers(opsRepo.adminUserIds(), {
+      portal: 'admin',
+      category: 'request_reassigned',
+      titleAr: 'طلب أُعيد إسناده: ' + requestReference,
+      titleEn: 'Request reassigned: ' + requestReference,
+      bodyAr: 'انتقل الطلب من ' + fromName + ' إلى ' + toName + ' بعد ' + heldHours + ' ساعة. ' + contactLine + '.',
+      bodyEn: 'Moved from ' + fromName + ' to ' + toName + ' after ' + heldHours + ' hours. ' + (contactAt ? 'Last recorded contact: ' + contactAt : 'No qualifying contact was recorded.'),
+      entityType: 'request',
+      entityId: requestReference,
+      actionUrl: '/admin-requests-dashboard.html',
+      priority: 'normal'
+    });
+  } catch (_) { /* the move already happened; a notice must not undo it */ }
+}
+
+/**
  * One sweep. Returns what it did, so a caller can show it rather than guess.
  */
 function sweep({ now = new Date(), hours = null } = {}) {
@@ -192,7 +227,7 @@ function sweep({ now = new Date(), hours = null } = {}) {
     `).run(newId('las'), row.request_id, pick.user_id, at,
       reason === 'least_loaded_available'
         ? 'إعادة إسناد: لا يوجد موظف متاح بلا عمل جارٍ، فأُسند إلى الأقل تحميلاً من المتاحين'
-        : 'إعادة إسناد: لم يُسجل تواصل مؤهل خلال ' + windowHours + ' ساعة');
+        : 'إعادة إسناد: لم يُسجل تواصل مؤهل خلال المدة المحددة');
 
     notifyUser(pick.user_id, {
       titleAr: 'طلب أُعيد إسناده إليك: ' + row.reference,
@@ -207,6 +242,15 @@ function sweep({ now = new Date(), hours = null } = {}) {
       bodyAr: 'الطلب ' + row.reference + ' انتقل إلى موظف آخر بعد ' + Math.round(heldMinutes / 60) + ' ساعة دون تسجيل تواصل مؤهل.',
       bodyEn: 'Request ' + row.reference + ' moved to another employee after ' + Math.round(heldMinutes / 60) + ' hours with no qualifying contact recorded.',
       href: '/sales-dashboard.html'
+    });
+
+    notifyAdmins({
+      requestReference: row.reference,
+      fromName: formerName(row.employee_user_id),
+      toName: pick.name_ar || pick.name_en || pick.employee_code,
+      heldMinutes,
+      contactAt,
+      reason
     });
 
     moved.push({ request: row.reference, to: pick.employee_code, reason, held_minutes: heldMinutes });

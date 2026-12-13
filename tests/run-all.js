@@ -6549,6 +6549,77 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     cdb.close();
   }
 
+  area = '59 the move is told to the admin and kept in the file';
+  {
+    const cdb = openDb();
+    const nowMs = Date.now();
+    const iso = (msAgo) => new Date(nowMs - msAgo).toISOString();
+    const HOUR = 3600000;
+
+    const holderUser = cdb.prepare("SELECT id FROM users WHERE phone = '01156379994'").get();
+    const adminUser = cdb.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1").get();
+
+    // The employee the request should go to: available, free, with a live session.
+    const takerId = 'usr_mv_taker_' + nowMs;
+    const takerEmp = 'emp_mv_taker_' + nowMs;
+    cdb.prepare(`INSERT INTO users (id, name, name_en, phone, role, status, password_salt, password_hash, created_at, updated_at)
+      VALUES (?, 'سارة منصور', 'Sara Mansour', ?, 'sales_employee', 'active', 'x', 'x', ?, ?)`)
+      .run(takerId, '0155' + String(nowMs).slice(-7) + '1', iso(0), iso(0));
+    cdb.prepare("INSERT INTO staff_profiles (id, user_id, employee_code, status, presence, created_at, updated_at) VALUES (?, ?, 'MV-T1', 'active', 'online_available', ?, ?)")
+      .run('sp_mv_' + nowMs, takerId, iso(0), iso(0));
+    cdb.prepare(`INSERT INTO sales_employees (id, user_id, employee_code, name_ar, name_en, email, phone, status, created_at, updated_at)
+      VALUES (?, ?, 'MV-T1', 'سارة منصور', 'Sara Mansour', ?, ?, 'active', ?, ?)`)
+      .run(takerEmp, takerId, 'mv' + nowMs + '@miqat.test', '0155' + String(nowMs).slice(-7) + '1', iso(0), iso(0));
+    cdb.prepare("INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
+      .run('tok_mv_' + nowMs, takerId, nowMs + HOUR, iso(0));
+    // Nobody else may be available, or the sweep could pick someone else.
+    cdb.prepare("UPDATE staff_profiles SET presence = 'offline' WHERE user_id <> ?").run(takerId);
+
+    const personId = 'per_mv_' + nowMs;
+    const reqId = 'req_mv_' + nowMs;
+    const reference = 'MQT-REQ-MOVE-' + nowMs;
+    cdb.prepare('INSERT INTO persons (id, full_name, phone) VALUES (?, ?, ?)').run(personId, 'عميل الانتقال', '0123' + String(nowMs).slice(-7));
+    cdb.prepare(`INSERT INTO requests (id, reference, person_id, travelers_count, status, created_at, updated_at)
+      VALUES (?, ?, ?, 1, 'assigned', ?, ?)`).run(reqId, reference, personId, iso(21 * HOUR), iso(21 * HOUR));
+    cdb.prepare("INSERT INTO lead_assignments (id, request_id, employee_user_id, assigned_at, reason) VALUES (?, ?, ?, ?, 'إسناد أولي')")
+      .run('las_mv_' + nowMs, reqId, holderUser.id, iso(20 * HOUR));
+
+    const before = one(cdb, "SELECT count(*) c FROM notifications WHERE portal = 'admin' AND category = 'request_reassigned'").c;
+    const swept = await call('POST', '/api/admin/requests/reassign-sweep', { token: tok.admin });
+    const moved = (((swept.j || {}).result || {}).moved || []).filter((m) => m.request === reference);
+    check(moved.length === 1, 'the sweep moves the request to the available employee', JSON.stringify(swept.j).slice(0, 200));
+
+    const notice = one(cdb, "SELECT title_ar, body_ar, entity_id, action_url FROM notifications WHERE portal = 'admin' AND category = 'request_reassigned' AND entity_id = ? ORDER BY created_at DESC LIMIT 1", reference);
+    const after = one(cdb, "SELECT count(*) c FROM notifications WHERE portal = 'admin' AND category = 'request_reassigned'").c;
+    check(after > before, 'the sweep tells the administrator that something moved', before + ' -> ' + after);
+    const adminCount = one(cdb, "SELECT count(*) c FROM users WHERE role = 'admin' AND status = 'active'").c;
+    const noticeCount = one(cdb, "SELECT count(*) c FROM notifications WHERE portal = 'admin' AND category = 'request_reassigned' AND entity_id = ?", reference).c;
+    check(noticeCount === adminCount,
+      'one notice per active administrator, and no repeat for the same move', noticeCount + ' notices for ' + adminCount + ' admins');
+    check(Boolean(notice) && notice.title_ar.indexOf(reference) !== -1, 'the notice names the request by its reference');
+    check(Boolean(notice) && notice.body_ar.indexOf('20') !== -1, 'the notice says how long the request was held', notice ? notice.body_ar.slice(0, 120) : '');
+    check(Boolean(notice) && notice.body_ar.indexOf('سارة منصور') !== -1, 'the notice names who took it', notice ? notice.body_ar.slice(0, 140) : '');
+    check(Boolean(notice) && notice.body_ar.indexOf('لم يُسجل تواصل مؤهل') !== -1, 'the notice says the contact check found nothing');
+    check(Boolean(notice) && /^\/admin-/.test(String(notice.action_url || '')), 'the notice points at an admin screen', String(notice && notice.action_url));
+
+    const overview = await call('GET', '/api/admin/requests/overview', { token: tok.admin });
+    const row = ((overview.j && overview.j.requests) || []).find((r) => r.reference === reference) || {};
+    const hist = row.assignment_history || [];
+    check(overview.s === 200 && hist.length === 2, 'the request file carries both assignments', 'HTTP ' + overview.s + ' rows ' + hist.length);
+    const first = hist[0] || {};
+    const second = hist[1] || {};
+    check(first.holder_name && first.unassigned_at && Number(first.hours_held_minutes) >= 19 * 60,
+      'the first row is closed with its holder, its end and the hours it was held', JSON.stringify(first).slice(0, 180));
+    check(first.contact_check === 'none', 'the first row records that the contact check found nothing');
+    check(second.holder_name === 'سارة منصور' && !second.unassigned_at, 'the second row is the current holder', JSON.stringify(second).slice(0, 160));
+
+    const dataSrc = fs.readFileSync(path.join(UI, 'admin-requests-data.js'), 'utf8');
+    check(dataSrc.indexOf('assignment_history') !== -1 && dataSrc.indexOf('انتقل الطلب من') !== -1,
+      'the request file builds the move line from the assignment rows');
+    check(dataSrc.indexOf('مدة الحمل غير مسجلة') !== -1, 'a row with no recorded hours says so instead of printing a zero');
+    cdb.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

@@ -216,7 +216,7 @@
       var host = pill.parentNode;
       if (host && host.setAttribute) {
         host.setAttribute('title', l === 'ar'
-          ? 'التحصيلات وكروتها التلاتة، وجدول التسويات وكروته الأربعة، من قاعدة البيانات؛ تبويب المطابقة لسه تجريبي.'
+          ? 'التحصيلات وبطاقاتها الثلاث، وجدول التسويات وبطاقاته الأربع، من قاعدة البيانات؛ تبويب المطابقة لم يُبنَ بعد.'
           : 'Collections and their three cards, the settlements table and its four cards come from the database; the reconciliation tab is still prototype.');
       }
     }
@@ -228,7 +228,7 @@
     if (desc) {
       desc.removeAttribute('data-i18n');
       desc.textContent = l === 'ar'
-        ? 'تبويب التحصيلات وبطاقاته الثلاث، وجدول التسويات وكروته الأربعة، تُقرأ من قاعدة البيانات (المدفوعات والتسويات). تبويب المطابقة وحده ما زال قائمة تجريبية.'
+        ? 'تبويب التحصيلات وبطاقاته الثلاث، وجدول التسويات وبطاقاته الأربع، تُقرأ من قاعدة البيانات (المدفوعات والتسويات). تبويب المطابقة وحده ما زال قائمة تجريبية.'
         : 'The collections tab and its three cards, the settlements table and its four cards, are read from the database (payments and settlements). The reconciliation tab alone still shows the prototype list.';
     }
   }
@@ -309,7 +309,7 @@
     text.textContent = l === 'ar'
       ? (settlementsFailed
         ? 'تعذّرت قراءة التسويات من قاعدة البيانات، والجدول مش بيعرض صفوف. راجع الاتصال ثم أعد تحميل الصفحة.'
-        : 'عمود «تأكيد الشركة» وفلاتره مش متسجلين في قاعدة البيانات (مفيش حقل بيحفظ تأكيد الشركة لاستلام المتبقي)، فالفلتر متعطل والعمود بيعرض «غير مسجّل». باقي الأعمدة والحالات من جدول التسويات.')
+        : 'عمود «تأكيد الشركة» وفلاتره غير مسجلين في قاعدة البيانات (لا يوجد حقل يحفظ تأكيد الشركة لاستلام المتبقي)، فالفلتر معطل والعمود يعرض «غير مسجل». باقي الأعمدة والحالات من جدول التسويات.')
       : (settlementsFailed
         ? 'The settlements could not be read from the database, so the table shows no rows. Check the connection and reload.'
         : 'The company confirmation column and its filter are not recorded in the database (no field stores the company confirming the remainder), so the filter is disabled and the column reads «Not recorded». Every other column and state comes from the settlements table.');

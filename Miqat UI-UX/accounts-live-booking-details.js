@@ -109,7 +109,7 @@
     var text = document.createElement('span');
     text.style.cssText = 'font-size:13px;line-height:1.5;color:var(--color-text);';
     text.textContent = l === 'ar'
-      ? 'الحجز والعميل والشركة والمدفوعات والاسترداد وسجل الحالة من قاعدة البيانات. حقلان مش متسجلين في الجداول وبالتالي بيعرضوا «—»: رقم حجز الشركة، وموسم البرنامج.'
+      ? 'الحجز والعميل والشركة والمدفوعات والاسترداد وسجل الحالة من قاعدة البيانات. حقلان غير مسجلين في الجداول، ويُعرض مكانهما «—»: رقم حجز الشركة، وموسم البرنامج.'
       : 'The booking, customer, company, payments, refunds and status history come from the database. Two fields are not recorded in any table and read «—»: the tourism company\'s booking number and the program season.';
     note.appendChild(badge);
     note.appendChild(text);

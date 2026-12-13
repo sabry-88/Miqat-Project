@@ -282,7 +282,7 @@
     badge.textContent = l === 'ar' ? 'ناقص' : 'Missing';
     var text = document.createElement('span');
     text.textContent = l === 'ar'
-      ? 'التقارير والنسخ الاحتياطية وسجل الاستعادة ولوحة التخزين بتتقرأ من قاعدة البيانات ومن القرص. تقرير شركة سياحية واحدة لسه مش مبني على مسار حقيقي، فالاختيار ده بيرفض ويقول السبب.'
+      ? 'التقارير والنسخ الاحتياطية وسجل الاستعادة ولوحة التخزين تُقرأ من قاعدة البيانات ومن القرص. تقرير شركة سياحية واحدة لم يُبنَ بعد على مسار حقيقي، فهذا الاختيار يُرفض ويُذكر السبب.'
       : 'Reports, backups, the restore log and the storage panel are read from the database and the disk. A single tourism company report is not built on a real path yet, so that choice refuses and says why.';
     note.appendChild(badge);
     note.appendChild(text);
@@ -313,17 +313,17 @@
       var kindsUntouched = (catalogue || []).filter(function (c) { return !c.run_count; }).length;
       var lastRun = reports[0] || null;
 
-      if (titles[2]) setText(titles[2], l === 'ar' ? 'أنواع تقارير لسه ماتعملش' : 'Report kinds not run yet');
+      if (titles[2]) setText(titles[2], l === 'ar' ? 'أنواع تقارير لم تُنفَّذ بعد' : 'Report kinds not run yet');
       if (vals[0]) setText(vals[0], String(reports.length));
       if (subs[0]) setText(subs[0], l === 'ar' ? 'صف في سجل التقارير' : 'rows in the report log');
       if (vals[1]) setText(vals[1], String((window.AccountsReportsLive.templates || []).length));
-      if (subs[1]) setText(subs[1], l === 'ar' ? 'متسجلة. مفيش مجدول بيبعت إيميلات لسه' : 'Recorded. Nothing sends them yet');
+      if (subs[1]) setText(subs[1], l === 'ar' ? 'مسجلة. لا يوجد مجدول يرسل رسائل بعد' : 'Recorded. Nothing sends them yet');
       if (vals[2]) setText(vals[2], String(kindsUntouched));
       if (subs[2]) setText(subs[2], l === 'ar' ? 'من كتالوج التقارير' : 'of the report catalogue');
-      if (vals[3]) setText(vals[3], lastRun ? lastRun.type_ar : (l === 'ar' ? 'مفيش تقرير لسه' : 'No report yet'));
+      if (vals[3]) setText(vals[3], lastRun ? lastRun.type_ar : (l === 'ar' ? 'لا يوجد تقرير بعد' : 'No report yet'));
       if (subs[3]) setText(subs[3], lastRun ? lastRun.date + ' • ' + lastRun.size : (l === 'ar' ? 'الجدول فاضي' : 'The log is empty'));
       if (vals[4]) setText(vals[4], l === 'ar' ? 'بيولّد عند الطلب' : 'Produced on demand');
-      if (subs[4]) setText(subs[4], l === 'ar' ? 'مفيش جدولة تلقائية متسجلة' : 'No automatic schedule is recorded');
+      if (subs[4]) setText(subs[4], l === 'ar' ? 'لا توجد جدولة تلقائية مسجلة' : 'No automatic schedule is recorded');
     }
 
     // Backup tab banner: no scheduler exists, so it must not advertise one.
@@ -331,21 +331,21 @@
     if (banner) {
       var pills = banner.querySelectorAll('.acc-status-pill');
       var last = backups[0] || null;
-      if (pills[0]) setText(pills[0], l === 'ar' ? 'مفيش جدول نسخ آلي متسجل' : 'No automatic backup schedule is recorded');
+      if (pills[0]) setText(pills[0], l === 'ar' ? 'لا يوجد جدول نسخ آلي مسجل' : 'No automatic backup schedule is recorded');
       if (pills[1]) setText(pills[1], last
         ? (l === 'ar' ? 'آخر نسخة: ' + last.integrity_ar : 'Last copy: ' + last.integrity_en)
-        : (l === 'ar' ? 'مفيش نسخ لسه' : 'No backups yet'));
+        : (l === 'ar' ? 'لا توجد نسخ بعد' : 'No backups yet'));
       var title = banner.querySelector('.rep-auto-title');
       if (title) setText(title, l === 'ar' ? 'النسخ الاحتياطي: اللي اتسجل فعلاً' : 'Backups: what was actually recorded');
       var lastVal = document.getElementById('rep-auto-last-backup-val');
       if (lastVal) setText(lastVal, last
         ? (last.id + ' • ' + last.date + ' • ' + last.size_str)
-        : (l === 'ar' ? 'مفيش نسخة متسجلة' : 'No backup recorded'));
+        : (l === 'ar' ? 'لا توجد نسخة مسجلة' : 'No backup recorded'));
       var nextVal = document.getElementById('rep-auto-next-backup-val');
       if (nextVal) {
         nextVal.removeAttribute('data-i18n');
         nextVal.classList.remove('text-accent');
-        setText(nextVal, l === 'ar' ? 'مفيش جدولة آلية' : 'Nothing is scheduled');
+        setText(nextVal, l === 'ar' ? 'لا توجد جدولة آلية' : 'Nothing is scheduled');
       }
       var integrityVal = document.getElementById('rep-auto-integrity-val');
       if (integrityVal) setText(integrityVal, last
@@ -353,7 +353,7 @@
         : '—');
       var notice = banner.querySelector('.rep-permanent-notice span');
       if (notice) setText(notice, l === 'ar'
-        ? 'مفيش سياسة حذف تلقائي متسجلة في النظام. الملفات بتفضل في مجلد النسخ لحد ما حد يشيلها.'
+        ? 'لا توجد سياسة حذف تلقائي مسجلة في النظام. تبقى الملفات في مجلد النسخ حتى يحذفها أحد.'
         : 'No automatic deletion policy is recorded. Files stay in the backups folder until someone removes them.');
     }
   }

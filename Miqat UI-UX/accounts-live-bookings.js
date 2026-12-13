@@ -187,7 +187,7 @@
     p.id = 'acc-bookings-live-note';
     p.className = 'acc-live-note';
     p.textContent = l === 'ar'
-      ? 'الحجوزات والكروت على هذه الصفحة تُقرأ من جدول الحجوزات: العميل والشركة والبرنامج وتاريخ الرحلة والحالة المخزنة وقيمة الحجز المحفوظة وما تم دفعه فعلاً. «الأرصدة المتبقية» = قيمة الحجز ناقص المدفوع زائد المسترد الفعلي، والحجز الملغي رصيده صفر. فلتر «حالة الحجز» بيشتغل على مؤكد/منجز/ملغي فقط، و«حالة السداد» محسوبة من المدفوعات (مسدد/جزئي/بانتظار التحصيل)، و«الموسم» و«عربون مسدد» و«قيد المراجعة» و«طلب جديد» و«مسترد» و«فاخرة/٥ نجوم» مالهمش عمود في الجدول فمتوقفين ومسجلين كقرار مطلوب.'
+      ? 'الحجوزات والكروت على هذه الصفحة تُقرأ من جدول الحجوزات: العميل والشركة والبرنامج وتاريخ الرحلة والحالة المخزنة وقيمة الحجز المحفوظة وما تم دفعه فعلاً. «الأرصدة المتبقية» = قيمة الحجز ناقص المدفوع زائد المسترد الفعلي، والحجز الملغي رصيده صفر. فلتر «حالة الحجز» يعمل على مؤكد/منجز/ملغي فقط، و«حالة السداد» محسوبة من المدفوعات (مسدد/جزئي/بانتظار التحصيل)، و«الموسم» و«عربون مسدد» و«قيد المراجعة» و«طلب جديد» و«مسترد» و«فاخرة/٥ نجوم» لا يقابلها عمود في الجدول، فهي متوقفة ومسجلة كقرار مطلوب.'
       : 'The bookings and the four cards are read from the bookings table: customer, company, program, travel date, stored status, the frozen booking value and what was actually paid. The remaining balance is value minus paid plus refunded, and a cancelled booking is owed nothing. The booking-status filter answers confirmed/completed/cancelled only, payment status is computed from payments, and the season, deposit-paid, under-review, new, refunded and deluxe/five-star options have no column behind them, so they are disabled and listed as an open decision.';
     table.parentNode.insertBefore(p, table);
   }

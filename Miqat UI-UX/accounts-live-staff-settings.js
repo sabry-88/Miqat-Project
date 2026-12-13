@@ -276,7 +276,7 @@
       var l = lang();
       var label = dev
         ? deviceLabel(dev.user_agent, l) + (dev.ip_address ? ' • ' + dev.ip_address : '')
-        : (l === 'ar' ? 'مفيش جلسة مسجلة للطلب ده' : 'No session recorded for this request');
+        : (l === 'ar' ? 'لا توجد جلسة مسجلة لهذا الطلب' : 'No session recorded for this request');
       prof.lastLoginDevice_ar = label;
       prof.lastLoginDevice_en = label;
       return prof;
@@ -377,7 +377,7 @@
       btn.disabled = true;
       btn.textContent = l === 'ar' ? 'إنهاء الجلسة (مش متاح)' : 'End session (not available)';
       btn.setAttribute('title', l === 'ar'
-        ? 'إنهاء جلسة واحدة مش متاح: مفيش مسار على السيرفر لإنهاء جلسة بعينها. المتاح «إنهاء الجلسات الأخرى»، وده بيمسح صفوف جدول الجلسات فعلاً.'
+        ? 'إنهاء جلسة واحدة غير متاح: لا يوجد مسار على الخادم لإنهاء جلسة بعينها. المتاح «إنهاء الجلسات الأخرى»، وهو يحذف صفوف الجلسات فعلاً.'
         : 'Ending a single session is not available: there is no server route for one session. «End other sessions» is the available action and it really deletes the session rows.');
     });
   }
@@ -409,7 +409,7 @@
         ? 'الجلسة اللي الطلب ده جاي منها: ' + (dev.created_at ? String(dev.created_at).replace('T', ' ').slice(0, 16) : '')
         : 'The session this request came from: ' + (dev.created_at ? String(dev.created_at).replace('T', ' ').slice(0, 16) : ''));
     } else {
-      deviceEl.textContent = l === 'ar' ? 'مفيش جلسة مسجلة للطلب ده' : 'No session recorded for this request';
+      deviceEl.textContent = l === 'ar' ? 'لا توجد جلسة مسجلة لهذا الطلب' : 'No session recorded for this request';
     }
     var toggle2fa = document.getElementById('prf-sec-2fa-toggle');
     var pill2fa = document.getElementById('prf-sec-2fa-pill');
@@ -417,7 +417,7 @@
       toggle2fa.checked = false;
       toggle2fa.disabled = true;
       toggle2fa.setAttribute('title', l === 'ar'
-        ? 'التحقق بخطوتين مش مخزّن في قاعدة البيانات، فمفيش إعداد يتفعّل.'
+        ? 'التحقق بخطوتين غير مخزن في قاعدة البيانات، فلا يوجد إعداد يُفعَّل.'
         : 'Two-factor is not stored in the database, so there is no setting to switch.');
     }
     if (pill2fa) {
@@ -430,7 +430,7 @@
       alertToggle.checked = Boolean(live.newLoginAlertEnabled);
       alertToggle.setAttribute('title', live.alertsRecorded
         ? (l === 'ar' ? 'محفوظ على حسابك في قاعدة البيانات.' : 'Saved on your account in the database.')
-        : (l === 'ar' ? 'لسه ما اتحفظش: الحالة الافتراضية مقفولة لحد ما تحفظ.' : 'Not saved yet: shown off by default until you save.'));
+        : (l === 'ar' ? 'لم يُحفظ بعد: الحالة الافتراضية مقفولة حتى تحفظ.' : 'Not saved yet: shown off by default until you save.'));
     }
   }
 
@@ -577,10 +577,10 @@
       var select = document.getElementById('prf-req-perm');
       var perms = Profile ? Profile.getPermissions() : [];
       if (select && !perms.length) {
-        select.innerHTML = '<option value="">' + (l === 'ar' ? 'مفيش صلاحيات مسجّلة لدورك' : 'No permissions recorded for your role') + '</option>';
+        select.innerHTML = '<option value="">' + (l === 'ar' ? 'لا توجد صلاحيات مسجلة لدورك' : 'No permissions recorded for your role') + '</option>';
         select.disabled = true;
         noteAbove('#prf-req-form', l === 'ar'
-          ? 'دور حسابك مالوش صلاحيات مسجّلة في قاعدة البيانات، فمفيش حاجة تختارها. السبب فوق الجدول: جدول الأدوار مفيهوش قائمة صلاحيات لهذا الدور.'
+          ? 'دور حسابك ليس له صلاحيات مسجلة في قاعدة البيانات، فلا يوجد ما تختاره. السبب فوق الجدول: جدول الأدوار لا يحمل قائمة صلاحيات لهذا الدور.'
           : 'Your role has no permissions recorded in the database, so there is nothing to pick. Reason above: the roles table holds no permission list for this role.');
       }
     }

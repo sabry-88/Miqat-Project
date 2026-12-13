@@ -94,7 +94,7 @@
     badge.textContent = l === 'ar' ? 'تجريبي' : 'prototype';
     var text = document.createElement('span');
     text.textContent = l === 'ar'
-      ? 'طلبات الإلغاء والكروت وعدادات التبويبات بتتقرأ من قاعدة البيانات. تبويب «مركز التقارير والجدولة الآلية» لسه تجريبي. مصدر الطلب بيظهر «غير مسجّل» لو مفيش مستخدم مسجّل كصاحب الطلب.'
+      ? 'طلبات الإلغاء والكروت وعدادات التبويبات تُقرأ من قاعدة البيانات. تبويب «مركز التقارير والجدولة الآلية» لم يُبنَ بعد. مصدر الطلب بيظهر «غير مسجّل» إذا لم يكن هناك مستخدم مسجل كصاحب الطلب.'
       : 'Cancellation requests, the cards and the tab counts are read from the database. The report centre tab is still prototype. The request source reads "not recorded" when no requesting user is stored.';
     note.appendChild(badge);
     note.appendChild(text);

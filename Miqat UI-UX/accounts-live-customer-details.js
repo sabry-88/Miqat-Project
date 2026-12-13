@@ -75,7 +75,7 @@
     var text = document.createElement('span');
     text.style.cssText = 'font-size:13px;line-height:1.5;color:var(--color-text);';
     text.textContent = l === 'ar'
-      ? 'العميل وحجوزاته ومدفوعاته واسترداداته من قاعدة البيانات. قسمان فاضيان لأن مفيش جدول وراهم: سجل الإيصالات (جدول المدفوعات هو سجل استلام المبالغ)، وطلبات تعديل البرنامج.'
+      ? 'العميل وحجوزاته ومدفوعاته واسترداداته من قاعدة البيانات. قسمان فارغان لأنه لا يوجد جدول خلفهما: سجل الإيصالات (جدول المدفوعات هو سجل استلام المبالغ)، وطلبات تعديل البرنامج.'
       : 'The customer, their bookings, payments and refunds come from the database. Two sections are empty because no table records them: a separate receipt register (the payments table is the record of money received) and program-modification requests.';
     note.appendChild(badge);
     note.appendChild(text);

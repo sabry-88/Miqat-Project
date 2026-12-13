@@ -76,7 +76,7 @@
     var text = document.createElement('span');
     text.style.cssText = 'font-size:13px;line-height:1.5;color:var(--color-text);';
     text.textContent = l === 'ar'
-      ? 'شركات السياحة من جدول الشركات، وعدد طلبات التعديل بيتحسب من طلبات التعديل المسجلة فعلاً. مفيش طلب تعديل متسجل لحد الآن، فالعدادات كلها أصفار حقيقية. حالة الاتصال بتتسجل على ملف الموظف.'
+      ? 'شركات السياحة من جدول الشركات، وعدد طلبات التعديل بيتحسب من طلبات التعديل المسجلة فعلاً. لا يوجد طلب تعديل مسجل حتى الآن، فالعدادات كلها أصفار حقيقية. تُسجل حالة الاتصال على ملف الموظف.'
       : 'The tourism companies come from the companies table and the change counts are the recorded change requests. No change request has been recorded yet, so the counters are true zeros. Your availability is stored on your staff profile.';
     note.appendChild(text);
     host.insertBefore(note, host.firstChild);

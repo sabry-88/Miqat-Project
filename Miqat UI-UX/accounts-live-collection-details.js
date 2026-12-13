@@ -106,7 +106,7 @@
     var text = document.createElement('span');
     text.style.cssText = 'font-size:13px;line-height:1.5;color:var(--color-text);';
     text.textContent = l === 'ar'
-      ? 'التحصيل والعميل والحجز والمبلغ وحالة التحقق من جدول المدفوعات. حساب المُحوِّل وحساب ميقات المستلم مش متسجلين في أي جدول وبالتالي بيعرضوا «—». طلب إعادة الرفع بيتسجل كحدث على الدفعة من غير ما يغيّر حالتها، لأن مفيش حالة محفوظة له.'
+      ? 'التحصيل والعميل والحجز والمبلغ وحالة التحقق من جدول المدفوعات. حساب المُحوِّل وحساب ميقات المستلم غير مسجلين في أي جدول، ويُعرض مكانهما «—». طلب إعادة الرفع يُسجل كحدث على الدفعة دون أن يغيّر حالتها، لأنه لا توجد حالة محفوظة له.'
       : 'The collection, customer, booking, amount and verification state come from the payments table. The payer account and Miqat\'s receiving account are not recorded in any table and read «—». A re-upload request is recorded as an event on the payment without changing its state, because no stored state exists for it.';
     note.appendChild(badge);
     note.appendChild(text);

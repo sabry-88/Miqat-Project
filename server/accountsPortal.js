@@ -114,10 +114,12 @@ const REFUND_LIST = `
          p.reference AS payment_reference, p.method AS payment_method,
          per.full_name AS customer_name, per.phone AS customer_phone,
          a.id AS approval_id, a.status AS approval_status,
-         requester.name AS requested_by_name, approver.name AS approved_by_name
+         requester.name AS requested_by_name, approver.name AS approved_by_name,
+         c.name_ar AS company_ar, c.name_en AS company_en
     FROM refunds r
     JOIN bookings b ON b.id = r.booking_id
     JOIN payments p ON p.id = r.payment_id
+    LEFT JOIN companies c ON c.id = b.company_id
     LEFT JOIN persons per ON per.id = b.person_id
     LEFT JOIN approvals a ON a.target_type = 'refund' AND a.target_id = r.id
     LEFT JOIN users requester ON requester.id = r.requested_by_user_id

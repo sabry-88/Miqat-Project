@@ -63,39 +63,116 @@
 
   /* ------------------------------------------------------------- refunds */
 
-  function refundStatus(row) {
-    if (row.status === 'requested') return 'pending_admin_approval';
-    if (row.status === 'approved') return 'approved_for_refund';
-    if (row.status === 'paid') return 'refund_completed';
-    if (row.status === 'rejected') return 'returned_for_review';
-    return 'under_review';
+  // A failed read is not an empty register. The other accessors keep returning
+  // [] so their callers stay simple, but the refund register is a screen made
+  // of counts and money, so it reads through readRefunds() and carries ok:false.
+  // That is what lets the page say it could not read the register instead of
+  // printing a zero nothing measured.
+  function readRefunds() {
+    var res = request('GET', '/api/accounts/portal/refunds');
+    if (!res.ok || !res.json || !Array.isArray(res.json.data)) {
+      return { ok: false, rows: [], error: res.error || (res.json && res.json.error) || 'REFUNDS_UNREACHABLE' };
+    }
+    return { ok: true, rows: res.json.data, error: null };
   }
 
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  // One moment, one formatter. The shared date field prints «12 ديسمبر 2026»,
+  // so nothing a person reads on this page is a raw ISO string.
+  function dayText(iso, withTime) {
+    if (!iso) return null;
+    if (window.MiqatDateField && window.MiqatDateField.parse && window.MiqatDateField.format) {
+      var d = window.MiqatDateField.parse(iso);
+      if (d) return window.MiqatDateField.format(d, withTime !== false);
+    }
+    var m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+    if (!m) return null;
+    return m[3] + '/' + m[2] + '/' + m[1] + (withTime !== false && m[4] ? ' ' + m[4] + ':' + m[5] : '');
+  }
+
+  // What the refunds table records about one request, in the order it happens.
+  var REFUND_STAMPS = ['created_at', 'approved_at', 'executed_at', 'transferred_at', 'customer_confirmed_at'];
+
+  function latestStamp(row) {
+    var best = null;
+    REFUND_STAMPS.forEach(function (k) {
+      var v = row[k];
+      if (v && (!best || String(v) > String(best))) best = v;
+    });
+    return best;
+  }
+
+  // The state is read off the stored columns, never chosen for looks. Every
+  // word below has a column behind it: refunds.status, approvals.status and
+  // refunds.customer_confirmed_at.
+  function refundState(row) {
+    if (row.status === 'paid') return row.customer_confirmed_at ? 'refund_completed' : 'awaiting_customer_confirmation';
+    if (row.status === 'approved') return 'approved_for_refund';
+    if (row.status === 'rejected') return 'refund_rejected';
+    if (row.approval_status === 'pending') return 'pending_admin_approval';
+    if (row.approval_status === 'returned') return 'returned_for_review';
+    return 'refund_requested';
+  }
+
+  // Money: what the row records, and nothing else. `approved_amount` stays null
+  // until a decision stored one, `actually_refunded` stays null until the table
+  // records an execution, and a remaining figure exists only for an approved
+  // request. A null prints as a dash; it never becomes a zero.
   function mapRefund(row) {
     var amount = Number(row.amount_egp || 0);
+    var executed = row.status === 'paid' || Boolean(row.executed_at) || Boolean(row.transferred_at);
+    var approved = (row.status === 'approved' || row.status === 'paid') ? amount : null;
+    var paidOut = executed ? amount : null;
+    var remaining = approved === null ? null : Math.max(0, approved - (paidOut === null ? 0 : paidOut));
     return {
       id: row.reference || row.id,
       raw_id: row.id,
       booking_id: row.booking_reference || row.booking_id,
       company_id: row.company_id || null,
-      customer_name_ar: row.customer_name || '',
-      customer_name_en: row.customer_name || '',
+      company_ar: row.company_ar || null,
+      company_en: row.company_en || null,
+      customer_name_ar: row.customer_name || null,
+      customer_name_en: row.customer_name || null,
       customer_phone: row.customer_phone || '',
-      source_ar: 'ميقات',
-      source_en: 'Miqat',
-      request_date: String(row.created_at || '').slice(0, 10),
+      requested_by: row.requested_by_name || null,
+      approved_by: row.approved_by_name || null,
+      request_date_iso: row.created_at ? String(row.created_at).slice(0, 10) : null,
+      raw_created_at: row.created_at || null,
+      raw_approved_at: row.approved_at || null,
+      raw_executed_at: row.executed_at || row.transferred_at || null,
+      raw_confirmed_at: row.customer_confirmed_at || null,
+      request_date: dayText(row.created_at, false),
+      last_updated: dayText(latestStamp(row), true),
+      refund_type: row.refund_type === 'partial' ? 'partial' : 'full',
       refund_type_ar: row.refund_type === 'partial' ? 'استرداد جزئي' : 'استرداد كامل',
       refund_type_en: row.refund_type === 'partial' ? 'Partial refund' : 'Full refund',
-      status: refundStatus(row),
+      status: refundState(row),
       raw_status: row.status,
       needs_admin_approval: Boolean(row.needs_admin_approval),
       financials: {
         requested_amount: amount,
-        approved_amount: row.status === 'requested' ? null : amount,
-        actually_refunded: row.status === 'paid' ? amount : 0,
-        remaining_to_refund: row.status === 'paid' ? 0 : amount
+        approved_amount: approved,
+        actually_refunded: paidOut,
+        remaining_to_refund: remaining
       }
     };
+  }
+
+  function inRange(iso, range) {
+    if (!range || range === 'all') return true;
+    if (!iso) return false;
+    var now = new Date();
+    var today = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
+    var day = String(iso).slice(0, 10);
+    if (range === 'today') return day === today;
+    if (range === 'this_month') return day.slice(0, 7) === today.slice(0, 7);
+    if (range === 'seven_days') {
+      var from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+      var start = from.getFullYear() + '-' + pad2(from.getMonth() + 1) + '-' + pad2(from.getDate());
+      return day >= start && day <= today;
+    }
+    return true;
   }
 
   function matchesRefundFilters(row, filters) {
@@ -103,74 +180,98 @@
     if (f.status && f.status !== 'all' && row.status !== f.status) return false;
     if (f.refund_type && f.refund_type !== 'all' && row.refund_type !== f.refund_type) return false;
     if (f.company && f.company !== 'all' && row.company_id !== f.company) return false;
+    if (!inRange(row.request_date_iso, f.date_range)) return false;
     if (f.search) {
       var q = String(f.search).toLowerCase();
-      var hay = [row.id, row.booking_id, row.customer_name_en, row.customer_phone].join(' ').toLowerCase();
+      var hay = [row.id, row.booking_id, row.customer_name_ar, row.customer_phone, row.requested_by]
+        .filter(Boolean).join(' ').toLowerCase();
       if (hay.indexOf(q) === -1) return false;
     }
     return true;
   }
 
   function getRefundsList(filters) {
-    return list('/api/accounts/portal/refunds').map(mapRefund).filter(function (row) {
+    return readRefunds().rows.map(mapRefund).filter(function (row) {
       return matchesRefundFilters(row, filters);
     });
   }
 
-  function getRefundsSummaryKPIs(filters) {
-    var rows = getRefundsList(filters);
+  // The six cards, each one a count or a sum over the rows that were read.
+  // `totalRefunded` stays null while no row records an execution, so the card
+  // prints a dash instead of a zero nobody measured.
+  function summariseRefunds(rows) {
     var kpis = {
       totalRequests: rows.length,
       requiringReview: 0,
       pendingAdmin: 0,
       awaitingConfirmation: 0,
       totalRequested: 0,
-      totalRefunded: 0
+      totalRefunded: null
     };
     rows.forEach(function (row) {
-      if (row.status === 'under_review') kpis.requiringReview++;
+      if (row.status === 'refund_requested') kpis.requiringReview++;
       if (row.status === 'pending_admin_approval') kpis.pendingAdmin++;
-      if (row.status === 'approved_for_refund') kpis.awaitingConfirmation++;
+      if (row.status === 'awaiting_customer_confirmation') kpis.awaitingConfirmation++;
       kpis.totalRequested += row.financials.requested_amount;
-      kpis.totalRefunded += row.financials.actually_refunded;
+      if (row.financials.actually_refunded !== null) {
+        kpis.totalRefunded = (kpis.totalRefunded || 0) + row.financials.actually_refunded;
+      }
     });
     return kpis;
   }
 
-  function getRefundRecentActivities(limit) {
-    var rows = list('/api/accounts/portal/refunds');
+  function getRefundsSummaryKPIs(filters) {
+    return summariseRefunds(getRefundsList(filters));
+  }
+
+  // The recent-activity rail, built from the same rows: one event per stored
+  // stamp, carrying that stamp's own time. Nothing here is a narrative the
+  // table did not record.
+  function recentActivities(rows, limit) {
     var events = [];
-    rows.forEach(function (row) {
-      var when = String(row.created_at || '').replace('T', ' ').slice(0, 16);
-      var ref = row.reference || row.id;
-      var amount = Number(row.amount_egp || 0);
-      events.push({
-        refund_id: ref,
-        action_type: 'refund_requested',
-        status_badge: 'pending_admin_approval',
-        title_ar: 'طلب استرداد جديد ' + ref,
-        title_en: 'New refund request ' + ref,
-        desc_ar: 'طلب استرداد بمبلغ ' + amount.toLocaleString('en-US') + ' ج.م على الحجز ' + (row.booking_reference || ''),
-        desc_en: 'A refund of ' + amount.toLocaleString('en-US') + ' EGP on booking ' + (row.booking_reference || ''),
-        timestamp: when,
-        sort_key: String(row.created_at || '')
-      });
-      if (row.status === 'paid') {
+    rows.forEach(function (r) {
+      var amount = Number(r.financials.requested_amount || 0).toLocaleString('en-US');
+      var booking = r.booking_id || '—';
+      function add(stampIso, action, badge, ar, en) {
+        if (!stampIso) return;
         events.push({
-          refund_id: ref,
-          action_type: 'admin_approved',
-          status_badge: 'refund_completed',
-          title_ar: 'تم صرف الاسترداد ' + ref,
-          title_en: 'Refund paid ' + ref,
-          desc_ar: 'صُرف ' + amount.toLocaleString('en-US') + ' ج.م إلى وسيلة الدفع الأصلية',
-          desc_en: amount.toLocaleString('en-US') + ' EGP returned to the original payment method',
-          timestamp: when,
-          sort_key: String(row.created_at || '')
+          refund_id: r.id,
+          action_type: action,
+          status_badge: badge,
+          title_ar: ar,
+          title_en: en,
+          desc_ar: 'الطلب ' + r.id + ' على الحجز ' + booking,
+          desc_en: 'Request ' + r.id + ' on booking ' + booking,
+          timestamp: dayText(stampIso, true),
+          sort_key: String(stampIso)
         });
       }
+      add(r.raw_created_at, 'refund_requested', 'refund_requested',
+        'طلب استرداد جديد بمبلغ ' + amount + ' ج.م',
+        'New refund request for ' + amount + ' EGP');
+      // An approval event only for a request that is actually approved. A
+      // rejected one keeps its decision time on the row, and reporting that as
+      // an approval would say the opposite of what happened.
+      if (r.status === 'approved_for_refund' || r.status === 'refund_completed' || r.status === 'awaiting_customer_confirmation') {
+        add(r.raw_approved_at, 'admin_approved', 'approved_for_refund',
+          'اعتماد الاسترداد' + (r.approved_by ? ' — ' + r.approved_by : ''),
+          'Refund approved' + (r.approved_by ? ' — ' + r.approved_by : ''));
+      }
+      add(r.raw_executed_at, 'transfer_recorded', 'refund_completed',
+        'صرف الاسترداد بمبلغ ' + amount + ' ج.م',
+        'Refund paid out, ' + amount + ' EGP');
+      add(r.raw_confirmed_at, 'customer_confirmed', 'refund_completed',
+        'تأكيد العميل استلام المبلغ',
+        'Customer confirmed receiving the money');
     });
     events.sort(function (a, b) { return b.sort_key.localeCompare(a.sort_key); });
     return events.slice(0, limit || 10);
+  }
+
+  function getRefundRecentActivities(limit) {
+    var read = readRefunds();
+    if (!read.ok) return [];
+    return recentActivities(read.rows.map(mapRefund), limit);
   }
 
   /* ---------------------------------------------- the other money areas */
@@ -657,6 +758,11 @@
 
   var AccountsApiData = {
     isLive: true,
+    readRefunds: readRefunds,
+    matchesRefundFilters: matchesRefundFilters,
+    mapRefund: mapRefund,
+    summariseRefunds: summariseRefunds,
+    recentActivities: recentActivities,
     getRefundsList: getRefundsList,
     getRefundsSummaryKPIs: getRefundsSummaryKPIs,
     getRefundRecentActivities: getRefundRecentActivities,

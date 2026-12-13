@@ -7109,6 +7109,59 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the route carries the company name the filter offers');
   }
 
+  area = '68 a figure that is cut off is a failure too';
+  {
+    const css = fs.readFileSync(path.join(UI, 'accounts-pages.css'), 'utf8');
+
+    // A money figure that runs past its card, or under its own label, is as
+    // unreadable as an invented one. No KPI figure may be forbidden from
+    // wrapping, and the detail cards must stack label, figure and note.
+    const valueRules = (css.match(/\.[a-z-]*kpi-va[lue][a-z-]*\s*\{[^}]*\}/g) || []);
+    const nowrap = valueRules.filter((r) => /white-space:\s*nowrap/.test(r));
+    check(nowrap.length === 0, 'no KPI figure is forbidden from wrapping', nowrap.join(' | ').slice(0, 120));
+    check(/\.ref-detail-kpi-grid \.ref-kpi-card\s*\{[^}]*flex-direction:\s*column/.test(css),
+      'the detail cards stack their label, figure and note instead of sharing one line');
+
+    // Nothing ships a figure in a card before the read.
+    const cardValue = /<[^>]*class="[^"]*kpi-va[lue][^"]*"[^>]*id="([^"]+)"[^>]*>([^<]*)</g;
+    const shipped = [];
+    for (const file of ['accounts-bookings.html', 'accounts-customers.html', 'accounts-collections.html', 'accounts-refunds.html']) {
+      const html = fs.readFileSync(path.join(UI, file), 'utf8');
+      let m;
+      while ((m = cardValue.exec(html))) {
+        const text = String(m[2]).trim();
+        if (text !== '—' && text !== '') shipped.push(file + ' ' + m[1] + '=' + text);
+      }
+    }
+    check(shipped.length === 0, 'no page ships a figure in a card before the read', shipped.join(', ').slice(0, 160));
+
+    // A failed read on the three lists says so, and nothing from the prototype
+    // module can be painted in its place.
+    const lists = [
+      ['accounts-live-bookings.js', ['kpi-total-bookings', 'acc-bookings-tbody']],
+      ['accounts-live-customers.js', ['cust-kpi-total', 'acc-customers-tbody']],
+      ['accounts-live-collections.js', ['kpi-val-approved-amount', 'collections-tbody']]
+    ];
+    const problems = [];
+    for (const [file, ids] of lists) {
+      const src = fs.readFileSync(path.join(UI, file), 'utf8');
+      if (!/function paintUnreadable/.test(src)) { problems.push(file + ': no failure paint'); continue; }
+      if (!/if \(!rows\) \{[\s\S]{0,400}MOCK\./.test(src)) problems.push(file + ': the prototype accessors are not emptied');
+      if (!/paintUnreadable\(\)/.test(src.split('function paintUnreadable')[1] || '')) problems.push(file + ': the failure paint is never called');
+      ids.forEach((id) => { if (src.indexOf("'" + id + "'") === -1) problems.push(file + ': does not cover ' + id); });
+      if (!/تعذّرت قراءة البيانات/.test(src)) problems.push(file + ': no failure wording');
+    }
+    check(problems.length === 0, 'each of the three lists paints a failure instead of a zero', problems.join(' | ').slice(0, 200));
+
+    // The failure wording is MSA, not Egyptian colloquial.
+    const colloquial = [];
+    lists.forEach(([file]) => {
+      const src = fs.readFileSync(path.join(UI, file), 'utf8');
+      if (/مش |النهارده|دلوقتي|كده/.test(src)) colloquial.push(file);
+    });
+    check(colloquial.length === 0, 'the failure wording is MSA', colloquial.join(','));
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

@@ -132,6 +132,46 @@
   window.addEventListener('accounts-lang-changed', paintNote);
 
   var rows = fetchCustomers().map(toRow);
+
+  // A failed read is a failure, not a zero and not the prototype rows. The
+  // accessors the page controller calls are emptied first, so nothing the
+  // prototype module still holds can be painted in place of the register.
+  if (!rows) {
+    MOCK.CUSTOMERS = [];
+    MOCK.getCustomerDirectorySummary = function () { return {}; };
+    MOCK.filterCustomerDirectory = function () { return []; };
+    MOCK.getCustomerById = function () { return null; };
+  }
+
+  function paintUnreadable() {
+    var l = lang();
+    ['cust-kpi-total', 'cust-kpi-active-bkg', 'cust-kpi-active-ctr', 'cust-kpi-pending'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = l === 'ar' ? 'تعذّرت قراءة البيانات' : 'Could not be read';
+      el.classList.add('acc-kpi-unread');
+    });
+    ['acc-customers-tbody'].forEach(function (id) {
+      var tbody = document.getElementById(id);
+      if (!tbody) return;
+      tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:26px;color:var(--color-text-muted);">' +
+        (l === 'ar'
+          ? 'تعذّرت قراءة البيانات من قاعدة البيانات. لم يُعرض أي رقم لأن القراءة فشلت، وليس لأن السجل فارغ.'
+          : 'The data could not be read from the database. No figure is shown because the read failed, not because the register is empty.') +
+        '</td></tr>';
+    });
+    if (document.getElementById('acc-customers-unread')) return;
+    var host = document.body;
+    var box = document.createElement('p');
+    box.id = 'acc-customers-unread';
+    box.className = 'acc-live-note';
+    box.style.margin = '12px 20px';
+    box.textContent = l === 'ar'
+      ? 'القراءة فشلت: راجع الاتصال ثم أعد تحميل الصفحة.'
+      : 'The read failed: check the connection and reload the page.';
+    host.insertBefore(box, host.firstChild);
+  }
+
   MOCK.CUSTOMERS = rows;
 
   function norm(v) {
@@ -184,4 +224,9 @@
     }
     return null;
   };
+  if (!rows) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paintUnreadable);
+    else paintUnreadable();
+    setTimeout(paintUnreadable, 400);
+  }
 })();

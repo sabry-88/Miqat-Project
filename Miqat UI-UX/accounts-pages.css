@@ -13963,6 +13963,13 @@ dialog.prf-dialog .prf-dialog-actions {
   background: rgba(255, 255, 255, 0.04);
 }
 
+.acc-kpi-unread {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  color: var(--color-text-muted, #667085) !important;
+  letter-spacing: 0;
+}
+
 .ref-kpi-unread {
   font-size: 15px !important;
   font-weight: 600 !important;

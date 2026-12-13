@@ -75,6 +75,48 @@
   }
 
   var collections = (get('/api/accounts/portal/collections') || []).map(toCollection);
+
+  // A failed read is a failure, not a zero and not the prototype rows. The
+  // accessors the page controller calls are emptied first, so nothing the
+  // prototype module still holds can be painted in place of the register.
+  if (!rows) {
+    MOCK.getCollectionsList = function () { return []; };
+    MOCK.getSettlementsList = function () { return []; };
+    MOCK.getCollectionsSummaryKPIs = function () { return {}; };
+    MOCK.getReconciliationReport = function () { return {}; };
+    MOCK.COLLECTIONS_DATA = [];
+    MOCK.SETTLEMENTS_DATA = [];
+  }
+
+  function paintUnreadable() {
+    var l = lang();
+    ['kpi-val-approved-amount', 'kpi-val-review-count', 'kpi-val-company-count', 'kpi-val-admin-count', 'kpi-val-transfer-count', 'kpi-val-completed-count'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = l === 'ar' ? 'تعذّرت قراءة البيانات' : 'Could not be read';
+      el.classList.add('acc-kpi-unread');
+    });
+    ['collections-tbody', 'settlements-tbody', 'reconciliation-tbody'].forEach(function (id) {
+      var tbody = document.getElementById(id);
+      if (!tbody) return;
+      tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:26px;color:var(--color-text-muted);">' +
+        (l === 'ar'
+          ? 'تعذّرت قراءة البيانات من قاعدة البيانات. لم يُعرض أي رقم لأن القراءة فشلت، وليس لأن السجل فارغ.'
+          : 'The data could not be read from the database. No figure is shown because the read failed, not because the register is empty.') +
+        '</td></tr>';
+    });
+    if (document.getElementById('acc-collections-unread')) return;
+    var host = document.body;
+    var box = document.createElement('p');
+    box.id = 'acc-collections-unread';
+    box.className = 'acc-live-note';
+    box.style.margin = '12px 20px';
+    box.textContent = l === 'ar'
+      ? 'القراءة فشلت: راجع الاتصال ثم أعد تحميل الصفحة.'
+      : 'The read failed: check the connection and reload the page.';
+    host.insertBefore(box, host.firstChild);
+  }
+
   MOCK.COLLECTIONS_DATA = collections;
 
   // The four settlement cards, counted from company_settlements. A null board
@@ -290,7 +332,7 @@
       var wrap = select.closest('.can-filter-select-wrap');
       if (wrap && !wrap.getAttribute('title')) {
         wrap.setAttribute('title', l === 'ar'
-          ? 'تأكيد الشركة لاستلام المتبقي مش متسجل في قاعدة البيانات، فالفلاتر متعطلة.'
+          ? 'تأكيد الشركة لاستلام المتبقي غير مسجل في قاعدة البيانات، لذلك هذه الفلاتر متوقفة.'
           : 'The company confirmation of the remainder is not recorded in the database, so this filter is disabled.');
       }
     }
@@ -308,7 +350,7 @@
     text.style.cssText = 'font-size:13px;line-height:1.5;color:var(--color-text);';
     text.textContent = l === 'ar'
       ? (settlementsFailed
-        ? 'تعذّرت قراءة التسويات من قاعدة البيانات، والجدول مش بيعرض صفوف. راجع الاتصال ثم أعد تحميل الصفحة.'
+        ? 'تعذّرت قراءة التسويات من قاعدة البيانات، فلم يُعرض أي صف. راجع الاتصال ثم أعد تحميل الصفحة.'
         : 'عمود «تأكيد الشركة» وفلاتره غير مسجلين في قاعدة البيانات (لا يوجد حقل يحفظ تأكيد الشركة لاستلام المتبقي)، فالفلتر معطل والعمود يعرض «غير مسجل». باقي الأعمدة والحالات من جدول التسويات.')
       : (settlementsFailed
         ? 'The settlements could not be read from the database, so the table shows no rows. Check the connection and reload.'
@@ -343,7 +385,10 @@
     });
   }
 
-  function paint() { paintNote(); paintEmptyCards(); paintSettlementEmpty(); badgePrototypePanes(); noteSettlementGaps(); }
+  function paint() {
+    if (!rows) { paintUnreadable(); return; }
+    paintNote(); paintEmptyCards(); paintSettlementEmpty(); badgePrototypePanes(); noteSettlementGaps();
+  }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint);
   else paint();

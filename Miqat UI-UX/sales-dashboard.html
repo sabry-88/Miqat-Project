@@ -107,6 +107,16 @@
           <button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="sls-btn-go-offline" hidden data-i18n="sales_crm.btn_go_offline">توقف مؤقت (Offline)</button>
           <button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="sls-btn-emergency-stop" hidden data-i18n="sales_crm.btn_emergency_stop">إيقاف طارئ</button>
         </div>
+
+        <!-- Availability, apart from the shift: whether this person is ready to
+             receive a request right now. The reassignment engine reads this flag. -->
+        <div class="sls-availability-block" id="sls-availability-block">
+          <div class="sls-availability-head">
+            <span class="status-pill status-pill-slate" id="sls-availability-pill">جارٍ قراءة الحالة…</span>
+            <button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="sls-btn-availability" hidden></button>
+          </div>
+          <div class="sls-item-meta" id="sls-availability-note" role="status"></div>
+        </div>
       </section>
 
       <nav class="acc-sidebar-nav" aria-label="Sales CRM Navigation">

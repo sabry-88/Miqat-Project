@@ -115,6 +115,26 @@
   justify-content: center;
 }
 
+.sales-workspace-page .sls-availability-block {
+  display: grid;
+  gap: 0.35rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--color-border-subtle, rgba(0, 0, 0, 0.08));
+}
+
+.sales-workspace-page .sls-availability-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.sales-workspace-page .sls-availability-head .acc-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
 .sales-workspace-page .sls-break-alert {
   padding: 0.45rem 0.6rem;
   border-radius: 8px;

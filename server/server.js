@@ -2437,6 +2437,33 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // The employee's own availability flag: whether they are ready to receive a
+  // request. The same definition the reassignment engine reads, so the screen
+  // and the engine can never disagree.
+  if (pathname === '/api/sales/availability' && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      const availability = require('./repos/availabilityRepo');
+      return sendJson(res, 200, { success: true, data: availability.read(ctx.user.id) });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'AVAILABILITY_READ_FAILED' });
+    }
+  }
+
+  if (pathname === '/api/sales/availability' && req.method === 'POST') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      const availability = require('./repos/availabilityRepo');
+      const body = await parseJsonBody(req);
+      const data = availability.set(ctx.user.id, body && body.state, { actorUserId: ctx.user.id });
+      return sendJson(res, 200, { success: true, data });
+    } catch (err) {
+      return sendJson(res, err.status || 400, { success: false, error: err.code || err.message });
+    }
+  }
+
   if (pathname === '/api/sales/work-session/break/start' && req.method === 'POST') {
     const ctx = requireSalesContext(req, res);
     if (!ctx) return;

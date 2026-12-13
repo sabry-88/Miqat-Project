@@ -32,9 +32,9 @@
  */
 const { db, nowIso, newId } = require('../database');
 const opsRepo = require('./opsRepo');
+const availability = require('./availabilityRepo');
 
-const CLOSED_REQUEST_STATUSES = ['booked', 'completed', 'lost', 'cancelled'];
-const ACTIVE_ASSIGNMENT_STATUSES = ['assigned', 'contacted', 'qualified', 'opportunity', 'booking_in_progress'];
+const CLOSED_REQUEST_STATUSES = availability.CLOSED_REQUEST_STATUSES;
 
 function readSetting(key, fallback) {
   const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key);
@@ -62,54 +62,16 @@ function salesEmployeeFor(userId) {
   return db.prepare("SELECT * FROM sales_employees WHERE user_id = ? AND status = 'active'").get(userId) || null;
 }
 
-/**
- * Available means: the person marked themselves available, and their session is
- * still live. A person who closed their laptop is not available even if the flag
- * is stale.
- */
-function isAvailable(userId) {
-  const profile = db.prepare('SELECT presence FROM staff_profiles WHERE user_id = ?').get(userId);
-  if (!profile || profile.presence !== 'online_available') return false;
-  const live = db.prepare('SELECT 1 FROM sessions WHERE user_id = ? AND expires_at > ? LIMIT 1').get(userId, Date.now());
-  return Boolean(live);
-}
+// Availability, the open-work count and the candidate pool all come from
+// availabilityRepo: one definition shared with every screen that shows a
+// person's state. Nothing here re-implements the rule, so a screen and this
+// engine cannot disagree about who is available.
+const isAvailable = availability.isAvailable;
+const hasWorkInProgress = availability.hasWorkInProgress;
+const openAssignmentCount = availability.openAssignmentCount;
 
-/** Open request assignments a person currently holds. */
-function openAssignmentCount(userId) {
-  const placeholders = ACTIVE_ASSIGNMENT_STATUSES.map(() => '?').join(',');
-  return db.prepare(`
-    SELECT COUNT(*) AS n
-      FROM lead_assignments a JOIN requests r ON r.id = a.request_id
-     WHERE a.employee_user_id = ? AND a.unassigned_at IS NULL AND r.status IN (${placeholders})
-  `).get(userId, ...ACTIVE_ASSIGNMENT_STATUSES).n;
-}
-
-function hasWorkInProgress(userId) {
-  return openAssignmentCount(userId) > 0;
-}
-
-/**
- * Every active sales employee with the two facts the rule needs, in one place so
- * the engine and any screen read the same definition.
- */
-function candidatePool({ excludeUserId = null } = {}) {
-  const rows = db.prepare(`
-    SELECT e.id AS employee_id, e.user_id, e.employee_code, e.name_ar, e.name_en
-      FROM sales_employees e
-     WHERE e.status = 'active'
-     ORDER BY e.employee_code ASC, e.user_id ASC
-  `).all();
-  return rows
-    .filter((r) => r.user_id && r.user_id !== excludeUserId)
-    .map((r) => ({
-      employee_id: r.employee_id,
-      user_id: r.user_id,
-      employee_code: r.employee_code,
-      name_ar: r.name_ar,
-      name_en: r.name_en,
-      available: isAvailable(r.user_id),
-      open_assignments: openAssignmentCount(r.user_id)
-    }));
+function candidatePool(options) {
+  return availability.pool(options);
 }
 
 /** The least-loaded available employee, or null when nobody is available. */

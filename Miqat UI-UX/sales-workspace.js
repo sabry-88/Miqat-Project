@@ -183,6 +183,17 @@
         '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="sls-btn-end-break" hidden data-i18n="sales_crm.btn_end_break">إنهاء الاستراحة</button>' +
         '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="sls-btn-go-offline" hidden data-i18n="sales_crm.btn_go_offline">توقف مؤقت (Offline)</button>' +
         '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="sls-btn-emergency-stop" hidden data-i18n="sales_crm.btn_emergency_stop">إيقاف طارئ</button>' +
+      '</div>' +
+      // Availability is its own thing, apart from the shift: it says whether this
+      // person is ready to receive a request right now. The engine that moves a
+      // left-behind request reads exactly this flag, so it is on the panel where
+      // the employee works rather than buried in settings.
+      '<div class="sls-availability-block" id="sls-availability-block">' +
+        '<div class="sls-availability-head">' +
+          '<span class="status-pill status-pill-slate" id="sls-availability-pill">جارٍ قراءة الحالة…</span>' +
+          '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="sls-btn-availability" hidden></button>' +
+        '</div>' +
+        '<div class="sls-item-meta" id="sls-availability-note" role="status"></div>' +
       '</div>';
     sidebar.insertBefore(panel, nav);
 
@@ -427,11 +438,30 @@
       } catch (err) {
         // The platform refuses a shift that breaks a rule; say why, on the page.
         var reasons = {
-          SHIFT_ALREADY_STARTED_TODAY: 'مسموش تبدأ شيفت تاني في نفس اليوم من غير موافقة الأدمن. اطلب استثناء لليوم ده.',
-          SHIFT_KIND_TIME_MISMATCH: 'نوع الشيفت مش مطابق للوقت الحالي من اليوم. اختر النوع الصح.',
+          SHIFT_ALREADY_STARTED_TODAY: 'لا يُسمح ببدء وردية ثانية في اليوم نفسه دون موافقة المشرف. اطلب استثناءً لهذا اليوم.',
+          SHIFT_KIND_TIME_MISMATCH: 'نوع الوردية لا يطابق الوقت الحالي من اليوم. اختر النوع الصحيح.',
           AUTH_REQUIRED: 'انتهت الجلسة. سجّل الدخول من جديد.'
         };
         if (msg) msg.textContent = reasons[err && err.message] || ('لم يبدأ الشيفت: ' + (err && err.message ? err.message : ''));
+      }
+    });
+
+    bindAction('sls-btn-availability', async function () {
+      var note = document.getElementById('sls-availability-note');
+      var next = (availability && availability.state === 'online_available') ? 'offline' : 'online_available';
+      try {
+        var res = await apiFetch('/api/sales/availability', { method: 'POST', body: JSON.stringify({ state: next }) });
+        availability = (res && res.data) || null;
+        renderAvailability();
+        if (note) note.textContent = '';
+      } catch (err) {
+        // The server refused: say why on the page instead of showing a state it
+        // did not save.
+        if (note) {
+          note.textContent = (err && err.message === 'STAFF_PROFILE_MISSING')
+            ? 'لا يوجد ملف موظف يحمل حالة التوفر لهذا الحساب. اطلب من الإدارة إنشاءه.'
+            : 'لم تُحفظ الحالة. أعد المحاولة.';
+        }
       }
     });
 
@@ -484,6 +514,42 @@
     });
   }
 
+  // The employee's own availability. The server owns the rule (the flag plus a
+  // live session); this only shows what the server returned and asks it to change.
+  var availability = null;
+
+  function renderAvailability() {
+    var pill = document.getElementById('sls-availability-pill');
+    var btn = document.getElementById('sls-btn-availability');
+    var note = document.getElementById('sls-availability-note');
+    if (!pill || !btn) return;
+    var en = currentLang === 'en';
+    if (!availability) {
+      pill.textContent = en ? 'Availability not read' : 'لم تُقرأ حالة التوفر';
+      pill.className = 'status-pill status-pill-slate';
+      btn.hidden = true;
+      if (note) note.textContent = '';
+      return;
+    }
+    pill.textContent = en ? availability.label_en : availability.label_ar;
+    pill.className = 'status-pill ' + (availability.available ? 'status-pill-teal' : 'status-pill-slate');
+    btn.hidden = false;
+    btn.textContent = availability.state === 'online_available'
+      ? (en ? 'Stop receiving requests' : 'إيقاف استقبال الطلبات')
+      : (en ? 'Become available' : 'أصبح متاحاً لاستقبال الطلبات');
+    if (note) note.textContent = (en ? availability.note_en : availability.note_ar) || '';
+  }
+
+  async function loadAvailability() {
+    try {
+      var res = await apiFetch('/api/sales/availability', { method: 'GET' });
+      availability = (res && res.data) || null;
+    } catch (_) {
+      availability = null;
+    }
+    renderAvailability();
+  }
+
   async function init() {
     applyTheme(currentTheme);
     currentDict = await loadTranslations(currentLang);
@@ -495,6 +561,7 @@
       var wsRes = await apiFetch('/api/sales/work-session', { method: 'GET' });
       setWorkSession(wsRes.workSession || null);
     } catch (_) {}
+    await loadAvailability();
     return currentUser;
   }
 

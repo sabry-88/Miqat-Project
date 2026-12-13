@@ -6620,6 +6620,103 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     cdb.close();
   }
 
+  area = '60 availability is one definition';
+  {
+    const cdb = openDb();
+    const nowMs = Date.now();
+    const iso = (msAgo) => new Date(nowMs - msAgo).toISOString();
+
+    const salesUser = cdb.prepare("SELECT id FROM users WHERE phone = '01156379994'").get();
+    const emp = cdb.prepare('SELECT id, employee_code FROM sales_employees WHERE user_id = ?').get(salesUser.id);
+    // The seeded employee may have no staff profile yet: the control must say so
+    // rather than pretend it saved something.
+    const hadProfile = one(cdb, 'SELECT count(*) c FROM staff_profiles WHERE user_id = ?', salesUser.id).c > 0;
+    if (hadProfile) cdb.prepare("DELETE FROM staff_profiles WHERE user_id = ?").run(salesUser.id);
+
+    const before = await call('GET', '/api/sales/availability', { token: tok.sales });
+    check(before.s === 200 && before.j.data && before.j.data.available === false,
+      'a person with no staff profile reads as not available', 'HTTP ' + before.s + ' ' + JSON.stringify(before.j).slice(0, 140));
+    check(before.j.data && before.j.data.stored === false && /ملف موظف/.test(String(before.j.data.note_ar || '')),
+      'the page is told there is no profile to hold the state, in words');
+
+    const refused = await call('POST', '/api/sales/availability', { token: tok.sales, body: { state: 'online_available' } });
+    check(refused.s === 409 && refused.j.error === 'STAFF_PROFILE_MISSING',
+      'setting a state with no profile is refused, not silently dropped', 'HTTP ' + refused.s + ' ' + JSON.stringify(refused.j).slice(0, 120));
+
+    cdb.prepare("INSERT INTO staff_profiles (id, user_id, employee_code, status, presence, created_at, updated_at) VALUES (?, ?, ?, 'active', 'offline', ?, ?)")
+      .run('sp_av_' + nowMs, salesUser.id, 'AV-' + String(nowMs).slice(-5), iso(0), iso(0));
+
+    const bad = await call('POST', '/api/sales/availability', { token: tok.sales, body: { state: 'sometimes' } });
+    check(bad.s === 400 && bad.j.error === 'AVAILABILITY_STATE_INVALID', 'an unknown state is refused', 'HTTP ' + bad.s);
+
+    const anon = await call('POST', '/api/sales/availability', { body: { state: 'online_available' } });
+    check(anon.s === 401 || anon.s === 403, 'the control refuses a caller with no session', 'HTTP ' + anon.s);
+
+    // A live session, then available.
+    cdb.prepare("INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
+      .run('tok_av_' + nowMs, salesUser.id, nowMs + 3600000, iso(0));
+    const made = await call('POST', '/api/sales/availability', { token: tok.sales, body: { state: 'online_available' } });
+    check(made.s === 200 && made.j.data && made.j.data.state === 'online_available' && made.j.data.available === true,
+      'marking available with a live session makes the person available', JSON.stringify(made.j).slice(0, 160));
+    check(one(cdb, 'SELECT presence FROM staff_profiles WHERE user_id = ?', salesUser.id).presence === 'online_available',
+      'SQL: the state is stored on the staff profile');
+    check(one(cdb, "SELECT count(*) c FROM activity_events WHERE action = 'presence_changed' AND entity_id = ?", 'sp_av_' + nowMs).c >= 1,
+      'the change leaves an audit line');
+
+    // The engine reads the same flag: this is the shared definition, not a copy.
+    const engineSrc = fs.readFileSync(path.join(ROOT, 'server', 'repos', 'reassignmentEngine.js'), 'utf8');
+    const availSrc = fs.readFileSync(path.join(ROOT, 'server', 'repos', 'availabilityRepo.js'), 'utf8');
+    check(engineSrc.indexOf("require('./availabilityRepo')") !== -1 && engineSrc.indexOf('staff_profiles') === -1,
+      'the engine takes availability from the one shared module, not its own copy');
+    check(availSrc.indexOf('expires_at') !== -1 && availSrc.indexOf('online_available') !== -1,
+      'the shared module is where the flag and the live session are both required');
+
+    // Busy and offline are both "not available", and the page says which.
+    const busy = await call('POST', '/api/sales/availability', { token: tok.sales, body: { state: 'online_busy' } });
+    check(busy.s === 200 && busy.j.data.available === false && /مشغول/.test(String(busy.j.data.label_ar || '')),
+      'busy is not available, and the label says busy', JSON.stringify(busy.j).slice(0, 160));
+    const off = await call('POST', '/api/sales/availability', { token: tok.sales, body: { state: 'offline' } });
+    check(off.s === 200 && off.j.data.available === false && /غير متاح/.test(String(off.j.data.label_ar || '')),
+      'offline is not available, and the label says not available');
+
+    // Available but with no live session is not available. The flag on the profile
+    // outlives the session, so this is checked on a colleague seen through the
+    // admin pool: the same definition, read for someone else.
+    const lapsedUser = 'usr_av_lapsed_' + nowMs;
+    const lapsedEmp = 'emp_av_lapsed_' + nowMs;
+    cdb.prepare(`INSERT INTO users (id, name, name_en, phone, role, status, password_salt, password_hash, created_at, updated_at)
+      VALUES (?, 'موظف بلا جلسة', 'Lapsed session', ?, 'sales_employee', 'active', 'x', 'x', ?, ?)`)
+      .run(lapsedUser, '0155' + String(nowMs).slice(-7) + '9', iso(0), iso(0));
+    cdb.prepare("INSERT INTO staff_profiles (id, user_id, employee_code, status, presence, created_at, updated_at) VALUES (?, ?, 'AV-LAPSE', 'active', 'online_available', ?, ?)")
+      .run('sp_av_lapsed_' + nowMs, lapsedUser, iso(0), iso(0));
+    cdb.prepare(`INSERT INTO sales_employees (id, user_id, employee_code, name_ar, name_en, email, phone, status, created_at, updated_at)
+      VALUES (?, ?, 'AV-LAPSE', 'موظف بلا جلسة', 'Lapsed session', ?, ?, 'active', ?, ?)`)
+      .run(lapsedEmp, lapsedUser, 'av' + nowMs + '@miqat.test', '0155' + String(nowMs).slice(-7) + '9', iso(0), iso(0));
+    const liveTok = 'tok_av_live_' + nowMs;
+    cdb.prepare("INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
+      .run(liveTok, lapsedUser, nowMs + 3600000, iso(0));
+    const poolLive = await call('GET', '/api/admin/requests/assignment-pool', { token: tok.admin });
+    const seenLive = (((poolLive.j || {}).pool) || []).find((p) => p.user_id === lapsedUser) || {};
+    check(seenLive.available === true && seenLive.state === 'online_available',
+      'with a live session the flag counts as available', JSON.stringify(seenLive).slice(0, 140));
+    cdb.prepare("UPDATE sessions SET expires_at = 0 WHERE token = ?").run(liveTok);
+    const poolLapsed = await call('GET', '/api/admin/requests/assignment-pool', { token: tok.admin });
+    const seenLapsed = (((poolLapsed.j || {}).pool) || []).find((p) => p.user_id === lapsedUser) || {};
+    check(seenLapsed.available === false && seenLapsed.state === 'online_available',
+      'the flag alone is not enough: with no live session the person is not available', JSON.stringify(seenLapsed).slice(0, 160));
+
+    const pageSrc = fs.readFileSync(path.join(UI, 'sales-workspace.js'), 'utf8');
+    check(pageSrc.indexOf('/api/sales/availability') !== -1 && pageSrc.indexOf('sls-btn-availability') !== -1,
+      'the work panel carries the control and asks the availability route');
+    check(pageSrc.indexOf('مسموش') === -1 && pageSrc.indexOf('مش مطابق') === -1,
+      'the shift errors are written in MSA, not Egyptian colloquial');
+
+    // Put the state back the way the other areas expect it.
+    cdb.prepare("UPDATE staff_profiles SET presence = 'offline' WHERE user_id = ?").run(salesUser.id);
+    if (!hadProfile) cdb.prepare("DELETE FROM staff_profiles WHERE user_id = ?").run(salesUser.id);
+    cdb.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

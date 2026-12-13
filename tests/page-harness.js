@@ -101,8 +101,8 @@ function makeDocument(html) {
     },
     createElement(tag) { return makeElement(tag, doc); },
     createTextNode(text) { return { nodeType: 3, textContent: String(text) }; },
-    querySelector() { return null; },
-    querySelectorAll() { return []; },
+    querySelector(sel) { return matchFromMarkup(sel); },
+    querySelectorAll(sel) { const el = matchFromMarkup(sel); return el ? [el] : []; },
     getElementsByTagName() { return []; },
     addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
     removeEventListener() {},
@@ -115,6 +115,29 @@ function makeDocument(html) {
   // real element paints this one
   const ids = html.match(/id="([^"]+)"/g) || [];
   ids.forEach((m) => { doc.getElementById(m.slice(4, -1)); });
+
+  // A selector that the page's own markup satisfies resolves to an element.
+  // A selector it does not satisfy resolves to null, which is the truth.
+  const cache = {};
+  const tags = [];
+  (html.match(/<([a-z][a-z0-9-]*)([^>]*)>/gi) || []).forEach((raw) => {
+    const tag = (raw.match(/^<([a-z][a-z0-9-]*)/i) || [])[1].toLowerCase();
+    const idMatch = raw.match(/id="([^"]+)"/);
+    const cls = (raw.match(/class="([^"]*)"/) || [])[1] || '';
+    tags.push({ tag, id: idMatch ? idMatch[1] : null, classes: cls.split(/\s+/).filter(Boolean) });
+  });
+  function matchFromMarkup(sel) {
+    if (!sel) return null;
+    if (cache[sel] !== undefined) return cache[sel];
+    let hit = null;
+    if (sel.charAt(0) === '#') hit = tags.find((t) => t.id === sel.slice(1)) || null;
+    else if (sel.charAt(0) === '.') {
+      const cls = sel.slice(1).split('.')[0];
+      hit = tags.find((t) => t.classes.indexOf(cls) !== -1) || null;
+    } else if (/^[a-z][a-z0-9-]*$/i.test(sel)) hit = tags.find((t) => t.tag === sel.toLowerCase()) || null;
+    cache[sel] = hit ? makeElement(hit.tag, doc) : null;
+    return cache[sel];
+  }
   doc.registry = registry;
   return doc;
 }
@@ -125,9 +148,17 @@ function runPage(options) {
   const doc = makeDocument(html);
   const errors = [];
   const store = {};
+  const store2 = {};
+  let timerDepth = 0;
   const sandbox = {
     console: { log() {}, warn() {}, error() {}, info() {} },
-    setTimeout: (fn) => { try { fn(); } catch (e) { errors.push('timeout: ' + e.message); } return 0; },
+    setTimeout: (fn) => {
+      // the timer runs at once, so a page that reschedules itself would recurse
+      if (++timerDepth > 40) return 0;
+      try { fn(); } catch (e) { errors.push('timeout: ' + e.message); }
+      timerDepth--;
+      return 0;
+    },
     clearTimeout() {},
     setInterval() { return 0; },
     clearInterval() {},
@@ -142,6 +173,11 @@ function runPage(options) {
       getItem(k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
       setItem(k, v) { store[k] = String(v); },
       removeItem(k) { delete store[k]; }
+    },
+    sessionStorage: {
+      getItem(k) { return Object.prototype.hasOwnProperty.call(store2, k) ? store2[k] : null; },
+      setItem(k, v) { store2[k] = String(v); },
+      removeItem(k) { delete store2[k]; }
     },
     URLSearchParams: URLSearchParams,
     Intl: Intl,
@@ -203,7 +239,10 @@ function runPage(options) {
       const plain = clean.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
       const cells = (clean.match(/<td/gi) || []).length;
       if (cells > 1 || /<tr[^>]*>\s*<td[^>]*>[^<]*\d/i.test(clean)) rows.push(id + ': ' + plain.slice(0, 80));
-      if (plain && FIGURE.test(plain)) figures.push(id + ': ' + plain.slice(0, 90));
+      // a string the page already carried in its own markup is not a figure
+      // the scripts measured
+      const shipped = plain && html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').indexOf(plain) !== -1;
+      if (plain && !shipped && FIGURE.test(plain)) figures.push(id + ': ' + plain.slice(0, 90));
     });
   });
   return { figures, rows, errors, written: Object.keys(doc.registry).filter((id) => doc.registry[id].writes.length).length };

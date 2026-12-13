@@ -6506,6 +6506,49 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     cdb.close();
   }
 
+  area = '58 the points and the board are recorded work';
+  {
+    const cdb = openDb();
+    const salesUser = cdb.prepare("SELECT id FROM users WHERE phone = '01156379994'").get();
+    const emp = cdb.prepare('SELECT id FROM sales_employees WHERE user_id = ?').get(salesUser.id);
+    const nowIso2 = new Date().toISOString();
+
+    // A seeded demo points row, and a real one, on the same employee.
+    cdb.prepare("INSERT OR IGNORE INTO sales_points_ledger (id, employee_id, event_key, points, reason_ar, reason_en, is_demo, created_at) VALUES (?, ?, 'test_demo_pts', 250, 'نقاط نشاط تجريبية أولية', 'Demo points', 1, ?)")
+      .run('pts_demo_cap_' + Date.now(), emp.id, nowIso2);
+    cdb.prepare("INSERT OR IGNORE INTO sales_points_ledger (id, employee_id, event_key, points, reason_ar, reason_en, is_demo, created_at) VALUES (?, ?, 'test_real_pts', 5, 'تسجيل مكالمة صادرة', 'Outbound call logged', 0, ?)")
+      .run('pts_real_cap_' + Date.now(), emp.id, nowIso2);
+    const demoBadge = one(cdb, "SELECT id FROM sales_badges ORDER BY threshold_points DESC LIMIT 1");
+    cdb.prepare("INSERT OR IGNORE INTO sales_employee_badges (id, employee_id, badge_id, earned_at, is_demo) VALUES (?, ?, ?, ?, 1)")
+      .run('eb_demo_cap_' + Date.now(), emp.id, demoBadge.id, nowIso2);
+
+    const dash = await call('GET', '/api/sales/dashboard', { token: tok.sales });
+    check(dash.s === 200, 'the sales dashboard answers', 'HTTP ' + dash.s);
+    const gam = (dash.j && (dash.j.gamification || (dash.j.data && dash.j.data.gamification))) || {};
+    const realPoints = one(cdb, 'SELECT COALESCE(SUM(points),0) t FROM sales_points_ledger WHERE employee_id = ? AND is_demo = 0', emp.id).t;
+    check(Number(gam.pointsBalance) === Number(realPoints),
+      'the points balance counts recorded work only, never the seeded demo row',
+      'dashboard ' + gam.pointsBalance + ' vs real ' + realPoints);
+    const earnedIds = (gam.earnedBadges || []).map((b) => b.id);
+    check(earnedIds.indexOf(demoBadge.id) === -1, 'a seeded demo badge is not reported as earned');
+
+    const lb = (dash.j && (dash.j.leaderboard || (dash.j.data && dash.j.data.leaderboard))) || {};
+    const board = lb.top10 || [];
+    check(board.length > 0 && board.length <= 10, 'the board holds at most ten rows', String(board.length));
+    const codes = board.filter((r) => !r.isCurrent).map((r) => r.code);
+    const known = new Set(cdb.prepare('SELECT employee_code FROM sales_employees').all().map((r) => r.employee_code));
+    check(codes.every((c) => known.has(c)),
+      'every row on the board is a real employee code, not a bench row',
+      JSON.stringify(codes).slice(0, 160));
+    check(codes.every((c) => !/^AGT-/.test(c)), 'no invented agent codes survive on the board');
+    const mine = board.filter((r) => r.isCurrent);
+    check(mine.length === 1, 'the employee appears on the board exactly once');
+    const sorted = board.every((r, i) => i === 0 || board[i - 1].score >= r.score);
+    check(sorted, 'the board is ordered by the score it shows');
+    check(board.every((r) => r.rank === board.indexOf(r) + 1), 'each row carries the rank of its position');
+    cdb.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

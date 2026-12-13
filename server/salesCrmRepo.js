@@ -949,7 +949,9 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
     `).run(id, employeeId, eventKey, rule.points, rule.label_ar, rule.label_en, now);
 
     // Unlock milestone badges if threshold met
-    const totalRow = db.prepare('SELECT COALESCE(SUM(points), 0) AS total FROM sales_points_ledger WHERE employee_id = ?').get(employeeId);
+    // Demo rows are seeded examples, not earned work: they never count toward a
+    // balance or unlock a badge.
+    const totalRow = db.prepare('SELECT COALESCE(SUM(points), 0) AS total FROM sales_points_ledger WHERE employee_id = ? AND is_demo = 0').get(employeeId);
     const totalPts = totalRow ? totalRow.total : 0;
     const eligible = db.prepare('SELECT id FROM sales_badges WHERE threshold_points <= ?').all(totalPts);
     const insBadge = db.prepare('INSERT OR IGNORE INTO sales_employee_badges (id, employee_id, badge_id, earned_at) VALUES (?, ?, ?, ?)');
@@ -1497,45 +1499,57 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
     }
 
     // Points & Badges
-    const ptsRow = db.prepare('SELECT COALESCE(SUM(points), 0) AS total FROM sales_points_ledger WHERE employee_id = ?').get(employee.id);
+    const ptsRow = db.prepare('SELECT COALESCE(SUM(points), 0) AS total FROM sales_points_ledger WHERE employee_id = ? AND is_demo = 0').get(employee.id);
     const pointsBalance = ptsRow ? ptsRow.total : 0;
     const allBadges = db.prepare('SELECT * FROM sales_badges ORDER BY threshold_points ASC').all();
     const earnedBadges = db.prepare(`
       SELECT b.*, eb.earned_at FROM sales_employee_badges eb
       JOIN sales_badges b ON b.id = eb.badge_id
-      WHERE eb.employee_id = ?
+      WHERE eb.employee_id = ? AND eb.is_demo = 0
       ORDER BY eb.earned_at DESC
     `).all(employee.id);
     const earnedIds = new Set(earnedBadges.map(b => b.id));
     const nextBadge = allBadges.find(b => !earnedIds.has(b.id)) || null;
 
-    // Anonymous Commercial Leaderboard (Provisional Demo Comparison + Current Employee Score)
-    const ownScore = Math.round(
-      (completedContracts * LEADERBOARD_WEIGHTS.completedContractWeight) +
-      (completedBookings * LEADERBOARD_WEIGHTS.completedBookingWeight) +
-      (targetPct * LEADERBOARD_WEIGHTS.targetAchievementPctWeight)
-    );
-    const peerBenchmarks = [
-      { code: 'AGT-104', contracts: 9, bookings: 14, targetPct: 92.0 },
-      { code: 'AGT-219', contracts: 8, bookings: 12, targetPct: 88.5 },
-      { code: 'AGT-118', contracts: 7, bookings: 11, targetPct: 85.0 },
-      { code: 'AGT-305', contracts: 6, bookings: 10, targetPct: 80.0 },
-      { code: 'AGT-142', contracts: 5, bookings: 9, targetPct: 76.5 },
-      { code: 'AGT-267', contracts: 5, bookings: 8, targetPct: 72.0 },
-      { code: 'AGT-188', contracts: 4, bookings: 7, targetPct: 68.0 },
-      { code: 'AGT-311', contracts: 3, bookings: 6, targetPct: 62.5 },
-      { code: 'AGT-290', contracts: 2, bookings: 4, targetPct: 54.0 },
-      { code: 'AGT-334', contracts: 1, bookings: 2, targetPct: 40.0 }
-    ].map(p => ({
-      ...p,
-      isCurrent: false,
-      score: Math.round((p.contracts * LEADERBOARD_WEIGHTS.completedContractWeight) + (p.bookings * LEADERBOARD_WEIGHTS.completedBookingWeight) + (p.targetPct * LEADERBOARD_WEIGHTS.targetAchievementPctWeight))
-    }));
+    // The commercial leaderboard, built from recorded work only. Every active
+    // sales employee is scored the same way from the same tables: completed
+    // contracts, completed bookings, and how much of the monthly booking target
+    // was reached (capped at 100). No bench rows, no invented peers: an employee
+    // is ranked against colleagues who are actually in the database, by code and
+    // never by name. When there is nobody to compare with, the board holds only
+    // the employee's own row and the page says there is nothing to compare yet.
+    const boardRows = db.prepare(`
+      SELECT e.id AS employee_id, e.user_id, e.employee_code, e.monthly_target,
+             (SELECT COUNT(*) FROM sales_customers c
+               WHERE c.owner_employee_id = e.id AND c.booking_completed = 1) AS bookings,
+             (SELECT COUNT(*) FROM sales_customers c
+               WHERE c.owner_employee_id = e.id AND c.contract_signed = 1 AND c.payment_confirmed = 1) AS contracts
+        FROM sales_employees e
+       WHERE e.status = 'active'
+    `).all();
 
-    const combinedBoard = [
-      ...peerBenchmarks,
-      { code: 'YOU', isCurrent: true, contracts: completedContracts, bookings: completedBookings, targetPct, score: ownScore }
-    ].sort((a, b) => b.score - a.score).map((row, idx) => ({ ...row, rank: idx + 1 }));
+    const scored = boardRows.map((r) => {
+      const targetPctRow = r.monthly_target > 0
+        ? Math.min(100, Math.round((r.bookings / r.monthly_target) * 1000) / 10)
+        : 0;
+      return {
+        code: r.employee_code,
+        isCurrent: r.employee_id === employee.id,
+        contracts: r.contracts,
+        bookings: r.bookings,
+        targetPct: targetPctRow,
+        score: Math.round(
+          (r.contracts * LEADERBOARD_WEIGHTS.completedContractWeight) +
+          (r.bookings * LEADERBOARD_WEIGHTS.completedBookingWeight) +
+          (targetPctRow * LEADERBOARD_WEIGHTS.targetAchievementPctWeight)
+        )
+      };
+    });
+
+    const combinedBoard = scored
+      .sort((a, b) => b.score - a.score || String(a.code).localeCompare(String(b.code)))
+      .slice(0, 10)
+      .map((row, idx) => ({ ...row, rank: idx + 1 }));
 
     const myEntry = combinedBoard.find(r => r.isCurrent);
 
@@ -2982,7 +2996,7 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
       SELECT b.*, eb.earned_at
       FROM sales_employee_badges eb
       JOIN sales_badges b ON b.id = eb.badge_id
-      WHERE eb.employee_id = ?
+      WHERE eb.employee_id = ? AND eb.is_demo = 0
       ORDER BY eb.earned_at DESC
     `).all(employee.id);
     const celebratedRows = db.prepare('SELECT achievement_key FROM sales_profile_celebrations WHERE employee_id = ?').all(employee.id);

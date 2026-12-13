@@ -136,8 +136,21 @@
       : Data.getSessions();
     var listEl = document.getElementById('prf-sessions-list');
     var endOthersBtn = document.getElementById('prf-btn-end-others');
+    // No table records a session, so this build lists none. The section stays
+    // and says so: a fabricated device and city on a security screen would
+    // tell a person their account is being used from somewhere it is not.
+    if (!liveProfileState || !Array.isArray(liveProfileState.sessions)) {
+      if (endOthersBtn) endOthersBtn.disabled = true;
+      listEl.innerHTML = '<div class="prf-list-item"><div class="prf-item-main">' +
+        '<div class="prf-item-meta">' +
+        esc(lang() === 'ar'
+          ? 'الجلسات غير مسجلة في هذا الإصدار، فلا تُعرض أي جلسة.'
+          : 'Sessions are not recorded in this build, so none is listed.') +
+        '</div></div></div>';
+      return;
+    }
     var hasOthers = sessions.some(function (s) { return !s.isCurrent; });
-    endOthersBtn.disabled = !hasOthers;
+    if (endOthersBtn) endOthersBtn.disabled = !hasOthers;
 
     listEl.innerHTML = sessions.map(function (s) {
       return '<div class="prf-list-item ' + (s.isCurrent ? 'is-current' : '') + '">' +

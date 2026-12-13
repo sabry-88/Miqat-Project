@@ -1633,7 +1633,7 @@
                 if (txt.includes('متأخر')) parsed.push({ module: 'request', field: 'status', op: 'equals', value: 'overdue' });
                 var prev = byId('flt-nl-preview');
                 if (!parsed.length) {
-                  prev.textContent = en ? 'No matching simulated conditions detected. Try "القاهرة" or "متأخر".' : 'لم يتم التعرف على شروط مطابقة. جرب: «العملاء الجدد في القاهرة» أو «الطلبات المتأخرة».';
+                  prev.textContent = en ? 'No matching conditions detected. Try "القاهرة" or "متأخر".' : 'لم يتم التعرف على شروط مطابقة. جرب: «العملاء الجدد في القاهرة» أو «الطلبات المتأخرة».';
                   return;
                 }
                 prev.innerHTML = '<span>' + AW.esc((en ? 'Interpreted Conditions: ' : 'الشروط المستخلصة للمراجعة: ') + parsed.map(function (p) { return p.field + '=' + p.value; }).join(' AND ')) + '</span> ' +

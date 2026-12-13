@@ -4452,7 +4452,7 @@
     "nav_account_mgmt": "Add Account",
     "nav_daily_requests": "Daily Requests",
     "coming_soon": "Coming Soon",
-    "sys_operational": "System Status: Operational (Mock)",
+    "sys_operational": "System Status: Operational",
     "cmd_welcome": "Miqat Control Center",
     "mode_advanced": "Advanced Monitoring",
     "mode_executive": "Executive View",
@@ -4487,13 +4487,13 @@
     "cmp_title": "Side-by-Side Comparison",
     "ai_page_title": "AI Operations Assistant",
     "ai_page_desc": "Every response separates: (1) Actual System Data, (2) Analysis & Inference, and (3) Forecast.",
-    "ai_mock_notice": "Simulation Notice: No live AI API is connected. Responses use a local rule-based engine and require explicit approval before sensitive actions.",
+    "ai_mock_notice": "No live AI API is connected. Responses use a local rule-based engine and require explicit approval before sensitive actions.",
     "ai_input_label": "Ask an operational question",
     "ai_input_ph": "Example: Analyze employee performance today or show overdue requests...",
     "ai_send_btn": "Send",
     "back_to_cc": "Back to Control Center",
     "sh_page_title": "System Health & Security Details",
-    "sh_ip_dlg_title": "Confirm IP Block (Simulated)",
+    "sh_ip_dlg_title": "Confirm IP Block",
     "sh_ip_dlg_desc": "No IP is ever blocked automatically. Choose duration and log to prototype audit trail."
   }
 }

@@ -19,6 +19,9 @@
   if (!MOCK) return;
   var presence = null;
 
+  // Claim the page before the page controller runs.
+  window.MIQAT_LIVE_ONLY = true;
+
   function lang() {
     try { return localStorage.getItem('miqat_lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; }
   }
@@ -45,6 +48,7 @@
   }
 
   var changes = request('GET', '/api/accounts/portal/trip-changes');
+  var readFailed = !(changes.ok && changes.json && changes.json.data);
   var data = (changes.ok && changes.json && changes.json.data) || { companies: [], summary: {} };
   MOCK.TOURISM_COMPANIES_REGISTRY = data.companies || [];
 
@@ -82,8 +86,39 @@
     host.insertBefore(note, host.firstChild);
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paintNote);
-  else paintNote();
-  window.addEventListener('accounts-lang-changed', paintNote);
-  setTimeout(paintNote, 400);
+  // A refused read shows no figure at all: the cards say so, and nothing the
+  // prototype module still holds is painted in their place.
+  function paintUnreadable() {
+    var l = lang();
+    ['stat-total-companies', 'stat-total-requests', 'stat-new-requests', 'stat-in-progress-requests', 'stat-completed-requests']
+      .forEach(function (id) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = l === 'ar' ? 'تعذّرت قراءة البيانات' : 'Could not be read';
+        el.classList.add('acc-kpi-unread');
+      });
+    if (document.getElementById('trip-changes-unread')) return;
+    var box = document.createElement('p');
+    box.id = 'trip-changes-unread';
+    box.className = 'acc-live-note';
+    box.style.margin = '12px 20px';
+    box.textContent = l === 'ar'
+      ? 'تعذّرت قراءة طلبات تعديل البرامج والرحلات من قاعدة البيانات. لم يُعرض أي رقم لأن القراءة فشلت، وليس لأن السجل فارغ.'
+      : 'The trip and program change requests could not be read from the database. No figure is shown because the read failed, not because the register is empty.';
+    (document.body || document.documentElement).insertBefore(box, document.body.firstChild);
+  }
+
+  function boot() {
+    if (readFailed) { paintUnreadable(); return; }
+    paintNote();
+    window.MIQAT_LIVE_ONLY = false;
+    if (window.AccountsTripChanges && typeof window.AccountsTripChanges.init === 'function') {
+      window.AccountsTripChanges.init();
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+  window.addEventListener('accounts-lang-changed', boot);
+  setTimeout(boot, 400);
 })();

@@ -291,11 +291,13 @@
     setPresenceUI(state);
   }
 
-  // Auto initialize on DOM ready
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
+  // The live controller owns this page and calls init() once the API answered.
+  if (!window.MIQAT_LIVE_ONLY) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
+    }
   }
 
   return {

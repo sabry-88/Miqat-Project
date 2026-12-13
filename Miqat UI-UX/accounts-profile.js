@@ -4,6 +4,18 @@
 (function () {
   'use strict';
 
+  function stampText(iso, withTime) {
+    if (!iso) return '—';
+    var d = new Date(String(iso));
+    if (isNaN(d.getTime())) return '—';
+    try {
+      return new Intl.DateTimeFormat(currentLang === 'en' ? 'en-GB' : 'ar-EG', withTime
+        ? { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }
+        : { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
+    } catch (e) { return '—'; }
+  }
+
+
   var Data = window.AccountsProfileData;
   var WS = window.AccountsWorkspace;
   if (!Data || !WS) return;
@@ -72,9 +84,11 @@
     document.getElementById('prf-val-name').textContent = fullName;
     document.getElementById('prf-val-title').textContent = title;
     document.getElementById('prf-val-dept').textContent = dept;
-    document.getElementById('prf-val-id').textContent = (liveEmp && liveEmp.employee_code) || (liveUser && liveUser.id) || prof.id;
-    document.getElementById('prf-val-join').textContent = (liveUser && liveUser.created_at ? liveUser.created_at.slice(0, 10) : prof.joinDate);
-    document.getElementById('prf-val-email').textContent = (liveUser && liveUser.email) || prof.email;
+    // The prototype profile is not a fallback: a value the session does not
+    // carry prints a dash, never the prototype's employee number or join date.
+    document.getElementById('prf-val-id').textContent = (liveEmp && liveEmp.employee_code) || (liveUser && liveUser.id) || '—';
+    document.getElementById('prf-val-join').textContent = stampText(liveUser && liveUser.created_at, false);
+    document.getElementById('prf-val-email').textContent = (liveUser && liveUser.email) || '—';
 
     savedContact = {
       phone: (liveUser && liveUser.phone) || prof.phone || '',
@@ -89,7 +103,7 @@
     var sec = Data.getSecurityState();
     var liveUser = liveProfileState && liveProfileState.user;
 
-    document.getElementById('prf-sec-last-login').textContent = (liveUser && liveUser.last_login_at) ? liveUser.last_login_at.replace('T', ' ').slice(0, 16) : (prof.lastLoginAt || '—');
+    document.getElementById('prf-sec-last-login').textContent = stampText(liveUser && liveUser.last_login_at, true);
     document.getElementById('prf-sec-device').textContent = localizedText(prof, 'lastLoginDevice_ar', 'lastLoginDevice_en');
 
     var toggle2fa = document.getElementById('prf-sec-2fa-toggle');

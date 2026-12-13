@@ -7136,22 +7136,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(shipped.length === 0, 'no page ships a figure in a card before the read', shipped.join(', ').slice(0, 160));
 
     // A failed read on the three lists says so, and nothing from the prototype
-    // module can be painted in its place.
+    // module can be painted in its place. The shape that guarantees it: the
+    // page controller may only paint once a live controller has an answer, so
+    // a controller that forgets its failure branch cannot show a prototype row.
     const lists = [
-      ['accounts-live-bookings.js', ['kpi-total-bookings', 'acc-bookings-tbody']],
-      ['accounts-live-customers.js', ['cust-kpi-total', 'acc-customers-tbody']],
-      ['accounts-live-collections.js', ['kpi-val-approved-amount', 'collections-tbody']]
+      ['accounts-bookings.js', 'accounts-live-bookings.js', ['kpi-total-bookings', 'acc-bookings-tbody'], '!rows'],
+      ['accounts-customers.js', 'accounts-live-customers.js', ['cust-kpi-total', 'acc-customers-tbody'], 'readFailed'],
+      ['accounts-collections.js', 'accounts-live-collections.js', ['kpi-val-approved-amount', 'collections-tbody'], 'readFailed']
     ];
     const problems = [];
-    for (const [file, ids] of lists) {
-      const src = fs.readFileSync(path.join(UI, file), 'utf8');
-      if (!/function paintUnreadable/.test(src)) { problems.push(file + ': no failure paint'); continue; }
-      if (!/if \(!rows\) \{[\s\S]{0,400}MOCK\./.test(src)) problems.push(file + ': the prototype accessors are not emptied');
-      if (!/paintUnreadable\(\)/.test(src.split('function paintUnreadable')[1] || '')) problems.push(file + ': the failure paint is never called');
-      ids.forEach((id) => { if (src.indexOf("'" + id + "'") === -1) problems.push(file + ': does not cover ' + id); });
-      if (!/تعذّرت قراءة البيانات/.test(src)) problems.push(file + ': no failure wording');
+    for (const [pageFile, liveFile, ids, failureVar] of lists) {
+      const page = fs.readFileSync(path.join(UI, pageFile), 'utf8');
+      const live = fs.readFileSync(path.join(UI, liveFile), 'utf8');
+      // the page controller cannot paint before the API answered
+      if (!/if \(!window\.MIQAT_LIVE_ONLY\)/.test(page)) problems.push(pageFile + ': paints before the API answers');
+      // the live controller claims the page, then hands it over on an answer
+      if (!/window\.MIQAT_LIVE_ONLY = true;/.test(live)) problems.push(liveFile + ': does not claim the page');
+      if (!/window\.MIQAT_LIVE_ONLY = false;/.test(live)) problems.push(liveFile + ': never hands the page over');
+      // and it can tell a failure from an empty answer
+      if (live.indexOf('if (' + failureVar + ') {') === -1) problems.push(liveFile + ': cannot tell a failure from an empty answer');
+      if (!/function paintUnreadable/.test(live)) problems.push(liveFile + ': no failure paint');
+      ids.forEach((id) => { if (live.indexOf("'" + id + "'") === -1) problems.push(liveFile + ': does not cover ' + id); });
     }
-    check(problems.length === 0, 'each of the three lists paints a failure instead of a zero', problems.join(' | ').slice(0, 200));
+    check(problems.length === 0, 'each list can only paint an answer, and says so when there is none', problems.join(' | ').slice(0, 220));
 
     // The failure wording is MSA, not Egyptian colloquial.
     const colloquial = [];

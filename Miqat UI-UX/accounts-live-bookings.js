@@ -24,6 +24,10 @@
   var MOCK = window.AccountsMockData;
   if (!MOCK) return;
 
+  // Claim the page before the page controller runs: it may only paint once
+  // this file has a real answer to paint from.
+  window.MIQAT_LIVE_ONLY = true;
+
   function lang() {
     try { return localStorage.getItem('miqat_lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; }
   }
@@ -271,6 +275,12 @@
   function paint() {
     if (!rows) { paintUnreadable(); return; }
     parkOptions(); paintPill(); paintNote(); paintEmptyCards();
+    // The API answered: hand the page over to the controller that renders it.
+    window.MIQAT_LIVE_ONLY = false;
+    if (window.AccountsBookings && typeof window.AccountsBookings.init === 'function') {
+      window.AccountsBookings.init();
+      paintPill();
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint);

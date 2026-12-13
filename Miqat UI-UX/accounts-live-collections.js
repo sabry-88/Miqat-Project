@@ -24,6 +24,9 @@
   var MOCK = window.AccountsMockData;
   if (!MOCK) return;
 
+  // Claim the page before the page controller runs.
+  window.MIQAT_LIVE_ONLY = true;
+
   function lang() {
     try { return localStorage.getItem('miqat_lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; }
   }
@@ -74,12 +77,15 @@
     };
   }
 
-  var collections = (get('/api/accounts/portal/collections') || []).map(toCollection);
+  var collectionsRes = get('/api/accounts/portal/collections');
+  var collections = (collectionsRes || []).map(toCollection);
+  var collectionsFailed = !collectionsRes;
 
   // A failed read is a failure, not a zero and not the prototype rows. The
   // accessors the page controller calls are emptied first, so nothing the
   // prototype module still holds can be painted in place of the register.
-  if (!rows) {
+  var readFailed = collectionsFailed;
+  if (readFailed) {
     MOCK.getCollectionsList = function () { return []; };
     MOCK.getSettlementsList = function () { return []; };
     MOCK.getCollectionsSummaryKPIs = function () { return {}; };
@@ -386,7 +392,9 @@
   }
 
   function paint() {
-    if (!rows) { paintUnreadable(); return; }
+    if (readFailed) { paintUnreadable(); return; }
+    window.MIQAT_LIVE_ONLY = false;
+    if (typeof window.MiqatCollectionsRender === 'function') window.MiqatCollectionsRender();
     paintNote(); paintEmptyCards(); paintSettlementEmpty(); badgePrototypePanes(); noteSettlementGaps();
   }
 

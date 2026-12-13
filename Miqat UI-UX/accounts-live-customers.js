@@ -15,6 +15,9 @@
   var MOCK = window.AccountsMockData;
   if (!MOCK) return;
 
+  // Claim the page before the page controller runs.
+  window.MIQAT_LIVE_ONLY = true;
+
   var GOVERNORATES = {
     cairo: { ar: 'القاهرة', en: 'Cairo' },
     giza: { ar: 'الجيزة', en: 'Giza' },
@@ -56,17 +59,21 @@
     try { return localStorage.getItem('miqat_token'); } catch (e) { return null; }
   }
 
+  // null means the read failed; [] means the directory is genuinely empty.
+  // Before this, every failure came back as [], which is why a refused route
+  // painted a directory of zeroes as if it had counted them.
   function fetchCustomers() {
     var xhr = new XMLHttpRequest();
-    try { xhr.open('GET', '/api/accounts/portal/customers', false); } catch (e) { return []; }
+    try { xhr.open('GET', '/api/accounts/portal/customers', false); } catch (e) { return null; }
     xhr.setRequestHeader('Accept', 'application/json');
     var token = authToken();
     if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
-    try { xhr.send(null); } catch (e) { return []; }
-    if (!(xhr.status >= 200 && xhr.status < 300)) return [];
+    try { xhr.send(null); } catch (e) { return null; }
+    if (!(xhr.status >= 200 && xhr.status < 300)) return null;
     var json = null;
-    try { json = JSON.parse(xhr.responseText); } catch (e) { return []; }
-    return json && Array.isArray(json.data) ? json.data : [];
+    try { json = JSON.parse(xhr.responseText); } catch (e) { return null; }
+    if (!json || !Array.isArray(json.data)) return null;
+    return json.data;
   }
 
   function toRow(row) {
@@ -131,12 +138,14 @@
   }
   window.addEventListener('accounts-lang-changed', paintNote);
 
-  var rows = fetchCustomers().map(toRow);
+  var customersPayload = fetchCustomers();
+  var rows = (customersPayload || []).map(toRow);
+  var readFailed = !customersPayload;
 
   // A failed read is a failure, not a zero and not the prototype rows. The
   // accessors the page controller calls are emptied first, so nothing the
   // prototype module still holds can be painted in place of the register.
-  if (!rows) {
+  if (readFailed) {
     MOCK.CUSTOMERS = [];
     MOCK.getCustomerDirectorySummary = function () { return {}; };
     MOCK.filterCustomerDirectory = function () { return []; };
@@ -224,9 +233,19 @@
     }
     return null;
   };
-  if (!rows) {
+  function handOver() {
+    window.MIQAT_LIVE_ONLY = false;
+    if (typeof window.MiqatCustomersRender === 'function') window.MiqatCustomersRender();
+    paintNote();
+  }
+
+  if (readFailed) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paintUnreadable);
     else paintUnreadable();
     setTimeout(paintUnreadable, 400);
+  } else if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', handOver);
+  } else {
+    handOver();
   }
 })();

@@ -644,10 +644,17 @@
     }
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
+  // The live controller owns this page. It calls MiqatCollectionsRender once
+  // the API has answered; until then nothing here may paint a row or a figure,
+  // because the only thing to paint from would be the prototype module.
+  window.MiqatCollectionsRender = init;
+
+  if (!window.MIQAT_LIVE_ONLY) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
+    }
   }
 
 })();

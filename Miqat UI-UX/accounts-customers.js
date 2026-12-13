@@ -685,7 +685,8 @@
     }
   };
 
-  document.addEventListener('DOMContentLoaded', function () {
+  // The live controller owns this page and calls this once the API answered.
+  window.MiqatCustomersRender = function () {
     renderSummaryMetrics();
     renderDirectoryTable();
     initEventListeners();
@@ -697,6 +698,11 @@
         renderDirectoryTable();
       });
     }
-  });
+  };
+
+  if (!window.MIQAT_LIVE_ONLY) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', window.MiqatCustomersRender);
+    else window.MiqatCustomersRender();
+  }
 
 })();

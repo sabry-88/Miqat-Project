@@ -6333,6 +6333,179 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     cdb.close();
   }
 
+  area = '57 a request that was left moves on';
+  {
+    const cdb = openDb();
+    const nowMs = Date.now();
+    const iso = (msAgo) => new Date(nowMs - msAgo).toISOString();
+    const MIN = 60000, HOUR = 3600000;
+
+    // Three employees we control, so the tie-break is reproducible: two share a
+    // load and are separated only by employee_code, the third is free.
+    let seq = 0;
+    function mkEmployee(tag, code, presence, openLoad) {
+      seq += 1;
+      const userId = 'usr_rs_' + tag + '_' + nowMs;
+      const empId = 'emp_rs_' + tag + '_' + nowMs;
+      cdb.prepare(`INSERT INTO users (id, name, name_en, phone, role, status, password_salt, password_hash, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'sales_employee', 'active', 'x', 'x', ?, ?)`)
+        .run(userId, 'موظف ' + tag, 'Employee ' + tag, '0155' + String(nowMs).slice(-7) + seq, iso(0), iso(0));
+      cdb.prepare(`INSERT INTO staff_profiles (id, user_id, employee_code, status, presence, created_at, updated_at)
+        VALUES (?, ?, ?, 'active', ?, ?, ?)`).run('sp_rs_' + tag + '_' + nowMs, userId, code, presence, iso(0), iso(0));
+      cdb.prepare(`INSERT INTO sales_employees (id, user_id, employee_code, name_ar, name_en, email, phone, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`)
+        .run(empId, userId, code, 'موظف ' + tag, 'Employee ' + tag, tag + nowMs + '@miqat.test', '0155' + String(nowMs).slice(-7) + seq, iso(0), iso(0));
+      // A live session, because an available flag with no session is not available.
+      cdb.prepare("INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
+        .run('tok_rs_' + tag + '_' + nowMs, userId, nowMs + HOUR, iso(0));
+      return { userId, empId };
+    }
+
+    let pseq = 0;
+    function mkRequest(tag) {
+      pseq += 1;
+      const personId = 'per_rs_' + tag + '_' + nowMs;
+      const reqId = 'req_rs_' + tag + '_' + nowMs;
+      cdb.prepare('INSERT INTO persons (id, full_name, phone) VALUES (?, ?, ?)').run(personId, 'عميل إعادة الإسناد ' + tag, '0122' + String(nowMs).slice(-6) + pseq);
+      cdb.prepare(`INSERT INTO requests (id, reference, person_id, travelers_count, status, created_at, updated_at)
+        VALUES (?, ?, ?, 1, 'assigned', ?, ?)`).run(reqId, 'MQT-REASSIGN-' + tag + '-' + nowMs, personId, iso(0), iso(0));
+      return reqId;
+    }
+
+    function mkAssignment(tag, reqId, employeeUserId, msAgo) {
+      const id = 'las_rs_' + tag + '_' + nowMs;
+      cdb.prepare(`INSERT INTO lead_assignments (id, request_id, employee_user_id, assigned_at, reason)
+        VALUES (?, ?, ?, ?, 'إسناد أولي')`).run(id, reqId, employeeUserId, iso(msAgo));
+      return id;
+    }
+
+    const free = mkEmployee('A', 'RS-A', 'online_available', 0);
+    const busy1 = mkEmployee('B', 'RS-B', 'online_available', 1);
+    const busy2 = mkEmployee('C', 'RS-C', 'online_available', 2);
+    const away = mkEmployee('D', 'RS-D', 'offline', 0);
+
+    // Give the two busy employees real open work so "in progress" is a query, not a claim.
+    const loadA = mkRequest('LOADA'); const loadB = mkRequest('LOADB');
+    mkAssignment('la1', loadA, busy1.userId, 2 * HOUR);
+    mkAssignment('lb1', loadB, busy2.userId, 2 * HOUR);
+    const loadC = mkRequest('LOADC'); const loadD = mkRequest('LOADD');
+    mkAssignment('lc1', loadC, busy2.userId, 2 * HOUR);
+    mkAssignment('ld1', loadD, busy2.userId, 2 * HOUR);
+
+    // The stale request the sweep should move.
+    const staleReq = mkRequest('STALE');
+    const staleOld = mkAssignment('stale', staleReq, away.userId, 20 * HOUR);
+
+    // A request whose holder did log a qualifying contact after taking it.
+    const touchedReq = mkRequest('TOUCHED');
+    const touchedOld = mkAssignment('touched', touchedReq, away.userId, 20 * HOUR);
+    cdb.prepare(`INSERT INTO crm_activities (id, request_id, employee_user_id, kind, direction, occurred_at, created_at)
+      VALUES (?, ?, ?, 'call', 'outbound', ?, ?)`).run('act_rs_' + nowMs, touchedReq, away.userId, iso(18 * HOUR), iso(18 * HOUR));
+
+    // A request assigned a few minutes ago: inside the window, so it stays.
+    const freshReq = mkRequest('FRESH');
+    const freshOld = mkAssignment('fresh', freshReq, away.userId, 5 * MIN);
+
+    // A closed request: never touched, however long it sat.
+    const closedReq = mkRequest('CLOSED');
+    cdb.prepare("UPDATE requests SET status = 'booked' WHERE id = ?").run(closedReq);
+    const closedOld = mkAssignment('closed', closedReq, away.userId, 40 * HOUR);
+
+    const anonSweep = await call('POST', '/api/admin/requests/reassign-sweep');
+    check(anonSweep.s === 401 || anonSweep.s === 403, 'the sweep route refuses a caller with no session', 'HTTP ' + anonSweep.s);
+    const salesSweep = await call('POST', '/api/admin/requests/reassign-sweep', { token: tok.sales });
+    check(salesSweep.s === 403, 'the sweep route refuses a sales employee', 'HTTP ' + salesSweep.s);
+
+    const pool = await call('GET', '/api/admin/requests/assignment-pool', { token: tok.admin });
+    check(pool.s === 200 && pool.j && pool.j.settings && pool.j.settings.reassignment_hours >= 1,
+      'the pool route states the window it uses', 'HTTP ' + pool.s + ' ' + JSON.stringify(pool.j).slice(0, 140));
+    const pooled = ((pool.j && pool.j.pool) || []).find((x) => x.user_id === free.userId) || {};
+    check(pooled.available === true && pooled.open_assignments === 0,
+      'an employee who marked available with no open work reads available and free',
+      JSON.stringify(pooled).slice(0, 140));
+
+    const swept = await call('POST', '/api/admin/requests/reassign-sweep', { token: tok.admin });
+    const result = (swept.j && swept.j.result) || {};
+    check(swept.s === 200 && result.ran === true, 'the sweep runs for an administrator', 'HTTP ' + swept.s + ' ' + JSON.stringify(swept.j).slice(0, 160));
+
+    const movedRefs = (result.moved || []).map((m) => m.request);
+    const staleRef = one(cdb, 'SELECT reference FROM requests WHERE id = ?', staleReq).reference;
+    check(movedRefs.includes(staleRef), 'a request held 20 hours with no contact moves', JSON.stringify(movedRefs).slice(0, 160));
+
+    const closedOldRow = one(cdb, 'SELECT unassigned_at, hours_held_minutes, contact_check FROM lead_assignments WHERE id = ?', staleOld);
+    check(Boolean(closedOldRow.unassigned_at) && closedOldRow.hours_held_minutes >= 19 * 60,
+      'the old assignment is closed with the hours it was actually held', JSON.stringify(closedOldRow).slice(0, 160));
+    check(closedOldRow.contact_check === 'none',
+      'the closed row records that the contact check ran and found nothing', String(closedOldRow.contact_check));
+
+    const newRow = one(cdb, "SELECT employee_user_id, reason, contact_check FROM lead_assignments WHERE request_id = ? AND unassigned_at IS NULL ORDER BY assigned_at DESC LIMIT 1", staleReq);
+    check(newRow && newRow.employee_user_id === free.userId,
+      'it goes to the employee who is available with nothing in progress', JSON.stringify(newRow).slice(0, 160));
+    check(newRow && /إعادة إسناد/.test(String(newRow.reason || '')), 'the new assignment carries the reason in words, not a key');
+
+    check(one(cdb, "SELECT count(*) c FROM sales_notifications WHERE title_ar LIKE ?", '%' + staleRef + '%').c >= 1,
+      'the new holder is told the request arrived');
+    check(one(cdb, "SELECT count(*) c FROM sales_notifications WHERE body_ar LIKE ? AND body_ar LIKE ?", '%' + staleRef + '%', '%انتقل%').c >= 1,
+      'the former holder is told the request moved');
+
+    check(one(cdb, 'SELECT unassigned_at FROM lead_assignments WHERE id = ?', touchedOld).unassigned_at === null,
+      'a request with a qualifying contact after assignment does not move');
+    check(one(cdb, 'SELECT unassigned_at FROM lead_assignments WHERE id = ?', freshOld).unassigned_at === null,
+      'a request assigned minutes ago does not move');
+    check(one(cdb, 'SELECT unassigned_at FROM lead_assignments WHERE id = ?', closedOld).unassigned_at === null,
+      'a closed request is never reassigned');
+    const skipped = result.skipped || [];
+    check(skipped.some((x) => x.reason === 'contact_recorded'), 'the sweep says why it left the contacted request alone');
+
+    // Least loaded, with a tie broken by employee_code.
+    const engine = cdb; // naming only: the queries below read the same rows the engine reads
+    const load1 = one(engine, "SELECT count(*) c FROM lead_assignments a JOIN requests r ON r.id = a.request_id WHERE a.employee_user_id = ? AND a.unassigned_at IS NULL AND r.status NOT IN ('booked','completed','lost','cancelled')", busy1.userId).c;
+    const load2 = one(engine, "SELECT count(*) c FROM lead_assignments a JOIN requests r ON r.id = a.request_id WHERE a.employee_user_id = ? AND a.unassigned_at IS NULL AND r.status NOT IN ('booked','completed','lost','cancelled')", busy2.userId).c;
+    check(load1 === 1 && load2 === 3, 'SQL: the two busy employees really carry different loads', load1 + ' vs ' + load2);
+
+    // Least loaded, with the tie broken the way the code states: equal load, then
+    // the smaller employee_code. Two available employees carry two requests each.
+    const tieA = mkEmployee('T1', 'RS-T1', 'online_available', 0);
+    const tieB = mkEmployee('T2', 'RS-T2', 'online_available', 0);
+    for (const [tag, who] of [['t1a', tieA], ['t1b', tieA], ['t2a', tieB], ['t2b', tieB]]) {
+      const rq = mkRequest(tag); mkAssignment(tag, rq, who.userId, 3 * HOUR);
+    }
+    cdb.prepare("UPDATE staff_profiles SET presence = 'offline' WHERE user_id IN (?, ?, ?)").run(free.userId, busy1.userId, busy2.userId);
+    const tieReq = mkRequest('TIEREQ');
+    mkAssignment('tiereq', tieReq, away.userId, 25 * HOUR);
+    const sweptTie = await call('POST', '/api/admin/requests/reassign-sweep', { token: tok.admin });
+    const tieRef = one(cdb, 'SELECT reference FROM requests WHERE id = ?', tieReq).reference;
+    const tieMove = (((sweptTie.j || {}).result || {}).moved || []).find((m) => m.request === tieRef) || {};
+    check(tieMove.reason === 'least_loaded_available' && tieMove.to === 'RS-T1',
+      'when every available employee is busy it goes to the least loaded, ties by employee code',
+      JSON.stringify(tieMove).slice(0, 160));
+
+    // Now make nobody available, and confirm the engine leaves the request alone.
+    cdb.prepare("UPDATE staff_profiles SET presence = 'offline' WHERE user_id IN (?, ?, ?, ?, ?)").run(free.userId, busy1.userId, busy2.userId, tieA.userId, tieB.userId);
+    const orphanReq = mkRequest('ORPHAN');
+    const orphanOld = mkAssignment('orphan', orphanReq, away.userId, 30 * HOUR);
+    const swept2 = await call('POST', '/api/admin/requests/reassign-sweep', { token: tok.admin });
+    const result2 = (swept2.j && swept2.j.result) || {};
+    const orphanRef = one(cdb, 'SELECT reference FROM requests WHERE id = ?', orphanReq).reference;
+    const orphanSkip = (result2.skipped || []).find((x) => x.request === orphanRef) || {};
+    check(orphanSkip.reason === 'no_employee_available_unimplemented',
+      'with nobody available the request is reported, not moved', JSON.stringify(orphanSkip).slice(0, 160));
+    check(one(cdb, 'SELECT unassigned_at FROM lead_assignments WHERE id = ?', orphanOld).unassigned_at === null,
+      'with nobody available the old assignment is left open, not closed');
+    check(one(cdb, 'SELECT count(*) c FROM lead_assignments WHERE request_id = ?', orphanReq).c === 1,
+      'with nobody available no new assignment is created');
+    check((result2.moved || []).length === 0, 'with nobody available nothing at all moves');
+
+    const engineSrc = fs.readFileSync(path.join(ROOT, 'server', 'repos', 'reassignmentEngine.js'), 'utf8');
+    check(engineSrc.includes('no_employee_available_unimplemented') && engineSrc.includes('has not been decided'),
+      'the unfinished branch says in the code that it is unfinished');
+    check(engineSrc.indexOf("reason: 'least_loaded_available'") !== -1 && /least loaded/i.test(engineSrc),
+      'the least-loaded rule is named and defined in the code where it is applied');
+
+    // Restore, so later areas see the seeded presence they expect.
+    cdb.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

@@ -5411,6 +5411,38 @@ const server = http.createServer(async (req, res) => {
     } catch (err) { return sendJson(res, 500, { success: false, error: 'AUDIT_CENTER_FAILED', message: err.message }); }
   }
 
+  // The reassignment engine, run on demand by an administrator. The same sweep
+  // also runs on its own timer; this route exists so a person can see what it
+  // would do, and so the rule can be checked without waiting.
+  if (pathname === '/api/admin/requests/reassign-sweep' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const engine = require('./repos/reassignmentEngine');
+      const body = await parseJsonBody(req).catch(() => ({}));
+      const result = engine.sweep(body && body.hours !== undefined ? { hours: Number(body.hours) } : {});
+      return sendJson(res, 200, { success: true, result });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'REASSIGN_SWEEP_FAILED', message: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/requests/assignment-pool' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const engine = require('./repos/reassignmentEngine');
+      return sendJson(res, 200, {
+        success: true,
+        settings: engine.settings(),
+        pool: engine.candidatePool(),
+        next: engine.pickNextHolder()
+      });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'ASSIGNMENT_POOL_FAILED' });
+    }
+  }
+
   if (pathname === '/api/admin/audit-logs' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
@@ -5697,6 +5729,33 @@ const server = http.createServer(async (req, res) => {
     fs.createReadStream(filePath).pipe(res);
   });
 });
+
+// The reassignment sweep runs unattended. It is in-process on purpose: this
+// build has no job runner, and inventing one for a single rule would be more
+// machinery than the rule needs. MIQAT_REASSIGN_SWEEP=off stops it (the suite
+// runs with it off, so a test never races the clock).
+let reassignTimer = null;
+function startReassignmentSweep() {
+  if (String(process.env.MIQAT_REASSIGN_SWEEP || '').toLowerCase() === 'off') return;
+  const engine = require('./repos/reassignmentEngine');
+  const cfg = engine.settings();
+  if (!cfg.enabled) return;
+  const everyMs = Math.max(60, cfg.sweep_minutes) * 60 * 1000;
+  const tick = () => {
+    try {
+      const out = engine.sweep();
+      if (out && out.moved && out.moved.length) {
+        console.log('[reassign] moved ' + out.moved.length + ' request(s)');
+      }
+    } catch (err) {
+      console.log('[reassign] sweep failed: ' + err.message);
+    }
+  };
+  setTimeout(tick, 60000).unref();
+  reassignTimer = setInterval(tick, everyMs);
+  reassignTimer.unref();
+}
+startReassignmentSweep();
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`=======================================================`);

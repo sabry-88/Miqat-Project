@@ -1677,6 +1677,7 @@ INSERT OR IGNORE INTO app_settings (key, value, description) VALUES
   ('workday_hours',                '6',            'Working day length, no breaks (decision 10)'),
   ('internal_request_sla_minutes', '120',          '2 working hours for internal requests (decision 10)'),
   ('reassignment_hours',           '12',           'Clock hours before a lead can be reassigned'),
+  ('employee_review_window_days',  '30',           'Days the employee panel counts over. Read on every call; no period is hardcoded in the code.'),
   ('deposit_percent',              '30',           'Default deposit percentage; confirm per company'),
   ('gateway_fee_bps.card',          '250',          'Card gateway fee in basis points (100 = 1%); paid by the customer on top'),
   ('gateway_fee_bps.instapay',      '100',          'InstaPay gateway fee in basis points; paid by the customer on top'),

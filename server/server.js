@@ -5454,6 +5454,33 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // The employee panel: the administrator's file on one employee, admin only,
+  // inside the review window the settings hold.
+  if (pathname === '/api/admin/sales/employees' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const panelRepo = require('./repos/employeePanelRepo');
+      return sendJson(res, 200, { success: true, window: panelRepo.windowDays(), employees: panelRepo.employeeList() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'EMPLOYEE_LIST_FAILED' });
+    }
+  }
+
+  if (pathname.startsWith('/api/admin/sales/employees/') && pathname.endsWith('/panel') && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const employeeId = pathname.slice('/api/admin/sales/employees/'.length, -'/panel'.length);
+    try {
+      const panelRepo = require('./repos/employeePanelRepo');
+      const data = panelRepo.panel(decodeURIComponent(employeeId));
+      if (!data) return sendJson(res, 404, { success: false, error: 'EMPLOYEE_NOT_FOUND' });
+      return sendJson(res, 200, { success: true, data });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'EMPLOYEE_PANEL_FAILED', message: err.message });
+    }
+  }
+
   if (pathname === '/api/admin/requests/assignment-pool' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

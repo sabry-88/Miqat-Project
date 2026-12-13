@@ -6745,6 +6745,89 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(ccSrcAi.indexOf('غير متصل') !== -1, 'the card still carries the not-connected state');
   }
 
+  area = '62 the employee panel counts over a window from settings';
+  {
+    const cdb = openDb();
+    const nowMs = Date.now();
+    const iso = (msAgo) => new Date(nowMs - msAgo).toISOString();
+    const DAY = 24 * 3600 * 1000;
+
+    const salesUser = cdb.prepare("SELECT id FROM users WHERE phone = '01156379994'").get();
+    const emp = cdb.prepare('SELECT id, employee_code FROM sales_employees WHERE user_id = ?').get(salesUser.id);
+
+    const setting = one(cdb, "SELECT value FROM app_settings WHERE key = 'employee_review_window_days'");
+    check(Boolean(setting), 'the review window is a setting in the settings table', JSON.stringify(setting));
+
+    const list = await call('GET', '/api/admin/sales/employees', { token: tok.admin });
+    check(list.s === 200 && Array.isArray(list.j.employees) && list.j.employees.some((e) => e.id === emp.id),
+      'the admin list names the employees the panel can open', 'HTTP ' + list.s);
+    const anon = await call('GET', '/api/admin/sales/employees');
+    check(anon.s === 401 || anon.s === 403, 'the list refuses a caller with no session', 'HTTP ' + anon.s);
+    const asSales = await call('GET', '/api/admin/sales/employees', { token: tok.sales });
+    check(asSales.s === 403, 'the list refuses a sales employee: the panel is admin-only', 'HTTP ' + asSales.s);
+
+    // Two activity rows, one inside the window and one well outside it.
+    cdb.prepare("INSERT INTO activity_events (id, actor_user_id, entity_type, entity_id, action, description, created_at) VALUES (?, ?, 'test', 'x1', 'panel_inside', 'inside the window', ?)")
+      .run('aev_inside_' + nowMs, salesUser.id, iso(2 * DAY));
+    cdb.prepare("INSERT INTO activity_events (id, actor_user_id, entity_type, entity_id, action, description, created_at) VALUES (?, ?, 'test', 'x2', 'panel_outside', 'outside the window', ?)")
+      .run('aev_outside_' + nowMs, salesUser.id, iso(20 * DAY));
+
+    const wide = await call('GET', '/api/admin/sales/employees/' + encodeURIComponent(emp.id) + '/panel', { token: tok.admin });
+    check(wide.s === 200 && wide.j.data && wide.j.data.window && wide.j.data.window.configured === true,
+      'the panel opens and states the window it used', 'HTTP ' + wide.s + ' ' + JSON.stringify(wide.j && wide.j.data && wide.j.data.window));
+    const wideDays = wide.j.data.window.days;
+    const wideEvents = wide.j.data.sections.trail.events_count;
+    check(wideEvents >= 2, 'a wide window counts both recorded actions', String(wideEvents));
+
+    // Narrow the setting: the same rows, a smaller window, and the older action
+    // must drop out. This is the proof that no 30 is baked in anywhere.
+    cdb.prepare("UPDATE app_settings SET value = '7' WHERE key = 'employee_review_window_days'").run();
+    const narrow = await call('GET', '/api/admin/sales/employees/' + encodeURIComponent(emp.id) + '/panel', { token: tok.admin });
+    check(narrow.j.data.window.days === 7 && narrow.j.data.window.days !== wideDays,
+      'the window follows the setting, not a constant in the code', wideDays + ' -> ' + narrow.j.data.window.days);
+    check(narrow.j.data.sections.trail.events_count === wideEvents - 1,
+      'the action outside the narrower window drops out of the count',
+      wideEvents + ' -> ' + narrow.j.data.sections.trail.events_count);
+
+    // With the setting missing, the panel says so instead of inventing a period.
+    cdb.prepare("DELETE FROM app_settings WHERE key = 'employee_review_window_days'").run();
+    const unset = await call('GET', '/api/admin/sales/employees/' + encodeURIComponent(emp.id) + '/panel', { token: tok.admin });
+    check(unset.s === 200 && unset.j.data.window.configured === false && unset.j.data.sections === null,
+      'with no window configured the panel reports no counts at all');
+    check(/غير مضبوطة/.test(String(unset.j.data.note_ar || '')), 'and says in words that the window is not set');
+    cdb.prepare("INSERT OR REPLACE INTO app_settings (key, value, description) VALUES ('employee_review_window_days', '30', 'Days the employee panel counts over.')").run();
+
+    const back = await call('GET', '/api/admin/sales/employees/' + encodeURIComponent(emp.id) + '/panel', { token: tok.admin });
+    const sec = back.j.data.sections;
+    check(sec && ['identity', 'shifts', 'workload', 'results', 'trail'].every((k) => sec[k]),
+      'the five sections are present', JSON.stringify(Object.keys(sec || {})));
+
+    // Demo rows never count as earned work in the panel either.
+    cdb.prepare("INSERT OR IGNORE INTO sales_points_ledger (id, employee_id, event_key, points, reason_ar, reason_en, is_demo, created_at) VALUES (?, ?, 'panel_demo_pts', 500, 'نقاط تجريبية', 'Demo points', 1, ?)")
+      .run('pts_panel_demo_' + nowMs, emp.id, iso(DAY));
+    const afterDemo = await call('GET', '/api/admin/sales/employees/' + encodeURIComponent(emp.id) + '/panel', { token: tok.admin });
+    check(Number(afterDemo.j.data.sections.results.points_earned) === Number(sec.results.points_earned),
+      'a seeded demo points row does not move the panel total');
+
+    // Counts agree with the tables they claim to read.
+    const sqlOpen = one(cdb, "SELECT COUNT(*) n FROM lead_assignments a JOIN requests r ON r.id = a.request_id WHERE a.employee_user_id = ? AND a.unassigned_at IS NULL AND r.status NOT IN ('booked','completed','lost','cancelled')", salesUser.id).n;
+    check(Number(back.j.data.sections.workload.open_assignments_now) === Number(sqlOpen),
+      'the open-work figure is the count the table holds', sqlOpen + ' vs ' + back.j.data.sections.workload.open_assignments_now);
+    check(back.j.data.sections.identity.employee_code === emp.employee_code, 'the identity section carries the employee code');
+
+    const notFound = await call('GET', '/api/admin/sales/employees/no_such_employee/panel', { token: tok.admin });
+    check(notFound.s === 404 && notFound.j.error === 'EMPLOYEE_NOT_FOUND', 'an unknown employee is a 404, not an empty shell', 'HTTP ' + notFound.s);
+
+    const src = fs.readFileSync(path.join(ROOT, 'server', 'repos', 'employeePanelRepo.js'), 'utf8');
+    const codeOnly = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    check(!/\b30\b/.test(codeOnly), 'no 30 is hardcoded in the panel module');
+    check(src.indexOf("employee_review_window_days") !== -1, 'the module names the setting it reads');
+
+    cdb.prepare("DELETE FROM activity_events WHERE id IN (?, ?)").run('aev_inside_' + nowMs, 'aev_outside_' + nowMs);
+    cdb.prepare("DELETE FROM sales_points_ledger WHERE id = ?").run('pts_panel_demo_' + nowMs);
+    cdb.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

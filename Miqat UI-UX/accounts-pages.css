@@ -13944,6 +13944,13 @@ dialog.prf-dialog .prf-dialog-actions {
   background: rgba(255, 255, 255, 0.04);
 }
 
+.ref-kpi-unread {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  color: var(--color-text-muted, #667085) !important;
+  letter-spacing: 0;
+}
+
 .acc-live-note {
   margin: 10px 0 0;
   padding: 8px 12px;

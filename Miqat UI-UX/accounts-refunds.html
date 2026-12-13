@@ -287,7 +287,7 @@
             </div>
             <div class="ref-kpi-content">
               <span class="ref-kpi-title" data-i18n="accounts_workspace.ref_kpi_total_requests">إجمالي طلبات الاسترداد</span>
-              <span class="ref-kpi-value" id="kpi-total-requests">12</span>
+              <span class="ref-kpi-value" id="kpi-total-requests">—</span>
               <span class="ref-kpi-sub" data-i18n="accounts_workspace.ref_kpi_total_sub">كافة السجلات المسجلة</span>
             </div>
           </div>
@@ -302,7 +302,7 @@
             </div>
             <div class="ref-kpi-content">
               <span class="ref-kpi-title" data-i18n="accounts_workspace.ref_kpi_requiring_review">طلبات تحتاج مراجعة وتدقيق</span>
-              <span class="ref-kpi-value" id="kpi-requiring-review">4</span>
+              <span class="ref-kpi-value" id="kpi-requiring-review">—</span>
               <span class="ref-kpi-sub" data-i18n="accounts_workspace.ref_kpi_review_sub">تتطلب تدقيقاً محاسبياً</span>
             </div>
           </div>
@@ -316,7 +316,7 @@
             </div>
             <div class="ref-kpi-content">
               <span class="ref-kpi-title" data-i18n="accounts_workspace.ref_kpi_pending_admin">بانتظار اعتماد الإدارة</span>
-              <span class="ref-kpi-value" id="kpi-pending-admin">1</span>
+              <span class="ref-kpi-value" id="kpi-pending-admin">—</span>
               <span class="ref-kpi-sub" data-i18n="accounts_workspace.ref_kpi_admin_sub">تم تدقيقها وتنتظر توقيع الأدمن</span>
             </div>
           </div>
@@ -331,7 +331,7 @@
             </div>
             <div class="ref-kpi-content">
               <span class="ref-kpi-title" data-i18n="accounts_workspace.ref_kpi_awaiting_conf">بانتظار تأكيد استلام العميل</span>
-              <span class="ref-kpi-value" id="kpi-awaiting-conf">1</span>
+              <span class="ref-kpi-value" id="kpi-awaiting-conf">—</span>
               <span class="ref-kpi-sub" data-i18n="accounts_workspace.ref_kpi_stage2_sub">المرحلة الثانية من التأكيد</span>
             </div>
           </div>
@@ -346,7 +346,7 @@
             </div>
             <div class="ref-kpi-content">
               <span class="ref-kpi-title" data-i18n="accounts_workspace.ref_kpi_total_requested">إجمالي المبالغ المطلوبة</span>
-              <span class="ref-kpi-value" id="kpi-total-requested">٤٣٠,٥٠٠ ج.م</span>
+              <span class="ref-kpi-value" id="kpi-total-requested">—</span>
               <span class="ref-kpi-sub" data-i18n="accounts_workspace.ref_kpi_requested_sub">القيمة الإجمالية للطلبات</span>
             </div>
           </div>
@@ -360,7 +360,7 @@
             </div>
             <div class="ref-kpi-content">
               <span class="ref-kpi-title" data-i18n="accounts_workspace.ref_kpi_total_refunded">المسترد والمنفذ فعلياً</span>
-              <span class="ref-kpi-value" id="kpi-total-refunded">١٨٣,٠٠٠ ج.م</span>
+              <span class="ref-kpi-value" id="kpi-total-refunded">—</span>
               <span class="ref-kpi-sub" data-i18n="accounts_workspace.ref_kpi_refunded_sub">تم صرفه من حسابات ميقات</span>
             </div>
           </div>
@@ -380,7 +380,7 @@
                 <p class="ref-section-desc" data-i18n="accounts_workspace.ref_activity_desc">تتبع مباشر للتحويلات، موافقات الإدارة، طلبات الاسترداد الجديدة، وتأكيدات استلام المعتمرين</p>
               </div>
             </div>
-            <span class="ref-activity-badge-count" id="ref-activity-count">10 أحداث حديثة</span>
+            <span class="ref-activity-badge-count" id="ref-activity-count">—</span>
           </div>
 
           <div class="ref-activity-list" id="ref-activity-list">
@@ -414,6 +414,7 @@
                   <option value="under_review" data-i18n="accounts_workspace.ref_opt_under_review">قيد التدقيق المحاسبي</option>
                   <option value="pending_admin_approval" data-i18n="accounts_workspace.ref_opt_pending_admin">بانتظار اعتماد الإدارة</option>
                   <option value="returned_for_review" data-i18n="accounts_workspace.ref_opt_returned">مُعاد للمراجعة</option>
+                  <option value="refund_rejected">مرفوض</option>
                   <option value="approved_for_refund" data-i18n="accounts_workspace.ref_opt_approved">معتمد للصرف (جاهز للتحويل)</option>
                   <option value="partially_refunded" data-i18n="accounts_workspace.ref_opt_partially_refunded">مسترد جزئياً</option>
                   <option value="awaiting_customer_confirmation" data-i18n="accounts_workspace.ref_opt_awaiting_conf">بانتظار تأكيد العميل</option>
@@ -477,16 +478,6 @@
                   <label for="ref-filter-company" class="ref-filter-label" data-i18n="accounts_workspace.ref_lbl_company">شركة السياحة الشريكة:</label>
                   <select class="ref-select" id="ref-filter-company">
                     <option value="all" data-i18n="accounts_workspace.ref_opt_all_companies">كافة الشركات</option>
-                    <option value="COMP-101">شركة الفجر لرحلات الحج والعمرة</option>
-                    <option value="COMP-102">شركة الصفا والرحاب للحج والعمرة</option>
-                    <option value="COMP-103">شركة نور الهدى للسياحة الدينية</option>
-                    <option value="COMP-104">شركة باب مكة للسياحة</option>
-                    <option value="COMP-105">شركة قباء للسياحة</option>
-                    <option value="COMP-106">شركة البركة لخدمات المعتمرين</option>
-                    <option value="COMP-107">شركة الروضة الشريفة للسياحة</option>
-                    <option value="COMP-108">شركة مناسك للسياحة والحج</option>
-                    <option value="COMP-109">شركة التيسير لرحلات العمرة</option>
-                    <option value="COMP-110">شركة زمزم للسياحة</option>
                   </select>
                 </div>
               </div>
@@ -563,6 +554,7 @@
 
   <!-- Shared Script Dependencies -->
   <script src="./assets/xlsx.full.min.js"></script>
+  <script src="./date-field.js"></script>
   <script src="./accounts-api-data.js"></script>
   <script src="./build-env.js"></script>
   <script src="./dev-notice.js"></script>

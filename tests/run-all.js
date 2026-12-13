@@ -6965,6 +6965,150 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(split.length === 0, 'no page formats a weekday without its date in the same call', split.join(', '));
   }
 
+  area = '67 the refund register reads the database';
+  {
+    const refundsHtml = fs.readFileSync(path.join(UI, 'accounts-refunds.html'), 'utf8');
+    const refundsJs = fs.readFileSync(path.join(UI, 'accounts-refunds.js'), 'utf8');
+    const apiSrc = fs.readFileSync(path.join(UI, 'accounts-api-data.js'), 'utf8');
+
+    // The prototype module and the live layer never share a page: a card with
+    // two possible sources is a card nobody can trust.
+    check(refundsHtml.indexOf('accounts-mock-data.js') === -1 && refundsJs.indexOf('AccountsMockData') === -1,
+      'the refund register reads the API layer, not the prototype module');
+
+    // Nothing on the page carries a number before the read, so a failed read
+    // can never leave a figure on the screen that nothing measured.
+    const kpiSpans = (refundsHtml.match(/<span class="ref-kpi-value" id="[^"]+">([^<]*)<\/span>/g) || []);
+    const kpiValues = kpiSpans.map((s) => (s.match(/>([^<]*)<\/span>$/) || [])[1].trim());
+    check(kpiSpans.length === 6 && kpiValues.every((v) => v === '—'),
+      'the six refund cards carry a dash in the markup, not a number', kpiValues.join('|'));
+
+    const kpiIdBlock = (refundsJs.match(/var KPI_IDS = \[([\s\S]*?)\];/) || [])[1] || '';
+    const kpiIds = (kpiIdBlock.match(/'([a-z-]+)'/g) || []).map((s) => s.replace(/'/g, ''));
+    const failBlock = (refundsJs.split('function paintUnreadable')[1] || '').split('function paintNote')[0];
+    check(kpiIds.length === 6 && kpiIds.every((id) => refundsHtml.indexOf('id="' + id + '"') !== -1),
+      'the failure paint covers every card id the page has', kpiIds.join(','));
+    check(/تعذّرت قراءة البيانات/.test(failBlock) && !/'0'/.test(failBlock) && !/textContent = 0/.test(failBlock),
+      'a failed refund read says it could not be read, and prints no zero');
+
+    // One read per page load, so the cards and the table cannot disagree.
+    const readCalls = (refundsJs.match(/readRefunds\(\)/g) || []).length;
+    check(readCalls === 1 && refundsJs.indexOf('XMLHttpRequest') === -1,
+      'the register is read once and the page issues no request of its own', String(readCalls));
+
+    // Money: a value the table does not carry stays null on the way out.
+    check(/var paidOut = executed \? amount : null;/.test(apiSrc) &&
+      /var approved = \(row\.status === 'approved' \|\| row\.status === 'paid'\) \? amount : null;/.test(apiSrc),
+      'an unapproved or unexecuted refund maps to null, not zero');
+    check(/value === null \|\| value === undefined\) \? '—' : formatCurrency\(value\)/.test(refundsJs),
+      'a null money value prints a dash on the page');
+
+    // Dates go through the one date field; nothing prints a raw ISO string.
+    check(/MiqatDateField/.test(apiSrc) && refundsHtml.indexOf('date-field.js') !== -1,
+      'the refund dates go through the shared date field');
+    check(refundsJs.indexOf('request_date_iso') === -1,
+      'the table prints the formatted date, not the ISO value');
+
+    // Filters: the prototype companies are gone, and an option with no column
+    // behind it is disabled rather than left to filter nothing.
+    check(refundsHtml.indexOf('COMP-1') === -1 && /function fillCompanyFilter/.test(refundsJs),
+      'the company filter offers the companies the register carries, not the prototype ten');
+    const parkedValues = ['customer', 'company', 'under_review', 'partially_refunded', 'refund_dispute'];
+    const missingParked = parkedValues.filter((v) => refundsHtml.indexOf('value="' + v + '"') === -1);
+    check(missingParked.length === 0 && /ref-filter-source', \['customer', 'company'\]/.test(refundsJs),
+      'the source filter is parked because the table has no source column', missingParked.join(','));
+
+    // The mapping itself, against canned rows, in a sandbox.
+    const vm = require('vm');
+    function loadLayer(response) {
+      const sandbox = {
+        localStorage: { getItem: () => null },
+        XMLHttpRequest: function () {
+          this.open = function () {};
+          this.setRequestHeader = function () {};
+          this.send = function () { this.status = response.status; this.responseText = JSON.stringify(response.body); };
+        },
+        console: { log: function () {}, warn: function () {}, error: function () {} }
+      };
+      sandbox.window = sandbox;
+      vm.createContext(sandbox);
+      vm.runInContext(apiSrc, sandbox);
+      return sandbox.AccountsApiData;
+    }
+
+    const baseRow = {
+      id: 'r1', reference: 'MQT-REF-1', booking_id: 'b1', booking_reference: 'BKG-1',
+      company_id: 'c1', company_ar: 'شركة الفجر', company_en: 'Al Fajr',
+      customer_name: 'عميل', customer_phone: '0100', requested_by_name: 'موظف الحسابات',
+      amount_egp: 1500, refund_type: 'full', status: 'requested',
+      approval_status: 'pending', created_at: '2026-12-12T09:00:00', needs_admin_approval: true,
+      approved_at: null, executed_at: null, transferred_at: null, customer_confirmed_at: null
+    };
+    const okLayer = loadLayer({ status: 200, body: { data: [baseRow] } });
+    const read = okLayer.readRefunds();
+    check(read.ok === true && read.rows.length === 1, 'the layer reports a successful read');
+    const mapped = okLayer.mapRefund(read.rows[0]);
+    check(mapped.financials.approved_amount === null && mapped.financials.actually_refunded === null &&
+      mapped.financials.remaining_to_refund === null,
+      'a request nobody decided yet carries no approved, executed or remaining figure',
+      JSON.stringify(mapped.financials));
+    check(mapped.status === 'pending_admin_approval', 'a request with a pending approval reads as waiting for the admin');
+    check(mapped.request_date !== '2026-12-12' && /2026/.test(String(mapped.request_date)),
+      'the request date leaves the layer formatted', String(mapped.request_date));
+
+    const paidRow = Object.assign({}, baseRow, {
+      id: 'r2', reference: 'MQT-REF-2', status: 'paid', approval_status: 'approved',
+      approved_at: '2026-12-12T10:00:00', executed_at: '2026-12-12T11:00:00', customer_confirmed_at: '2026-12-12T12:00:00'
+    });
+    const paidLayer = loadLayer({ status: 200, body: { data: [paidRow] } });
+    const paidMapped = paidLayer.mapRefund(paidLayer.readRefunds().rows[0]);
+    check(paidMapped.financials.approved_amount === 1500 && paidMapped.financials.actually_refunded === 1500 &&
+      paidMapped.financials.remaining_to_refund === 0 && paidMapped.status === 'refund_completed',
+      'a paid and confirmed refund carries both figures and nothing left', JSON.stringify(paidMapped.financials));
+
+    const rejectedRow = Object.assign({}, baseRow, { id: 'r3', status: 'rejected', approval_status: 'rejected', approved_at: '2026-12-12T10:00:00' });
+    const rejLayer = loadLayer({ status: 200, body: { data: [rejectedRow] } });
+    const rejMapped = rejLayer.mapRefund(rejLayer.readRefunds().rows[0]);
+    check(rejMapped.status === 'refund_rejected' && rejMapped.financials.approved_amount === null &&
+      rejMapped.financials.actually_refunded === null,
+      'a rejected refund is not reported as approved or paid');
+
+    // Every word the rows can produce has a pill behind it, so a raw state key
+    // can never reach a screen.
+    const variants = [
+      Object.assign({}, baseRow, { id: 'v1', status: 'requested', approval_status: 'pending' }),
+      Object.assign({}, baseRow, { id: 'v2', status: 'requested', approval_status: 'returned' }),
+      Object.assign({}, baseRow, { id: 'v3', status: 'requested', approval_status: null }),
+      Object.assign({}, baseRow, { id: 'v4', status: 'approved', approval_status: 'approved', approved_at: '2026-12-12T10:00:00' }),
+      Object.assign({}, baseRow, { id: 'v5', status: 'rejected', approval_status: 'rejected' }),
+      Object.assign({}, baseRow, { id: 'v6', status: 'paid', approval_status: 'approved', executed_at: '2026-12-12T11:00:00' }),
+      Object.assign({}, baseRow, { id: 'v7', status: 'paid', approval_status: 'approved', executed_at: '2026-12-12T11:00:00', customer_confirmed_at: '2026-12-12T12:00:00' })
+    ];
+    const variantLayer = loadLayer({ status: 200, body: { data: variants } });
+    const statesSeen = variantLayer.readRefunds().rows.map((row) => variantLayer.mapRefund(row).status);
+    const distinctStates = Array.from(new Set(statesSeen));
+    const missingPills = distinctStates.filter((st) => refundsJs.indexOf(st + ':') === -1);
+    check(distinctStates.length === 7 && missingPills.length === 0,
+      'every refund state the rows can produce has a pill',
+      distinctStates.join(',') + (missingPills.length ? ' | no pill: ' + missingPills.join(',') : ''));
+
+    const brokenLayer = loadLayer({ status: 500, body: { error: 'REFUNDS_UNREACHABLE' } });
+    const broken = brokenLayer.readRefunds();
+    check(broken.ok === false && broken.rows.length === 0 && Boolean(broken.error),
+      'a failed read comes back as a failure, not as an empty register');
+
+    const kpis = okLayer.summariseRefunds([mapped]);
+    check(kpis.totalRequests === 1 && kpis.pendingAdmin === 1 && kpis.totalRefunded === null,
+      'the cards count the rows that were read and leave the refunded total unmeasured', JSON.stringify(kpis));
+
+    const live = await call('GET', '/api/accounts/portal/refunds', { token: tok['accounts'] });
+    check(live.s === 200 && Array.isArray(live.j.data), 'the refunds route answers the accounts session with a list', 'HTTP ' + live.s);
+    const asSales = await call('GET', '/api/accounts/portal/refunds', { token: tok['sales'] });
+    check(asSales.s === 403, 'the refunds route refuses a sales session', 'HTTP ' + asSales.s);
+    check(/c\.name_ar AS company_ar/.test(fs.readFileSync(path.join(ROOT, 'server/accountsPortal.js'), 'utf8')),
+      'the route carries the company name the filter offers');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

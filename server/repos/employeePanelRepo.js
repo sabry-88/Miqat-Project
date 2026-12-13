@@ -10,13 +10,21 @@
  * call. There is no 30 anywhere in the code: change the setting and every count
  * moves with it.
  *
- * Five sections, each named in one place so a screen and this module cannot
- * drift apart:
- *   1. identity  — the account, the employee code, the role, the availability
- *   2. shifts    — work sessions and breaks inside the window
- *   3. workload  — what the person holds now, and what they carried in the window
- *   4. results   — bookings, contracts, points and badges actually earned
- *   5. trail     — what this person did, from the audit trail, inside the window
+ * Five sections, the shape Sabry approved for the admin-only screen, named in
+ * one place so a screen and this module cannot drift apart:
+ *   1. identity         — the account, the employee code, the role, the department
+ *   2. workload         — what the person holds now, and what they carried in the window
+ *   3. availability     — the flag the employee sets themselves, and when it last changed
+ *   4. request_history  — the requests this person was given and what happened to them
+ *   5. recorded_work    — what the tables record as work inside the window
+ *
+ * There is no shifts section on purpose: an accounts employee has no fixed
+ * shift, and the six-hour continuous rule is the sales desk's. A shift card
+ * would contradict that on the accounts side.
+ *
+ * There is no results or ranking section either: the approved shape is recorded
+ * work, not a score. Points and badges appear there because they are rows the
+ * tables hold, not because anyone approved scoring a person.
  *
  * Every count is a query. Where the tables hold nothing for a section, the
  * section says so with a null count and a note, never with a zero dressed as an
@@ -90,31 +98,7 @@ function identity(emp) {
   };
 }
 
-/** Section 2: the shifts and breaks inside the window. */
-function shifts(emp, from, to) {
-  const rows = db.prepare(`
-    SELECT id, shift_type, target_seconds, worked_seconds, status, started_at, ended_at, end_reason
-      FROM sales_work_sessions
-     WHERE employee_id = ? AND started_at >= ? AND started_at <= ?
-     ORDER BY started_at DESC
-  `).all(emp.id, from, to);
-  const workedSeconds = rows.reduce((n, r) => n + (Number(r.worked_seconds) || 0), 0);
-  const breaks = one(`
-    SELECT COUNT(*) AS n, COALESCE(SUM(duration_seconds), 0) AS seconds
-      FROM sales_breaks
-     WHERE employee_id = ? AND started_at >= ? AND started_at <= ?
-  `, emp.id, from, to);
-  return {
-    sessions_count: rows.length,
-    worked_minutes: Math.round(workedSeconds / 60),
-    breaks_count: Number(breaks.n) || 0,
-    break_minutes: Math.round((Number(breaks.seconds) || 0) / 60),
-    last_session: rows[0] || null,
-    sessions: rows.slice(0, 20)
-  };
-}
-
-/** Section 3: what the person holds now, and what they carried inside the window. */
+/** Section 2: what the person holds now, and what they carried inside the window. */
 function workload(emp, from, to) {
   const openNow = one(`
     SELECT COUNT(*) AS n FROM lead_assignments a JOIN requests r ON r.id = a.request_id
@@ -135,18 +119,80 @@ function workload(emp, from, to) {
   return {
     open_assignments_now: Number(openNow) || 0,
     requests_carried_in_window: Number(carried) || 0,
-    followups_completed: Number(followups.done) || 0,
-    followups_overdue: Number(followups.overdue) || 0
+    followups_completed: Number(followups && followups.done) || 0,
+    followups_overdue: Number(followups && followups.overdue) || 0
   };
 }
 
-/** Section 4: what the work produced, from the rows that record it. */
-function results(emp, from, to) {
+/** Section 3: the flag the employee sets themselves, and when it last changed. */
+function availabilitySection(emp, from, to) {
+  let state = null;
+  try { state = require('./availabilityRepo').read(emp.user_id); } catch (_) { state = null; }
+  const lastChange = one(`
+    SELECT action, description, created_at FROM activity_events
+     WHERE actor_user_id = ? AND action = 'presence_changed' AND created_at <= ?
+     ORDER BY created_at DESC LIMIT 1
+  `, emp.user_id, to);
+  return {
+    // The employee sets this; the panel reports it and never computes it.
+    state: state ? state.state : null,
+    label_ar: state ? state.label_ar : null,
+    label_en: state ? state.label_en : null,
+    available: state ? state.available : null,
+    session_live: state ? state.session_live : null,
+    stored: state ? state.stored : null,
+    last_changed_at: lastChange ? lastChange.created_at : null,
+    last_changed_to: lastChange ? lastChange.description : null
+  };
+}
+
+/** Section 4: the requests this person was given, and what happened to them. */
+function requestHistory(emp, from, to) {
+  const rows = db.prepare(`
+    SELECT r.reference, r.status, a.assigned_at, a.unassigned_at, a.reason,
+           a.hours_held_minutes, a.contact_check, a.last_contact_at
+      FROM lead_assignments a JOIN requests r ON r.id = a.request_id
+     WHERE a.employee_user_id = ? AND a.assigned_at >= ? AND a.assigned_at <= ?
+     ORDER BY a.assigned_at DESC
+     LIMIT 50
+  `).all(emp.user_id, from, to);
+  return {
+    assignments_count: rows.length,
+    still_open: rows.filter((r) => !r.unassigned_at).length,
+    moved_on: rows.filter((r) => Boolean(r.unassigned_at)).length,
+    items: rows.map((r) => ({
+      reference: r.reference,
+      status: r.status,
+      assigned_at: r.assigned_at,
+      unassigned_at: r.unassigned_at,
+      reason: r.reason,
+      hours_held: (r.hours_held_minutes === null || r.hours_held_minutes === undefined)
+        ? null : Math.round(Number(r.hours_held_minutes) / 60),
+      contact_check: r.contact_check,
+      last_contact_at: r.last_contact_at
+    }))
+  };
+}
+
+/** Section 5: what the tables record as work inside the window. Not a score. */
+function recordedWork(emp, from, to) {
+  const calls = one(`
+    SELECT COUNT(*) AS n FROM sales_calls
+     WHERE employee_id = ? AND started_at >= ? AND started_at <= ?
+  `, emp.id, from, to).n;
+  const activities = one(`
+    SELECT COUNT(*) AS n FROM crm_activities
+     WHERE employee_user_id = ? AND occurred_at >= ? AND occurred_at <= ?
+  `, emp.user_id, from, to).n;
+  const followups = one(`
+    SELECT SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS done
+      FROM sales_followups
+     WHERE employee_id = ? AND created_at >= ? AND created_at <= ?
+  `, emp.id, from, to);
   const customers = one(`
-    SELECT
-      COUNT(*) AS total,
-      SUM(CASE WHEN booking_completed = 1 THEN 1 ELSE 0 END) AS bookings,
-      SUM(CASE WHEN contract_signed = 1 AND payment_confirmed = 1 THEN 1 ELSE 0 END) AS contracts
+    SELECT COUNT(*) AS total,
+           SUM(CASE WHEN booking_completed = 1 THEN 1 ELSE 0 END) AS bookings,
+           SUM(CASE WHEN contract_signed = 1 AND payment_confirmed = 1 THEN 1 ELSE 0 END) AS contracts
       FROM sales_customers
      WHERE owner_employee_id = ? AND created_at >= ? AND created_at <= ?
   `, emp.id, from, to);
@@ -162,6 +208,9 @@ function results(emp, from, to) {
      ORDER BY eb.earned_at DESC
   `).all(emp.id, from, to);
   return {
+    calls_logged: Number(calls) || 0,
+    activities_logged: Number(activities) || 0,
+    followups_completed: Number(followups.done) || 0,
     customers_added: Number(customers.total) || 0,
     bookings_completed: Number(customers.bookings) || 0,
     contracts_completed: Number(customers.contracts) || 0,
@@ -170,7 +219,7 @@ function results(emp, from, to) {
   };
 }
 
-/** Section 5: what this person did, from the audit trail, inside the window. */
+/** The audit trail of this person's own actions, inside the window. */
 function trail(emp, from, to) {
   const count = one(`
     SELECT COUNT(*) AS n FROM activity_events
@@ -209,9 +258,10 @@ function panel(employeeId, now = new Date()) {
     window: { days: bounds.window.days, configured: true, from: bounds.from, to: bounds.to, setting: SETTING_KEY },
     sections: {
       identity: identity(emp),
-      shifts: shifts(emp, bounds.from, bounds.to),
       workload: workload(emp, bounds.from, bounds.to),
-      results: results(emp, bounds.from, bounds.to),
+      availability: availabilitySection(emp, bounds.from, bounds.to),
+      request_history: requestHistory(emp, bounds.from, bounds.to),
+      recorded_work: recordedWork(emp, bounds.from, bounds.to),
       trail: trail(emp, bounds.from, bounds.to)
     }
   };

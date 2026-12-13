@@ -6799,14 +6799,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     const back = await call('GET', '/api/admin/sales/employees/' + encodeURIComponent(emp.id) + '/panel', { token: tok.admin });
     const sec = back.j.data.sections;
-    check(sec && ['identity', 'shifts', 'workload', 'results', 'trail'].every((k) => sec[k]),
-      'the five sections are present', JSON.stringify(Object.keys(sec || {})));
+    check(sec && ['identity', 'workload', 'availability', 'request_history', 'recorded_work'].every((k) => sec[k]),
+      'the approved five sections are present', JSON.stringify(Object.keys(sec || {})));
+    check(sec && !sec.shifts, 'there is no shifts section: an accounts employee has no fixed shift');
+    check(sec && !sec.results, 'there is no results or ranking section, only recorded work');
+    check(sec && sec.availability && sec.availability.label_ar !== undefined && 'available' in sec.availability,
+      'availability is reported as the employee declared it, not computed');
+    check(sec && Array.isArray(sec.request_history.items) && 'assignments_count' in sec.request_history,
+      'the request history lists the assignments the person held');
+    check(sec && 'points_earned' in sec.recorded_work && Array.isArray(sec.recorded_work.badges_earned),
+      'recorded work carries the points and badges the tables hold, without a score');
+
+    const pageSrc = fs.readFileSync(path.join(UI, 'admin-employee-panel.js'), 'utf8');
+    check(pageSrc.indexOf('/api/admin/sales/employees') !== -1 && pageSrc.indexOf('/panel') !== -1,
+      'the page reads the two admin routes and nothing else');
+    check(pageSrc.indexOf('employee_review_window_days') !== -1 && !/\b30\b/.test(pageSrc),
+      'the page prints the window the server reports and holds no period of its own');
 
     // Demo rows never count as earned work in the panel either.
     cdb.prepare("INSERT OR IGNORE INTO sales_points_ledger (id, employee_id, event_key, points, reason_ar, reason_en, is_demo, created_at) VALUES (?, ?, 'panel_demo_pts', 500, 'نقاط تجريبية', 'Demo points', 1, ?)")
       .run('pts_panel_demo_' + nowMs, emp.id, iso(DAY));
     const afterDemo = await call('GET', '/api/admin/sales/employees/' + encodeURIComponent(emp.id) + '/panel', { token: tok.admin });
-    check(Number(afterDemo.j.data.sections.results.points_earned) === Number(sec.results.points_earned),
+    check(Number(afterDemo.j.data.sections.recorded_work.points_earned) === Number(sec.recorded_work.points_earned),
       'a seeded demo points row does not move the panel total');
 
     // Counts agree with the tables they claim to read.

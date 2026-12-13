@@ -192,10 +192,12 @@
               </div>
 
               <div class="p10-check-item">
-                <input type="checkbox" id="pref-whatsapp" name="whatsappOfflineEnabled" aria-describedby="pref-whatsapp-hint">
+                <!-- No WhatsApp sender exists in this build, so this switch cannot be
+                     switched on and does not record a preference. It says both. -->
+                <input type="checkbox" id="pref-whatsapp" name="whatsappOfflineEnabled" aria-describedby="pref-whatsapp-hint" disabled>
                 <div class="p10-check-text">
-                  <label for="pref-whatsapp" data-i18n="accounts_workspace.ntf_prefs_whatsapp_offline">تفعيل تنبيهات واتساب عند عدم الاتصال (محاكاة تجريبية فقط)</label>
-                  <p id="pref-whatsapp-hint" class="p10-field-hint" data-i18n="accounts_workspace.ntf_prefs_whatsapp_hint">خيار تجريبي للواجهة فقط ولا يقوم بإرسال رسائل واتساب فعلية.</p>
+                  <label for="pref-whatsapp" data-i18n="accounts_workspace.ntf_prefs_whatsapp_offline">تنبيهات واتساب عند عدم الاتصال (غير متاح)</label>
+                  <p id="pref-whatsapp-hint" class="p10-field-hint" data-i18n="accounts_workspace.ntf_prefs_whatsapp_hint">لا يوجد مُرسِل واتساب متصل في هذه النسخة، ولا تُرسل أي رسالة، فلا يمكن تفعيل هذا الخيار ولا يُحفظ كتفضيل.</p>
                 </div>
               </div>
             </div>

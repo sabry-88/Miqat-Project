@@ -526,22 +526,25 @@
       // The page script has already filled the form by now.
       if (!window.__miqatPrefsRecorded) {
         noteAbove('#ntf-prefs-page-form', l === 'ar'
-          ? 'مفيش تفضيلات محفوظة على حسابك لسه، اللي شايفه ده القيم الافتراضية. احفظ لتثبيت اختيارك.'
+          ? 'لا توجد تفضيلات محفوظة على حسابك بعد؛ ما تراه هو القيم الافتراضية. احفظ لتثبيت اختيارك.'
           : 'No settings are saved on your account yet; what you see are the defaults. Save to keep your choice.');
       }
-      // The WhatsApp switch says it is a simulation. Nothing sends WhatsApp from
-      // the workspace, so the switch records a preference and no message.
+      // No WhatsApp sender is connected to this build. The switch cannot be
+      // switched on, and nothing is recorded for it: a saved preference nothing
+      // honours would be the same lie as a button that only writes a row.
+      var waBox = document.getElementById('pref-whatsapp');
+      if (waBox) { waBox.disabled = true; waBox.checked = false; }
       var waHint = document.getElementById('pref-whatsapp-hint');
       if (waHint) {
         waHint.removeAttribute('data-i18n');
         waHint.textContent = l === 'ar'
-          ? 'ده تفضيل بيتحفظ على حسابك، ومفيش أي رسائل واتساب بتتبعت من مساحة العمل.'
-          : 'This is a preference saved on your account; nothing in the workspace sends WhatsApp messages.';
+          ? 'لا يوجد مُرسِل واتساب متصل في هذه النسخة، ولا تُرسل أي رسالة، فلا يمكن تفعيل هذا الخيار ولا يُحفظ كتفضيل.'
+          : 'No WhatsApp sender is connected in this build, no message is sent, so this cannot be switched on and no preference is saved for it.';
       }
       var waLabel = document.querySelector('label[for="pref-whatsapp"]');
       if (waLabel) {
         waLabel.removeAttribute('data-i18n');
-        waLabel.textContent = l === 'ar' ? 'تفضيل تنبيهات واتساب' : 'WhatsApp alerts preference';
+        waLabel.textContent = l === 'ar' ? 'تنبيهات واتساب عند عدم الاتصال (غير متاح)' : 'WhatsApp alerts when offline (not available)';
       }
     }
 

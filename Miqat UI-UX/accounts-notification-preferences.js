@@ -22,7 +22,9 @@
     var prefs = Data.getPreferences();
     document.getElementById('pref-sound').checked = Boolean(prefs.soundEnabled);
     document.getElementById('pref-hide-read').checked = Boolean(prefs.hideRead);
-    document.getElementById('pref-whatsapp').checked = Boolean(prefs.whatsappOfflineEnabled);
+    // No sender exists, so this is never shown as on and never saved.
+    var wa = document.getElementById('pref-whatsapp');
+    if (wa) { wa.checked = false; wa.disabled = true; }
     document.getElementById('pref-default-tab').value = prefs.defaultTab || 'overview';
 
     var checks = document.querySelectorAll('#prefs-types-grid input[type="checkbox"]');
@@ -41,7 +43,6 @@
     Data.savePreferences({
       soundEnabled: document.getElementById('pref-sound').checked,
       hideRead: document.getElementById('pref-hide-read').checked,
-      whatsappOfflineEnabled: document.getElementById('pref-whatsapp').checked,
       defaultTab: document.getElementById('pref-default-tab').value,
       enabledTypes: enabledTypes
     });

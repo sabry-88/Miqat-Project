@@ -2636,6 +2636,13 @@ function savePreferences(user, kind, payload) {
   if (!row) throw new AccountsError('STAFF_PROFILE_MISSING', 'This account has no staff profile to save settings on.', 409);
   const column = kind === 'display' ? 'display_prefs' : 'notification_prefs';
   if (!payload || typeof payload !== 'object') throw new AccountsError('PREFERENCES_REQUIRED', 'Send the settings as an object.');
+  // No WhatsApp sender exists in this build. The switch cannot be honoured, so the
+  // key is dropped here rather than stored: a saved preference that nothing acts
+  // on reads as a promise the product does not keep.
+  if (kind === 'notifications') {
+    payload = Object.assign({}, payload);
+    delete payload.whatsappOfflineEnabled;
+  }
   db.prepare('UPDATE staff_profiles SET ' + column + ' = ? WHERE user_id = ?').run(JSON.stringify(payload).slice(0, 4000), user.id);
   opsRepo.recordActivity({
     actorUserId: user.id, entityType: 'staff_profile', entityId: row.id,

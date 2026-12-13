@@ -6842,6 +6842,44 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     cdb.close();
   }
 
+  area = '63 the WhatsApp switch cannot promise what nothing sends';
+  {
+    const pageHtml = fs.readFileSync(path.join(UI, 'accounts-notification-preferences.html'), 'utf8');
+    const pageJs = fs.readFileSync(path.join(UI, 'accounts-notification-preferences.js'), 'utf8');
+    const shellJs = fs.readFileSync(path.join(UI, 'accounts-live-staff-settings.js'), 'utf8');
+
+    const boxLine = (pageHtml.split('\n').find((l) => l.indexOf('id="pref-whatsapp"') !== -1) || '');
+    check(/disabled/.test(boxLine), 'the switch is disabled in the markup, so it cannot be switched on', boxLine.trim().slice(0, 120));
+    check(pageHtml.indexOf('لا يوجد مُرسِل واتساب متصل') !== -1, 'the page says no sender is connected');
+    check(pageHtml.indexOf('ولا يُحفظ كتفضيل') !== -1, 'and that nothing is saved as a preference');
+    check(pageHtml.indexOf('محاكاة تجريبية') === -1, 'the simulation wording is gone from the page');
+
+    check(pageJs.indexOf('whatsappOfflineEnabled:') === -1, 'the page never sends the key it cannot honour');
+    check(/wa\.checked = false/.test(pageJs) && /wa\.disabled = true/.test(pageJs),
+      'the page forces the switch off and disabled whatever the stored row holds');
+    check(shellJs.indexOf('بيتفضيل') === -1 && shellJs.indexOf('preference saved on your account') === -1,
+      'the shared shell no longer tells the employee that it saves this preference');
+
+    const cdb = openDb();
+    const accUser = cdb.prepare("SELECT id FROM users WHERE phone = '01156379993'").get();
+    const hasProfile = one(cdb, 'SELECT count(*) c FROM staff_profiles WHERE user_id = ?', accUser.id).c > 0;
+    cdb.close();
+    check(hasProfile, 'the accounts employee has a staff profile to save settings on');
+
+    // A real preference still saves, and the unhonourable key does not land.
+    const saved = await call('POST', '/api/accounts/portal/preferences/notifications', {
+      token: tok.accounts,
+      body: { soundEnabled: true, hideRead: false, whatsappOfflineEnabled: true, defaultTab: 'notifications', enabledTypes: { booking: true } }
+    });
+    check(saved.s === 200, 'the settings save as before', 'HTTP ' + saved.s + ' ' + JSON.stringify(saved.j).slice(0, 140));
+    const readBack = await call('GET', '/api/accounts/portal/preferences', { token: tok.accounts });
+    const stored = (readBack.j && readBack.j.data && readBack.j.data.notifications) || {};
+    check(stored.soundEnabled === true && stored.defaultTab === 'notifications',
+      'a preference the product honours is stored', JSON.stringify(stored).slice(0, 160));
+    check(!('whatsappOfflineEnabled' in stored),
+      'the WhatsApp key is dropped rather than stored, because nothing acts on it', JSON.stringify(stored).slice(0, 160));
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

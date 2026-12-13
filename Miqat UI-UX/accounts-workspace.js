@@ -361,7 +361,7 @@
     // 3. Demo badge
     const demoPills = document.querySelectorAll('.acc-pill-retired');
     demoPills.forEach(d => {
-      d.setAttribute('aria-label', isAr ? 'بيئة تجريبية توضيحية' : 'Demo Demonstration Environment');
+      d.setAttribute('aria-label', isAr ? 'منصة ميقات للحسابات' : 'Miqat Accounts Platform');
     });
 
     // 4. Sidebar nav & status

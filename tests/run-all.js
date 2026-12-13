@@ -7210,6 +7210,38 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       JSON.stringify(control.figures.slice(0, 2)));
   }
 
+  area = '70 the attention queue watches what it says it watches';
+  {
+    // The queue built its refund items with `WHERE status = 'pending'`, and the
+    // refunds table only allows requested, approved, rejected and paid. The
+    // query could never match a row, so the queue never watched a refund at
+    // all. Same for cancellations. This case plants one of each and requires
+    // the queue to carry them.
+    const qdb = openDb();
+    const nowIso = new Date().toISOString();
+    const booking = one(qdb, 'SELECT id, person_id, company_id, program_id, trip_id, offer_id FROM bookings LIMIT 1');
+    const pay = one(qdb, "SELECT id FROM payments LIMIT 1");
+    check(Boolean(booking && pay), 'SQL: a booking and a payment exist to hang a refund on');
+    const refundId = 'ref_queue_' + Date.now();
+    qdb.prepare("INSERT INTO refunds (id, reference, booking_id, payment_id, amount_piastres, currency, refund_type, reason, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .run(refundId, 'MQT-REF-QUEUE-1', booking.id, pay.id, 123400, 'EGP', 'full', 'queue case', 'requested', nowIso);
+    const cancelId = 'can_queue_' + Date.now();
+    qdb.prepare("INSERT INTO booking_cancellations (id, booking_id, reason, status, created_at) VALUES (?,?,?,?,?)")
+      .run(cancelId, booking.id, 'queue case', 'requested', nowIso);
+    qdb.close();
+
+    // the board is the screen that lists these items; the attention-queue route
+    // is a different, narrower list
+    const queue = await call('GET', '/api/admin/control-center/board', { token: tok.admin });
+    const body = JSON.stringify(queue.j || {});
+    const flat = body;
+    check(queue.s === 200, 'the control-center board answers the admin session', 'HTTP ' + queue.s);
+    check(flat.indexOf('MQT-REF-QUEUE-1') !== -1,
+      'a refund waiting on a decision appears in the action items', 'body ' + body.length + ' chars: ' + body.slice(0, 160));
+    check(flat.indexOf(cancelId) !== -1 || /queue case/.test(flat),
+      'a cancellation waiting on a decision appears in the action items');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

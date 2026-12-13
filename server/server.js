@@ -5605,15 +5605,20 @@ const server = http.createServer(async (req, res) => {
       };
 
       for (const a of sql.prepare("SELECT id, company_id, proposed_name_ar, proposed_name_en, submitted_at FROM company_applications WHERE status IN ('pending','pending_review','submitted') ORDER BY submitted_at DESC LIMIT 10").all()) {
-        pushItem({ __table: 'company_applications', id: 'app:' + a.id, category: 'company_application', severity: 'high', title_ar: 'طلب انضمام شركة: ' + (a.proposed_name_ar || a.id), title_en: 'Company application: ' + (a.proposed_name_en || a.proposed_name_ar || a.id), reason_ar: 'طلب لسه مستني قرار الإدارة', reason_en: 'Waiting on an admin decision', impact_ar: 'فتح حساب شركة جديد', impact_en: 'Opens a new company account', owner_ar: 'المالك / الإدارة', owner_en: 'Owner / Admin', entity_type: 'company', entity_id: a.company_id || a.id, created_at: a.submitted_at });
+        pushItem({ __table: 'company_applications', id: 'app:' + a.id, category: 'company_application', severity: 'high', title_ar: 'طلب انضمام شركة: ' + (a.proposed_name_ar || a.id), title_en: 'Company application: ' + (a.proposed_name_en || a.proposed_name_ar || a.id), reason_ar: 'طلب بانتظار قرار الإدارة', reason_en: 'Waiting on an admin decision', impact_ar: 'فتح حساب شركة جديد', impact_en: 'Opens a new company account', owner_ar: 'المالك / الإدارة', owner_en: 'Owner / Admin', entity_type: 'company', entity_id: a.company_id || a.id, created_at: a.submitted_at });
       }
-      for (const r of sql.prepare("SELECT id, reference, amount_piastres, created_at FROM refunds WHERE status = 'pending' ORDER BY created_at ASC LIMIT 10").all()) {
+      // The refunds table allows requested, approved, rejected and paid. A
+      // refund waiting on a decision is 'requested'; 'pending' never matched a
+      // row, so the queue was never watching refunds at all.
+      for (const r of sql.prepare("SELECT id, reference, amount_piastres, created_at FROM refunds WHERE status = 'requested' ORDER BY created_at ASC LIMIT 10").all()) {
         pushItem({ __table: 'refunds', id: 'refund:' + r.id, category: 'approval', severity: 'high', title_ar: 'طلب استرداد ' + r.reference, title_en: 'Refund request ' + r.reference, reason_ar: 'مبلغ ' + (r.amount_piastres / 100).toFixed(2) + ' ج.م مستني قرار', reason_en: (r.amount_piastres / 100).toFixed(2) + ' EGP waiting on a decision', impact_ar: 'فلوس العميل', impact_en: 'Customer money', owner_ar: 'الحسابات', owner_en: 'Accounts', entity_type: 'refund', entity_id: r.id, created_at: r.created_at });
       }
       for (const r of sql.prepare("SELECT id, reference, permission_label_ar, permission_label_en, created_at FROM permission_requests WHERE status IN ('open','pending') ORDER BY created_at ASC LIMIT 10").all()) {
         pushItem({ __table: 'permission_requests', id: 'perm:' + r.id, category: 'approval', severity: 'medium', title_ar: 'طلب صلاحية: ' + (r.permission_label_ar || r.reference), title_en: 'Permission request: ' + (r.permission_label_en || r.reference), reason_ar: 'بانتظار قرار', reason_en: 'Waiting on a decision', impact_ar: 'صلاحيات موظف', impact_en: 'Employee permissions', owner_ar: 'الإدارة', owner_en: 'Admin', entity_type: 'request', entity_id: r.id, created_at: r.created_at });
       }
-      for (const r of sql.prepare("SELECT id, booking_id, reason, created_at FROM booking_cancellations WHERE status = 'pending' ORDER BY created_at ASC LIMIT 10").all()) {
+      // Same defect as the refunds query: a cancellation awaiting a decision is
+      // 'requested', not 'pending'.
+      for (const r of sql.prepare("SELECT id, booking_id, reason, created_at FROM booking_cancellations WHERE status = 'requested' ORDER BY created_at ASC LIMIT 10").all()) {
         pushItem({ __table: 'booking_cancellations', id: 'cancel:' + r.id, category: 'approval', severity: 'high', title_ar: 'طلب إلغاء حجز ' + r.booking_id, title_en: 'Cancellation request for booking ' + r.booking_id, reason_ar: r.reason || 'من غير سبب مسجل', reason_en: r.reason || 'No reason recorded', impact_ar: 'حجز وفلوس', impact_en: 'A booking and its money', owner_ar: 'الحسابات', owner_en: 'Accounts', entity_type: 'request', entity_id: r.id, created_at: r.created_at });
       }
       for (const r of sql.prepare("SELECT r.id, r.reference, s.due_at FROM request_sla s JOIN requests r ON r.id = s.request_id WHERE s.status IN ('running','paused') AND s.due_at < strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY s.due_at ASC LIMIT 10").all()) {

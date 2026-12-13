@@ -7169,6 +7169,36 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(colloquial.length === 0, 'the failure wording is MSA', colloquial.join(','));
   }
 
+  area = '69 a refused API leaves nothing measured on the screen';
+  {
+    // The pages are run, not read: each page's real controllers execute
+    // against a refused API, and anything measured that reaches an element
+    // fails the case.
+    const { runPage } = require(path.join(__dirname, 'page-harness.js'));
+    const pages = [
+      ['accounts-refunds.html', ['date-field.js', 'accounts-api-data.js', 'accounts-refunds.js']],
+      ['accounts-bookings.html', ['accounts-mock-data.js', 'accounts-live-bookings.js', 'accounts-bookings.js']],
+      ['accounts-customers.html', ['accounts-mock-data.js', 'accounts-live-customers.js', 'accounts-customers.js']],
+      ['accounts-collections.html', ['accounts-mock-data.js', 'accounts-live-collections.js', 'accounts-collections.js']],
+      ['accounts-report-details.html', ['accounts-mock-data.js', 'accounts-report-details.js']],
+      ['accounts-report-export.html', ['date-field.js', 'accounts-report-export.js']]
+    ];
+    for (const [page, scripts] of pages) {
+      const out = runPage({ page, scripts });
+      check(out.figures.length === 0 && out.rows.length === 0 && out.errors.length === 0,
+        page + ' shows no figure and no row when the API refuses',
+        [out.figures.slice(0, 2), out.rows.slice(0, 1), out.errors.slice(0, 2)].map((x) => JSON.stringify(x)).join(' '));
+    }
+
+    // The harness must bite: the same page without its live controller paints
+    // the prototype directory, and the harness has to catch it. Without this
+    // control a harness that reports nothing would look like a clean page.
+    const control = runPage({ page: 'accounts-customers.html', scripts: ['accounts-mock-data.js', 'accounts-customers.js'] });
+    check(control.figures.length > 0 && control.rows.length > 0,
+      'the harness catches a page controller painting the prototype directory',
+      JSON.stringify(control.figures.slice(0, 2)));
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

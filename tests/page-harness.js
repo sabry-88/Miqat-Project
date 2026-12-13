@@ -1,0 +1,212 @@
+/**
+ * MIQAT — a page harness that runs a page's real controllers against a
+ * refused API and fails if anything measured appears on the screen.
+ *
+ * The invariant: with every API call refused, no script on the page may write
+ * a figure or a table row. A figure the database never gave is the defect this
+ * exists to catch, and it catches it by running the page rather than by
+ * reading its source.
+ *
+ * Usage from the suite:
+ *   const { runPage } = require('./page-harness');
+ *   const out = runPage({ scripts: [...] , page: 'accounts-refunds.html' });
+ *   out.figures   // strings written that look like a measured value
+ *   out.rows      // writes that contain a table row
+ *   out.errors    // exceptions the page threw while running
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const FIGURE = /[٠-٩0-9][٠-٩0-9،,.\u066B\u066C]*/;
+
+function makeElement(tag, owner) {
+  const el = {
+    tagName: String(tag || 'div').toUpperCase(),
+    nodeType: 1,
+    children: [],
+    childNodes: [],
+    style: {},
+    dataset: {},
+    attributes: {},
+    disabled: false,
+    hidden: false,
+    value: '',
+    checked: false,
+    options: [],
+    selectedIndex: 0,
+    offsetParent: null,
+    ownerDocument: owner,
+    writes: [],
+    classList: {
+      _set: {},
+      add(c) { this._set[c] = true; },
+      remove(c) { delete this._set[c]; },
+      contains(c) { return Boolean(this._set[c]); },
+      toggle(c) { this._set[c] = !this._set[c]; }
+    },
+    appendChild(c) { this.children.push(c); this.childNodes.push(c); return c; },
+    insertBefore(c) { this.children.unshift(c); this.childNodes.unshift(c); return c; },
+    removeChild(c) { this.children = this.children.filter((x) => x !== c); return c; },
+    remove() {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k) ? this.attributes[k] : null; },
+    removeAttribute(k) { delete this.attributes[k]; },
+    hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k); },
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() { return true; },
+    focus() {},
+    blur() {},
+    click() {},
+    scrollIntoView() {},
+    closest() { return null; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    getElementsByTagName() { return []; },
+    getBoundingClientRect() { return { width: 200, height: 24, top: 0, left: 0, right: 200, bottom: 24 }; },
+    insertAdjacentHTML(pos, html) { this.writes.push(String(html)); this.innerHTML = String(html); },
+    contains() { return false; }
+  };
+  Object.defineProperty(el, 'textContent', {
+    get() { return el._text || ''; },
+    set(v) { el._text = v === null || v === undefined ? '' : String(v); el.writes.push(el._text); }
+  });
+  Object.defineProperty(el, 'innerText', {
+    get() { return el._text || ''; },
+    set(v) { el._text = v === null || v === undefined ? '' : String(v); el.writes.push(el._text); }
+  });
+  Object.defineProperty(el, 'innerHTML', {
+    get() { return el._html || ''; },
+    set(v) { el._html = v === null || v === undefined ? '' : String(v); el.writes.push(el._html); }
+  });
+  Object.defineProperty(el, 'className', {
+    get() { return el._className || ''; },
+    set(v) { el._className = String(v); }
+  });
+  return el;
+}
+
+function makeDocument(html) {
+  const registry = {};
+  const doc = {
+    readyState: 'complete',
+    title: 'harness',
+    documentElement: makeElement('html'),
+    listeners: {},
+    getElementById(id) {
+      if (!registry[id]) registry[id] = makeElement('div', doc);
+      return registry[id];
+    },
+    createElement(tag) { return makeElement(tag, doc); },
+    createTextNode(text) { return { nodeType: 3, textContent: String(text) }; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    getElementsByTagName() { return []; },
+    addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
+    removeEventListener() {},
+    fire(type) {
+      (this.listeners[type] || []).forEach((fn) => fn({ type: type, target: doc }));
+    }
+  };
+  doc.body = makeElement('body', doc);
+  // every id the page's markup carries exists, so a controller that paints a
+  // real element paints this one
+  const ids = html.match(/id="([^"]+)"/g) || [];
+  ids.forEach((m) => { doc.getElementById(m.slice(4, -1)); });
+  doc.registry = registry;
+  return doc;
+}
+
+function runPage(options) {
+  const uiDir = options.uiDir || path.resolve(__dirname, '..', 'Miqat UI-UX');
+  const html = fs.readFileSync(path.join(uiDir, options.page), 'utf8');
+  const doc = makeDocument(html);
+  const errors = [];
+  const store = {};
+  const sandbox = {
+    console: { log() {}, warn() {}, error() {}, info() {} },
+    setTimeout: (fn) => { try { fn(); } catch (e) { errors.push('timeout: ' + e.message); } return 0; },
+    clearTimeout() {},
+    setInterval() { return 0; },
+    clearInterval() {},
+    document: doc,
+    location: {
+      search: options.search || '',
+      pathname: '/' + options.page,
+      href: 'http://127.0.0.1/' + options.page,
+      origin: 'http://127.0.0.1'
+    },
+    localStorage: {
+      getItem(k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+      setItem(k, v) { store[k] = String(v); },
+      removeItem(k) { delete store[k]; }
+    },
+    URLSearchParams: URLSearchParams,
+    Intl: Intl,
+    Date: Date,
+    JSON: JSON,
+    Math: Math,
+    Promise: Promise,
+    XMLHttpRequest: function () {
+      this.open = function () {};
+      this.setRequestHeader = function () {};
+      this.send = function () { this.status = 500; this.responseText = '{"error":"UNREACHABLE"}'; };
+      this.addEventListener = function () {};
+      this.readyState = 4;
+    },
+    fetch: function () { return Promise.reject(new Error('UNREACHABLE')); },
+    MutationObserver: function () { this.observe = function () {}; this.disconnect = function () {}; },
+    XLSX: { utils: { json_to_sheet() { return {}; }, book_new() { return {}; }, book_append_sheet() {} }, writeFile() {} },
+    getComputedStyle() { return { getPropertyValue() { return ''; } }; },
+    requestAnimationFrame(fn) { try { fn(); } catch (e) { errors.push('raf: ' + e.message); } return 0; },
+    navigator: { language: 'ar-EG' },
+    addEventListener(type, fn) { (this._listeners = this._listeners || {}); (this._listeners[type] = this._listeners[type] || []).push(fn); },
+    removeEventListener() {},
+    // the workspace shell is not what this harness measures: a stub keeps the
+    // page's own controllers running without pulling in the whole app shell
+    AccountsWorkspace: {
+      formatCurrency(n) { return String(n); },
+      formatNumber(n) { return String(n); },
+      onRefresh() {},
+      onPageRefresh() {},
+      getCurrentLang() { return 'ar'; },
+      t(key, fallback) { return fallback; }
+    }
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+
+  for (const script of options.scripts) {
+    const file = path.join(uiDir, script);
+    if (!fs.existsSync(file)) { errors.push('missing script ' + script); continue; }
+    try {
+      vm.runInContext(fs.readFileSync(file, 'utf8'), sandbox, { filename: script });
+    } catch (e) {
+      errors.push(script + ': ' + e.message);
+    }
+  }
+  try { doc.fire('DOMContentLoaded'); } catch (e) { errors.push('DOMContentLoaded: ' + e.message); }
+
+  // What reached the screen: every string a script wrote to an element. A
+  // figure is a number in the TEXT of that write, not in a tag: a failure row
+  // carries colspan="13" and no figure, and one cell is not a data row.
+  const figures = [];
+  const rows = [];
+  Object.keys(doc.registry).forEach((id) => {
+    doc.registry[id].writes.forEach((text) => {
+      const clean = String(text).replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+      const plain = clean.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+      const cells = (clean.match(/<td/gi) || []).length;
+      if (cells > 1 || /<tr[^>]*>\s*<td[^>]*>[^<]*\d/i.test(clean)) rows.push(id + ': ' + plain.slice(0, 80));
+      if (plain && FIGURE.test(plain)) figures.push(id + ': ' + plain.slice(0, 90));
+    });
+  });
+  return { figures, rows, errors, written: Object.keys(doc.registry).filter((id) => doc.registry[id].writes.length).length };
+}
+
+module.exports = { runPage };

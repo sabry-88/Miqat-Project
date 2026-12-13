@@ -369,9 +369,25 @@
     if (sidebar) {
       sidebar.setAttribute('aria-label', isAr ? 'قائمة التنقل المحاسبية' : 'Accounts Navigation Menu');
     }
+    // The connection line says only what the page can see for itself: the scheme
+    // it was loaded over. Nothing here claims the system is safe, because nothing
+    // on the page checks that.
     const statusTexts = document.querySelectorAll('.acc-status-text');
+    const protocol = (window.location && window.location.protocol) || '';
+    const host = (window.location && window.location.hostname) || '';
+    let connectionLine = '';
+    if (protocol === 'https:') {
+      connectionLine = isAr ? 'الاتصال مشفر' : 'The connection is encrypted';
+    } else if (protocol === 'http:' && (host === '127.0.0.1' || host === 'localhost' || host === '::1')) {
+      connectionLine = isAr ? 'اتصال محلي على هذا الجهاز' : 'Local connection on this machine';
+    } else if (protocol === 'http:') {
+      connectionLine = isAr ? 'الاتصال غير مشفر' : 'The connection is not encrypted';
+    }
     statusTexts.forEach(st => {
-      st.textContent = isAr ? 'النظام متصل وآمن' : 'System Secure & Connected';
+      st.textContent = connectionLine;
+      const dot = st.parentElement && st.parentElement.querySelector('.acc-status-dot');
+      if (dot) dot.hidden = !connectionLine;
+      if (!connectionLine && st.parentElement) st.parentElement.hidden = true;
     });
 
     // 5. Drawer buttons

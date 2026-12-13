@@ -1321,12 +1321,23 @@
                   D.SYSTEM_HEALTH.database.label_en = 'SQLite Connected (' + res.systemHealth.db_size_kb + ' KB • ' + res.systemHealth.db_integrity + ')';
                 }
 
-                setText('adm-sys-status-pill', AW.isEn() ? 'Live DB Connected: miqat.db' : 'متصل بقاعدة البيانات: miqat.db');
+                // The pill states the result of the check that just ran: the
+                // control-center route answered, which means the database answered.
+                setPill('adm-sys-status-pill', AW.isEn() ? 'Database connected' : 'قاعدة البيانات متصلة');
                 return true;
               } catch (_) {
                 state.liveDbConnected = false;
+                // The check failed, so the pill says that instead of going quiet.
+                setPill('adm-sys-status-pill', AW.isEn() ? 'The database could not be reached' : 'تعذر الوصول إلى قاعدة البيانات');
                 return false;
               }
+            }
+
+            function setPill(id, text) {
+              var el = byId(id);
+              if (!el) return;
+              el.textContent = text;
+              el.hidden = false;
             }
 
             function renderExecutiveView(fd) {

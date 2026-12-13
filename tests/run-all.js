@@ -6880,6 +6880,47 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the WhatsApp key is dropped rather than stored, because nothing acts on it', JSON.stringify(stored).slice(0, 160));
   }
 
+  area = '64 the sidebar says what the connection is, not that it is safe';
+  {
+    const accountsPages = fs.readdirSync(UI).filter((f) => /^accounts-.*\.html$/.test(f));
+    const claiming = accountsPages.filter((f) => fs.readFileSync(path.join(UI, f), 'utf8').indexOf('النظام متصل وآمن') !== -1);
+    check(claiming.length === 0, 'no accounts page claims the system is connected and safe', claiming.join(', '));
+    const versioned = accountsPages.filter((f) => fs.readFileSync(path.join(UI, f), 'utf8').indexOf('Miqat Core v2.4') !== -1);
+    check(versioned.length === 0, 'no accounts page carries an internal build phase', versioned.join(', '));
+
+    const sample = fs.readFileSync(path.join(UI, 'accounts-notification-preferences.html'), 'utf8');
+    check(sample.indexOf('acc-status-text') !== -1 && /acc-status-text"><\/span>/.test(sample),
+      'the status element is present and empty for the shell to fill');
+    check(sample.indexOf('acc-sidebar-version') === -1, 'the invented version label is gone from the markup');
+
+    const wsSrc = fs.readFileSync(path.join(UI, 'accounts-workspace.js'), 'utf8');
+    check(wsSrc.indexOf("protocol === 'https:'") !== -1 && wsSrc.indexOf('الاتصال مشفر') !== -1,
+      'the shell reads the scheme the page was loaded over');
+    check(wsSrc.indexOf('الاتصال غير مشفر') !== -1, 'and says plainly when the connection is not encrypted');
+    check(!/النظام متصل وآمن|System Secure & Connected/.test(wsSrc),
+      'the shell no longer writes the safety claim anywhere');
+    check(/connectionLine = ''/.test(wsSrc) && /parentElement\.hidden = true/.test(wsSrc),
+      'when the scheme cannot be read the line does not render at all');
+  }
+
+  area = '65 the status pill reports a check that ran';
+  {
+    const ccHtml = fs.readFileSync(path.join(UI, 'admin-control-center.html'), 'utf8');
+    const ccJs = fs.readFileSync(path.join(UI, 'admin-control-center.js'), 'utf8');
+    const pillLine = (ccHtml.split('\n').find((l) => l.indexOf('id="adm-sys-status-pill"') !== -1) || '');
+    check(/hidden/.test(pillLine) && !/مستقر/.test(pillLine),
+      'the pill starts empty and hidden, so nothing is claimed before the check answers', pillLine.trim().slice(0, 120));
+    check(ccHtml.indexOf('data-i18n="admin_cc.sys_operational"') === -1, 'the fixed word is gone from the markup');
+    check(ccJs.indexOf('قاعدة البيانات متصلة') !== -1, 'a passing check says the database is connected');
+    check(ccJs.indexOf('تعذر الوصول إلى قاعدة البيانات') !== -1, 'a failing check says the database could not be reached');
+    check(!/حالة النظام: مستقر|System Status: Stable|System Status: Operational/.test(ccJs),
+      'no unmeasured status word is left in the page script');
+    const arJson = fs.readFileSync(path.join(UI, 'locales', 'ar.json'), 'utf8');
+    const enJson = fs.readFileSync(path.join(UI, 'locales', 'en.json'), 'utf8');
+    check(arJson.indexOf('sys_operational') === -1 && enJson.indexOf('sys_operational') === -1,
+      'the key that carried the fixed word is removed from both locales, not left dead');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

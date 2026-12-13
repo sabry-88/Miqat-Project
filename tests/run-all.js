@@ -6719,6 +6719,32 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     cdb.close();
   }
 
+  area = '61 the assistant refuses instead of inventing an answer';
+  {
+    const aiSrc = fs.readFileSync(path.join(UI, 'admin-ai-assistant.html'), 'utf8');
+    const ccSrcAi = fs.readFileSync(path.join(UI, 'admin-control-center.js'), 'utf8');
+
+    check(aiSrc.indexOf('generateMockReply') === -1, 'no canned reply generator is left on the page');
+    check(aiSrc.indexOf('Forecast (Simulated)') === -1 && aiSrc.indexOf('التوقع (محاكاة)') === -1,
+      'no invented forecast line is left on the page');
+    check(aiSrc.indexOf('adm-ai-typing') === -1, 'no typing indicator pretends to analyse records');
+    check(aiSrc.indexOf('data-ai-approve') === -1, 'no approve-action button offers an action nothing produced');
+    check(/REQ-401|128 استفسار|21 عقداً|52 دقيقة/.test(aiSrc) === false,
+      'the fixed figures that used to sit in the replies are gone');
+    check(aiSrc.indexOf('المساعد غير متصل') !== -1 && aiSrc.indexOf('لم يُجب') !== -1,
+      'the page states that the assistant is not connected and that a question was not answered');
+    check(aiSrc.indexOf('لا يوجد مزود ذكاء اصطناعي') !== -1, 'the page says plainly that no provider is configured');
+
+    const cdb = openDb();
+    const admin = cdb.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1").get();
+    cdb.close();
+    check(Boolean(admin), 'there is an administrator to open the page as');
+
+    check(ccSrcAi.indexOf('answers from a local rule engine') === -1 && ccSrcAi.indexOf('محرك قواعد محلي يعمل على البيانات') === -1,
+      'the card no longer claims a rule engine that does not exist', 'page source');
+    check(ccSrcAi.indexOf('غير متصل') !== -1, 'the card still carries the not-connected state');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

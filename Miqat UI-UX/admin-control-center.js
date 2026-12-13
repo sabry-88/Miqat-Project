@@ -1158,7 +1158,7 @@
                 '<h2 class="sls-card-title">' + AW.esc(en ? 'AI Operations Assistant' : 'مساعد العمليات الذكي') +
                 ' <span class="status-pill status-pill-slate">' + AW.esc(en ? 'Not connected' : 'غير متصل') + '</span></h2>' +
                 '<p class="sls-card-desc">' + AW.esc(en ? 'Ask operational questions or open full conversation workspace.' : 'اطرح أسئلة تشغيلية أو انتقل لمساحة المحادثة الكاملة.') + '</p>' +
-                '<p class="sls-card-desc">' + AW.esc(en ? 'No live AI provider is connected. The assistant answers from a local rule engine over the recorded data, and needs explicit approval before any sensitive action.' : 'لا يوجد مزود ذكاء اصطناعي حي متصل. يجيب المساعد من محرك قواعد محلي يعمل على البيانات المسجلة، ويتطلب موافقة صريحة قبل أي إجراء حساس.') + '</p>' +
+                '<p class="sls-card-desc">' + AW.esc(en ? 'No AI provider is connected to this build, so the assistant answers nothing: no analysis, no forecast, no action. The page states that instead of producing an answer.' : 'لا يوجد مزود ذكاء اصطناعي متصل بهذه النسخة، فلا يجيب المساعد عن أي سؤال: لا تحليل ولا توقع ولا إجراء. تعرض صفحته ذلك بدل أن تنتج إجابة.') + '</p>' +
                 '</div>' +
                 '<a href="admin-ai-assistant.html" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open Full AI Assistant' : 'فتح المساعد الكامل') + '</a>' +
                 '</header>' +

@@ -71,13 +71,13 @@
       <section class="sls-card">
         <div class="adm-cmd-top">
           <div>
-            <h1 class="acc-page-title" data-i18n="admin_cc.ai_page_title">مساعد العمليات الذكي للمالك (نموذج محاكاة)</h1>
-            <p class="sls-card-desc" data-i18n="admin_cc.ai_page_desc">يفصل كل رد بوضوح بين: (١) بيانات النظام الفعلية، (٢) التحليل والاستنتاج، (٣) التوقعات التقديرية.</p>
+            <h1 class="acc-page-title" data-i18n="admin_cc.ai_page_title">مساعد العمليات الذكي للمالك</h1>
+            <p class="sls-card-desc" data-i18n="admin_cc.ai_page_desc">المساعد غير متصل بمزود ذكاء اصطناعي، فلا يجيب على أي سؤال ولا يعرض تحليلاً ولا توقعاً حتى يتم ربط مزود معتمد.</p>
           </div>
           <a href="admin-control-center.html" class="acc-btn acc-btn-secondary acc-btn-sm" data-i18n="admin_cc.back_to_cc">العودة لمركز التحكم</a>
         </div>
         <div class="sls-notice-banner" data-i18n="admin_cc.ai_mock_notice">
-          لا يوجد مزود ذكاء اصطناعي حي متصل حالياً. الإجابات مبنية على محرك قواعد محلي يقرأ بيانات النموذج ويتطلب موافقة صريحة قبل أي إجراء حساس.
+          لا يوجد مزود ذكاء اصطناعي حي متصل حالياً. لا يجيب المساعد على أي سؤال في هذه الحالة، ولا يعرض تحليلاً ولا توقعاً، ولا ينفذ أي إجراء.
         </div>
       </section>
 
@@ -120,113 +120,55 @@
       'use strict';
       var AW = window.AdminWorkspace;
       var D = window.AdminControlData;
+      // There is no AI provider connected to this build, and no rule engine behind
+      // this page: nothing in the server answers an operational question. So the
+      // page refuses instead of inventing an answer. Every canned reply that used
+      // to sit here drew its figures from the prototype arrays and added a
+      // forecast on top, which is exactly what the not-connected gate forbids.
       var messages = [];
-      var isTyping = false;
 
-      function generateMockReply(prompt) {
+      function notConnectedNotice() {
         var en = AW.isEn();
-        var q = String(prompt || '').toLowerCase();
-        var overdue = D.EMP_TO_COMPANY_REQUESTS.filter(function (r) { return r.status === 'overdue'; });
-        var topEmp = D.SALES_EMPLOYEES.slice().sort(function (a, b) { return b.completed_contracts - a.completed_contracts; })[0];
-        var lowEmp = D.SALES_EMPLOYEES.find(function (e) { return e.overdue_followups >= 3; });
-
-        if (q.includes('متأخر') || q.includes('overdue') || q.includes('delay')) {
-          return {
-            actual: en ? ('Actual Data: ' + overdue.length + ' overdue request (REQ-401, Al-Marwa Travel, 19h wait).') : ('البيانات الفعلية: يوجد ' + AW.formatNumber(overdue.length) + ' طلب متأخر (REQ-401 لدى شركة المروة منذ ١٩ ساعة).'),
-            analysis: en ? 'Analysis: Partner SLA jumped to 52m, threatening conversion of Ramadan package.' : 'التحليل: ارتفاع زمن استجابة الشريك إلى ٥٢ دقيقة يهدد إتمام حجز باقة رمضان.',
-            forecast: en ? 'Forecast (Simulated): Escalation within 2h recovers ~70% of at-risk bookings.' : 'التوقع (محاكاة): التصعيد الفوري خلال ساعتين يرفع فرصة إنقاذ الحجز.',
-            proposedAction: en ? 'Send SLA Escalation Notice to Al-Marwa Travel' : 'إرسال تنبيه تصعيد SLA لشركة المروة'
-          };
-        }
-        if (q.includes('أخطاء') || q.includes('error') || q.includes('مشكلات') || q.includes('problem')) {
-          return {
-            actual: en ? ('Actual Data: ' + D.ACCOUNTS_SHARED.errors_and_corrections + ' Accounts corrections & ' + D.SYSTEM_HEALTH.issues.length + ' system alerts.') : ('البيانات الفعلية: ' + AW.formatNumber(D.ACCOUNTS_SHARED.errors_and_corrections) + ' تصحيحات بالحسابات و' + AW.formatNumber(D.SYSTEM_HEALTH.issues.length) + ' تنبيهات نظام.'),
-            analysis: en ? 'Analysis: Most errors stem from delayed partner confirmations and incomplete customer docs.' : 'التحليل: معظم الأخطاء ناتجة عن تأخر تأكيدات الشركاء ونقص مستندات العملاء.',
-            forecast: en ? 'Forecast (Simulated): Automated pre-check cuts correction rate by 40%.' : 'التوقع (محاكاة): الفحص المسبق يخفض معدل التصحيحات بنسبة ٤٠٪.',
-            proposedAction: en ? 'Send Quality Checklist to Shared Accounts & Sales' : 'إرسال قائمة التحقق لفريقي الحسابات والمبيعات'
-          };
-        }
-        if (q.includes('تقرير') || q.includes('report') || q.includes('قارن') || q.includes('compare')) {
-          return {
-            actual: en
-              ? ('Actual Data: Accounts executed ' + D.ACCOUNTS_SHARED.operations_executed + ' ops (34 approved); Sales completed ' + D.SALES_EMPLOYEES.reduce(function (a, e) { return a + e.completed_contracts; }, 0) + ' contracts.')
-              : ('البيانات الفعلية: نفذت الحسابات ' + AW.formatNumber(D.ACCOUNTS_SHARED.operations_executed) + ' عملية (٣٤ معتمدة)، وأتمت المبيعات ' + AW.formatNumber(D.SALES_EMPLOYEES.reduce(function (a, e) { return a + e.completed_contracts; }, 0)) + ' عقود.'),
-            analysis: en ? 'Analysis: Accounts Desk maintains 95% approval rate; Sales conversion averages 24.1%.' : 'التحليل: تحافظ الحسابات على نسبة اعتماد ٩٥٪ بينما يبلغ متوسط تحويل المبيعات ٢٤.١٪.',
-            forecast: en ? 'Forecast (Simulated): Next month projected at 128 inquiries (+14% growth).' : 'التوقع (محاكاة): الشهر القادم متوقع ١٢٨ استفساراً بنمو ١٤٪.',
-            proposedAction: en ? 'Export Daily Operational Summary' : 'تصدير ملخص التقرير التشغيلي اليومي'
-          };
-        }
-        return {
-          actual: en
-            ? ('Actual Data: Top Sales agent is ' + topEmp.name_en + ' (' + topEmp.completed_contracts + ' contracts); Shared Accounts executed ' + D.ACCOUNTS_SHARED.operations_executed + ' ops.')
-            : ('البيانات الفعلية: أعلى موظف مبيعات هو ' + topEmp.name_ar + ' (' + AW.formatNumber(topEmp.completed_contracts) + ' عقود)، والحساب المشترك للحسابات نفذ ' + AW.formatNumber(D.ACCOUNTS_SHARED.operations_executed) + ' عملية.'),
-          analysis: en
-            ? ('Analysis: ' + (lowEmp ? (lowEmp.name_en + ' has ' + lowEmp.overdue_followups + ' overdue follow-ups.') : 'Team pace is steady.'))
-            : ('التحليل: ' + (lowEmp ? ('يحتاج ' + lowEmp.name_ar + ' للمتابعة بسبب ' + AW.formatNumber(lowEmp.overdue_followups) + ' متابعات متأخرة.') : 'أداء الفريق متوازن.')),
-          forecast: en ? 'Forecast (Simulated): Weekly contracts projected at 21 if overdue follow-ups are cleared.' : 'التوقع (محاكاة): من المتوقع بلوغ ٢١ عقداً أسبوعياً عند إغلاق المتابعات المتأخرة.',
-          proposedAction: en ? 'Queue Supportive Follow-up Reminder to Omar Tarek' : 'تجهيز تذكير متابعة داعم للموظف عمر طارق'
-        };
+        return '<div class="sls-empty-state">' +
+          '<p><strong>' + AW.esc(en ? 'The assistant is not connected.' : 'المساعد غير متصل.') + '</strong></p>' +
+          '<p>' + AW.esc(en
+            ? 'No AI provider is configured for this build, so no question can be answered here. Nothing on this page is generated: no analysis, no forecast, and no action to approve.'
+            : 'لا يوجد مزود ذكاء اصطناعي مُهيأ في هذه النسخة، فلا يمكن الإجابة على أي سؤال هنا. لا يُولَّد في هذه الصفحة شيء: لا تحليل، ولا توقع، ولا إجراء للاعتماد.') + '</p>' +
+          '</div>';
       }
 
       function renderThread() {
-        var en = AW.isEn();
         var el = document.getElementById('ai-thread');
         if (!el) return;
-        if (!messages.length && !isTyping) {
-          el.innerHTML = '<div class="sls-empty-state"><p>' + AW.esc(en ? 'Ask any operational question below to inspect structured simulated intelligence.' : 'اطرح أي سؤال تشغيلي أدناه لاستعراض التحليل الهيكلي التجريبي.') + '</p></div>';
-          return;
-        }
-        var html = messages.map(function (m, idx) {
-          if (m.role === 'user') {
-            return '<div class="sls-list-item"><strong>' + AW.esc(en ? 'Owner:' : 'المالك:') + '</strong> <span>' + AW.esc(m.text) + '</span></div>';
-          }
-          var r = m.reply;
-          return '<article class="sls-sub-card">' +
-            '<span class="status-pill status-pill-blue">' + AW.esc(en ? 'Simulated AI Response' : 'رد محاكاة ذكي') + '</span>' +
-            '<div><strong>1. ' + AW.esc(en ? 'Actual System Data' : 'بيانات النظام الفعلية') + ':</strong> ' + AW.esc(r.actual) + '</div>' +
-            '<div><strong>2. ' + AW.esc(en ? 'Analysis & Inference' : 'التحليل والاستنتاج') + ':</strong> ' + AW.esc(r.analysis) + '</div>' +
-            '<div><strong>3. ' + AW.esc(en ? 'Forecast / Prediction' : 'التوقع التقديري') + ':</strong> ' + AW.esc(r.forecast) + '</div>' +
-            '<div class="sls-prog-actions">' +
-              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-ai-approve="' + idx + '">' + AW.esc((en ? 'Approve Proposed Action: ' : 'اعتماد الإجراء المقترح: ') + r.proposedAction) + '</button>' +
-            '</div>' +
-          '</article>';
+        var en = AW.isEn();
+        var asked = messages.map(function (m) {
+          return '<div class="sls-list-item"><strong>' + AW.esc(en ? 'Asked:' : 'السؤال:') + '</strong> <span>' + AW.esc(m.text) + '</span></div>';
         }).join('');
-        if (isTyping) {
-          html += '<div class="sls-list-item adm-ai-typing" role="status"><span>' + AW.esc(en ? 'Analyzing operational records (Simulated)...' : 'جاري تحليل السجلات التشغيلية (محاكاة)...') + '</span></div>';
-        }
-        el.innerHTML = html;
+        var refusal = messages.length
+          ? '<div class="sls-notice-banner">' + AW.esc(en
+              ? 'Not answered: the assistant is not connected to any AI provider, so this question has no answer here.'
+              : 'لم يُجب: المساعد غير متصل بأي مزود ذكاء اصطناعي، فلا إجابة لهذا السؤال هنا.') + '</div>'
+          : '';
+        el.innerHTML = notConnectedNotice() + asked + refusal;
       }
 
       document.addEventListener('DOMContentLoaded', async function () {
         try { await AW.init(); } catch (_) { return; }
         var initialPrompt = new URLSearchParams(window.location.search).get('prompt');
-        if (initialPrompt) {
-          messages.push({ role: 'user', text: initialPrompt });
-          messages.push({ role: 'ai', reply: generateMockReply(initialPrompt) });
-        }
+        if (initialPrompt) messages.push({ role: 'user', text: initialPrompt });
         renderThread();
 
         document.getElementById('ai-chat-form').addEventListener('submit', function (e) {
           e.preventDefault();
           var inp = document.getElementById('ai-prompt-input');
           var txt = inp.value.trim();
-          if (!txt || isTyping) return;
+          if (!txt) return;
           messages.push({ role: 'user', text: txt });
           inp.value = '';
-          isTyping = true;
           renderThread();
-          setTimeout(function () {
-            isTyping = false;
-            messages.push({ role: 'ai', reply: generateMockReply(txt) });
-            renderThread();
-          }, 320);
-        });
-
-        document.getElementById('ai-thread').addEventListener('click', function (e) {
-          var btn = e.target.closest('[data-ai-approve]');
-          if (!btn) return;
-          btn.disabled = true;
-          AW.showToast(AW.isEn() ? 'Proposed action approved (Simulated).' : 'تم اعتماد الإجراء المقترح (محاكاة).');
+          AW.showToast(AW.isEn()
+            ? 'Not answered: no AI provider is connected.'
+            : 'لم يُجب: لا يوجد مزود ذكاء اصطناعي متصل.');
         });
 
         AW.onRefresh(renderThread);

@@ -195,7 +195,7 @@
         (ui.view === 'table' ? (
           '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Company' : 'الشركة') + '</th><th>' + (en ? 'License' : 'الترخيص') + '</th><th>' + (en ? 'Quality' : 'الجودة') + '</th><th>' + (en ? 'Risk' : 'المخاطر') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Profile' : 'الملف الشامل') + '</th></tr></thead><tbody>' +
             list.map(function (c) {
-              return '<tr><td><strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.id + ' • ' + (en ? c.city_en : c.city_ar)) + '</div></td><td>' + AW.esc(c.license_no) + '</td><td class="adm-acc-num">' + qualityCell(c, en) + '</td><td>' + AW.esc(en ? 'no table records risk' : 'لا يوجد جدول يسجل المخاطر') + '</td><td>' + SH.statusPill(c.status, en) + '</td><td><a class="acc-btn acc-btn-primary acc-btn-sm" href="admin-company-profile.html?id=' + c.id + '">' + (en ? 'Comprehensive Profile' : 'الملف الشامل للشركة') + '</a></td></tr>';
+              return '<tr><td><strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(c.id + ' • ' + (en ? c.city_en : c.city_ar)) + '</div></td><td>' + AW.esc(c.license_no) + '</td><td class="adm-acc-num">' + qualityCell(c, en) + '</td><td>' + (window.MiqatDevNotice ? window.MiqatDevNotice(AW.esc(en ? 'no table records risk' : 'لا يوجد جدول يسجل المخاطر')) : '') + '</td><td>' + SH.statusPill(c.status, en) + '</td><td><a class="acc-btn acc-btn-primary acc-btn-sm" href="admin-company-profile.html?id=' + c.id + '">' + (en ? 'Comprehensive Profile' : 'الملف الشامل للشركة') + '</a></td></tr>';
             }).join('') +
           '</tbody></table></div>'
         ) : (

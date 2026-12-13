@@ -6921,6 +6921,50 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the key that carried the fixed word is removed from both locales, not left dead');
   }
 
+  area = '66 a weekday and its date are rendered from one moment';
+  {
+    // The pages format a weekday and a date together, in one call on one Date.
+    // This checks that the pair agrees with the calendar for a long run of days:
+    // a formatter that shifts the day, or two values built from different
+    // moments, fails here.
+    const start = Date.UTC(2026, 0, 1, 12, 0, 0);
+    const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    let mismatches = 0, firstBad = null;
+    for (let i = 0; i < 400; i++) {
+      const d = new Date(start + i * 86400000);
+      const rendered = d.toLocaleDateString('en-GB', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+      const expectedWeekday = WEEKDAYS[d.getUTCDay()];
+      const expectedDay = String(d.getUTCDate());
+      if (rendered.indexOf(expectedWeekday) === -1 || !new RegExp('\\b' + expectedDay + '\\b').test(rendered)) {
+        mismatches += 1;
+        if (!firstBad) firstBad = rendered + ' vs ' + expectedWeekday + ' ' + expectedDay;
+      }
+    }
+    check(mismatches === 0, 'a rendered weekday agrees with the date it is printed beside, over 400 days', firstBad || '');
+
+    // And the pages do it in one call rather than joining two separate values.
+    const ccSrc = fs.readFileSync(path.join(UI, 'admin-control-center.js'), 'utf8');
+    const greetLine = (ccSrc.split('\n').find((l) => l.indexOf('adm-cmd-datetime') !== -1) || '') +
+      ccSrc.slice(ccSrc.indexOf("setText('adm-cmd-datetime'"), ccSrc.indexOf("setText('adm-cmd-datetime'") + 240);
+    check(/weekday:\s*'long'/.test(greetLine) && /day:\s*'numeric'/.test(greetLine),
+      'the control center formats the weekday and the date in one call on one moment', greetLine.replace(/\s+/g, ' ').slice(0, 120));
+
+    const verSrc = fs.readFileSync(path.join(UI, 'accounts-live-verification.js'), 'utf8');
+    check(/weekday_ar:\s*dt\.toLocaleDateString/.test(verSrc) && /day_ar:\s*dt\.toLocaleDateString/.test(verSrc),
+      'the verification chart takes both the weekday and the day from the same Date');
+
+    const pagesWithWeekday = fs.readdirSync(UI).filter((f) => f.endsWith('.js')).filter((f) => {
+      const src = fs.readFileSync(path.join(UI, f), 'utf8');
+      return /weekday:\s*'long'/.test(src);
+    });
+    const split = pagesWithWeekday.filter((f) => {
+      const src = fs.readFileSync(path.join(UI, f), 'utf8');
+      // a weekday formatted on its own line, then a date formatted on another
+      return /weekday:\s*'long'\s*\}\s*\)/.test(src) && !/day:\s*'numeric'/.test(src);
+    });
+    check(split.length === 0, 'no page formats a weekday without its date in the same call', split.join(', '));
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

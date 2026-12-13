@@ -248,4 +248,29 @@ function runPage(options) {
   return { figures, rows, errors, written: Object.keys(doc.registry).filter((id) => doc.registry[id].writes.length).length };
 }
 
-module.exports = { runPage };
+/**
+ * Figures the markup itself ships into a figure slot.
+ *
+ * The markup is what a person sees before any answer arrives, so a figure
+ * there is a figure nothing measured. Only slots whose class says they hold a
+ * figure are examined, and only when the whole text is a number or an amount:
+ * «الخطوة 1 من 2» is copy, and a reference like TXN-2026-8801 is an
+ * identifier, not a measurement.
+ */
+function markupFigures(html) {
+  const out = [];
+  const slot = /<[^>]*class="[^"]*(?:kpi|stat|metric|count|total|amount|balance)[^"]*"[^>]*id="([^"]*)"[^>]*>([^<]*)</gi;
+  const slotAlt = /<[^>]*id="([^"]*)"[^>]*class="[^"]*(?:kpi|stat|metric|count|total|amount|balance)[^"]*"[^>]*>([^<]*)</gi;
+  const figure = /^[\s\u066B\u066C]*(?:[0-9\u0660-\u0669][0-9\u0660-\u0669\u066B\u066C.,]*)(?:\s*(?:ج\.م|EGP|%))?[\s]*$/;
+  [slot, slotAlt].forEach((re) => {
+    let m;
+    while ((m = re.exec(html))) {
+      const text = String(m[2]).replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+      if (figure.test(text)) out.push(m[1] + '=' + text);
+    }
+  });
+  return out;
+}
+
+module.exports = { runPage, markupFigures };

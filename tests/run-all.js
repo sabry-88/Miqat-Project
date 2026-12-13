@@ -7190,6 +7190,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         [out.figures.slice(0, 2), out.rows.slice(0, 1), out.errors.slice(0, 2)].map((x) => JSON.stringify(x)).join(' '));
     }
 
+    // The markup is what a person sees before any answer arrives, so a figure
+    // there is a figure nothing measured. All 26 accounts pages, every slot
+    // whose class says it holds a figure.
+    const { markupFigures } = require(path.join(__dirname, 'page-harness.js'));
+    const shipping = [];
+    fs.readdirSync(UI).filter((f) => f.startsWith('accounts-') && f.endsWith('.html')).forEach((file) => {
+      const figs = markupFigures(fs.readFileSync(path.join(UI, file), 'utf8'));
+      if (figs.length) shipping.push(file + ': ' + figs.slice(0, 3).join(', '));
+    });
+    check(shipping.length === 0, 'no accounts page ships a figure in a figure slot', shipping.join(' | ').slice(0, 220));
+
     // The harness must bite: the same page without its live controller paints
     // the prototype directory, and the harness has to catch it. Without this
     // control a harness that reports nothing would look like a clean page.

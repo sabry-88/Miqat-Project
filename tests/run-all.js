@@ -2507,10 +2507,12 @@ async function main() {
     'the accounts-desk card follows the same rule, from the staff_profiles seed count', 'page source');
 
   const ccSrc = fs.readFileSync(path.join(UI, 'admin-control-center.js'), 'utf8');
-  check(ccSrc.indexOf('buildGovernoratePanel') !== -1 && /state\.liveBoard\s*\?\s*buildGovernoratePanel/.test(ccSrc),
-    'the geo half draws the governorate counts from the board instead of the invented continent map', 'page source');
-  check(/\['customers', 'bookings', 'contracts'\]\.concat\(state\.liveBoard/.test(ccSrc),
-    'the forecast series chip is gone once the charts read the tables', 'page source');
+  check(ccSrc.indexOf('buildGovernoratePanel') !== -1 && ccSrc.indexOf('buildWorldMapPanel') === -1,
+    'the geo half draws the governorate counts and the invented continent map is gone entirely', 'page source');
+  check(ccSrc.indexOf("'forecast'") === -1 && /\['customers', 'bookings', 'contracts'\]\.map\(/.test(ccSrc),
+    'no forecast series exists at all, so no chip can offer one', 'page source');
+  check(ccSrc.indexOf('adm-sim-event-btn') === -1,
+    'the simulate-event button and the fake event it wrote are gone', 'page source');
   check(ccSrc.indexOf('/api/admin/control-center/board') !== -1 && ccSrc.indexOf('function liveKpiValue') !== -1,
     'the control center loads the board and counts its KPIs from it', 'page source');
   check(/state\.liveBoard\s*\n?\s*\?\s*'<a href/.test(ccSrc) || ccSrc.indexOf("state.liveBoard\n            ? '<a href=") !== -1 || /state\.liveBoard[\s\S]{0,120}?Open the review page/.test(ccSrc),

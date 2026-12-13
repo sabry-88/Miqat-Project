@@ -4462,7 +4462,7 @@
     "btn_refresh": "Refresh All",
     "global_search_label": "Global System Search",
     "global_search_ph": "Search employees, customers, companies, programs, requests, or incidents...",
-    "dmode_live": "Live (Simulated)",
+    "dmode_live": "Live",
     "dmode_periodic": "Periodic",
     "dmode_manual": "Manual",
     "focus_all": "Focus Mode: All",

@@ -639,7 +639,7 @@
         }).join('') +
         '</div>' +
         '<div class="sls-list">' +
-        (emps.length ? '' : '<div class="sls-sub-card"><strong class="sls-item-title">' + AW.esc(en ? 'No sales employees on file' : 'مفيش موظفي مبيعات مسجلين') + '</strong><div class="sls-item-meta">' + AW.esc(en ? 'The sales employees table returned no rows, so there is nobody to rank.' : 'جدول موظفي المبيعات رجّع صفر صفوف، فمفيش حد يترتب.') + '</div></div>') +
+        (emps.length ? '' : '<div class="sls-sub-card"><strong class="sls-item-title">' + AW.esc(en ? 'No sales employees on file' : 'لا يوجد موظفو مبيعات مسجلون') + '</strong><div class="sls-item-meta">' + AW.esc(en ? 'The sales employees table returned no rows, so there is nobody to rank.' : 'جدول موظفي المبيعات لم يُرجع أي صف، فلا يوجد من يُرتَّب.') + '</div></div>') +
         emps.map(function (e, idx) {
           var stCls = e.status === 'online' ? 'status-pill-navy' : (e.status === 'on_break' ? 'status-pill-amber' : 'status-pill-slate');
           return '<div class="sls-sub-card">' +
@@ -796,7 +796,7 @@
               (reqs.length ? '<span class="status-pill status-pill-blue">' + AW.esc((en ? 'Avg Wait: ' : 'متوسط الانتظار: ') + AW.formatNumber(avgWait) + unitHr) + '</span>' : '') +
             '</header>' +
             '<div class="sls-list">' +
-              (reqs.length ? '' : '<p class="sls-item-meta">' + AW.esc(en ? 'No employee request is recorded yet.' : 'مفيش طلبات موظفين مسجلة لحد الآن.') + '</p>') +
+              (reqs.length ? '' : '<p class="sls-item-meta">' + AW.esc(en ? 'No employee request is recorded yet.' : 'لا توجد طلبات موظفين مسجلة حتى الآن.') + '</p>') +
               reqs.slice(0, 5).map(function (r) {
                 var stCls = r.status === 'overdue' || r.status === 'unanswered' ? 'status-pill-amber' : (r.status === 'converted' ? 'status-pill-navy' : 'status-pill-blue');
                 return '<div class="sls-list-item">' +
@@ -839,98 +839,10 @@
               '</div><div class="sls-prog-badges"><span class="status-pill status-pill-navy"><bdi dir="ltr">' + AW.formatNumber(r.customers) + '</bdi></span>' +
               '<span class="sls-item-meta"><bdi dir="ltr">' + AW.formatNumber(r.share_pct) + '%</bdi></span></div></div>';
           }).join('') + '</div>'
-        : '<p class="sls-item-meta">' + AW.esc(en ? 'No customer row carries a governorate yet.' : 'مفيش صف عميل عليه محافظة لحد الآن.') + '</p>') +
+        : '<p class="sls-item-meta">' + AW.esc(en ? 'No customer row carries a governorate yet.' : 'لا يوجد صف عميل مسجل عليه محافظة حتى الآن.') + '</p>') +
       (total ? '' : '') +
       '</div>';
   }
-
-  function buildWorldMapPanel(fd) {
-            var en = AW.isEn();
-            var regions = Array.isArray(D.GEO_REGIONS) ? D.GEO_REGIONS : [];
-            var selectedId = state.selectedGeoRegion || 'africa';
-            var activeReg = regions.find(function (r) { return r.id === selectedId; }) || regions[0];
-            var govCounts = {};
-            fd.customers.forEach(function (c) { govCounts[c.gov] = (govCounts[c.gov] || 0) + 1; });
-
-            // Recognizable stylized 6-continent world SVG paths (viewBox 0 0 900 420)
-            var continentShapes = {
-              north_america: 'M78,76 L150,52 L245,56 L290,94 L270,145 L220,175 L195,212 L162,218 L140,185 L108,155 L75,112 Z',
-              south_america: 'M235,222 L292,226 L332,265 L322,320 L282,382 L252,374 L244,310 L226,262 Z',
-              europe: 'M412,72 L478,56 L532,74 L528,118 L496,136 L448,134 L416,115 Z',
-              africa: 'M418,150 L492,148 L545,184 L548,238 L508,325 L466,342 L438,272 L405,212 Z',
-              asia: 'M538,68 L665,54 L782,82 L808,136 L755,195 L690,224 L622,218 L572,186 L544,132 Z',
-              oceania: 'M702,278 L792,272 L826,318 L798,364 L728,358 L698,318 Z'
-            };
-
-            var mapSvg =
-              '<div class="adm-world-map-wrap" dir="ltr">' +
-              '<div id="adm-geo-tooltip" class="adm-chart-tooltip" role="status" hidden></div>' +
-              '<svg viewBox="0 0 900 420" class="adm-world-map-svg" role="img" aria-label="' + AW.esc(en ? 'Global Customer Distribution Map by Continent' : 'خريطة التوزيع الجغرافي للعملاء حسب القارات') + '">' +
-              '<rect x="0" y="0" width="900" height="420" rx="12" fill="var(--color-surface-secondary)" opacity="0.55"/>' +
-              '<g class="adm-map-grid" stroke="var(--color-border-subtle)" stroke-width="1" stroke-dasharray="4 4">' +
-              '<line x1="0" y1="140" x2="900" y2="140"/><line x1="0" y1="210" x2="900" y2="210"/><line x1="0" y1="280" x2="900" y2="280"/>' +
-              '<line x1="300" y1="0" x2="300" y2="420"/><line x1="450" y1="0" x2="450" y2="420"/><line x1="600" y1="0" x2="600" y2="420"/>' +
-              '</g>' +
-              regions.map(function (reg) {
-                var isSel = activeReg && activeReg.id === reg.id;
-                var d = continentShapes[reg.id] || '';
-                var rSize = Math.max(7, Math.min(20, 6 + Math.round(reg.share_pct / 4.2)));
-                var tip = (en ? reg.name_en : reg.name_ar) + ': ' + AW.formatNumber(reg.customers) + (en ? ' customers (' : ' عميل (') + AW.formatNumber(reg.share_pct) + '%)';
-                return '<g class="adm-continent-group ' + (isSel ? 'is-selected' : '') + '" data-geo-region="' + AW.esc(reg.id) + '" data-tip="' + AW.esc(tip) + '" tabindex="0" role="button" aria-label="' + AW.esc(tip) + '">' +
-                  '<path d="' + d + '" class="adm-continent-path"/>' +
-                  '<circle cx="' + reg.cx + '" cy="' + reg.cy + '" r="' + (rSize + 6) + '" class="adm-geo-pulse"/>' +
-                  '<circle cx="' + reg.cx + '" cy="' + reg.cy + '" r="' + rSize + '" class="adm-geo-marker"/>' +
-                  '<text x="' + reg.cx + '" y="' + (reg.cy + rSize + 15) + '" text-anchor="middle" class="adm-geo-label">' + AW.esc(en ? reg.short_en : reg.short_ar) + '</text>' +
-                  '</g>';
-              }).join('') +
-              '</svg>' +
-              '</div>';
-
-            var regionSummary = activeReg ? (
-              '<div class="adm-geo-summary">' +
-              '<div class="adm-geo-summary-head">' +
-              '<div class="adm-geo-region-title-group">' +
-              '<h3 class="sls-item-title adm-geo-region-title">' + AW.esc(en ? activeReg.name_en : activeReg.name_ar) + '</h3>' +
-              '<span class="status-pill status-pill-amber adm-geo-sim-badge">' + AW.esc(en ? 'Sample Regional Dataset (Mock)' : 'بيانات إقليمية نموذجية (محاكاة)') + '</span>' +
-              '</div>' +
-              '<a href="' + AW.esc(drillUrl('geo', activeReg.id)) + '" class="acc-btn acc-btn-primary acc-btn-sm adm-geo-explore-btn">' + AW.esc(en ? 'Explore Region' : 'استكشاف الإقليم') + '</a>' +
-              '</div>' +
-              '<dl class="sls-detail-grid">' +
-              '<div><dt>' + AW.esc(en ? 'Customers' : 'العملاء') + '</dt><dd><bdi dir="ltr">' + AW.formatNumber(activeReg.customers) + '</bdi></dd></div>' +
-              '<div><dt>' + AW.esc(en ? 'Global Share' : 'الحصة') + '</dt><dd><bdi dir="ltr">' + AW.formatNumber(activeReg.share_pct) + '%</bdi></dd></div>' +
-              '<div><dt>' + AW.esc(en ? 'Monthly Growth' : 'النمو الشهري') + '</dt><dd><bdi dir="ltr">+' + AW.formatNumber(activeReg.growth_pct) + '%</bdi></dd></div>' +
-              '<div><dt>' + AW.esc(en ? 'Top Hubs' : 'أبرز المراكز') + '</dt><dd>' + AW.esc(en ? activeReg.top_hub_en : activeReg.top_hub_ar) + '</dd></div>' +
-              '</dl>' +
-              '<div class="adm-geo-gov-strip">' +
-              '<span class="sls-item-meta"><strong>' + AW.esc(en ? 'Egypt Governorates (Active Records):' : 'محافظات مصر (السجلات النشطة):') + '</strong></span>' +
-              '<div class="adm-geo-gov-grid">' +
-              Object.keys(govCounts).map(function (g) {
-                var govObj = (D.GOVERNORATE_LABELS && D.GOVERNORATE_LABELS[g]) || null;
-                var gLabel = govObj ? (en ? govObj.en : govObj.ar) : g;
-                return '<a href="' + AW.esc(drillUrl('geo', g)) + '" class="adm-geo-chip">' +
-                  '<span class="adm-geo-chip-name">' + AW.esc(gLabel) + '</span>' +
-                  '<strong class="adm-geo-chip-val"><bdi dir="ltr">' + AW.formatNumber(govCounts[g]) + '</bdi></strong>' +
-                  '</a>';
-              }).join('') +
-              '</div>' +
-              '</div>' +
-              '</div>'
-            ) : '';
-
-            return '<div class="sls-sub-card adm-geo-card">' +
-              '<div class="adm-geo-header">' +
-              '<div class="adm-geo-header-text">' +
-              '<h3 class="sls-item-title">' + AW.esc(en ? 'Geographic Customer Distribution (Continents & Hubs)' : 'التوزيع الجغرافي للعملاء (القارات والمحافظات)') + '</h3>' +
-              '<p class="sls-item-meta">' + AW.esc(en ? 'Click or hover any continent to inspect regional demand.' : 'اضغط أو مرر المؤشر على أي قارة لاستعراض الطلب الإقليمي.') + '</p>' +
-              '</div>' +
-              '<a href="' + AW.esc(drillUrl('geo', 'all')) + '" class="acc-btn acc-btn-secondary acc-btn-sm adm-geo-report-btn">' + AW.esc(en ? 'Full Geo Report' : 'التقرير الجغرافي') + '</a>' +
-              '</div>' +
-              '<div class="adm-geo-distribution-grid">' +
-              '<div class="adm-geo-map-col">' + mapSvg + '</div>' +
-              '<div class="adm-geo-stats-col">' + regionSummary + '</div>' +
-              '</div>' +
-              '</div>';
-          }
 
   function renderAnalyticsStudio(fd) {
             var en = AW.isEn();
@@ -997,8 +909,8 @@
               var circ = 2 * Math.PI * 44;
               var accDash = ((accRate / 100) * circ).toFixed(1);
               mainPanelHtml =
-                (state.liveBoard ? tabNote('أداء الحسابات المشترك (نسب الاعتماد والمرتجعات) لسه تجريبي: مفيش جدول بيسجل عمليات الحساب المشترك.',
-                  'The shared-accounts performance numbers (approval and return rates) are still prototype: no table records those operations.') : '') +
+                (state.liveBoard ? tabNote('لا يعرض هذا القسم نسب اعتماد الحسابات المشترك ولا مرتجعاتها: لا يوجد جدول يسجل عمليات الحساب المشترك.',
+                  'The shared-accounts approval and return rates are not shown: no table records those operations.') : '') +
                 '<div class="adm-wf-ana-grid">' +
                 '<div class="adm-donut-card">' +
                 '<svg viewBox="0 0 120 120" class="adm-donut-svg" role="img" aria-label="' + AW.esc(en ? 'Accounts Approval Rate' : 'نسبة اعتماد الحسابات') + '">' +
@@ -1022,8 +934,8 @@
               var activeComps = D.COMPANIES.filter(function (c) { return c.bookings > 0; });
               var totalBook = activeComps.reduce(function (a, c) { return a + c.bookings; }, 0) || 1;
               mainPanelHtml =
-                (state.liveBoard ? tabNote('الحجوزات تحت مقروءة من جدول الحجوزات، لكن «الهدف» نفسه مفيش جدول بيحمل رقمه، فالشريط بيعرض الحصة من الحجوزات بس.',
-                  'The bookings below are read from the bookings table, but no table holds a target figure, so the bar shows the share of bookings only.') : '') +
+                (state.liveBoard ? tabNote('الحجوزات أدناه مقروءة من جدول الحجوزات، ولا يوجد جدول يحمل رقم الهدف، فيعرض الشريط الحصة من الحجوزات فقط.',
+                  'The bookings below are read from the bookings table, and no table holds a target figure, so the bar shows the share of bookings only.') : '') +
                 '<div class="adm-bar-list">' +
                 activeComps.map(function (c) {
                   var share = Math.round((c.bookings / totalBook) * 100);
@@ -1064,10 +976,10 @@
               mainPanelHtml =
                 '<div class="adm-trends-header">' +
                 '<div class="adm-series-chips" role="group" aria-label="' + AW.esc(en ? 'Chart Series Controls' : 'سلاسل المخطط') + '">' +
-                ['customers', 'bookings', 'contracts'].concat(state.liveBoard ? [] : ['forecast']).map(function (sKey) {
+                ['customers', 'bookings', 'contracts'].map(function (sKey) {
                   var lbl = sKey === 'customers' ? (en ? 'Customers (Actual)' : 'العملاء (فعلي)') :
                     (sKey === 'bookings' ? (en ? 'Bookings (Actual)' : 'الحجوزات (فعلي)') :
-                      (sKey === 'contracts' ? (en ? 'Contracts (Actual)' : 'العقود (فعلي)') : (en ? 'Forecast (Simulated)' : 'التوقع التقديري')));
+                      (en ? 'Contracts (Actual)' : 'العقود (فعلي)'));
                   var isOn = !!state.seriesVisible[sKey];
                   return '<label class="adm-series-chip ' + (isOn ? 'is-checked' : '') + ' is-series-' + sKey + '">' +
                     '<input type="checkbox" class="adm-series-checkbox" data-series-toggle="' + sKey + '" ' + (isOn ? 'checked' : '') + '>' +
@@ -1106,8 +1018,8 @@
               '<div>' +
               '<h2 class="sls-card-title">' + AW.esc(en ? 'Analytics Studio — Trends, Performance & Geo Distribution' : 'استوديو التحليلات — الاتجاهات والأداء والتوزيع الجغرافي') + '</h2>' +
               '<p class="sls-card-desc">' + AW.esc(en
-                ? 'Growth and funnel read the tables. Sales/accounts performance and the companies target are still prototype: no table holds them. There is no forecast series, because nothing in the schema produces one.'
-                : 'النمو وقمع التحويل مقروءين من الجداول. أداء المبيعات والحسابات وهدف الشركات لسه تجريبيين: مفيش جدول بيحملهم. ومفيش سلسلة توقع، لأن مفيش حاجة في قاعدة البيانات بتطلع توقع.') + '</p>' +
+                ? 'Growth and funnel read the tables. Sales and accounts performance and the companies target are not shown: no table holds them. There is no forecast series, because nothing in the schema produces one.'
+                : 'النمو وقمع التحويل مقروءان من الجداول. لا تُعرض أرقام أداء المبيعات والحسابات ولا هدف الشركات: لا يوجد جدول يحملها. ولا توجد سلسلة توقع، لأن قاعدة البيانات لا تنتج توقعاً.') + '</p>' +
               '</div>' +
               '<div class="sls-period-pills">' +
               ['daily', 'weekly', 'monthly'].map(function (r) {
@@ -1122,7 +1034,7 @@
               }).join('') +
               '</div>' +
               '<div class="adm-analytics-trends-panel sls-sub-card">' + mainPanelHtml + '</div>' +
-              (state.liveBoard ? buildGovernoratePanel(fd) : buildWorldMapPanel(fd)) +
+              buildGovernoratePanel(fd) +
               '</div>';
           }
 
@@ -1155,7 +1067,6 @@
                 '<p class="sls-card-desc">' + AW.esc(en ? 'Showing ' + shown.length + ' of ' + filtered.length + ' recorded operational events.' : 'عرض ' + AW.formatNumber(shown.length) + ' من أصل ' + AW.formatNumber(filtered.length) + ' حدث تشغيلي مسجل.') + '</p>' +
                 '</div>' +
                 '<div class="sls-period-pills">' +
-                (state.liveBoard ? '' : '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="adm-sim-event-btn">' + AW.esc(en ? '+ Simulate Event' : '+ محاكاة حدث') + '</button>') +
                 ['all', 'critical', 'high', 'warning', 'success'].map(function (f) {
                   return '<button type="button" class="acc-btn ' + (state.activityFilter === f ? 'acc-btn-primary' : 'acc-btn-secondary') + ' acc-btn-sm" data-ev-filter="' + f + '">' + AW.esc(loc('status', f)) + '</button>';
                 }).join('') +
@@ -1231,7 +1142,7 @@
                     '<p class="sls-item-meta">' + AW.esc(en ? ins.detected_en : ins.detected_ar) + '</p>' +
                     '<p class="sls-item-meta"><strong>' + AW.esc(en ? 'Suggested Next Step:' : 'الخطوة المقترحة:') + '</strong> ' + AW.esc(en ? ins.next_step_en : ins.next_step_ar) + '</p>' +
                     '</article>';
-                }).join('') : '<article class="sls-sub-card"><strong class="sls-item-title">' + AW.esc(en ? 'Nothing needs attention' : 'مفيش حاجة محتاجة تدخل') + '</strong><p class="sls-item-meta">' + AW.esc(en ? 'Every rule below reads zero right now.' : 'كل قاعدة تحت بتقرا صفر دلوقتي.') + '</p></article>') +
+                }).join('') : '<article class="sls-sub-card"><strong class="sls-item-title">' + AW.esc(en ? 'Nothing needs attention' : 'لا شيء يحتاج تدخلاً') + '</strong><p class="sls-item-meta">' + AW.esc(en ? 'Every rule below reads zero right now.' : 'كل قاعدة تقرأ صفراً الآن.') + '</p></article>') +
                 '</div>' +
                 '<p class="sls-card-desc" style="margin:0.75rem 0 0;">' + AW.esc(en ? 'The rules and their live counts: ' : 'القواعد وأعدادها الحالية: ') +
                   rules.map(function (r) {
@@ -1244,26 +1155,14 @@
                 '<article class="sls-card adm-ai-widget-card">' +
                 '<header class="sls-card-head">' +
                 '<div>' +
-                '<h2 class="sls-card-title">' + AW.esc(en ? 'AI Operations Assistant (Simulated)' : 'مساعد العمليات الذكي (محاكاة)') + '</h2>' +
+                '<h2 class="sls-card-title">' + AW.esc(en ? 'AI Operations Assistant' : 'مساعد العمليات الذكي') +
+                ' <span class="status-pill status-pill-slate">' + AW.esc(en ? 'Not connected' : 'غير متصل') + '</span></h2>' +
                 '<p class="sls-card-desc">' + AW.esc(en ? 'Ask operational questions or open full conversation workspace.' : 'اطرح أسئلة تشغيلية أو انتقل لمساحة المحادثة الكاملة.') + '</p>' +
-                '<p class="sls-card-desc">' + AW.esc(en ? 'Separates system facts, rule-based analysis, and forecasts. Requires approval for sensitive actions.' : 'يفصل بين بيانات النظام الفعلية والتحليل والتوقعات، ويتطلب موافقة صريحة لأي إجراء حساس.') + '</p>' +
+                '<p class="sls-card-desc">' + AW.esc(en ? 'No live AI provider is connected. The assistant answers from a local rule engine over the recorded data, and needs explicit approval before any sensitive action.' : 'لا يوجد مزود ذكاء اصطناعي حي متصل. يجيب المساعد من محرك قواعد محلي يعمل على البيانات المسجلة، ويتطلب موافقة صريحة قبل أي إجراء حساس.') + '</p>' +
                 '</div>' +
                 '<a href="admin-ai-assistant.html" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open Full AI Assistant' : 'فتح المساعد الكامل') + '</a>' +
                 '</header>' +
-                '<div class="adm-ai-pillars">' +
-                '<div class="adm-ai-pillar">' +
-                '<span class="status-pill status-pill-navy">' + AW.esc(en ? '1. System Data' : '١. بيانات النظام') + '</span>' +
-                '<p class="sls-item-meta">' + AW.esc(en ? '1 overdue partner request (REQ-401, 19h) & 4 pending Action Center items.' : 'طلب متأخر لدى شركة المروة (REQ-401، ١٩ ساعة) و٤ مهام معلقة بمركز الإجراءات.') + '</p>' +
-                '</div>' +
-                '<div class="adm-ai-pillar">' +
-                '<span class="status-pill status-pill-blue">' + AW.esc(en ? '2. Analysis' : '٢. التحليل') + '</span>' +
-                '<p class="sls-item-meta">' + AW.esc(en ? 'Al-Marwa SLA latency (52m) correlates with 1 missed follow-up risk.' : 'تباطؤ استجابة شركة المروة (٥٢ د) يرفع خطر فقدان عميل مؤهل.') + '</p>' +
-                '</div>' +
-                '<div class="adm-ai-pillar">' +
-                '<span class="status-pill status-pill-amber">' + AW.esc(en ? '3. Forecast (Sim)' : '٣. التوقع (محاكاة)') + '</span>' +
-                '<p class="sls-item-meta">' + AW.esc(en ? 'Projected +14% customer growth next period if SLA returns under 25m.' : 'توقع نمو العملاء +١٤٪ في الفترة القادمة عند خفض زمن الرد لأقل من ٢٥ د.') + '</p>' +
-                '</div>' +
-                '</div>' +
+                '<p class="sls-item-meta">' + AW.esc(en ? 'While no provider is connected, the assistant returns no forecast and no analysis of its own: only what the recorded data says, and a refusal for anything it cannot answer.' : 'ما دام لا يوجد مزود متصل، لا يعيد المساعد أي توقع ولا تحليلاً من عنده: فقط ما تقوله البيانات المسجلة، ورفض صريح لما لا يستطيع الإجابة عنه.') + '</p>' +
                 '<form id="adm-ai-quick-form" class="adm-ai-quick-form">' +
                 '<label for="adm-ai-quick-input" class="visually-hidden">' + AW.esc(en ? 'Ask AI Operations Assistant' : 'اسأل مساعد العمليات الذكي') + '</label>' +
                 '<input type="text" id="adm-ai-quick-input" class="acc-filter-input adm-ai-input" placeholder="' + AW.esc(en ? 'Ask an operational question...' : 'اسأل سؤالاً تشغيلياً...') + '">' +
@@ -1295,15 +1194,12 @@
                 (state.liveBoard
                   ? '<div><dt>' + AW.esc(en ? 'Last backup row' : 'آخر صف نسخ') + '</dt><dd>' + (bkp && bkp.reference
                       ? '<bdi dir="ltr">' + AW.esc(bkp.reference) + '</bdi> • ' + AW.esc(bkp.status_ar) + ' • <bdi dir="ltr">' + AW.esc(AW.formatDateTime(bkp.last_successful_at)) + '</bdi>'
-                      : AW.esc(en ? 'No backup run recorded yet.' : 'مفيش عملية نسخ مسجلة لحد الآن.')) + '</dd></div>' +
+                      : AW.esc(en ? 'No backup run recorded yet.' : 'لا توجد عملية نسخ مسجلة حتى الآن.')) + '</dd></div>' +
                     '<div><dt>' + AW.esc(en ? 'Recorded problems' : 'مشكلات مسجلة') + '</dt><dd>' + AW.esc(AW.formatNumber((sh.issues || []).length)) + '</dd></div>'
                   : '<div><dt>' + AW.esc(en ? 'External APIs' : 'الروابط الخارجية') + '</dt><dd>' + AW.esc(en ? sh.external_connections.label_en : sh.external_connections.label_ar) + '</dd></div>' +
-                    '<div><dt>' + AW.esc(en ? 'Last Backup (Mock)' : 'آخر نسخة (محاكاة)') + '</dt><dd><bdi dir="ltr">' + AW.esc(AW.formatDateTime(bkp.last_successful_at)) + '</bdi></dd></div>' +
-                    '<div><dt>' + AW.esc(en ? '3 Storage Locations' : '٣ مواقع تخزين') + '</dt><dd>' + bkp.locations.map(function (l) { return AW.esc(en ? l.name_en : l.name_ar); }).join(' • ') + '</dd></div>') +
+                    '') +
                 '</dl>' +
-                (state.liveBoard ? '' : '<div class="sls-notice-banner">' +
-                '<strong>' + AW.esc(en ? 'Daily Highlight:' : 'إبراز اليوم:') + '</strong> ' + AW.esc(en ? mls.daily_highlight_en : mls.daily_highlight_ar) +
-                '</div>') +
+                '' +
                 '</article>' +
                 '</div>' +
                 '<div class="sls-card adm-milestones-card">' +
@@ -1325,7 +1221,7 @@
                             '<p class="sls-item-meta">' + AW.esc(m.action) + '</p>' +
                             '</article>';
                         }).join('')
-                      : '<article class="sls-sub-card adm-milestone-tile"><strong class="sls-item-title">' + AW.esc(en ? 'No milestones recorded' : 'مفيش إنجازات مسجلة') + '</strong><p class="sls-item-meta">' + AW.esc(en ? 'Nothing has been written to the activity trail yet.' : 'مفيش حاجة اتسجلت في سجل النشاط لسه.') + '</p></article>')
+                      : '<article class="sls-sub-card adm-milestone-tile"><strong class="sls-item-title">' + AW.esc(en ? 'No milestones recorded' : 'لا توجد إنجازات مسجلة') + '</strong><p class="sls-item-meta">' + AW.esc(en ? 'Nothing has been written to the activity trail yet.' : 'لم يُسجل شيء في سجل النشاط بعد.') + '</p></article>')
                   : (mls.items || []).map(function (ach) {
                       return '<article class="sls-sub-card adm-milestone-tile">' +
                         '<span class="status-pill status-pill-navy">' + AW.esc(en ? ach.tag_en : ach.tag_ar) + '</span>' +
@@ -1341,13 +1237,11 @@
               var en = AW.isEn();
               var footer = byId('adm-data-footer');
               if (!footer) return;
-              var totalRecords = D.CUSTOMERS.length + D.COMPANIES.length + D.SALES_EMPLOYEES.length + D.EMP_TO_COMPANY_REQUESTS.length + D.ACTIVITY_FEED.length;
               var dbSourceLabel = state.liveDbConnected
-                ? (en ? 'Live SQLite DB (data/miqat.db) + Simulated Forecast/AI' : 'قاعدة بيانات SQLite الحية (data/miqat.db) + توقعات/ذكاء محاكاة')
-                : (en ? 'Prototype Mock + Local SQLite Auth' : 'نموذج تجريبي + توثيق SQLite');
+                ? (en ? 'Live SQLite DB (data/miqat.db)' : 'قاعدة بيانات SQLite الحية (data/miqat.db)')
+                : (en ? 'Local SQLite' : 'قاعدة بيانات SQLite المحلية');
               footer.innerHTML =
                 '<div class="adm-footer-row">' +
-                '<span>' + AW.esc((en ? 'Represented Records: ' : 'السجلات الممثلة: ') + AW.formatNumber(totalRecords)) + '</span>' +
                 '<span>' + AW.esc((en ? 'Data Mode: ' : 'وضع البيانات: ') + loc('data_mode', state.dataMode) + ' (' + dbSourceLabel + ')') + '</span>' +
                 '<span>' + AW.esc(en ? 'Disconnected: Partner APIs, Live AI, WhatsApp Gateway' : 'غير متصل: API الشركات، الذكاء الاصطناعي الحي، بوابة واتساب') + '</span>' +
                 '</div>';
@@ -1476,7 +1370,7 @@
                     var list = ins.slice(0, 2).map(function (i) {
                       return '<div class="sls-list-item"><div class="sls-item-main"><strong>' + AW.esc(en ? i.title_en : i.title_ar) + '</strong><span class="sls-item-meta">' + AW.esc(en ? i.detected_en : i.detected_ar) + '</span></div><a href="' + AW.esc(i.href) + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Open' : 'فتح') + '</a></div>';
                     }).join('');
-                    return health + (list || '<div class="sls-list-item"><div class="sls-item-main"><strong>' + AW.esc(en ? 'Nothing needs attention' : 'مفيش حاجة محتاجة تدخل') + '</strong><span class="sls-item-meta">' + AW.esc(en ? 'No open requests, approvals, cases or security signals.' : 'مفيش طلبات أو موافقات أو حالات أو إشارات أمنية مفتوحة.') + '</span></div></div>');
+                    return health + (list || '<div class="sls-list-item"><div class="sls-item-main"><strong>' + AW.esc(en ? 'Nothing needs attention' : 'لا شيء يحتاج تدخلاً') + '</strong><span class="sls-item-meta">' + AW.esc(en ? 'No open requests, approvals, cases or security signals.' : 'لا توجد طلبات أو موافقات أو حالات أو إشارات أمنية مفتوحة.') + '</span></div></div>');
                   })() : '<div class="sls-list-item"><div class="sls-item-main"><strong>' + AW.esc(en ? 'Reading the database...' : 'جارٍ قراءة قاعدة البيانات...') + '</strong></div></div>') +
                 '</div>' +
                 '</article>' +
@@ -1653,7 +1547,7 @@
                 '<button type="button" id="flt-reset-all-btn" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Clear All & Reset' : 'مسح وإعادة ضبط') + '</button>' +
                 '<button type="button" id="flt-export-csv" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Export CSV' : 'تصدير CSV') + '</button>' +
                 '<button type="button" id="flt-export-pdf" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Print / PDF' : 'طباعة / PDF') + '</button>' +
-                '<span class="sls-item-meta">' + AW.esc((en ? 'Preview: ' : 'معاينة النتائج: ') + AW.formatNumber(fd.customers.length) + (en ? ' customers, ' : ' عميل، ') + AW.formatNumber(fd.requests.length) + (en ? ' requests (Simulated ~12ms)' : ' طلب (محاكاة ~١٢م.ث)')) + '</span>' +
+                '<span class="sls-item-meta">' + AW.esc((en ? 'Preview: ' : 'معاينة النتائج: ') + AW.formatNumber(fd.customers.length) + (en ? ' customers, ' : ' عميل، ') + AW.formatNumber(fd.requests.length) + (en ? ' requests.' : ' طلب.')) + '</span>' +
                 '</div>' +
                 '</div>' +
                 '<div class="sls-sub-card">' +
@@ -1694,7 +1588,7 @@
                     : '<p class="sls-item-meta">' + AW.esc(en ? ('Matching ' + fd.customers.length + ' customers and ' + fd.requests.length + ' requests.') : ('مطابقة ' + AW.formatNumber(fd.customers.length) + ' عميل و' + AW.formatNumber(fd.requests.length) + ' طلب.')) + '</p>')) +
                 '</div>' +
                 '<div class="sls-sub-card">' +
-                '<strong class="sls-item-title">' + AW.esc(en ? 'Arabic Natural-Language Filter (Simulated Parser — Review Before Apply)' : 'فلتر اللغة الطبيعية بالعربية (محاكاة — مراجعة قبل التنفيذ)') + '</strong>' +
+                '<strong class="sls-item-title">' + AW.esc(en ? 'Arabic Natural-Language Filter (Review Before Apply)' : 'فلتر اللغة الطبيعية بالعربية (مراجعة قبل التنفيذ)') + '</strong>' +
                 '<div class="sls-filter-toolbar">' +
                 '<input type="text" id="flt-nl-input" class="acc-filter-input adm-nl-input" placeholder="مثال: العملاء الجدد في القاهرة أو الطلبات المتأخرة">' +
                 '<button type="button" id="flt-nl-parse-btn" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Interpret Query' : 'تفسير الجملة') + '</button>' +
@@ -2070,7 +1964,7 @@
                 renderAll();
                 AW.showToast(synced
                   ? (AW.isEn() ? 'Control Center refreshed from live SQLite DB.' : 'تم تحديث مركز التحكم من قاعدة البيانات الحية.')
-                  : (AW.isEn() ? 'Control Center refreshed (Simulated mode).' : 'تم تحديث مركز التحكم (وضع المحاكاة).'));
+                  : (AW.isEn() ? 'Control Center refreshed.' : 'تم تحديث مركز التحكم.'));
               });
 
               onEl('adm-saved-views-select', 'change', function () {
@@ -2146,7 +2040,7 @@
                     state.pendingConfirmAction = function () {
                       item.status = op === 'approve' ? 'approved' : (op === 'reject' ? 'rejected' : 'info_requested');
                       renderAll();
-                      AW.showToast(en ? 'Action recorded (simulated item).' : 'تم تسجيل الإجراء (عنصر محاكاة).');
+                      AW.showToast(en ? 'Action recorded.' : 'تم تسجيل الإجراء.');
                     };
                     var cnfDlg = byId('adm-confirm-dialog');
                     if (cnfDlg) cnfDlg.showModal();
@@ -2165,29 +2059,6 @@
                   var geoReg = closestEl(e.target, '[data-geo-region]');
                   if (geoReg) { state.selectedGeoRegion = geoReg.getAttribute('data-geo-region'); renderAnalyticsStudio(getFilteredData()); return; }
 
-                  if (closestEl(e.target, '#adm-sim-event-btn')) {
-                    var enSim = AW.isEn();
-                    var simId = 'EV-SIM-' + String(Date.now()).slice(-4);
-                    D.ACTIVITY_FEED.unshift({
-                      id: simId,
-                      actor_ar: 'النظام (محاكاة)',
-                      actor_en: 'System (Simulated)',
-                      dept_ar: 'المتابعة',
-                      dept_en: 'Operations',
-                      action_ar: 'تحديث تشغيلي مباشر للوحة (عنصر محاكاة)',
-                      action_en: 'Simulated live operational pulse update',
-                      severity: 'low',
-                      status: 'success',
-                      source_ar: 'محاكي الأحداث',
-                      source_en: 'Event Simulator',
-                      timestamp: new Date().toISOString(),
-                      entity_type: 'incident',
-                      entity_id: simId
-                    });
-                    renderActivityFeed();
-                    AW.showToast(enSim ? 'Simulated live event added.' : 'تمت إضافة حدث محاكاة مباشر.');
-                    return;
-                  }
 
                   var rankBtn = closestEl(e.target, '[data-rank-metric]');
                   if (rankBtn) { state.salesRankingMetric = rankBtn.getAttribute('data-rank-metric'); renderWorkforce(getFilteredData()); return; }

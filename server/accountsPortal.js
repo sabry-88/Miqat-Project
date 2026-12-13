@@ -754,6 +754,15 @@ function getRefundDetail(user, refundId) {
   const ledger = db.prepare('SELECT * FROM ledger_entries WHERE refund_id = ? ORDER BY occurred_at').all(refund.id);
   const activity = db.prepare("SELECT e.*, u.name AS actor_name FROM activity_events e LEFT JOIN users u ON u.id = e.actor_user_id WHERE e.entity_type = 'refund' AND e.entity_id = ? ORDER BY e.created_at").all(refund.id);
   const openDispute = disputes.find((d) => d.status === 'open') || null;
+  const requester = refund.requested_by_user_id
+    ? db.prepare('SELECT name FROM users WHERE id = ?').get(refund.requested_by_user_id)
+    : null;
+  // The booking's own payments, so the audit table lists rows the table holds
+  // instead of two fixed rows with invented references and methods.
+  const bookingPayments = booking ? db.prepare(`SELECT id, reference, method, amount_piastres, status, verification_status, created_at, paid_at
+      FROM payments WHERE booking_id = ? ORDER BY created_at`).all(booking.id).map((p) => Object.assign({}, p, {
+        amount_egp: egp(p.amount_piastres)
+      })) : [];
 
   // The commercial context of the booking the money came from. These are the
   // numbers the accounts employee has to check the refund against, so they are
@@ -775,9 +784,11 @@ function getRefundDetail(user, refundId) {
   return {
     refund: Object.assign({}, refund, {
       amount_egp: egp(refund.amount_piastres),
+      requested_by_name: requester ? requester.name : null,
       can_be_approved: refund.status === 'requested' && !openDispute,
       blocked_by_dispute: Boolean(openDispute)
     }),
+    payments: bookingPayments,
     booking: booking ? {
       id: booking.id, reference: booking.reference, status: booking.status,
       customer_name: booking.customer_name, customer_phone: booking.customer_phone,
@@ -808,9 +819,13 @@ function getRefundDetail(user, refundId) {
       policy_deduction_piastres: 0,
       max_refundable_piastres: maxRefundable,
       requested_piastres: refund.amount_piastres,
-      approved_piastres: refund.status === 'requested' ? null : refund.amount_piastres,
-      actually_refunded_piastres: refund.status === 'paid' ? refund.amount_piastres : 0,
-      remaining_piastres: refund.status === 'paid' ? 0 : refund.amount_piastres,
+      // A figure the row does not hold stays null: the page prints a dash. A
+      // zero here would read as "measured: nothing", which is a different claim.
+      approved_piastres: (refund.status === 'approved' || refund.status === 'paid') ? refund.amount_piastres : null,
+      actually_refunded_piastres: (refund.status === 'paid' || refund.executed_at || refund.transferred_at) ? refund.amount_piastres : null,
+      remaining_piastres: (refund.status === 'approved' || refund.status === 'paid')
+        ? Math.max(0, refund.amount_piastres - ((refund.status === 'paid' || refund.executed_at || refund.transferred_at) ? refund.amount_piastres : 0))
+        : null,
       requested_exceeds_limit: refund.amount_piastres > maxRefundable,
       adjustment: approvedAdjustment ? {
         previous_amount_piastres: approvedAdjustment.previous_amount_piastres,

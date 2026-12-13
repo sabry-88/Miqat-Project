@@ -46,6 +46,20 @@
     return String(num);
   }
 
+  // A value the row does not hold is a dash. It is never rounded to zero.
+  function money(value) {
+    return (value === null || value === undefined) ? '—' : formatCurrency(value);
+  }
+
+  function text(value) {
+    return (value === null || value === undefined || value === '') ? '—' : String(value);
+  }
+
+  function pillWord(status) {
+    const pill = getStatusPillInfo(status, currentLang);
+    return currentLang === 'ar' ? pill.ar : pill.en;
+  }
+
   // Status Pill Resolver
   function getStatusPillInfo(status, lang) {
     const map = {
@@ -59,7 +73,7 @@
       refund_dispute: { pillClass: 'status-pill-slate', ar: 'نزاع مالي مفتوح', en: 'Refund Dispute' },
       refund_completed: { pillClass: 'status-pill-navy', ar: 'استرداد مكتمل ومؤكد', en: 'Refund Completed' }
     };
-    return map[status] || { pillClass: 'status-pill-slate', ar: status, en: status };
+    return map[status] || { pillClass: 'status-pill-slate', ar: 'غير محدد', en: 'Not recorded' };
   }
 
   // Load Refund Record from URL query
@@ -68,9 +82,9 @@
     const urlParams = new URLSearchParams(window.location.search);
     const id = urlParams.get('id');
     let data = id ? window.AccountsMockData.getRefundDetails(id) : null;
-    if (!data && window.AccountsMockData.getRefundsList) {
-      // No id, or an id that no longer exists: open the newest refund there is,
-      // never a made-up record.
+    if (!data && !id && window.AccountsMockData.getRefundsList) {
+      // No id at all: open the newest refund there is. An id that does not
+      // resolve is a different case and never opens another record.
       const all = window.AccountsMockData.getRefundsList({}) || [];
       if (all.length) data = window.AccountsMockData.getRefundDetails(all[0].id);
     }
@@ -394,7 +408,7 @@
       html = `
         <div class="ref-action-box-inner">
           <div>
-            <h3 class="ref-action-box-title">${currentLang === 'ar' ? 'حالة الطلب: ' + r.status_ar : 'Status: ' + r.status_en}</h3>
+            <h3 class="ref-action-box-title">${currentLang === 'ar' ? 'حالة الطلب: ' + pillWord(r.status) : 'Status: ' + pillWord(r.status)}</h3>
             <p class="ref-action-box-desc">${currentLang === 'ar' ? 'كافة العمليات المالية مطابقة دفترياً وموثقة في سجل التدقيق.' : 'All financial transactions are audited and permanently logged.'}</p>
           </div>
         </div>
@@ -418,16 +432,16 @@
     const elAppr = document.getElementById('det-kpi-approved-amt');
     const elRem = document.getElementById('det-kpi-remaining-transfer');
 
-    if (elProg) elProg.textContent = formatCurrency(fin.booking_total);
-    if (elElig) elElig.textContent = formatCurrency(fin.eligible_approved_payments);
-    if (elFee) elFee.textContent = formatCurrency(fin.policy_deduction);
-    if (elMax) elMax.textContent = formatCurrency(fin.max_refundable_limit);
+    if (elProg) elProg.textContent = money(fin.booking_total);
+    if (elElig) elElig.textContent = money(fin.eligible_approved_payments);
+    if (elFee) elFee.textContent = money(fin.policy_deduction);
+    if (elMax) elMax.textContent = money(fin.max_refundable_limit);
     if (elAppr) {
       elAppr.textContent = fin.approved_amount !== null
         ? formatCurrency(fin.approved_amount)
-        : (currentLang === 'ar' ? 'قيد التدقيق' : 'Pending');
+        : (currentRefund.status === 'refund_rejected' ? '—' : (currentLang === 'ar' ? 'قيد التدقيق' : 'Pending'));
     }
-    if (elRem) elRem.textContent = formatCurrency(fin.remaining_to_refund);
+    if (elRem) elRem.textContent = money(fin.remaining_to_refund);
   }
 
   // Populate Tab 2: Booking & Customer
@@ -436,68 +450,52 @@
     const r = currentRefund;
     const b = r.booking;
 
-    document.getElementById('det-cust-name').textContent = currentLang === 'ar' ? r.customer_name_ar : r.customer_name_en;
-    document.getElementById('det-cust-id').textContent = r.customer_id;
-    document.getElementById('det-cust-phone').textContent = r.customer_phone;
-    document.getElementById('det-cust-email').textContent = r.customer_email;
-    document.getElementById('det-cust-national-id').textContent = r.customer_national_id;
+    document.getElementById('det-cust-name').textContent = text(currentLang === 'ar' ? r.customer_name_ar : r.customer_name_en);
+    document.getElementById('det-cust-id').textContent = text(r.customer_id);
+    document.getElementById('det-cust-phone').textContent = text(r.customer_phone);
+    document.getElementById('det-cust-email').textContent = text(r.customer_email);
+    document.getElementById('det-cust-national-id').textContent = text(r.customer_national_id);
 
-    document.getElementById('det-bkg-id').textContent = r.booking_id;
+    document.getElementById('det-bkg-id').textContent = text(r.booking_id);
     document.getElementById('det-bkg-program').textContent = currentLang === 'ar' ? b.program_ar : b.program_en;
     document.getElementById('det-bkg-company').textContent = currentLang === 'ar' ? r.company_name_ar : r.company_name_en;
     document.getElementById('det-bkg-room').textContent = currentLang === 'ar' ? b.room_type_ar : b.room_type_en;
     document.getElementById('det-bkg-travelers').textContent = formatNumber(b.travelers_count);
     document.getElementById('det-bkg-dates').textContent = `${b.departure_date} → ${b.return_date}`;
 
-    // Payment Audit Table
+    // Payment Audit Table: the booking's own payment rows, with their stored
+    // references, methods, amounts and verification state. Before this, the
+    // table listed two fixed rows (TXN-0981 and TXN-0994) with invented dates,
+    // methods and statuses, and only their amounts came from the database.
     const tbody = document.getElementById('tbody-booking-payments');
     if (tbody) {
-      const payments = [
-        {
-          id: 'TXN-0981',
-          date: '2026-10-15',
-          method_ar: 'تحويل بنكي CIB',
-          method_en: 'Bank Wire (CIB)',
-          amount: r.financials.eligible_approved_payments,
-          status_ar: 'معتمد دفترياً ومطابق',
-          status_en: 'Approved & Reconciled',
-          eligible: true
-        }
-      ];
-
-      if (r.financials.pending_payments > 0) {
-        payments.push({
-          id: 'TXN-0994',
-          date: '2026-11-01',
-          method_ar: 'إيداع نقدي فرع بنك مصر',
-          method_en: 'Cash Deposit Banque Misr',
-          amount: r.financials.pending_payments,
-          status_ar: 'معلق قيد المطابقة البنكية',
-          status_en: 'Pending Bank Reconciliation',
-          eligible: false
-        });
+      const payments = r.payments || [];
+      if (!payments.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:18px; color:var(--color-text-muted);">' +
+          (currentLang === 'ar' ? 'لا توجد دفعات مسجلة على هذا الحجز' : 'No payments are recorded on this booking') +
+          '</td></tr>';
+      } else {
+        tbody.innerHTML = payments.map(p => `
+          <tr>
+            <td style="font-family: var(--font-mono, monospace); font-size: 0.78rem;">${text(p.id)}</td>
+            <td style="font-variant-numeric: tabular-nums;">${text(p.date)}</td>
+            <td>${text(currentLang === 'ar' ? p.method_ar : p.method_en)}</td>
+            <td class="ref-col-num">${money(p.amount)}</td>
+            <td>
+              <span class="ref-status-pill ${p.eligible ? 'status-pill-navy' : 'status-pill-amber'}">
+                ${text(currentLang === 'ar' ? p.verification_ar : p.verification_en)}
+              </span>
+            </td>
+            <td>
+              <span style="font-weight: 600; font-size: 0.76rem; color: ${p.eligible ? 'var(--color-primary)' : 'var(--color-warning)'};">
+                ${p.eligible
+                  ? (currentLang === 'ar' ? '✓ مؤهل للاحتساب' : '✓ Counted in Limit')
+                  : (currentLang === 'ar' ? '✗ مستبعد (غير معتمد)' : '✗ Excluded (Unverified)')}
+              </span>
+            </td>
+          </tr>
+        `).join('');
       }
-
-      tbody.innerHTML = payments.map(p => `
-        <tr>
-          <td style="font-family: var(--font-mono, monospace); font-size: 0.78rem;">${p.id}</td>
-          <td style="font-variant-numeric: tabular-nums;">${p.date}</td>
-          <td>${currentLang === 'ar' ? p.method_ar : p.method_en}</td>
-          <td class="ref-col-num">${formatCurrency(p.amount)}</td>
-          <td>
-            <span class="ref-status-pill ${p.eligible ? 'status-pill-navy' : 'status-pill-amber'}">
-              ${currentLang === 'ar' ? p.status_ar : p.status_en}
-            </span>
-          </td>
-          <td>
-            <span style="font-weight: 600; font-size: 0.76rem; color: ${p.eligible ? 'var(--color-primary)' : 'var(--color-warning)'};">
-              ${p.eligible 
-                ? (currentLang === 'ar' ? '✓ مؤهل للاحتساب' : '✓ Counted in Limit') 
-                : (currentLang === 'ar' ? '✗ مستبعد (غير معتمد)' : '✗ Excluded (Unverified)')}
-            </span>
-          </td>
-        </tr>
-      `).join('');
     }
   }
 
@@ -1253,10 +1251,28 @@
   }
 
   // Initialize Details Page
+  // An id that resolves to nothing shows no figures at all, rather than the
+  // numbers the markup was drawn with.
+  function paintMissingRecord() {
+    if (document.getElementById('ref-missing-record')) return;
+    const host = document.querySelector('main') || document.body;
+    const box = document.createElement('div');
+    box.id = 'ref-missing-record';
+    box.className = 'acc-live-note';
+    box.style.margin = '16px';
+    box.textContent = currentLang === 'ar'
+      ? 'طلب الاسترداد المطلوب غير موجود في قاعدة البيانات. لم يُعرض أي رقم، ولم يُفتح سجل آخر مكانه.'
+      : 'The refund request asked for does not exist in the database. No figure is shown and no other record was opened in its place.';
+    host.insertBefore(box, host.firstChild);
+  }
+
   function init() {
     currentLang = localStorage.getItem('miqat_lang') || 'ar';
     loadRefundRecord();
-    if (!currentRefund) return;
+    if (!currentRefund) {
+      paintMissingRecord();
+      return;
+    }
 
     setupTabs();
     setupForms();

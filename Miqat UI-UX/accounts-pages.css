@@ -9000,6 +9000,15 @@ html[dir="ltr"] .acc-timeline-marker {
   width: 100%;
 }
 
+/* The detail cards put their label, figure and note side by side, so a long
+   money figure and its label fight for one line and the figure ends up cut
+   off. Stacked, the figure always has the full width of its card. */
+.ref-detail-kpi-grid .ref-kpi-card {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
 .ref-kpi-card {
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -9066,7 +9075,17 @@ html[dir="ltr"] .acc-timeline-marker {
   display: block;
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
-  white-space: nowrap;
+  /* A money figure that gets cut off is as unreadable as an invented one. The
+     value wraps inside its card instead of running past the edge, and the
+     content box is allowed to shrink, which is what clipped it before. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.ref-kpi-content {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .ref-kpi-sub {

@@ -386,7 +386,7 @@
 
     out.push(logEntry({
       id: 'log-request',
-      at: stamp(refund.created_at),
+      at: dayText(refund.created_at, true),
       actor: (approvals[0] && approvals[0].requested_by_name) || 'النظام',
       kind: 'request_submitted',
       title_ar: 'تقديم طلب استرداد',
@@ -400,8 +400,8 @@
       var approved = a.status === 'approved';
       out.push(logEntry({
         id: 'log-appr-' + i,
-        at: stamp(a.decided_at),
-        actor: a.approved_by_name || 'الإدارة',
+        at: dayText(a.decided_at, true),
+        actor: a.approved_by_name || null,
         role_ar: 'مدير النظام',
         role_en: 'Administrator',
         kind: approved ? 'admin_approved' : 'admin_returned',
@@ -415,8 +415,8 @@
     (d.adjustments || []).forEach(function (adj, i) {
       out.push(logEntry({
         id: 'log-adj-' + i,
-        at: stamp(adj.created_at),
-        actor: adj.requested_by_name || 'موظف الحسابات',
+        at: dayText(adj.created_at, true),
+        actor: adj.requested_by_name || null,
         kind: 'amount_adjustment_requested',
         title_ar: 'طلب تعديل مبلغ الاسترداد',
         title_en: 'Refund Amount Adjustment Requested',
@@ -426,8 +426,8 @@
       if (adj.decided_at) {
         out.push(logEntry({
           id: 'log-adj-dec-' + i,
-          at: stamp(adj.decided_at),
-          actor: 'الإدارة',
+          at: dayText(adj.decided_at, true),
+          actor: null,
           role_ar: 'مدير النظام',
           role_en: 'Administrator',
           kind: 'amount_adjustment_' + adj.status,
@@ -442,8 +442,8 @@
     (d.notes || []).forEach(function (n, i) {
       out.push(logEntry({
         id: 'log-note-' + i,
-        at: stamp(n.created_at),
-        actor: n.author_name || 'موظف الحسابات',
+        at: dayText(n.created_at, true),
+        actor: n.author_name || null,
         kind: 'internal_note',
         title_ar: 'ملاحظة داخلية',
         title_en: 'Internal Note',
@@ -455,8 +455,8 @@
     (d.disputes || []).forEach(function (x, i) {
       out.push(logEntry({
         id: 'log-disp-' + i,
-        at: stamp(x.opened_at),
-        actor: 'موظف الحسابات',
+        at: dayText(x.opened_at, true),
+        actor: null,
         kind: 'dispute_opened',
         title_ar: 'فتح نزاع مالي',
         title_en: 'Dispute Opened',
@@ -466,8 +466,8 @@
       if (x.resolved_at) {
         out.push(logEntry({
           id: 'log-disp-res-' + i,
-          at: stamp(x.resolved_at),
-          actor: 'الإدارة',
+          at: dayText(x.resolved_at, true),
+          actor: null,
           role_ar: 'مدير النظام',
           role_en: 'Administrator',
           kind: 'dispute_resolved',
@@ -482,8 +482,8 @@
     if (refund.transferred_at) {
       out.push(logEntry({
         id: 'log-transfer',
-        at: stamp(refund.transferred_at),
-        actor: 'موظف الحسابات',
+        at: dayText(refund.transferred_at, true),
+        actor: null,
         kind: 'transfer_recorded',
         title_ar: 'تسجيل أمر التحويل المالي',
         title_en: 'Transfer Recorded',
@@ -495,8 +495,8 @@
     if (refund.customer_confirmed_at) {
       out.push(logEntry({
         id: 'log-receipt',
-        at: stamp(refund.customer_confirmed_at),
-        actor: (d.booking && d.booking.customer_name) || 'العميل',
+        at: dayText(refund.customer_confirmed_at, true),
+        actor: (d.booking && d.booking.customer_name) || null,
         role_ar: 'العميل',
         role_en: 'Customer',
         kind: 'customer_confirmed',
@@ -510,18 +510,67 @@
     if (refund.reminder_due_at) {
       out.push(logEntry({
         id: 'log-reminder',
-        at: stamp(refund.reminder_due_at),
-        actor: 'موظف الحسابات',
+        at: dayText(refund.reminder_due_at, true),
+        actor: null,
         kind: 'reminder_scheduled',
         title_ar: 'جدولة تذكير متابعة',
         title_en: 'Follow-up Reminder Scheduled',
-        desc_ar: 'متابعة مستحقة في ' + refund.reminder_due_at + ' بانتظار: ' + (refund.reminder_waiting_on || ''),
+        desc_ar: 'متابعة مستحقة في ' + dayText(refund.reminder_due_at, true) + ' بانتظار: ' + (refund.reminder_waiting_on || ''),
         desc_en: 'Follow-up due ' + refund.reminder_due_at + ', waiting on: ' + (refund.reminder_waiting_on || '')
       }));
     }
 
     out.sort(function (a, b) { return String(b.sort_key).localeCompare(String(a.sort_key)); });
     return out;
+  }
+
+  // The refund detail page's data, mapped from the route's own answer. Every
+  // value below is a stored column: the requester, the booking's payment rows,
+  // the decision and execution stamps. Where the tables hold nothing the field
+  // is null and the page prints a dash.
+  var PAYMENT_METHOD_TEXT = {
+    card: { ar: 'بطاقة بنكية', en: 'Bank card' },
+    instapay: { ar: 'إنستاباي', en: 'InstaPay' },
+    vodafone_cash: { ar: 'فودافون كاش', en: 'Vodafone Cash' },
+    etisalat_cash: { ar: 'اتصالات كاش', en: 'Etisalat Cash' },
+    fawry: { ar: 'فوري', en: 'Fawry' },
+    wallet: { ar: 'محفظة إلكترونية', en: 'Digital wallet' },
+    bank_transfer: { ar: 'تحويل بنكي', en: 'Bank transfer' },
+    cash: { ar: 'نقداً بمقر ميقات', en: 'Cash at office' }
+  };
+
+  var PAYMENT_STATUS_TEXT = {
+    initiated: { ar: 'بدأت', en: 'Initiated' },
+    pending: { ar: 'بانتظار السداد', en: 'Pending' },
+    paid: { ar: 'مسددة', en: 'Paid' },
+    failed: { ar: 'فشلت', en: 'Failed' },
+    cancelled: { ar: 'ملغاة', en: 'Cancelled' },
+    refunded: { ar: 'مستردة', en: 'Refunded' },
+    partially_refunded: { ar: 'مستردة جزئياً', en: 'Partially refunded' }
+  };
+
+  var VERIFICATION_TEXT = {
+    pending_review: { ar: 'بانتظار المطابقة البنكية', en: 'Awaiting bank reconciliation' },
+    verified: { ar: 'معتمدة دفترياً', en: 'Verified in the ledger' },
+    rejected: { ar: 'مرفوضة', en: 'Rejected' }
+  };
+
+  function paymentRow(p) {
+    var method = PAYMENT_METHOD_TEXT[p.method] || { ar: null, en: null };
+    var status = PAYMENT_STATUS_TEXT[p.status] || { ar: null, en: null };
+    var verification = VERIFICATION_TEXT[p.verification_status] || { ar: null, en: null };
+    return {
+      id: p.reference || p.id,
+      date: dayText(p.paid_at || p.created_at, false),
+      method_ar: method.ar,
+      method_en: method.en,
+      amount: egp(p.amount_piastres),
+      status_ar: status.ar,
+      status_en: status.en,
+      verification_ar: verification.ar,
+      verification_en: verification.en,
+      eligible: p.verification_status === 'verified'
+    };
   }
 
   function mapRefundDetail(d) {
@@ -534,101 +583,109 @@
     var openDispute = (d.disputes || []).filter(function (x) { return x.status === 'open'; })[0] || null;
     var lastDispute = (d.disputes || []).slice(-1)[0] || null;
     var status = detailStatus(refund, openDispute);
-    var requested = egp(f.requested_piastres);
-    var approved = f.approved_piastres === null || f.approved_piastres === undefined ? null : egp(f.approved_piastres);
-    var refunded = egp(f.actually_refunded_piastres);
-    var remaining = egp(f.remaining_piastres);
+
+    function figure(v) { return (v === null || v === undefined) ? null : egp(v); }
+
+    var requested = figure(f.requested_piastres);
+    var approved = figure(f.approved_piastres);
+    var refunded = figure(f.actually_refunded_piastres);
+    var remaining = figure(f.remaining_piastres);
+
     var transfers = (d.transfers || []).map(function (t) {
       return {
-        id: 'TRF-' + (t.transfer_reference || String(t.transferred_at || '').slice(0, 10)),
-        transfer_ref: t.transfer_reference || '—',
-        date: stamp(t.transferred_at),
-        method_ar: 'تحويل بنكي',
-        method_en: 'Bank transfer',
-        amount: egp(t.amount_piastres),
-        recipient_details: (b.customer_phone || ''),
-        recipient_name: b.customer_name || '',
-        employee: 'الحسابات',
+        id: t.transfer_reference || t.id,
+        transfer_ref: t.transfer_reference || null,
+        date: dayText(t.transferred_at, true),
+        amount: figure(t.amount_piastres),
+        recipient_details: b.customer_phone || null,
+        recipient_name: b.customer_name || null,
+        recorded_by: t.transferred_by_name || null,
         customer_confirmed: Boolean(t.customer_confirmed_at)
       };
     });
+
     return {
       id: refund.reference,
       raw_id: refund.id,
       booking_id: b.reference || refund.booking_id,
-      customer_id: b.customer_phone || '',
-      customer_name_ar: b.customer_name || '',
-      customer_name_en: b.customer_name || '',
-      customer_phone: b.customer_phone || '',
-      customer_email: b.customer_email || '',
-      customer_national_id: '',
-      company_id: company.id || '',
-      company_name_ar: company.name_ar || '',
-      company_name_en: company.name_en || company.name_ar || '',
-      request_source: 'customer',
-      source_ar: 'العميل',
-      source_en: 'Customer',
-      request_date: stamp(refund.created_at),
-      last_updated: stamp(refund.updated_at || refund.created_at),
+      customer_id: b.customer_phone || null,
+      customer_name_ar: b.customer_name || null,
+      customer_name_en: b.customer_name || null,
+      customer_phone: b.customer_phone || null,
+      customer_email: b.customer_email || null,
+      customer_national_id: null,
+      company_id: company.id || null,
+      company_name_ar: company.name_ar || null,
+      company_name_en: company.name_en || company.name_ar || null,
+      // «جهة الطلب» is the staff member the row records as having opened the
+      // request. The table has no customer-against-company source column, and
+      // the note under the header says so.
+      request_source: null,
+      requested_by: refund.requested_by_name || null,
+      source_ar: refund.requested_by_name || null,
+      source_en: refund.requested_by_name || null,
+      request_date: dayText(refund.created_at, true),
+      last_updated: dayText(latestStamp(refund), true),
       refund_type: refund.refund_type,
       refund_type_ar: refund.refund_type === 'partial' ? 'استرداد جزئي' : 'استرداد كامل',
       refund_type_en: refund.refund_type === 'partial' ? 'Partial Refund' : 'Full Refund',
       status: status,
       raw_status: refund.status,
-      status_ar: status,
-      status_en: status,
       can_be_approved: Boolean(refund.can_be_approved),
       blocked_by_dispute: Boolean(refund.blocked_by_dispute),
       cancellation: cancel ? {
         id: cancel.id,
-        date: stamp(cancel.created_at),
+        date: dayText(cancel.created_at, false),
         reason_ar: cancel.reason,
         reason_en: cancel.reason,
-        policy_type_ar: 'لا توجد غرامة إلغاء — الاسترداد بقيمة ما دفعه العميل',
-        policy_type_en: 'No cancellation penalty — the refund is what the customer paid',
-        deduction_fee: egp(f.policy_deduction_piastres),
+        // What the platform actually computes, not a cancellation policy it
+        // does not hold.
+        policy_type_ar: 'لا تطبق المنصة رسوم إلغاء: الحد الأقصى للاسترداد هو المدفوعات المعتمدة دفترياً ناقص الاستردادات السابقة المدفوعة.',
+        policy_type_en: 'The platform applies no cancellation fee: the refundable limit is the verified payments minus earlier paid refunds.',
+        deduction_fee: figure(f.policy_deduction_piastres),
         attachments: []
       } : null,
       booking: {
-        program_ar: b.program_ar || '',
-        program_en: b.program_en || b.program_ar || '',
-        travelers_count: b.travelers_count || 0,
-        total_price: egp(f.booking_total_piastres),
-        room_type_ar: '',
-        room_type_en: '',
-        departure_date: b.departure_date || '',
-        return_date: b.return_date || ''
+        program_ar: b.program_ar || null,
+        program_en: b.program_en || b.program_ar || null,
+        travelers_count: b.travelers_count || null,
+        total_price: figure(f.booking_total_piastres),
+        room_type_ar: null,
+        room_type_en: null,
+        departure_date: dayText(b.departure_date, false),
+        return_date: dayText(b.return_date, false)
       },
+      payments: (d.payments || []).map(paymentRow),
       financials: {
-        booking_total: egp(f.booking_total_piastres),
-        total_paid_records: egp(f.total_paid_piastres),
-        eligible_approved_payments: egp(f.eligible_approved_piastres),
-        pending_payments: egp(f.pending_payments_piastres),
-        policy_deduction: egp(f.policy_deduction_piastres),
-        previous_refunds: egp(f.previous_refunds_piastres),
-        max_refundable_limit: egp(f.max_refundable_piastres),
+        booking_total: figure(f.booking_total_piastres),
+        total_paid_records: figure(f.total_paid_piastres),
+        eligible_approved_payments: figure(f.eligible_approved_piastres),
+        pending_payments: figure(f.pending_payments_piastres),
+        policy_deduction: figure(f.policy_deduction_piastres),
+        previous_refunds: figure(f.previous_refunds_piastres),
+        max_refundable_limit: figure(f.max_refundable_piastres),
         requested_amount: requested,
         approved_amount: approved,
         actually_refunded: refunded,
         remaining_to_refund: remaining,
         requested_exceeds_limit: Boolean(f.requested_exceeds_limit),
         adjustment: f.adjustment ? {
-          original_amount: egp(f.adjustment.previous_amount_piastres),
-          adjusted_amount: egp(f.adjustment.new_amount_piastres),
+          original_amount: figure(f.adjustment.previous_amount_piastres),
+          adjusted_amount: figure(f.adjustment.new_amount_piastres),
           reason_ar: f.adjustment.reason,
           reason_en: f.adjustment.reason,
-          employee_ar: 'الإدارة',
-          employee_en: 'Administrator',
-          timestamp: stamp(f.adjustment.approved_at)
+          employee_ar: f.adjustment.approved_by_name || null,
+          employee_en: f.adjustment.approved_by_name || null,
+          timestamp: dayText(f.adjustment.approved_at, true)
         } : null
       },
       transfers: transfers,
       customer_confirmation: {
         is_confirmed: Boolean(refund.customer_confirmed_at),
-        confirmed_at: stamp(refund.customer_confirmed_at),
-        miqat_confirmed_at: stamp(refund.transferred_at),
-        miqat_confirmed_by: refund.transferred_at ? 'الحسابات' : null,
-        channel: refund.customer_confirmed_at ? 'تأكيد مسجل على الطلب' : null
+        confirmed_at: dayText(refund.customer_confirmed_at, true),
+        miqat_confirmed_at: dayText(refund.transferred_at, true),
+        miqat_confirmed_by: null,
+        channel: null
       },
       dispute: lastDispute ? {
         is_disputed: lastDispute.status === 'open',
@@ -637,20 +694,17 @@
         dispute_reason_en: lastDispute.reason,
         status: lastDispute.status,
         resolution: lastDispute.resolution || null,
-        opened_at: stamp(lastDispute.opened_at),
-        resolved_at: stamp(lastDispute.resolved_at)
+        opened_at: dayText(lastDispute.opened_at, true),
+        resolved_at: dayText(lastDispute.resolved_at, true)
       } : null,
       automated_reminders: {
         is_active: Boolean(refund.reminder_due_at) && !refund.customer_confirmed_at,
-        interval_hours: 24,
-        reminders_sent_count: 0,
-        last_sent: null,
-        due_at: refund.reminder_due_at || null,
+        due_at: dayText(refund.reminder_due_at, true),
         waiting_on: refund.reminder_waiting_on || null
       },
       activity_log: buildActivityLog(d),
       internal_notes: (d.notes || []).map(function (n) {
-        return { id: n.id, text: n.body, author_ar: n.author_name || '', author_en: n.author_name || '', timestamp: stamp(n.created_at) };
+        return { id: n.id, text: n.body, author_ar: n.author_name || null, author_en: n.author_name || null, timestamp: dayText(n.created_at, true) };
       })
     };
   }

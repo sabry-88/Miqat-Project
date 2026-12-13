@@ -50,9 +50,18 @@
   function api(path) {
     var token = null;
     try { token = localStorage.getItem('miqat_token'); } catch (e) {}
+    // A refused read is not an empty catalogue. Anything that is not a 2xx
+    // with a data body rejects here, so the page says the database did not
+    // answer instead of drawing an empty directory it never read.
     return fetch(path, { headers: token ? { authorization: 'Bearer ' + token } : {} })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { return (j && j.data !== undefined) ? j.data : j; });
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) {
+        if (!j || j.data === undefined) throw new Error('NO_DATA');
+        return j.data;
+      });
   }
 
   function card(inner) {

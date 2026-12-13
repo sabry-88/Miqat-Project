@@ -52,9 +52,12 @@
   }
   function api(path, options) {
     var t = token();
+    // A refused read is not an empty catalogue: the call rejects so the page
+    // can say the database did not answer.
     return fetch(path, Object.assign({ headers: t ? { authorization: 'Bearer ' + t } : {} }, options || {}))
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
+          if (r.status < 200 || r.status >= 300) throw new Error('HTTP ' + r.status);
           return { status: r.status, body: j, data: j && j.data !== undefined ? j.data : j };
         });
       });

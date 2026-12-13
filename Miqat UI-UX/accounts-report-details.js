@@ -123,7 +123,9 @@
     var enText = en();
     var kindRows = kinds.map(function (k) {
       var title = enText ? (k.title_en || k.title_ar) : k.title_ar;
-      return '<tr><td><strong>' + esc(title) + '</strong><div class="rep-table-subtext">' + esc(k.kind) + '</div></td>' +
+      // The kind key stays out of the row: a manager reads the report's name,
+      // not the stored identifier behind it.
+      return '<tr><td><strong>' + esc(title) + '</strong></td>' +
         '<td>' + esc(String(k.run_count || 0)) + '</td>' +
         '<td>' + esc(k.last_run ? when(k.last_run.created_at) : (enText ? 'never run' : 'لم تُنشأ بعد')) + '</td></tr>';
     }).join('');

@@ -89,9 +89,22 @@
       open: { ar: 'مفتوحة', en: 'Open', cls: 'status-pill-amber' },
       monitoring: { ar: 'قيد المراقبة', en: 'Monitoring', cls: 'status-pill-blue' },
       in_review: { ar: 'قيد المراجعة', en: 'In Review', cls: 'status-pill-blue' },
-      rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'status-pill-slate' }
+      rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'status-pill-slate' },
+      submitted: { ar: 'مُقدَّم', en: 'Submitted', cls: 'status-pill-blue' },
+      pending: { ar: 'بانتظار المراجعة', en: 'Pending', cls: 'status-pill-blue' },
+      pending_review: { ar: 'بانتظار المراجعة', en: 'Pending review', cls: 'status-pill-blue' },
+      draft: { ar: 'مسودة', en: 'Draft', cls: 'status-pill-slate' },
+      terminated: { ar: 'منتهية', en: 'Terminated', cls: 'status-pill-slate' },
+      inactive: { ar: 'غير نشطة', en: 'Inactive', cls: 'status-pill-slate' },
+      resolved: { ar: 'محلولة', en: 'Resolved', cls: 'status-pill-navy' },
+      written_off: { ar: 'مشطوبة', en: 'Written off', cls: 'status-pill-slate' }
     };
-    var m = map[status] || { ar: status, en: status, cls: 'status-pill-slate' };
+    // A status the map does not know is humanised, never printed as a stored key.
+    var m = map[status] || {
+      ar: String(status || '').replace(/[_-]+/g, ' ') || '—',
+      en: String(status || '').replace(/[_-]+/g, ' ') || '—',
+      cls: 'status-pill-slate'
+    };
     return '<span class="status-pill ' + m.cls + '">' + window.AdminWorkspace.esc(en ? m.en : m.ar) + '</span>';
   }
 

@@ -1760,10 +1760,15 @@
         D.performOperationAction(state.activeOpId, actType.value, {
           employeeId: document.getElementById('adm-acc-act-emp').value,
           note: document.getElementById('adm-acc-act-note').value
+        }).then(function (res) {
+          if (!res || !res.ok) {
+            AW.showToast((AW.isEn() ? 'Not updated: ' : 'لم يُحدَّث الإجراء: ') + (res && res.error ? res.error : 'REQUEST_FAILED'));
+            return;
+          }
+          actDlg.close();
+          renderAll();
+          AW.showToast(AW.isEn() ? 'Operation updated and logged.' : 'تم تنفيذ الإجراء وتحديث السجل بنجاح.');
         });
-        actDlg.close();
-        renderAll();
-        AW.showToast(AW.isEn() ? 'Operation updated and logged.' : 'تم تنفيذ الإجراء وتحديث السجل بنجاح.');
       });
     }
 

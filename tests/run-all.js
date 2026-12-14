@@ -8376,6 +8376,54 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the card renders the rows the route returns, with their own reference');
   }
 
+  area = '83 a status pill for every state, and two more routes wired';
+  {
+    // The requests card printed the raw key «open» on an Arabic page because the
+    // pill map knew the decided states and not the waiting one.
+    const shell = fs.readFileSync(path.join(UI, 'admin-users-shell.js'), 'utf8');
+    const mapBlock = (shell.match(/function statusPill[\s\S]*?\n  \}/) || [''])[0];
+    for (const state of ['open', 'in_progress', 'escalated', 'resolved', 'new_lead', 'assigned', 'paid', 'draft', 'failed']) {
+      check(new RegExp(state + ":\\s*\\{ ar: '[^']+'").test(mapBlock), 'the pill map carries a word for ' + state);
+    }
+    check(/حالة غير معروفة/.test(mapBlock) && /humanise/.test(mapBlock),
+      'a state the map does not know is humanised, never printed as its key');
+    check(mapBlock.indexOf("ar: status") === -1, 'the map no longer falls back to the raw key on the Arabic side');
+
+    // createBreakGlass now goes through the route that writes break_glass_log.
+    const usersData83 = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
+    const bg83 = (usersData83.match(/function createBreakGlass[\s\S]*?\n  \}/) || [''])[0];
+    check(bg83.indexOf('/api/admin/break-glass') !== -1 && bg83.indexOf('apiFetch') !== -1,
+      'the break-glass action posts to its route', bg83.slice(0, 80));
+    check(bg83.indexOf('breakGlassLogs.unshift') === -1, 'the break-glass action no longer writes the page log itself');
+    let bgCall = await call('POST', '/api/admin/break-glass', { body: { reason: 'case 83' } });
+    check(bgCall.s === 401, 'the break-glass route refuses an anonymous caller', 'HTTP ' + bgCall.s);
+    const db83 = openDb();
+    const admin83 = one(db83, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    db83.close();
+    bgCall = await call('POST', '/api/admin/break-glass', { token: tok.admin, body: { reason: 'حالة ٨٣: فحص' } });
+    check(bgCall.s === 201 || bgCall.s === 200, 'the admin records a break-glass entry', 'HTTP ' + bgCall.s + ' ' + JSON.stringify(bgCall.j || {}).slice(0, 60));
+    const db83b = openDb();
+    const bgRow = one(db83b, 'SELECT id, reason, status, actor_user_id FROM break_glass_log ORDER BY granted_at DESC LIMIT 1') || {};
+    db83b.close();
+    check(Boolean(bgRow.id) && bgRow.actor_user_id === admin83.id, 'the entry lands in break_glass_log with the admin who made it', JSON.stringify(bgRow).slice(0, 90));
+    const db83c = openDb();
+    db83c.prepare('DELETE FROM break_glass_log WHERE id = ?').run(bgRow.id);
+    db83c.prepare("DELETE FROM audit_log WHERE action = 'BREAK_GLASS_GRANTED' AND reason LIKE '%حالة ٨٣%'").run();
+    db83c.close();
+
+    // performOperationAction goes through the accounts operations route.
+    const accData83 = fs.readFileSync(path.join(UI, 'admin-accounts-data.js'), 'utf8');
+    const op83 = (accData83.match(/function performOperationAction[\s\S]*?\n  \}/) || [''])[0];
+    check(op83.indexOf('/operations/') !== -1 && op83.indexOf('apiFetch') !== -1,
+      'the operation action posts to the accounts route', op83.slice(0, 80));
+    let opCall = await call('POST', '/api/accounts/operations/op_missing_83/status', { body: { status: 'approved' } });
+    check(opCall.s === 401, 'the operations route refuses an anonymous caller', 'HTTP ' + opCall.s);
+    opCall = await call('POST', '/api/accounts/operations/op_missing_83/status', { token: tok.accounts, body: { status: 'approved' } });
+    check(opCall.s === 404 || opCall.s === 400, 'an unknown operation is refused by name', 'HTTP ' + opCall.s + ' ' + JSON.stringify(opCall.j || {}).slice(0, 60));
+    const dash83 = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
+    check(/D\.performOperationAction\([\s\S]{0,400}?\.then\(/.test(dash83), 'the operation dialog waits for the route before it closes');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

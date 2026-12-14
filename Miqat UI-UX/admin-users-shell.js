@@ -116,8 +116,42 @@
       rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'status-pill-slate' },
       revoked: { ar: 'مسحوب', en: 'Revoked', cls: 'status-pill-slate' }
     };
-    var m = map[status] || { ar: status, en: status, cls: 'status-pill-slate' };
-    return '<span class="status-pill ' + m.cls + '">' + window.AdminWorkspace.esc(en ? m.en : m.ar) + '</span>';
+    // The waiting states are the ones this card meets most: a request is 'open'
+    // until somebody decides it, a case runs through in_progress, escalated and
+    // resolved, a task is open until it is completed. An unknown key is never
+    // printed raw: it is humanised, and the Arabic side says it is unknown
+    // rather than showing an English key on an Arabic page.
+    var extra = {
+      open: { ar: 'مفتوح', en: 'Open', cls: 'status-pill-blue' },
+      in_progress: { ar: 'قيد التنفيذ', en: 'In Progress', cls: 'status-pill-blue' },
+      escalated: { ar: 'مُصعَّد', en: 'Escalated', cls: 'status-pill-amber' },
+      resolved: { ar: 'تم حله', en: 'Resolved', cls: 'status-pill-navy' },
+      new_lead: { ar: 'عميل محتمل جديد', en: 'New Lead', cls: 'status-pill-blue' },
+      assigned: { ar: 'مُسند', en: 'Assigned', cls: 'status-pill-blue' },
+      waiting: { ar: 'بالانتظار', en: 'Waiting', cls: 'status-pill-blue' },
+      expired: { ar: 'منتهي', en: 'Expired', cls: 'status-pill-slate' },
+      paid: { ar: 'مدفوع', en: 'Paid', cls: 'status-pill-navy' },
+      draft: { ar: 'مسودة', en: 'Draft', cls: 'status-pill-slate' },
+      archived: { ar: 'مؤرشف', en: 'Archived', cls: 'status-pill-slate' },
+      inactive: { ar: 'غير نشط', en: 'Inactive', cls: 'status-pill-slate' },
+      failed: { ar: 'فاشل', en: 'Failed', cls: 'status-pill-amber' },
+      unread: { ar: 'غير مقروء', en: 'Unread', cls: 'status-pill-blue' },
+      read: { ar: 'مقروء', en: 'Read', cls: 'status-pill-slate' },
+      success: { ar: 'ناجح', en: 'Success', cls: 'status-pill-navy' },
+      disabled: { ar: 'معطّل', en: 'Disabled', cls: 'status-pill-slate' },
+      blocked: { ar: 'محظور', en: 'Blocked', cls: 'status-pill-amber' }
+    };
+    Object.keys(extra).forEach(function (k) { if (!map[k]) map[k] = extra[k]; });
+    function humanise(key) {
+      var words = String(key || '').replace(/[_-]+/g, ' ').trim();
+      return words ? words.charAt(0).toUpperCase() + words.slice(1) : '—';
+    }
+    var m = map[status];
+    if (!m) {
+      m = { ar: 'حالة غير معروفة', en: humanise(status), cls: 'status-pill-slate' };
+    }
+    return '<span class="status-pill ' + m.cls + '"' + (map[status] ? '' : ' title="' + window.AdminWorkspace.esc(humanise(status)) + '"') + '>' +
+      window.AdminWorkspace.esc(en ? m.en : m.ar) + '</span>';
   }
 
   function renderSearchBox(id, value, placeholder, clearId) {

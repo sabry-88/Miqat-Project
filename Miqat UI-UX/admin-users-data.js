@@ -326,18 +326,16 @@
     return { ok: true };
   }
 
+  // createBreakGlass pushed a row into the page's own log. The route behind it
+  // writes break_glass_log for real, which is the table the log card reads.
   function createBreakGlass(targetId, reason, durationMin) {
-    var st = load();
-    var id = 'BG-' + String(st.breakGlassLogs.length + 10);
-    st.breakGlassLogs.unshift({
-      id: id, actor_ar: 'مدير النظام الأعلى', actor_en: 'Super Admin',
-      target_id: targetId, reason_ar: reason, reason_en: reason,
-      duration_min: Number(durationMin) || 30, status: 'active',
-      created_at: new Date().toISOString()
-    });
-    addAudit(st, 'مدير النظام الأعلى', 'Super Admin', 'تفعيل وصول طارئ (Break-Glass) لمدة ' + (durationMin || 30) + ' دقيقة: ' + reason, 'Activated Break-Glass emergency access (' + (durationMin || 30) + 'm): ' + reason, targetId, 'logged', 'مسجل للمراجعة اللاحقة', 'Logged for post-use review');
-    save(st);
-    return { ok: true, id: id };
+    if (!String(reason || '').trim()) return Promise.resolve({ ok: false, error: 'REASON_REQUIRED' });
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
+    return window.AdminWorkspace.apiFetch('/api/admin/break-glass', {
+      method: 'POST',
+      body: JSON.stringify({ targetUserId: targetId || null, reason: String(reason).trim(), minutes: Number(durationMin) || 30 })
+    }).then(function (res) { return { ok: true, entry: (res && res.entry) || null }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   function executeBulkAction(accountIds, action, reason, isSuperAdmin) {

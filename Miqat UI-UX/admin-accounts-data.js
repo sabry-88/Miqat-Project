@@ -663,83 +663,19 @@
     return state.operations.find(function (o) { return o.id === id; }) || null;
   }
 
+  // performOperationAction changed the operation on the page's own list. The
+  // status route for an accounts operation existed and nothing called it.
   function performOperationAction(opId, action, payload) {
-    var op = getOperation(opId);
-    if (!op) return null;
-    var nowIso = new Date().toISOString();
-    var note = (payload && payload.note) ? String(payload.note).trim() : '';
-
-    if (action === 'approve') {
-      op.status = 'approved';
-      op.priority = 'normal';
-      op.sla_minutes_left = Math.max(op.sla_minutes_left, 60);
-      if (Array.isArray(op.checklist)) {
-        op.checklist.forEach(function (c) { c.done = true; });
-      }
-      if (note) {
-        op.notes_ar = note;
-        op.notes_en = note;
-      }
-    } else if (action === 'return') {
-      op.status = 'returned';
-      if (note) {
-        op.notes_ar = note;
-        op.notes_en = note;
-      }
-    } else if (action === 'escalate') {
-      op.status = 'escalated';
-      op.priority = 'sla_breach';
-      if (note) {
-        op.notes_ar = note;
-        op.notes_en = note;
-      }
-    } else if (action === 'reassign' && payload && payload.employeeId) {
-      op.employee_id = payload.employeeId;
-    }
-
-    op.updated_at = nowIso;
-
-    var emp = getEmployee(op.employee_id);
-    var actionLabels = {
-      approve: { ar: 'اعتماد العملية ' + op.ref, en: 'Approved operation ' + op.ref, tone: 'navy' },
-      return: { ar: 'إعادة العملية ' + op.ref + ' للمراجعة', en: 'Returned operation ' + op.ref + ' for revision', tone: 'amber' },
-      escalate: { ar: 'تصعيد العملية ' + op.ref + ' للإدارة العليا', en: 'Escalated operation ' + op.ref + ' to Executive Admin', tone: 'amber' },
-      reassign: {
-        ar: 'إعادة إسناد ' + op.ref + ' إلى ' + (emp ? emp.name_ar : op.employee_id),
-        en: 'Reassigned ' + op.ref + ' to ' + (emp ? emp.name_en : op.employee_id),
-        tone: 'blue'
-      }
-    };
-    var meta = actionLabels[action] || { ar: 'تحديث ' + op.ref, en: 'Updated ' + op.ref, tone: 'blue' };
-
-    state.activities.unshift({
-      id: 'ACT-' + Date.now(),
-      time_iso: nowIso,
-      actor_ar: 'مدير النظام (أنت)',
-      actor_en: 'System Admin (You)',
-      action_ar: meta.ar + (note ? ' — ' + note : ''),
-      action_en: meta.en + (note ? ' — ' + note : ''),
-      op_id: op.id,
-      tone: meta.tone
-    });
-
-    state.auditLog.unshift({
-      id: 'AUD-' + Date.now(),
-      time_iso: nowIso,
-      op_id: op.id,
-      ref: op.ref,
-      action: action,
-      note: note
-    });
-
-    if (action === 'approve') {
-      state.anomalies.forEach(function (a) {
-        if (a.op_id === op.id) a.resolved = true;
-      });
-    }
-
-    saveState();
-    return op;
+    if (!opId) return Promise.resolve({ ok: false, error: 'OPERATION_NOT_FOUND' });
+    var statusFor = { approve: 'approved', return: 'returned', escalate: 'escalated', reassign: 'reassigned' };
+    var status = statusFor[action] || action;
+    var note = (payload && payload.note) ? String(payload.note).trim() : null;
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
+    return window.AdminWorkspace.apiFetch('/api/accounts/operations/' + encodeURIComponent(opId) + '/status', {
+      method: 'POST',
+      body: JSON.stringify({ status: status, note: note })
+    }).then(function () { return { ok: true, status: status }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   function createOperationTask(input) {

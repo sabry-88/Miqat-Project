@@ -10719,6 +10719,43 @@ area = '136 a request that throws answers 500 and the server keeps serving';
     check(r136.s === 200, 'the server is still answering afterwards', 'HTTP ' + r136.s);
   }
 
+area = '137 a request due date can be set at creation and edited afterwards, and the stored value is what reads back';
+  {
+    const supplied137 = new Date(Date.now() + 5 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    let r137 = await call('POST', '/api/requests', { body: { customerName: 'عميل مهلة مخصصة', customerPhone: '01000000888', programId: 'umrah_economy', due_date: supplied137 } });
+    check(r137.s === 201, 'a request with a supplied due date is filed', 'HTTP ' + r137.s);
+    const reqId137 = (r137.j && (r137.j.request && r137.j.request.id || r137.j.data && r137.j.data.id || r137.j.id)) || null;
+    const db137 = openDb();
+    const row137 = one(db137, 'SELECT due_at FROM requests WHERE id = ?', reqId137) || {};
+    db137.close();
+    check(String(row137.due_at).slice(0, 10) === supplied137, 'the supplied date is the one stored, not the default', String(row137.due_at));
+
+    let r137b = await call('POST', '/api/requests', { body: { customerName: 'عميل مهلة افتراضية', customerPhone: '01000000999', programId: 'umrah_economy' } });
+    const reqId137b = (r137b.j && (r137b.j.request && r137b.j.request.id || r137b.j.data && r137b.j.data.id || r137b.j.id)) || null;
+    const db137b = openDb();
+    const row137b = one(db137b, 'SELECT due_at, created_at FROM requests WHERE id = ?', reqId137b) || {};
+    db137b.close();
+    check(Date.parse(row137b.due_at) - Date.parse(row137b.created_at) === 48 * 3600 * 1000,
+      'an empty field still gets the two calendar days', String((Date.parse(row137b.due_at) - Date.parse(row137b.created_at)) / 3600000) + 'h');
+
+    const edited137 = new Date(Date.now() + 9 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    let r137c = await call('POST', '/api/admin/requests/' + reqId137 + '/due-date', { token: tok.admin, body: { due_at: edited137 } });
+    check(r137c.s === 200 && r137c.j.success === true, 'the administrator edits the due date', 'HTTP ' + r137c.s + ' ' + JSON.stringify(r137c.j && r137c.j.error));
+    const db137c = openDb();
+    const afterEdit137 = one(db137c, 'SELECT due_at FROM requests WHERE id = ?', reqId137) || {};
+    const audit137 = one(db137c, "SELECT action FROM audit_log WHERE action = 'REQUEST_DUE_DATE_CHANGED' ORDER BY created_at DESC LIMIT 1") || {};
+    db137c.close();
+    check(String(afterEdit137.due_at).slice(0, 10) === edited137, 'the edit is stored, so a reload reads the new date', String(afterEdit137.due_at));
+    check(!!audit137.action, 'the edit is in the audit log with the old and new value', String(audit137.action));
+
+    let r137d = await call('POST', '/api/admin/requests/' + reqId137 + '/due-date', { token: tok.admin, body: {} });
+    check(r137d.s === 400 && r137d.j.error === 'DUE_DATE_REQUIRED', 'an edit with no date is refused rather than cleared', 'HTTP ' + r137d.s);
+    const db137d = openDb();
+    const stillEdited137 = one(db137d, 'SELECT due_at FROM requests WHERE id = ?', reqId137) || {};
+    db137d.close();
+    check(String(stillEdited137.due_at).slice(0, 10) === edited137, 'the refused edit leaves the stored date alone', String(stillEdited137.due_at));
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

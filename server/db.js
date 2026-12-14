@@ -765,7 +765,7 @@ function personForCustomer({ customerId, customerName, customerPhone, customerEm
   });
 }
 
-function createRequest({ customerId, customerName, customerPhone, customerEmail, customerGovernorate, programId, notes }) {
+function createRequest({ customerId, customerName, customerPhone, customerEmail, customerGovernorate, programId, notes, dueAt = null }) {
   const program = getProgramById(programId);
   if (!program) throw new Error('Program not found with ID: ' + programId);
 
@@ -775,7 +775,9 @@ function createRequest({ customerId, customerName, customerPhone, customerEmail,
   });
   const request = crm.createRequest({
     personId: person.id, leadId: lead ? lead.id : null, programId: program.id,
-    notes: notes ? String(notes).trim() : null, status: 'new'
+    notes: notes ? String(notes).trim() : null, status: 'new',
+    // A date the admin typed wins; an empty field lets the two-day default fill it.
+    dueAt: dueAt || null
   });
   crm.updateRequest(request.id, { whatsappStatus: 'ready_to_send', whatsappRecipient: '201203340116' });
   identity.recordAudit({

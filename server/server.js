@@ -1786,7 +1786,8 @@ async function handleRequest(req, res) {
         customerEmail,
         customerGovernorate,
         programId,
-        notes
+        notes,
+        dueAt: (body && (body.due_date || body.dueAt)) || null
       });
 
       // Prepare official WhatsApp notification dispatch payload
@@ -5961,6 +5962,34 @@ async function handleRequest(req, res) {
     } catch (err) {
       return sendJson(res, err.code === 'COMPLAINT_ALREADY_CLOSED' ? 409 : 400, { success: false, error: err.code || err.message });
     }
+  }
+
+  // The request's own due date, edited by an administrator. It is a stored field:
+  // the value written here is what the page reads back and what the overdue
+  // display measures against, never creation plus two.
+  const requestDueMatch = pathname.match(/^\/api\/admin\/requests\/([^/]+)\/due-date$/);
+  if (requestDueMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const crm = require('./repos/crmRepo');
+    const requestId = decodeURIComponent(requestDueMatch[1]);
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    const due = b.due_at || b.dueDate || null;
+    if (!due || !/^\d{4}-\d{2}-\d{2}/.test(String(due))) {
+      return sendJson(res, 400, { success: false, error: 'DUE_DATE_REQUIRED' });
+    }
+    const existing = crm.getRequest(requestId);
+    if (!existing) return sendJson(res, 404, { success: false, error: 'REQUEST_NOT_FOUND' });
+    const updated = crm.updateRequest(existing.id, { dueAt: String(due) }, { actorUserId: adminUser.id, note: 'تعديل مهلة الطلب' });
+    try {
+      db.recordAuditLog({
+        actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: null,
+        action: 'REQUEST_DUE_DATE_CHANGED',
+        details: { requestId: existing.id, from: existing.due_at || null, to: String(due) }
+      });
+    } catch (_) {}
+    return sendJson(res, 200, { success: true, data: updated });
   }
 
   // A new version of a commission rule. The caller gives the effective date and

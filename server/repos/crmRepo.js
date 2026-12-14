@@ -53,19 +53,22 @@ function ensureLead({ personId = null, fullName = null, phone = null, email = nu
 }
 
 function createRequest({ id = null, reference = null, personId, leadId = null, programId = null, tripId = null,
-                         travelersCount = 1, preferredDeparture = null, notes = null, status = 'new' }) {
+                         travelersCount = 1, preferredDeparture = null, notes = null, status = 'new', dueAt = null }) {
   const rid = id || requestReference();
   // The request's own due date: two CALENDAR days after creation, so a request
   // filed Friday evening is due Sunday evening. Not working days, and separate
   // from the first-response and reassignment clocks.
   const createdAt = nowIso();
-  const dueAt = new Date(Date.parse(createdAt) + 2 * 24 * 60 * 60 * 1000).toISOString();
+  // A date the caller supplies wins; the two-calendar-day default fills only an
+  // empty field. Nothing is written for a request that already exists.
+  const suppliedDue = dueAt && String(dueAt).trim() ? String(dueAt).trim() : null;
+  const dueAtValue = suppliedDue || new Date(Date.parse(createdAt) + 2 * 24 * 60 * 60 * 1000).toISOString();
   db.prepare(`
     INSERT INTO requests (id, reference, person_id, lead_id, program_id, trip_id, travelers_count,
                           preferred_departure, notes, status, due_at, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(rid, reference || rid, personId, leadId, programId, tripId, travelersCount, preferredDeparture,
-         notes, status, dueAt, createdAt, createdAt);
+         notes, status, dueAtValue, createdAt, createdAt);
   try { sla.ensureRequestSla(rid); } catch (_) { /* a clock must never block a request */ }
   try { if (assignmentSettings().auto_assign_on_create) autoAssign(rid, { reason: 'توزيع آلي عند الإنشاء' }); }
   catch (_) { /* a rule must never block a request */ }
@@ -93,7 +96,10 @@ function updateRequest(id, fields = {}, { actorUserId = null, note = null } = {}
   if (!before) return null;
   const map = { status: 'status', notes: 'notes', programId: 'program_id', tripId: 'trip_id',
                 travelersCount: 'travelers_count', whatsappStatus: 'whatsapp_status',
-                whatsappRecipient: 'whatsapp_recipient', preferredDeparture: 'preferred_departure' };
+                whatsappRecipient: 'whatsapp_recipient', preferredDeparture: 'preferred_departure',
+                // The request's own due date is editable and stored; the overdue
+                // display reads this value, never creation plus two.
+                dueAt: 'due_at' };
   const sets = [];
   const values = [];
   for (const key of Object.keys(map)) {

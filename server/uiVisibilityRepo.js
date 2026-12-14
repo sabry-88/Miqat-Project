@@ -277,7 +277,8 @@ const CAPABILITIES = {
   'shifts.exceptions.create': 'Grant a shift exception',
   'documents.upload': 'Upload a document',
   'contracts.upload': 'Upload a signed contract scan',
-  'companies.create': 'Create a partner company account'
+  'companies.create': 'Create a partner company account',
+  'companies.status': 'Suspend, restrict or reactivate a partner company'
 };
 
 function isKnownCapability(key) {

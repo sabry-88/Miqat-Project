@@ -7625,6 +7625,124 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the payouts page is gated the same way', payoutsRefused.innerHTML.slice(0, 160));
   }
 
+  area = '74 a company action asks the server';
+  {
+    // createCompany invented an id, a licence number, a tax id and two scores,
+    // pushed the row into localStorage and said the company was created; the
+    // next sync dropped it. toggleCompanyStatus flipped a status locally and
+    // said the company's status was updated. Both post now.
+    const vm = require('vm');
+    const dataSrc = fs.readFileSync(path.join(UI, 'admin-companies-data.js'), 'utf8');
+    function loadCompaniesModule(answer) {
+      const posts = [];
+      const store = {};
+      const sandbox = {
+        console: { log() {}, warn() {}, error() {} },
+        localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
+        document: { readyState: 'complete', addEventListener() {} },
+        Date, JSON, Math, Promise, Object, Array, String, Number, RegExp, Intl, encodeURIComponent,
+        setTimeout: (f) => { try { f(); } catch (e) {} return 0; }, clearTimeout() {}
+      };
+      sandbox.window = sandbox;
+      sandbox.AdminWorkspace = {
+        apiFetch(url, o) {
+          const method = (o && o.method) || 'GET';
+          if (method === 'POST') {
+            posts.push({ url, body: o && o.body ? JSON.parse(o.body) : null });
+            return answer.post ? answer.post(url, o) : Promise.resolve({ success: true });
+          }
+          return answer.get ? answer.get(url, o) : Promise.resolve({ success: true, companies: [] });
+        }
+      };
+      vm.createContext(sandbox);
+      vm.runInContext(dataSrc, sandbox, { filename: 'admin-companies-data.js' });
+      return { D: sandbox.AdminCompaniesData, posts };
+    }
+
+    const mod = loadCompaniesModule({
+      get: () => Promise.resolve({ success: true, companies: [{ id: 'cmp_74', name_ar: 'شركة', status: 'active' }] }),
+      post: () => Promise.resolve({ success: true })
+    });
+    await sleep(20);
+    const before = mod.D.getState().companies.map((c) => c.id + ':' + c.status).join(',');
+    const flipped = await mod.D.toggleCompanyStatus('cmp_74', 'case 74');
+    const after = mod.D.getState().companies.map((c) => c.id + ':' + c.status).join(',');
+    check(mod.posts.length === 1 && mod.posts[0].url === '/api/admin/companies/cmp_74/status' &&
+      mod.posts[0].body && mod.posts[0].body.status === 'suspended',
+      'the status toggle posts the new state to the route', JSON.stringify(mod.posts));
+    check(flipped.ok === true, 'the toggle reports the answer it got');
+    check(before === after, 'the toggle does not change the row itself; the read after the write does', before + ' -> ' + after);
+
+    const refused = loadCompaniesModule({
+      get: () => Promise.resolve({ success: true, companies: [{ id: 'cmp_74', name_ar: 'شركة', status: 'active' }] }),
+      post: () => Promise.reject(new Error('STATUS_UNCHANGED'))
+    });
+    await sleep(20);
+    const refusedBefore = refused.D.getState().companies.map((c) => c.id + ':' + c.status).join(',');
+    const refusedRes = await refused.D.toggleCompanyStatus('cmp_74', 'case 74');
+    const refusedAfter = refused.D.getState().companies.map((c) => c.id + ':' + c.status).join(',');
+    check(refusedRes.ok === false && refusedRes.error === 'STATUS_UNCHANGED',
+      'a refused status change reports the server code', JSON.stringify(refusedRes));
+    check(refusedBefore === refusedAfter, 'a refused status change leaves the row as it was');
+
+    const created = loadCompaniesModule({
+      get: () => Promise.resolve({ success: true, companies: [] }),
+      post: () => Promise.resolve({ success: true, company: { id: 'cmp_new_74' } })
+    });
+    await sleep(20);
+    const made = await created.D.createCompany({ name_ar: 'شركة جديدة', license_no: 'TR-74', city: 'القاهرة', phone: '01100000074', password: 'Xy@Test1234' });
+    check(created.posts.length === 1 && created.posts[0].url === '/api/admin/companies' &&
+      created.posts[0].body.phone === '01100000074' && created.posts[0].body.password === 'Xy@Test1234',
+      'creating a company posts the account it needs, not an invented row', JSON.stringify(created.posts));
+
+    // The route, not the page, holds the rule.
+    const db74 = openDb();
+    const admin74 = one(db74, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const company74 = one(db74, 'SELECT id, status FROM companies ORDER BY created_at LIMIT 1') || {};
+    db74.close();
+    check(Boolean(company74.id), 'SQL: a company exists to change the status of');
+
+    let c74 = await call('POST', '/api/admin/companies/' + company74.id + '/status', { body: { status: 'suspended' } });
+    check(c74.s === 401, 'the company status route refuses an anonymous caller', 'HTTP ' + c74.s);
+    c74 = await call('POST', '/api/admin/companies/' + company74.id + '/status', { token: tok.sales, body: { status: 'suspended' } });
+    check(c74.s === 403, 'the company status route refuses a sales employee', 'HTTP ' + c74.s);
+    c74 = await call('POST', '/api/admin/companies/cmp_not_74/status', { token: tok.admin, body: { status: 'suspended' } });
+    check(c74.s === 404, 'the company status route refuses an id that is not there', 'HTTP ' + c74.s);
+    c74 = await call('POST', '/api/admin/companies/' + company74.id + '/status', { token: tok.admin, body: { status: 'melted' } });
+    check(c74.s === 400, 'the company status route refuses a state the table cannot hold', 'HTTP ' + c74.s);
+    const next74 = company74.status === 'active' ? 'suspended' : 'active';
+    c74 = await call('POST', '/api/admin/companies/' + company74.id + '/status', { token: tok.admin, body: { status: next74, reason: 'case 74' } });
+    const db74b = openDb();
+    const row74 = one(db74b, 'SELECT status FROM companies WHERE id = ?', company74.id) || {};
+    const act74 = one(db74b, "SELECT action FROM activity_events WHERE entity_type = 'company' AND entity_id = ? ORDER BY created_at DESC LIMIT 1", company74.id) || {};
+    db74b.close();
+    check(c74.s === 200 && row74.status === next74 && act74.action === 'company_status_changed',
+      'the admin changes the status and the database and the activity row keep it', 'HTTP ' + c74.s + ' ' + JSON.stringify(row74) + ' ' + JSON.stringify(act74));
+    c74 = await call('POST', '/api/admin/companies/' + company74.id + '/status', { token: tok.admin, body: { status: next74 } });
+    check(c74.s === 409 && c74.j.error === 'STATUS_UNCHANGED', 'asking for the state it is already in is refused, not recorded twice', 'HTTP ' + c74.s);
+
+    const hide74 = openDb();
+    hide74.prepare('INSERT INTO hidden_ui_items (id, user_id, kind, target, capability, capability_scope, hidden_at) VALUES (?,?,?,?,?,?,?)')
+      .run('hui74_' + Date.now(), admin74.id, 'element', '[data-prof-toggle]', 'companies.status', '*', new Date().toISOString());
+    hide74.close();
+    c74 = await call('POST', '/api/admin/companies/' + company74.id + '/status', { token: tok.admin, body: { status: next74 === 'active' ? 'suspended' : 'active' } });
+    check(c74.s === 403 && c74.j.error === 'CAPABILITY_HIDDEN',
+      'a hidden capability refuses the company status change on the route', 'HTTP ' + c74.s + ' ' + JSON.stringify(c74.j).slice(0, 100));
+    const unhide74 = openDb();
+    unhide74.prepare("DELETE FROM hidden_ui_items WHERE user_id = ? AND capability = 'companies.status'").run(admin74.id);
+    unhide74.close();
+
+    // Creating a company: the route needs the phone and the first password.
+    let cc = await call('POST', '/api/admin/companies', { token: tok.admin, body: { name_ar: 'شركة بلا هاتف' } });
+    check(cc.s === 400, 'creating a company without the account it needs is refused', 'HTTP ' + cc.s + ' ' + JSON.stringify(cc.j).slice(0, 100));
+    cc = await call('POST', '/api/admin/companies', { token: tok.admin, body: { name_ar: 'شركة اختبار ٧٤', phone: '01100000075', password: 'Xy@Test1234', license_number: 'TR-74-TEST' } });
+    const db74c = openDb();
+    const newCo = one(db74c, "SELECT id, status FROM companies WHERE license_number = 'TR-74-TEST'") || {};
+    db74c.close();
+    check(cc.s === 201 && Boolean(newCo.id) && newCo.status === 'active',
+      'the admin creates a company and the database holds it', 'HTTP ' + cc.s + ' ' + JSON.stringify(newCo));
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

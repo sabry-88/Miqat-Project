@@ -5254,6 +5254,41 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Suspending or reactivating a company account is the administrator's
+  // decision, and the companies table allows four states: active, suspended,
+  // restricted, inactive. The page used to flip a row in localStorage and say
+  // the company's status was updated.
+  const companyStatusMatch = pathname.match(/^\/api\/admin\/companies\/([^/]+)\/status$/);
+  if (companyStatusMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'companies.status'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const companies = require('./repos/companiesRepo');
+    const companyId = decodeURIComponent(companyStatusMatch[1]);
+    const before = companies.getCompany(companyId);
+    if (!before) return sendJson(res, 404, { success: false, error: 'COMPANY_NOT_FOUND' });
+    let body = {};
+    try { body = (await parseJsonBody(req)) || {}; } catch (_) { body = {}; }
+    const next = String(body.status || '').trim();
+    const allowed = ['active', 'suspended', 'restricted', 'inactive'];
+    if (allowed.indexOf(next) === -1) return sendJson(res, 400, { success: false, error: 'INVALID_STATUS' });
+    if (next === before.status) return sendJson(res, 409, { success: false, error: 'STATUS_UNCHANGED' });
+    try {
+      const updated = companies.updateCompany(companyId, { status: next });
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: adminUser.id, entityType: 'company', entityId: companyId,
+          action: 'company_status_changed',
+          description: before.status + ' -> ' + next + (body.reason ? ' — ' + String(body.reason).slice(0, 200) : '')
+        });
+      } catch (_) {}
+      return sendJson(res, 200, { success: true, data: updated });
+    } catch (err) {
+      return sendJson(res, 409, { success: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/admin/companies/overview' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

@@ -269,44 +269,48 @@
     return conflicts;
   }
 
+  /* -------------------------------------------------------------------------
+     Creating and suspending a company ask the server.
+
+     Both used to invent a row here: an id counted from the length of the local
+     list, a licence number made up from a running number, a tax id of 'TAX-NEW',
+     quality and compliance scores nobody measured. The company was never in the
+     database, and the next sync dropped it. They post now and re-read.
+     ------------------------------------------------------------------------- */
+
+  function companiesPost(path, body) {
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) {
+      return Promise.reject(new Error('NO_API'));
+    }
+    return window.AdminWorkspace.apiFetch(path, { method: 'POST', body: JSON.stringify(body || {}) });
+  }
+
   function createCompany(input) {
-    var dup = detectDuplicateCompany(input.name_ar || input.name_en, input.license_no);
-    if (dup) return { error: 'DUPLICATE_COMPANY', duplicate: dup };
-    var id = 'CMP-' + String(100 + state.companies.length);
-    var cmp = {
-      id: id,
-      name_ar: input.name_ar || input.name_en || 'شركة جديدة',
-      name_en: input.name_en || input.name_ar || 'New Company',
-      type: input.type || 'umrah_hajj',
-      classification: 'tier_b',
-      status: 'active',
-      license_no: input.license_no || ('TR-EG-' + (5000 + state.companies.length)),
-      tax_id: input.tax_id || 'TAX-NEW',
-      city_ar: input.city || 'القاهرة',
-      city_en: input.city || 'Cairo',
-      quality_score: 85,
-      compliance_score: 88,
-      risk_level: 'low',
-      bookings_count: 0,
-      contracts_count: 0,
-      programs_count: 0,
-      active_branches: 1,
-      notes_ar: input.notes || 'تمت الإضافة من إدارة الشركات.',
-      notes_en: input.notes || 'Added from Companies Management.',
-      restrictions: []
+    var payload = {
+      name_ar: input.name_ar || null,
+      name_en: input.name_en || null,
+      license_number: input.license_no || null,
+      phone: input.phone || null,
+      email: input.email || null,
+      governorate: input.city || null,
+      password: input.password || null
     };
-    state.companies.unshift(cmp);
-    addAudit(cmp.id, 'إضافة شركة جديدة: ' + cmp.name_ar, 'Created new company: ' + cmp.name_en, 'none', 'active', '');
-    return { company: cmp };
+    return companiesPost('/api/admin/companies', payload)
+      .then(function (res) {
+        return syncFromBackend().then(function () { return { ok: true, company: (res && res.company) || null }; });
+      })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   function toggleCompanyStatus(cmpId, reason) {
-    var cmp = state.companies.find(function (c) { return c.id === cmpId; });
-    if (!cmp) return null;
-    var prev = cmp.status;
-    cmp.status = cmp.status === 'active' ? 'suspended' : 'active';
-    addAudit(cmp.id, 'تغيير حالة الشركة (' + prev + ' -> ' + cmp.status + ')', 'Changed company status (' + prev + ' -> ' + cmp.status + ')', prev, cmp.status, reason);
-    return cmp;
+    var st = loadState();
+    var cmp = (st.companies || []).find(function (c) { return c.id === cmpId; });
+    if (!cmp) return Promise.resolve({ ok: false, error: 'COMPANY_NOT_FOUND' });
+    var next = cmp.status === 'active' ? 'suspended' : 'active';
+    return companiesPost('/api/admin/companies/' + encodeURIComponent(cmpId) + '/status', { status: next, reason: reason || null })
+      .then(function () { return syncFromBackend(); })
+      .then(function () { return { ok: true, status: next }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   function actOnApplication(appId, decision, note) {

@@ -229,6 +229,12 @@
             '<div class="adm-acc-form-row"><label class="adm-acc-label" for="add-cmp-en">' + (en ? 'English Name' : 'اسم الشركة (إنجليزي)') + '</label><input id="add-cmp-en" type="text" class="adm-nl-input"></div>' +
             '<div class="adm-acc-form-row"><label class="adm-acc-label" for="add-cmp-lic">' + (en ? 'Tourism License *' : 'رقم الترخيص السياحي *') + '</label><input id="add-cmp-lic" type="text" class="adm-nl-input" required placeholder="TR-EG-..."></div>' +
             '<div class="adm-acc-form-row"><label class="adm-acc-label" for="add-cmp-city">' + (en ? 'City' : 'المدينة') + '</label><input id="add-cmp-city" type="text" class="adm-nl-input" value="' + (en ? 'Cairo' : 'القاهرة') + '"></div>' +
+            // The account the route creates needs a phone and a first password;
+            // the form asked for neither, so the company could never have been
+            // created through it.
+            '<div class="adm-acc-form-row"><label class="adm-acc-label" for="add-cmp-phone">' + (en ? 'Phone *' : 'رقم الهاتف *') + '</label><input id="add-cmp-phone" type="tel" class="adm-nl-input" required placeholder="01xxxxxxxxx"></div>' +
+            '<div class="adm-acc-form-row"><label class="adm-acc-label" for="add-cmp-email">' + (en ? 'Email' : 'البريد الإلكتروني') + '</label><input id="add-cmp-email" type="email" class="adm-nl-input"></div>' +
+            '<div class="adm-acc-form-row"><label class="adm-acc-label" for="add-cmp-pass">' + (en ? 'First password *' : 'كلمة المرور الأولى *') + '</label><input id="add-cmp-pass" type="text" class="adm-nl-input" required></div>' +
           '</div>' +
           '<div class="adm-acc-form-row"><label class="adm-acc-label" for="add-cmp-notes">' + (en ? 'Admin Notes' : 'ملاحظات الإدارة') + '</label><textarea id="add-cmp-notes" class="adm-nl-input adm-acc-textarea" rows="3"></textarea></div>' +
           '<div class="adm-dialog-actions"><button type="button" id="cmp-add-cancel" class="acc-btn acc-btn-secondary">' + (en ? 'Cancel' : 'إلغاء') + '</button><button type="submit" class="acc-btn acc-btn-primary">' + (en ? 'Create Company' : 'حفظ وإضافة الشركة') + '</button></div>' +
@@ -247,21 +253,59 @@
     document.getElementById('cmp-add-cancel').addEventListener('click', function () { dlg.close(); });
     document.getElementById('cmp-add-form').addEventListener('submit', function (e) {
       e.preventDefault();
-      var res = D.createCompany({
+      var btn = e.target.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      D.createCompany({
         name_ar: document.getElementById('add-cmp-ar').value,
         name_en: document.getElementById('add-cmp-en').value,
         license_no: document.getElementById('add-cmp-lic').value,
         city: document.getElementById('add-cmp-city').value,
-        notes: document.getElementById('add-cmp-notes').value
+        phone: document.getElementById('add-cmp-phone').value,
+        email: document.getElementById('add-cmp-email').value,
+        password: document.getElementById('add-cmp-pass').value
+      }).then(function (res) {
+        if (btn) btn.disabled = false;
+        if (!res || !res.ok) {
+          AW.showToast((en ? 'Not created: ' : 'لم تُضف: ') + companyFailure(res && res.error, en));
+          return;
+        }
+        dlg.close();
+        AW.showToast(en ? 'Company created and recorded.' : 'تمت إضافة الشركة وتوثيقها.');
+        renderPortfolio(root);
       });
-      if (res.error === 'DUPLICATE_COMPANY') {
-        AW.showToast(en ? 'Duplicate company or license detected!' : 'تم رصد شركة أو رقم ترخيص مكرر!');
-        return;
-      }
-      dlg.close();
-      AW.showToast(en ? 'Company created & audited.' : 'تمت إضافة الشركة وتوثيقها.');
-      renderPortfolio(root);
     });
+  }
+
+  // What a refused company write says. The server's code is the truth.
+  function companyFailure(code, en) {
+    var AR = {
+      COMPANY_NAME_REQUIRED: 'اسم الشركة مطلوب.',
+      INVALID_PHONE: 'رقم الهاتف غير صحيح.',
+      PHONE_EXISTS: 'رقم الهاتف مسجل لحساب آخر.',
+      EMAIL_EXISTS: 'البريد الإلكتروني مسجل لحساب آخر.',
+      LICENSE_EXISTS: 'رقم الترخيص مسجل لشركة أخرى.',
+      INVALID_COMMISSION_RATE: 'نسبة العمولة غير صحيحة.',
+      INVALID_DEPOSIT_PERCENT: 'نسبة التأمين غير صحيحة.',
+      COMPANY_NOT_FOUND: 'لا توجد شركة بهذا الرقم.',
+      INVALID_STATUS: 'حالة غير معروفة.',
+      STATUS_UNCHANGED: 'الحالة الحالية هي نفسها المطلوبة.',
+      NO_API: 'تعذّر الوصول إلى الخادم.',
+      REQUEST_FAILED: 'رفض الخادم الطلب.'
+    };
+    var EN = {
+      COMPANY_NAME_REQUIRED: 'the company name is required.',
+      INVALID_PHONE: 'the phone number is not valid.',
+      PHONE_EXISTS: 'that phone number already belongs to an account.',
+      EMAIL_EXISTS: 'that email already belongs to an account.',
+      LICENSE_EXISTS: 'that licence number belongs to another company.',
+      COMPANY_NOT_FOUND: 'no company with that id.',
+      INVALID_STATUS: 'unknown status.',
+      STATUS_UNCHANGED: 'the company is already in that state.',
+      NO_API: 'the server was unreachable.',
+      REQUEST_FAILED: 'the server refused the request.'
+    };
+    var map = en ? EN : AR;
+    return map[code] || ((en ? 'refused (' : 'رُفض الطلب (') + (code || 'REQUEST_FAILED') + ')');
   }
 
   /* -------------------- PHASE 4B: COMPANY COMPREHENSIVE PROFILE -------------------- */
@@ -341,9 +385,14 @@
     });
     var ts = document.getElementById('prof-toggle-st');
     if (ts) ts.addEventListener('click', function () {
-      D.toggleCompanyStatus(c.id, en ? 'Profile status toggle' : 'تغيير الحالة من الملف الشامل');
-      AW.showToast(en ? 'Company status updated.' : 'تم تحديث حالة الشركة.');
-      renderProfile(root);
+      if (ts.disabled) return;
+      ts.disabled = true;
+      D.toggleCompanyStatus(c.id, en ? 'Profile status toggle' : 'تغيير الحالة من الملف الشامل').then(function (res) {
+        ts.disabled = false;
+        if (res && res.ok) AW.showToast(en ? 'Company status updated.' : 'تم تحديث حالة الشركة.');
+        else AW.showToast((en ? 'Not changed: ' : 'لم تتغير الحالة: ') + companyFailure(res && res.error, en));
+        renderProfile(root);
+      });
     });
   }
 

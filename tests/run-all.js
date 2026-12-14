@@ -11371,6 +11371,25 @@ area = '154 a screen is told what it may use, and hides what it may not';
     check(users154.indexOf('data-capability="users.status"') !== -1, 'so is the account status control', 'status');
     const companies154 = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
     check(companies154.indexOf('data-capability="agreements.approve"') !== -1, 'and the agreement approval', 'agreements');
+    // The rest of the reserved controls carry the mark too, so a regular
+    // administrator is never offered one and refused on press.
+    const marks154 = [
+      ['admin-sla-card.js', 'settings.sla', 'the request deadline'],
+      ['admin-assign-card.js', 'settings.assignment_rule', 'the distribution rule'],
+      ['admin-requests-ops.js', 'shifts.rules', 'shift windows'],
+      ['admin-requests-ops.js', 'shifts.exceptions.revoke', 'revoking a shift exception'],
+      ['admin-create-ops.js', 'sessions.revoke', 'ending a session'],
+      ['admin-create-ops.js', 'accounts.approve', 'approving an account'],
+      ['admin-users-gov-modules.js', 'companies.applications.decide', 'deciding an application'],
+      ['admin-users-gov-modules.js', 'imports.batches', 'a bulk import']
+    ];
+    const missing154 = marks154.filter(function (m) {
+      const src = fs.readFileSync(path.join(UI, m[0]), 'utf8');
+      return src.indexOf('data-capability="' + m[1] + '"') === -1;
+    }).map(function (m) { return m[2]; });
+    check(missing154.length === 0, 'every reserved control carries the mark that hides it', missing154.join(', '));
+    const ledger154 = fs.readFileSync(path.join(UI, 'admin-payments-ledger.js'), 'utf8');
+    check(ledger154.indexOf("can('instalments.mark_overdue')") !== -1, 'the mark-overdue button checks before it is drawn', 'overdue');
   }
 
   

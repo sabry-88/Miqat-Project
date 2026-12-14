@@ -82,6 +82,12 @@
       instalmentsHtml(en, st);
 
     var insBtn = document.getElementById('ins-overdue-btn');
+    // Moving instalments to overdue is a reserved decision: the button is not offered
+    // to an account that cannot take it.
+    if (insBtn && window.AdminWorkspace && window.AdminWorkspace.can && !window.AdminWorkspace.can('instalments.mark_overdue')) {
+      insBtn.style.display = 'none';
+      insBtn.setAttribute('data-capability-hidden', '1');
+    }
     if (insBtn) {
       insBtn.addEventListener('click', function () {
         var note = document.getElementById('ins-overdue-note');

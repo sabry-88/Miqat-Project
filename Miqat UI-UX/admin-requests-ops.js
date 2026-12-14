@@ -83,7 +83,7 @@
             '<label style="display:grid;gap:0.25rem;font-size:0.85rem;">' + AW.esc(en ? 'to' : 'لـ') +
               '<input type="time" id="adm-shift-window-to" value="' + AW.esc(rules.morning_to || '') + '" style="padding:0.4rem;border:1px solid var(--color-border);border-radius:8px;">' +
             '</label>' +
-            '<button type="button" class="btn btn-primary" id="adm-shift-window-save">' + AW.esc(en ? 'Save' : 'حفظ') + '</button>' +
+            '<button type="button" class="btn btn-primary" data-capability="shifts.rules" id="adm-shift-window-save">' + AW.esc(en ? 'Save' : 'حفظ') + '</button>' +
             '<span id="adm-shift-window-state" style="font-size:0.85rem;color:var(--color-text-muted);">' +
               AW.esc(rules.active
                 ? (en ? 'Active: the morning shift runs ' + rules.morning_from + ' to ' + rules.morning_to + ', everything else is evening. A start outside its window is refused.' : 'مفعّل: الشيفت الصباحي من ' + clock(rules.morning_from) + ' لـ ' + clock(rules.morning_to) + '، وأي وقت تاني شيفت مسائي. أي بداية بره نافذة نوعها بتترفض.')
@@ -123,7 +123,7 @@
                     '<td>' + AW.esc(x.reason || '—') + '</td>' +
                     '<td>' + AW.esc(x.granted_by_name || '—') + '</td>' +
                     '<td>' + AW.esc(x.revoked_at ? (en ? 'Revoked' : 'ملغي') : (en ? 'Active' : 'ساري')) + '</td>' +
-                    '<td>' + (x.revoked_at ? '' : '<button type="button" class="btn btn-outline" data-exc-revoke="' + AW.esc(x.id) + '">' + AW.esc(en ? 'Revoke' : 'إلغاء') + '</button>') + '</td>' +
+                    '<td>' + (x.revoked_at ? '' : '<button type="button" class="btn btn-outline" data-capability="shifts.exceptions.revoke" data-exc-revoke="' + AW.esc(x.id) + '">' + AW.esc(en ? 'Revoke' : 'إلغاء') + '</button>') + '</td>' +
                   '</tr>';
                 }).join('') +
                 '</tbody></table></div>'
@@ -153,7 +153,7 @@
                   : (r.overtime_seconds > 0
                     ? '<div style="display:flex;gap:0.35rem;align-items:center;">' +
                         '<input type="number" min="1" step="1" data-bonus-amount="' + AW.esc(r.id) + '" placeholder="' + AW.esc(en ? 'EGP' : 'جنيه') + '" style="width:5.5rem;padding:0.3rem;border:1px solid var(--color-border);border-radius:6px;">' +
-                        '<button type="button" class="btn btn-outline" data-bonus-btn="' + AW.esc(r.id) + '">' + AW.esc(en ? 'Record' : 'تسجيل') + '</button>' +
+                        '<button type="button" class="btn btn-outline" data-capability="shifts.bonus" data-bonus-btn="' + AW.esc(r.id) + '">' + AW.esc(en ? 'Record' : 'تسجيل') + '</button>' +
                       '</div>'
                     : '<span style="color:var(--color-text-muted);">—</span>');
                 return '<tr>' +
@@ -328,7 +328,7 @@
                       '<select class="adm-usr-select" style="flex:1;min-width:150px;" data-asg-emp="' + AW.esc(l.id) + '">' +
                         assignCandidates.map(function (c) { return '<option value="' + AW.esc(c.user_id) + '">' + AW.esc((en ? c.name_en : c.name_ar) + ' (' + AW.formatNumber(c.open) + (en ? ' open' : ' مفتوح') + ')') + '</option>'; }).join('') +
                       '</select>' +
-                      '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-asg-btn="' + AW.esc(l.id) + '" data-asg-req="' + AW.esc(l.request_id || l.id) + '">' + AW.esc(en ? 'Assign Lead' : 'إسناد يدوي') + '</button>' +
+                      '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-capability="requests.assign" data-asg-btn="' + AW.esc(l.id) + '" data-asg-req="' + AW.esc(l.request_id || l.id) + '">' + AW.esc(en ? 'Assign Lead' : 'إسناد يدوي') + '</button>' +
                     '</div>'
                   : '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(en ? 'No active employee in the database, so nobody can be assigned yet.' : 'لا يوجد موظف نشط في قاعدة البيانات، فلا يمكن الإسناد الآن.') + '</div>')
                 : '') +

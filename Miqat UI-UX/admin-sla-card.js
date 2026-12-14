@@ -59,7 +59,7 @@
             '<input class="acc-filter-input" type="number" min="1" name="first" value="' + esc(settings && settings.first_response_minutes) + '"></label>' +
           '<label style="display:grid;gap:0.2rem;font-size:0.8rem;">مهلة الطلب، إعادة التوزيع (دقيقة عمل)' +
             '<input class="acc-filter-input" type="number" min="1" name="reassign" value="' + esc(settings && settings.reassignment_minutes) + '"></label>' +
-          '<button type="submit" class="acc-btn acc-btn-primary acc-btn-sm">حفظ أهداف مهلة الطلب</button>' +
+          '<button type="submit" class="acc-btn acc-btn-primary acc-btn-sm" data-capability="settings.sla">حفظ أهداف مهلة الطلب</button>' +
           '<span id="adm-sla-msg" style="font-size:0.8rem;"></span>' +
         '</form>' +
         '<table class="sls-table" style="margin-top:0.8rem;"><thead><tr><th>اليوم</th><th>يعمل؟</th><th>من</th><th>إلى</th></tr></thead><tbody>' +

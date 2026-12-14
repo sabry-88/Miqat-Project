@@ -378,8 +378,8 @@
             '<p class="adm-acc-kpi-sub" style="margin:0.35rem 0;">' + AW.esc(r.reason || '') + '</p>' +
             '<p class="adm-acc-kpi-sub" style="margin:0;">' + AW.esc(r.reference || '') + ' • ' + AW.esc(AW.formatDate(r.created_at)) + '</p>' +
             (r.status === 'open' ? '<div class="adm-acc-row-actions" style="margin-top:0.35rem;">' +
-              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-req="' + AW.esc(r.id) + '" data-dec="approved">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
-              '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-req="' + AW.esc(r.id) + '" data-dec="rejected">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' +
+              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-capability="companies.applications.decide" data-req="' + AW.esc(r.id) + '" data-dec="approved">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
+              '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-capability="companies.applications.decide" data-req="' + AW.esc(r.id) + '" data-dec="rejected">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' +
             '</div>' : '') +
           '</div>';
         }).join('') : '<p class="adm-acc-kpi-sub">' + AW.esc(en ? 'No permission request is waiting.' : 'لا توجد طلبات صلاحيات مفتوحة.') + '</p>') +
@@ -503,7 +503,7 @@
         return '<div class="adm-usr-feed-item" style="margin-top:0.45rem;">' +
           '<div class="adm-usr-kpi-top"><strong>' + AW.esc(b.reference + ' — ' + b.file_name) + '</strong>' + SH.statusPill(b.status, en) + '</div>' +
           '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(counts) + (b.created_at ? ' • ' + AW.esc(AW.formatDateTime(b.created_at)) : '') + '</div>' +
-          '<button type="button" class="acc-btn acc-btn-sm" data-imp-errors="' + AW.esc(b.id) + '" style="margin-top:0.3rem;">' +
+          '<button type="button" class="acc-btn acc-btn-sm" data-capability="imports.batches" data-imp-errors="' + AW.esc(b.id) + '" style="margin-top:0.3rem;">' +
             AW.esc(liveBatches.open === b.id ? (en ? 'Hide rejected lines' : 'إخفاء الصفوف المرفوضة') : (en ? 'Rejected lines' : 'الصفوف المرفوضة')) +
           '</button>' + errHtml +
         '</div>';

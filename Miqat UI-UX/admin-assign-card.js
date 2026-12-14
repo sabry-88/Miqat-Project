@@ -66,7 +66,7 @@
             '<input type="checkbox" id="adm-assign-auto"' + (on ? ' checked' : '') + '><span>توزيع الطلب الجديد بالقاعدة</span></label>' +
           '<label style="display:grid;gap:0.2rem;font-size:0.8rem;">السعة اليومية (٠ = بلا حد)' +
             '<input type="number" min="0" step="1" id="adm-assign-cap" class="adm-usr-input" style="max-width:9rem;" value="' + esc(capacity) + '"></label>' +
-          '<button type="submit" class="acc-btn acc-btn-primary acc-btn-sm" id="adm-assign-save">حفظ القاعدة</button>' +
+          '<button type="submit" class="acc-btn acc-btn-primary acc-btn-sm" data-capability="settings.assignment_rule" id="adm-assign-save">حفظ القاعدة</button>' +
           '<span id="adm-assign-msg" style="font-size:0.8rem;"></span>' +
         '</form>' +
       '</article>';

@@ -180,8 +180,8 @@
           '<td>' + AW.esc(s2.expires_at ? AW.formatDateTime(new Date(Number(s2.expires_at) * 1000).toISOString()) : '—') + '</td>' +
           '<td>' + (isSuper
             ? '<div style="display:flex;gap:0.35rem;flex-wrap:wrap;">' +
-                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ses-end="' + AW.esc(s2.id) + '">' + AW.esc(en ? 'End this session' : 'إنهاء هذه الجلسة') + '</button>' +
-                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ses-end-all="' + AW.esc(s2.user_id) + '" data-ses-who="' + AW.esc(who) + '">' + AW.esc(en ? 'Sign out everywhere' : 'الخروج من كل الأجهزة') + '</button>' +
+                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-capability="sessions.revoke" data-ses-end="' + AW.esc(s2.id) + '">' + AW.esc(en ? 'End this session' : 'إنهاء هذه الجلسة') + '</button>' +
+                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-capability="sessions.revoke" data-ses-end-all="' + AW.esc(s2.user_id) + '" data-ses-who="' + AW.esc(who) + '">' + AW.esc(en ? 'Sign out everywhere' : 'الخروج من كل الأجهزة') + '</button>' +
               '</div>'
             : '<span style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Only the Super Admin ends sessions' : 'إنهاء الجلسات من صلاحية مدير النظام الأعلى') + '</span>') + '</td></tr>';
       }).join('');
@@ -302,8 +302,8 @@
           '<td>' + AW.esc(a.created_at ? AW.formatDateTime(a.created_at) : '—') + '</td>' +
           '<td>' + (isSuper
             ? '<div style="display:flex;gap:0.4rem;flex-wrap:wrap;">' +
-                '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-acc-decide="approve" data-acc-id="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
-                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-acc-decide="reject" data-acc-id="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' +
+                '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-capability="accounts.approve" data-acc-decide="approve" data-acc-id="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
+                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-capability="accounts.approve" data-acc-decide="reject" data-acc-id="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' +
               '</div>'
             : '<span style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Only the Super Admin decides an account' : 'قرار الحساب من صلاحية مدير النظام الأعلى') + '</span>') + '</td></tr>';
       }).join('');
@@ -400,7 +400,7 @@
               ? ' <span style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(en ? 'recorded, not sent' : 'مسجّلة، لم تُرسل') + '</span>'
               : '') + '</td>' +
             '<td>' + AW.esc(AW.formatDate(v.expires_at)) + '</td>' +
-            '<td>' + (open ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-inv-revoke="' + AW.esc(v.id) + '">' + AW.esc(en ? 'Revoke' : 'سحب') + '</button>' : '—') + '</td>' +
+            '<td>' + (open ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-capability="invitations.revoke" data-inv-revoke="' + AW.esc(v.id) + '">' + AW.esc(en ? 'Revoke' : 'سحب') + '</button>' : '—') + '</td>' +
           '</tr>';
         }).join('') + '</tbody></table></div>';
     }

@@ -8643,8 +8643,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(ops88.indexOf('data-ses-rev') === -1, 'the remote-logout button that wrote nothing is gone', 'no session revoke');
     check(/ops-approvals-host/.test(ops88) && /\/api\/admin\/account-approvals/.test(ops88),
       'the approvals block is the live pending queue, not a count badge', 'queue host');
-    check(/no route lists a session with its device/.test(ops88) || /لا يوجد مسار يسرد الجلسة/.test(ops88),
-      'the sessions block names what is missing in one line', 'sessions badge');
+    check(/ops-sessions-host/.test(ops88) && /\/api\/admin\/sessions/.test(ops88),
+      'the sessions block is the live session table, not a badge', 'sessions host');
     check(ops88.indexOf('ops-approvals-badge') === -1, 'the count-only badge the queue replaced is gone', 'badge removed');
     check(ops88.indexOf('197.54.12.88') === -1 && ops88.indexOf('عمر السعدني') === -1,
       'no prototype person or address survives in this view', 'no prototype rows');
@@ -8731,7 +8731,71 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(ops89.indexOf('ops-approvals-badge') === -1, 'the badge this card replaced is gone', 'badge removed');
   }
 
-  const readmeForTotal = path.join(ROOT, 'README.md');
+  area = '90 remote logout ends one session and leaves the rest';
+  {
+    // Sabry's rule: remote logout ends only the session the admin selects, and the
+    // account stays signed in on its other devices. The second half is the one that
+    // matters, so this area proves it: another session on the same account still
+    // authenticates after the revoke.
+    const login90 = await call('POST', '/api/auth/login', { body: { identifier: '01156379994', password: PW } });
+    const login90b = await call('POST', '/api/auth/login', { body: { identifier: '01156379994', password: PW } });
+    const a90 = login90.j && login90.j.token, b90 = login90b.j && login90b.j.token;
+    check(Boolean(a90) && Boolean(b90) && a90 !== b90, 'the same account can hold two sessions at once', 'HTTP ' + login90.s + '/' + login90b.s);
+
+    let l90 = await call('GET', '/api/admin/sessions');
+    check(l90.s === 401, 'the session list refuses an anonymous caller', 'HTTP ' + l90.s);
+    l90 = await call('GET', '/api/admin/sessions', { token: a90 });
+    check(l90.s === 403, 'a non-admin cannot read the session list', 'HTTP ' + l90.s);
+    l90 = await call('GET', '/api/admin/sessions', { token: tok.admin });
+    const rows90 = (l90.j.sessions || []);
+    check(l90.s === 200 && rows90.length >= 2, 'the admin reads the live sessions from the table', 'HTTP ' + l90.s + ' ' + rows90.length);
+    const sample90 = rows90[0] || {};
+    check(Boolean(sample90.id) && typeof sample90.expires_at === 'number' && Boolean(sample90.last_seen_at),
+      'each session carries its id, its expiry and its last activity', JSON.stringify(sample90).slice(0, 100));
+    check(!('token' in sample90) && JSON.stringify(rows90).indexOf(a90) === -1 && JSON.stringify(rows90).indexOf(b90) === -1,
+      'no live token leaves the server in the session list', 'token absent');
+    check(sample90.device !== undefined && sample90.ip !== undefined && !('city' in sample90),
+      'a session reports device and address, and no city it cannot know', JSON.stringify(sample90).slice(0, 100));
+
+    const db90 = openDb();
+    const mine90 = db90.prepare("SELECT s.token, s.user_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.phone = '01156379994'").all();
+    db90.close();
+    const sessionsRepo90 = require(path.join(ROOT, 'server/repos/sessionsRepo.js'));
+    check(mine90.some((r) => r.token === a90) && mine90.some((r) => r.token === b90),
+      'both sessions are rows in the table', String(mine90.length));
+
+    let rv90 = await call('POST', '/api/admin/sessions/' + encodeURIComponent(sessionsRepo90.publicId(a90)) + '/revoke', { token: a90 });
+    check(rv90.s === 403, 'a non-admin cannot end a session', 'HTTP ' + rv90.s);
+    rv90 = await call('POST', '/api/admin/sessions/ses_missing_90/revoke', { token: tok.admin });
+    check(rv90.s === 404, 'an unknown session id is a 404', 'HTTP ' + rv90.s);
+    rv90 = await call('POST', '/api/admin/sessions/' + encodeURIComponent(sessionsRepo90.publicId(a90)) + '/revoke', { token: tok.admin });
+    check(rv90.s === 200 && rv90.j.session.id === sessionsRepo90.publicId(a90), 'the admin ends the selected session', 'HTTP ' + rv90.s);
+
+    const dead90 = await call('GET', '/api/auth/me', { token: a90 });
+    const alive90 = await call('GET', '/api/auth/me', { token: b90 });
+    check(dead90.j && dead90.j.authenticated === false, 'the ended session no longer authenticates', JSON.stringify(dead90.j).slice(0, 80));
+    check(alive90.s === 200 && alive90.j && alive90.j.authenticated === true,
+      'the same account is still signed in on its other device', 'HTTP ' + alive90.s);
+
+    const db90b = openDb();
+    const gone90 = one(db90b, 'SELECT COUNT(*) AS c FROM sessions WHERE token = ?', a90).c;
+    const kept90 = one(db90b, 'SELECT COUNT(*) AS c FROM sessions WHERE token = ?', b90).c;
+    const audited90 = db90b.prepare("SELECT action, entity_id, reason FROM audit_log WHERE action = 'ADMIN_SESSION_REVOKED' ORDER BY created_at DESC LIMIT 1").get() || {};
+    check(gone90 === 0 && kept90 === 1, 'exactly one session row is deleted', 'gone ' + gone90 + ' kept ' + kept90);
+    check(Boolean(audited90.action) && String(audited90.reason || '').indexOf(sessionsRepo90.publicId(a90)) !== -1,
+      'the revoke is audited with the session and the administrator', JSON.stringify(audited90).slice(0, 110));
+    db90b.prepare('DELETE FROM sessions WHERE token = ?').run(b90);
+    db90b.close();
+
+    const ops90 = fs.readFileSync(path.join(UI, 'admin-create-ops.js'), 'utf8');
+    check(ops90.indexOf('/api/admin/sessions') !== -1 && ops90.indexOf('data-ses-end') !== -1,
+      'the card lists the live sessions and offers to end one', 'sessions card');
+    check(/No geolocation service is connected in this build/.test(ops90) || /لا يوجد مزوّد تحديد موقع مربوط/.test(ops90),
+      'the card says in one line why no city is shown', 'no-city line');
+  }
+
+  
+const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];
     const expected = results.length + 1;

@@ -3503,6 +3503,39 @@ const server = http.createServer(async (req, res) => {
 
   // Invitations: the row the create-account page writes instead of inventing an
   // account, and the acceptance that names the user it created.
+  // Live sessions and the one-session revoke. Sabry's rule: remote logout ends
+  // only the session the admin selects, and the account stays signed in on its
+  // other devices, which is what deleting one row does.
+  if (pathname === '/api/admin/sessions' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const sessions = require('./repos/sessionsRepo');
+    return sendJson(res, 200, { success: true, sessions: sessions.listSessions() });
+  }
+
+  const sessionRevokeMatch = pathname.match(/^\/api\/admin\/sessions\/([^/]+)\/revoke$/);
+  if (sessionRevokeMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    // One line to tighten to the super admin alone, if Sabry says so: add the
+    // same top-administrator test the account approvals route uses here.
+    try { uiVisibilityRepo.requireCapability(adminUser, 'sessions.revoke'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const sessions = require('./repos/sessionsRepo');
+    try {
+      const out = sessions.revokeSession(decodeURIComponent(sessionRevokeMatch[1]));
+      db.recordAuditLog({
+        actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: out.user_id,
+        action: 'ADMIN_SESSION_REVOKED',
+        details: { session: out.id, ip: out.ip, device: out.device }
+      });
+      return sendJson(res, 200, { success: true, session: out });
+    } catch (err) {
+      const code = err.code || err.message;
+      return sendJson(res, code === 'SESSION_NOT_FOUND' ? 404 : 400, { success: false, error: code });
+    }
+  }
+
   // Pending account approvals: the existing pending accounts, and the two
   // decisions. Sabry's rule is that only the super admin decides, so the
   // restriction is here rather than only on the button: requireAdminContext

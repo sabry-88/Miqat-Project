@@ -28,18 +28,17 @@
         '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the pending accounts…' : 'جارٍ قراءة الحسابات المعلقة…') + '</p>' +
       '</section>' +
 
-      /* Sessions. The sessions table records tokens and expiry, but no route
-         lists a session with its device, IP and last activity, and revokeSession
-         has no route either, so this block names what is missing instead of
-         drawing the prototype devices. */
-      '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
+      /* Live sessions. The sessions table records the token, the user, the device
+         the request came from, the address, the last activity and the expiry, so
+         this block is read from the database. Ending one session ends exactly that
+         row: the same account stays signed in on its other devices. */
+      '<section class="sls-card" style="display:grid;gap:0.75rem;" id="ops-sessions-host">' +
         '<h2 class="sls-card-title">' + AW.esc(en ? 'Devices, Active Sessions & Remote Logout' : 'الأجهزة والجلسات النشطة وإنهاء الجلسات عن بُعد') + '</h2>' +
-        '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
-          ? 'Not shown: no route lists a session with its device, IP and last activity, and remote logout has no route, so the sessions table cannot be read or ended from here.'
-          : 'غير معروض: لا يوجد مسار يسرد الجلسة مع جهازها وعنوان IP وآخر نشاط، وإنهاء الجلسة عن بُعد بلا مسار، فلا يمكن قراءة جدول الجلسات ولا إنهاؤها من هنا.') + '</p>' +
+        '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the live sessions…' : 'جارٍ قراءة الجلسات النشطة…') + '</p>' +
       '</section>';
 
     mountApprovalsQueue(root, AW, SH, en);
+    mountSessionsCard(root, AW, SH, en);
     mountInvitesCard(root, AW, SH, en);
 
     document.getElementById('ops-back').addEventListener('click', function () { SH.navigate('dashboard'); });
@@ -122,6 +121,84 @@
         D.deleteDraft(b.getAttribute('data-drf-del'));
         SH.showToast(en ? 'Draft deleted' : 'تم حذف المسودة');
         renderAudit();
+      });
+    });
+  }
+
+  // --- live sessions ---------------------------------------------------------
+  // Read from the sessions table. The route hands out an opaque id per session and
+  // never the token, and the revoke route deletes exactly one row.
+  var liveSessions = { loaded: false, loading: false, items: null };
+
+  function loadSessions(then) {
+    var AW = window.AdminWorkspace;
+    if (!AW || !AW.apiFetch) return;
+    liveSessions.loading = true;
+    AW.apiFetch('/api/admin/sessions', { method: 'GET' }).then(function (r) {
+      liveSessions.items = (r && r.success && Array.isArray(r.sessions)) ? r.sessions : [];
+    }).catch(function () { liveSessions.items = null; }).then(function () {
+      liveSessions.loaded = true;
+      liveSessions.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
+  function sessionsCardHtml(AW, SH, en) {
+    var head = '<h2 class="sls-card-title">' + AW.esc(en ? 'Devices, Active Sessions & Remote Logout' : 'الأجهزة والجلسات النشطة وإنهاء الجلسات عن بُعد') + '</h2>' +
+      '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+        ? 'Ending a session signs that one device out and leaves the same account signed in on its other devices. No geolocation service is connected in this build, so the table shows the address the session came from and no city.'
+        : 'إنهاء الجلسة يُخرج ذلك الجهاز وحده ويُبقي الحساب نفسه داخلاً على أجهزته الأخرى. لا يوجد مزوّد تحديد موقع مربوط في هذا الإصدار، فالجلسة تُظهر العنوان الذي جاءت منه ولا تُظهر مدينة.') + '</p>';
+    if (!liveSessions.loaded) {
+      return head + '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the live sessions…' : 'جارٍ قراءة الجلسات النشطة…') + '</p>';
+    }
+    if (liveSessions.items === null) {
+      return head + '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'The sessions could not be read from the database.' : 'تعذّرت قراءة الجلسات من قاعدة البيانات.') + '</p>';
+    }
+    if (!liveSessions.items.length) {
+      return head + '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No live session in the database.' : 'لا توجد جلسة نشطة في قاعدة البيانات.') + '</p>';
+    }
+    return head +
+      '<div style="overflow-x:auto;"><table class="sls-table"><thead><tr>' +
+        '<th>' + AW.esc(en ? 'User' : 'المستخدم') + '</th>' +
+        '<th>' + AW.esc(en ? 'Device' : 'الجهاز') + '</th>' +
+        '<th>' + AW.esc(en ? 'Address' : 'العنوان') + '</th>' +
+        '<th>' + AW.esc(en ? 'Last activity' : 'آخر نشاط') + '</th>' +
+        '<th>' + AW.esc(en ? 'Expires' : 'تنتهي') + '</th>' +
+        '<th>' + AW.esc(en ? 'Action' : 'إجراء') + '</th>' +
+      '</tr></thead><tbody>' + liveSessions.items.map(function (s2) {
+        var who = en ? (s2.name_en || s2.name) : s2.name;
+        return '<tr><td><strong>' + AW.esc(who) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(s2.phone || '') + '</div></td>' +
+          '<td>' + AW.esc(s2.device || (en ? 'unknown device' : 'جهاز غير معروف')) + '</td>' +
+          '<td>' + AW.esc(s2.ip || (en ? 'unknown address' : 'عنوان غير معروف')) + '</td>' +
+          '<td>' + AW.esc(s2.last_seen_at ? AW.formatDateTime(s2.last_seen_at) : '—') + '</td>' +
+          '<td>' + AW.esc(s2.expires_at ? AW.formatDateTime(new Date(Number(s2.expires_at) * 1000).toISOString()) : '—') + '</td>' +
+          '<td><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ses-end="' + AW.esc(s2.id) + '">' + AW.esc(en ? 'End this session' : 'إنهاء هذه الجلسة') + '</button></td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
+  function mountSessionsCard(root, AW, SH, en) {
+    var host = document.getElementById('ops-sessions-host');
+    if (!host) return;
+    host.innerHTML = sessionsCardHtml(AW, SH, en);
+    if (!liveSessions.loaded && !liveSessions.loading) {
+      loadSessions(function () {
+        if (document.getElementById('ops-sessions-host') === host) mountSessionsCard(root, AW, SH, en);
+      });
+      return;
+    }
+    host.querySelectorAll('[data-ses-end]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        btn.disabled = true;
+        AW.apiFetch('/api/admin/sessions/' + encodeURIComponent(btn.getAttribute('data-ses-end')) + '/revoke', { method: 'POST', body: JSON.stringify({}) })
+          .then(function () {
+            AW.showToast(en ? 'That session ended. The same account stays signed in elsewhere.' : 'أُنهيت تلك الجلسة، ويبقى الحساب نفسه داخلاً في مكان آخر.');
+            liveSessions.loaded = false;
+            mountSessionsCard(root, AW, SH, en);
+          })
+          .catch(function (err) {
+            btn.disabled = false;
+            AW.showToast((en ? 'Not ended: ' : 'لم تُنهَ الجلسة: ') + ((err && err.message) || '—'));
+          });
       });
     });
   }

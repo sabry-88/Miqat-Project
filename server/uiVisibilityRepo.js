@@ -264,6 +264,7 @@ const CAPABILITIES = {
   'documents.approve': 'Approve a document a company uploaded',
   'agreements.approve': 'Approve a company agreement',
   'accounts.approve': 'Approve or reject a new account',
+  'sessions.revoke': 'End a live session',
   'requests.assign': 'Assign a request to an employee',
   'shifts.bonus': 'Record a shift bonus',
   'contracts.sign': 'Sign a contract on the company side',

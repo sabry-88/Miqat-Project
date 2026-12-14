@@ -3513,6 +3513,33 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, sessions: sessions.listSessions() });
   }
 
+  // Every session of one account. The most destructive control on that page, so it
+  // is its own route, it names the account in the audit row, and it reports how
+  // many sessions it ended.
+  if (pathname === '/api/admin/sessions/revoke-all' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    // The same one line to tighten if Sabry says super admin only: add the
+    // top-administrator test the account approvals route uses here.
+    try { uiVisibilityRepo.requireCapability(adminUser, 'sessions.revoke'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const sessions = require('./repos/sessionsRepo');
+    try {
+      const body = await parseJsonBody(req);
+      const out = sessions.revokeAllFor(body && (body.user_id || body.userId));
+      db.recordAuditLog({
+        actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: out.user_id,
+        action: 'ADMIN_ALL_SESSIONS_REVOKED',
+        details: { sessions_ended: out.ended, remaining: out.remaining }
+      });
+      return sendJson(res, 200, { success: true, revoked: out });
+    } catch (err) {
+      const code = err.code || err.message;
+      const status = code === 'USER_NOT_FOUND' ? 404 : 400;
+      return sendJson(res, status, { success: false, error: code });
+    }
+  }
+
   const sessionRevokeMatch = pathname.match(/^\/api\/admin\/sessions\/([^/]+)\/revoke$/);
   if (sessionRevokeMatch && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);

@@ -172,7 +172,10 @@
           '<td>' + AW.esc(s2.ip || (en ? 'unknown address' : 'عنوان غير معروف')) + '</td>' +
           '<td>' + AW.esc(s2.last_seen_at ? AW.formatDateTime(s2.last_seen_at) : '—') + '</td>' +
           '<td>' + AW.esc(s2.expires_at ? AW.formatDateTime(new Date(Number(s2.expires_at) * 1000).toISOString()) : '—') + '</td>' +
-          '<td><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ses-end="' + AW.esc(s2.id) + '">' + AW.esc(en ? 'End this session' : 'إنهاء هذه الجلسة') + '</button></td></tr>';
+          '<td><div style="display:flex;gap:0.35rem;flex-wrap:wrap;">' +
+            '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ses-end="' + AW.esc(s2.id) + '">' + AW.esc(en ? 'End this session' : 'إنهاء هذه الجلسة') + '</button>' +
+            '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ses-end-all="' + AW.esc(s2.user_id) + '" data-ses-who="' + AW.esc(who) + '">' + AW.esc(en ? 'Sign out everywhere' : 'الخروج من كل الأجهزة') + '</button>' +
+          '</div></td></tr>';
       }).join('') + '</tbody></table></div>';
   }
 
@@ -186,6 +189,39 @@
       });
       return;
     }
+    // Ending every session of a person is the most destructive control here, so it
+    // asks first, and the question names the account it will sign out.
+    host.querySelectorAll('[data-ses-end-all]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var userId = btn.getAttribute('data-ses-end-all');
+        var who = btn.getAttribute('data-ses-who') || userId;
+        SH.openModal(
+          (en ? 'Sign out everywhere: ' : 'الخروج من كل الأجهزة: ') + who,
+          '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+            ? 'This ends every live session of ' + who + ', on every device. They will have to sign in again everywhere. Nothing else about the account changes.'
+            : 'سيُنهي هذا كل جلسة نشطة لـ' + who + ' على كل الأجهزة، وسيلزمه تسجيل الدخول من جديد في كل مكان. ولا يتغير أي شيء آخر في الحساب.') + '</p>',
+          '<button type="button" class="acc-btn acc-btn-secondary" id="ses-all-cancel">' + AW.esc(en ? 'Cancel' : 'إلغاء') + '</button>' +
+          '<button type="button" class="acc-btn acc-btn-primary" id="ses-all-confirm">' + AW.esc(en ? 'Sign out everywhere' : 'الخروج من كل الأجهزة') + '</button>',
+          function (dlg) {
+            dlg.querySelector('#ses-all-cancel').addEventListener('click', SH.closeModal);
+            dlg.querySelector('#ses-all-confirm').addEventListener('click', function () {
+              AW.apiFetch('/api/admin/sessions/revoke-all', { method: 'POST', body: JSON.stringify({ user_id: userId }) })
+                .then(function (res) {
+                  SH.closeModal();
+                  var ended = (res && res.revoked && res.revoked.ended) || 0;
+                  AW.showToast(en ? ('Ended ' + ended + ' session(s) for ' + who + '.') : ('أُنهيت ' + ended + ' جلسة لـ' + who + '.'));
+                  liveSessions.loaded = false;
+                  mountSessionsCard(root, AW, SH, en);
+                })
+                .catch(function (err) {
+                  AW.showToast((en ? 'Not ended: ' : 'لم تُنهَ الجلسات: ') + ((err && err.message) || '—'));
+                });
+            });
+          }
+        );
+      });
+    });
+
     host.querySelectorAll('[data-ses-end]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         btn.disabled = true;

@@ -59,4 +59,20 @@ function revokeSession(id) {
   return { id: wanted, user_id: hit.user_id, ip: hit.ip_address || null, device: hit.user_agent || null };
 }
 
-module.exports = { listSessions, revokeSession, publicId };
+/**
+ * Ends every session of one account. Returns how many rows it ended, and the
+ * account, so the route can audit both. Nothing else is touched: another
+ * account's sessions are not in the predicate.
+ */
+function revokeAllFor(userId) {
+  const id = String(userId || '');
+  if (!id) throw fail('USER_ID_REQUIRED');
+  const user = db.prepare('SELECT id FROM users WHERE id = ?').get(id);
+  if (!user) throw fail('USER_NOT_FOUND');
+  const before = db.prepare('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?').get(id).c;
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  const after = db.prepare('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?').get(id).c;
+  return { user_id: id, ended: before - after, remaining: after };
+}
+
+module.exports = { listSessions, revokeSession, revokeAllFor, publicId };

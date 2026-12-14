@@ -8911,6 +8911,69 @@ area = '95 integrations are badged and the audit trail is the real one';
   }
 
   
+area = '96 signing an account out everywhere ends only that account';
+  {
+    // Sabry asked for a second control beside the single-session one: sign out of
+    // every device for one account. It is the most destructive control on the page,
+    // so it has its own route, it asks first, and the audit row names the account
+    // and how many sessions it ended.
+    const loginA96 = await call('POST', '/api/auth/login', { body: { identifier: '01156379994', password: PW } });
+    const loginB96 = await call('POST', '/api/auth/login', { body: { identifier: '01156379994', password: PW } });
+    const loginC96 = await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } });
+    const a96 = loginA96.j && loginA96.j.token, b96 = loginB96.j && loginB96.j.token, c96 = loginC96.j && loginC96.j.token;
+    check(Boolean(a96) && Boolean(b96) && Boolean(c96), 'two accounts hold live sessions to test with', 'HTTP ' + loginA96.s + '/' + loginC96.s);
+
+    let r96 = await call('POST', '/api/admin/sessions/revoke-all', { body: { user_id: 'x' } });
+    check(r96.s === 401, 'signing out everywhere refuses an anonymous caller', 'HTTP ' + r96.s);
+    r96 = await call('POST', '/api/admin/sessions/revoke-all', { token: a96, body: { user_id: 'x' } });
+    check(r96.s === 403, 'a non-admin cannot sign an account out everywhere', 'HTTP ' + r96.s);
+    r96 = await call('POST', '/api/admin/sessions/revoke-all', { token: tok.admin, body: { user_id: 'usr_missing_96' } });
+    check(r96.s === 404, 'an unknown account is a 404', 'HTTP ' + r96.s);
+
+    const db96 = openDb();
+    const salesUser96 = one(db96, "SELECT id FROM users WHERE phone = '01156379994'");
+    const accountsUser96 = one(db96, "SELECT id FROM users WHERE phone = '01156379993'");
+    const before96 = one(db96, 'SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?', salesUser96.id).c;
+    const otherBefore96 = one(db96, 'SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?', accountsUser96.id).c;
+    db96.close();
+    check(before96 >= 2 && otherBefore96 >= 1, 'both accounts have sessions before the call', before96 + '/' + otherBefore96);
+
+    r96 = await call('POST', '/api/admin/sessions/revoke-all', { token: tok.admin, body: { user_id: salesUser96.id } });
+    const ended96 = (r96.j && r96.j.revoked && r96.j.revoked.ended) || 0;
+    check(r96.s === 200 && ended96 === before96, 'the call reports the number of sessions it ended', 'HTTP ' + r96.s + ' ended ' + ended96 + ' of ' + before96);
+
+    const db96b = openDb();
+    const after96 = one(db96b, 'SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?', salesUser96.id).c;
+    const otherAfter96 = one(db96b, 'SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?', accountsUser96.id).c;
+    const audited96 = db96b.prepare("SELECT action, entity_id, reason FROM audit_log WHERE action = 'ADMIN_ALL_SESSIONS_REVOKED' ORDER BY created_at DESC LIMIT 1").get() || {};
+    db96b.close();
+    check(after96 === 0, 'every session of that account is gone', 'left ' + after96);
+    check(otherAfter96 === otherBefore96, 'the other account keeps every session', otherAfter96 + ' of ' + otherBefore96);
+    check(Boolean(audited96.action) && audited96.entity_id === salesUser96.id
+      && String(audited96.reason || '').indexOf('"sessions_ended":' + before96) !== -1,
+      'the audit row names the account and the number of sessions ended', JSON.stringify(audited96).slice(0, 120));
+
+    const dead96 = await call('GET', '/api/auth/me', { token: a96 });
+    const deadB96 = await call('GET', '/api/auth/me', { token: b96 });
+    const alive96 = await call('GET', '/api/auth/me', { token: c96 });
+    check(dead96.j && dead96.j.authenticated === false && deadB96.j && deadB96.j.authenticated === false,
+      'both sessions of the signed-out account stop working', 'dead');
+    check(alive96.s === 200 && alive96.j && alive96.j.authenticated === true,
+      'the other account is still signed in', 'HTTP ' + alive96.s);
+
+    const db96c = openDb();
+    db96c.prepare('DELETE FROM sessions WHERE user_id = ?').run(accountsUser96.id);
+    db96c.close();
+
+    const ops96 = fs.readFileSync(path.join(UI, 'admin-create-ops.js'), 'utf8');
+    check(ops96.indexOf("'/api/admin/sessions/revoke-all'") !== -1 && ops96.indexOf('data-ses-end-all') !== -1,
+      'the card carries the sign-out-everywhere control', 'control');
+    check(ops96.indexOf('ses-all-confirm') !== -1 && /This ends every live session of/.test(ops96),
+      'the control asks first and the question names the account', 'confirmation');
+    check(ops96.indexOf('data-ses-end=') !== -1, 'the single-session control is still there and unchanged', 'single session');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

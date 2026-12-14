@@ -10905,6 +10905,8 @@ area = '143 the complaints desk reads the table and moves a complaint through it
       'the screen says what counts as a first response is unsettled', 'open point 1');
     check(cmpJs143.indexOf('شركة مسؤولة لحد ما حد يسجّلها') !== -1,
       'the screen says a complaint without a link carries no responsible company', 'open point 2');
+    check(cmpJs143.indexOf('مالوش شاشة') === -1 && cmpJs143.indexOf('بيقدّم شكوته من صفحة حسابه') !== -1,
+      'the desk no longer claims a submitter has no screen of their own', 'filing sentence');
     // The desk is not one of the nine: a regular administrator opens it.
     const srv143 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
     const list143 = srv143.slice(srv143.indexOf('const SUPER_ADMIN_ONLY_PAGES'), srv143.indexOf('];', srv143.indexOf('const SUPER_ADMIN_ONLY_PAGES')));
@@ -11019,6 +11021,81 @@ area = '144 creating an account is an explicit grant, and a delegated creation l
     const srvLogin144 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
     check(srvLogin144.indexOf('Do not "fix" this by blocking that') !== -1,
       'the company-applicant exception is written down so it is not removed as a bug', 'exception note');
+  }
+
+  
+area = '145 a customer and a company file their own complaint, as themselves';
+  {
+    // The first of the eight rules: the customer and the company file for
+    // themselves, and the desk may record on their behalf. The submitter comes
+    // from the session, so neither kind can file as someone else, a company cannot
+    // choose which company it is, and neither can name a responsible company.
+    const custLogin145 = await call('POST', '/api/auth/login', { body: { identifier: '01156379992', password: PW } });
+    check(custLogin145.s === 200 && custLogin145.j.user.role === 'customer', 'the customer signs in', 'HTTP ' + custLogin145.s);
+    let r145 = await call('POST', '/api/complaints', { token: custLogin145.j.token, body: { topic: 'booking', category: 'delay', details: 'الشكوى من العميل نفسه: تأخير في التسكين' } });
+    check(r145.s === 201 && r145.j.data && r145.j.data.submitter_kind === 'customer',
+      'the customer files a complaint', 'HTTP ' + r145.s + ' ' + JSON.stringify(r145.j || {}).slice(0, 100));
+    const filed145 = (r145.j && r145.j.data) || {};
+    const db145 = openDb();
+    const filedRow145 = one(db145, 'SELECT submitted_by_person_id, recorded_by_user_id, on_behalf, subject_company_id, status, first_response_due_at FROM complaints WHERE id = ?', filed145.id) || {};
+    db145.close();
+    check(filedRow145.on_behalf === 0 && filedRow145.recorded_by_user_id === null && filedRow145.submitted_by_person_id,
+      'it is recorded as filed by the customer, not on their behalf', JSON.stringify(filedRow145));
+    check(filedRow145.subject_company_id === null && filedRow145.status === 'new' && !!filedRow145.first_response_due_at,
+      'it lands new, with the desk deadline, and names no responsible company', JSON.stringify({ c: filedRow145.subject_company_id, s: filedRow145.status }));
+
+    // The body cannot choose the submitter or the company responsible.
+    r145 = await call('POST', '/api/complaints', { token: custLogin145.j.token, body: {
+      topic: 'company', category: 'service', details: 'محاولة تسمية شركة من حساب العميل',
+      subject_company_id: 'comp_aldorra_01', submitted_by_person_id: 'per_someone_else'
+    } });
+    check(r145.s === 201 && r145.j.data.subject_company_id === null && r145.j.data.submitted_by_person_id === filedRow145.submitted_by_person_id,
+      'a field in the body cannot pick the company responsible or another submitter', JSON.stringify({ c: r145.j && r145.j.data && r145.j.data.subject_company_id }));
+
+    r145 = await call('GET', '/api/complaints/my', { token: custLogin145.j.token });
+    check(r145.s === 200 && (r145.j.data || []).length >= 2 && (r145.j.data || []).every((x) => x.submitter_kind === 'customer'),
+      'the customer reads back exactly what they filed', 'HTTP ' + r145.s + ' n=' + ((r145.j.data || []).length));
+
+    // The company files as itself: the company comes from the session.
+    const compLogin145 = await call('POST', '/api/auth/login', { body: { identifier: '01156379990', password: PW } });
+    check(compLogin145.s === 200 && compLogin145.j.user.role === 'company', 'the company signs in', 'HTTP ' + compLogin145.s + ' ' + (compLogin145.j && compLogin145.j.user && compLogin145.j.user.role));
+    r145 = await call('POST', '/api/complaints', { token: compLogin145.j.token, body: {
+      topic: 'company', category: 'payment', details: 'شكوى الشركة بخصوص تحصيل متأخر',
+      submitted_by_company_id: 'comp_other_145', subject_company_id: 'comp_other_145'
+    } });
+    check(r145.s === 201 && r145.j.data.submitter_kind === 'company', 'the company files a complaint', 'HTTP ' + r145.s + ' ' + JSON.stringify(r145.j || {}).slice(0, 110));
+    const db145b = openDb();
+    const compRow145 = one(db145b, 'SELECT submitted_by_company_id, subject_company_id, on_behalf FROM complaints WHERE id = ?', (r145.j && r145.j.data && r145.j.data.id) || 'none') || {};
+    const own145 = one(db145b, "SELECT company_id FROM company_users WHERE user_id = (SELECT id FROM users WHERE phone = '01156379990') LIMIT 1") || {};
+    db145b.close();
+    check(compRow145.submitted_by_company_id === own145.company_id && compRow145.submitted_by_company_id !== 'comp_other_145',
+      'it files as its own company, whatever the body asked for', JSON.stringify({ got: compRow145.submitted_by_company_id, own: own145.company_id }));
+    check(compRow145.subject_company_id === null, 'and names no responsible company either', String(compRow145.subject_company_id));
+
+    // A staff account is not a submitter, and the desk list now carries these rows.
+    const salesLogin145 = await call('POST', '/api/auth/login', { body: { identifier: '01156379994', password: PW } });
+    r145 = await call('POST', '/api/complaints', { token: salesLogin145.j && salesLogin145.j.token, body: { topic: 'booking', category: 'delay', details: 'موظف مبيعات يحاول تقديم شكوى' } });
+    check(r145.s === 403 && r145.j.error === 'COMPLAINT_SUBMITTER_NOT_ALLOWED', 'a staff account cannot file as a submitter', 'HTTP ' + r145.s + ' ' + JSON.stringify(r145.j || {}).slice(0, 90));
+    r145 = await call('POST', '/api/complaints', { body: { topic: 'booking', category: 'delay', details: 'بدون تسجيل دخول' } });
+    check(r145.s === 401, 'and nobody files without signing in', 'HTTP ' + r145.s);
+    r145 = await call('GET', '/api/admin/complaints', { token: tok.admin });
+    const compRowInList145 = ((r145.j && r145.j.data) || []).filter((x) => x.submitter_kind === 'company')[0] || {};
+    check(r145.s === 200 && ((r145.j.data || []).some((x) => x.id === filed145.id) && compRowInList145.id),
+      'both filed complaints land in the desk list', 'HTTP ' + r145.s);
+    check(!!compRowInList145.submitter_company_ar,
+      'a company-filed complaint carries the company that filed it, not a blank submitter', JSON.stringify({ name: compRowInList145.submitter_company_ar || null }));
+
+    // The two portals carry the form, and the desk no longer says there is none.
+    const myAcc145 = fs.readFileSync(path.join(UI, 'my-account.html'), 'utf8');
+    const cpJs145 = fs.readFileSync(path.join(UI, 'client-portal.js'), 'utf8');
+    check(myAcc145.indexOf('clientComplaintForm') !== -1 && cpJs145.indexOf("'/api/complaints'") !== -1 && cpJs145.indexOf("'/api/complaints/my'") !== -1,
+      'the customer account page carries the form and posts to the filing route', 'customer portal');
+    const dash145 = fs.readFileSync(path.join(UI, 'company-dashboard.html'), 'utf8');
+    const compJs145 = fs.readFileSync(path.join(UI, 'company-portal.js'), 'utf8');
+    check(dash145.indexOf('companyComplaintForm') !== -1 && compJs145.indexOf("'/api/complaints'") !== -1,
+      'the company dashboard carries the form and posts to the filing route', 'company portal');
+    check(cpJs145.indexOf('subject_company_id') === -1 && compJs145.indexOf('subject_company_id') === -1,
+      'neither portal sends a company responsible, because that is the desk decision', 'no fault choice');
   }
 
   

@@ -5964,6 +5964,65 @@ async function handleRequest(req, res) {
     }
   }
 
+  // A customer or a company files a complaint about itself. The submitter is the
+  // session, never a value in the body: a company cannot choose which company it is
+  // filing as, and neither kind may name a responsible company or an employee,
+  // because the fault decision belongs to the desk and is written only at closure.
+  if (pathname === '/api/complaints' && req.method === 'POST') {
+    const sessionUser = getSessionUser(req);
+    if (!sessionUser) return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+    const status = String(sessionUser.status || 'active').toLowerCase();
+    if (status !== 'active') return sendJson(res, 403, { success: false, error: 'ACCOUNT_NOT_ACTIVE' });
+    const kind = sessionUser.role === 'customer' ? 'customer'
+      : (['company', 'partner_company'].indexOf(sessionUser.role) !== -1 ? 'company' : null);
+    if (!kind) {
+      return sendJson(res, 403, { success: false, error: 'COMPLAINT_SUBMITTER_NOT_ALLOWED',
+        message: 'تقديم الشكوى متاح لحساب العميل أو حساب الشركة.' });
+    }
+    if (kind === 'company' && !sessionUser.company_id) {
+      return sendJson(res, 400, { success: false, error: 'COMPANY_NOT_LINKED' });
+    }
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    const complaints = require('./repos/complaintsRepo');
+    try {
+      const created = complaints.createComplaint({
+        submitterKind: kind,
+        submittedByPersonId: kind === 'customer' ? sessionUser.person_id : null,
+        submittedByCompanyId: kind === 'company' ? sessionUser.company_id : null,
+        recordedByUserId: null,
+        onBehalf: false,
+        topic: b.topic || 'unspecified',
+        category: b.category || null,
+        details: b.details || null
+      });
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: sessionUser.id, entityType: 'complaint', entityId: created.id,
+          action: 'complaint_filed', description: created.reference + ' filed by the ' + kind
+        });
+      } catch (_) {}
+      return sendJson(res, 201, { success: true, data: created });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.code || err.message });
+    }
+  }
+
+  // The submitter reads back only what they filed. Nothing else on the desk is
+  // visible from here, and the fault decision appears only once it is written.
+  if (pathname === '/api/complaints/my' && req.method === 'GET') {
+    const sessionUser = getSessionUser(req);
+    if (!sessionUser) return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+    const complaints = require('./repos/complaintsRepo');
+    const isCustomer = sessionUser.role === 'customer';
+    const isCompany = ['company', 'partner_company'].indexOf(sessionUser.role) !== -1;
+    if (!isCustomer && !isCompany) return sendJson(res, 200, { success: true, data: [] });
+    const list = complaints.listComplaints(isCustomer
+      ? { submittedByPersonId: sessionUser.person_id }
+      : { submittedByCompanyId: sessionUser.company_id });
+    return sendJson(res, 200, { success: true, data: list });
+  }
+
   const complaintStatusMatch = pathname.match(/^\/api\/admin\/complaints\/([^/]+)\/status$/);
   if (complaintStatusMatch && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);

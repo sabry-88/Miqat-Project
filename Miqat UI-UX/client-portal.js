@@ -324,3 +324,96 @@
   load();
   loadNotifications();
 })();
+
+/* ==========================================================================
+   A complaint filed by the customer, from the account page.
+   The submitter is the session, so this form cannot choose whose name it files
+   under and cannot name a responsible company: that decision is the desk's and
+   is written at closure. Nothing here keeps a copy; each send posts to
+   /api/complaints and the list is re-read from /api/complaints/my.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var STATUS = { new: 'جديدة', under_review: 'قيد المراجعة', resolved: 'مسوّاة', rejected: 'مرفوضة' };
+  var CATEGORY = { service: 'خدمة', payment: 'دفع', delay: 'تأخير', conduct: 'سلوك', other: 'أخرى' };
+
+  function el(id) { return document.getElementById(id); }
+
+  function draw(rows) {
+    var list = el('clientComplaintsList');
+    var empty = el('clientComplaintsEmpty');
+    if (!list) return;
+    if (!rows.length) {
+      list.innerHTML = '';
+      if (empty) empty.style.display = 'block';
+      return;
+    }
+    if (empty) empty.style.display = 'none';
+    list.innerHTML = rows.map(function (r) {
+      // The stamp is stored in UTC; the reader's own day is what they filed on,
+      // so it is formatted in their timezone rather than sliced off the string.
+      var day = '';
+      if (r.created_at) {
+        var dt = new Date(r.created_at);
+        day = isNaN(dt.getTime()) ? String(r.created_at).slice(0, 10) : dt.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+      }
+      return '<div class="client-booking-card" style="padding:0.75rem;">' +
+        '<div style="display:flex;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;">' +
+          '<strong>' + (r.reference || '') + '</strong>' +
+          '<span class="badge">' + (STATUS[r.status] || r.status || '') + '</span>' +
+        '</div>' +
+        '<div style="font-size:0.85rem;opacity:0.8;">' + (CATEGORY[r.category] || r.category || '') + ' • ' + day + '</div>' +
+        (r.details ? '<p style="margin:0.35rem 0 0;font-size:0.85rem;">' + String(r.details).slice(0, 200) + '</p>' : '') +
+      '</div>';
+    }).join('');
+  }
+
+  async function load() {
+    var err = el('clientComplaintsError');
+    try {
+      var res = await fetch('/api/complaints/my', { credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } });
+      var data = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw new Error((data && (data.message || data.error)) || ('HTTP ' + res.status));
+      draw((data && data.data) || []);
+    } catch (e) {
+      if (err) { err.textContent = 'تعذّر قراءة الشكاوى: ' + (e.message || 'REQUEST_FAILED'); err.style.display = 'block'; }
+    }
+  }
+
+  function init() {
+    var send = el('clientComplaintSend');
+    if (!send) return;
+    send.addEventListener('click', async function () {
+      var err = el('clientComplaintsError');
+      var details = (el('clientComplaintDetails') || {}).value || '';
+      if (err) err.style.display = 'none';
+      if (!details.trim()) { if (err) { err.textContent = 'اكتب ما حدث قبل الإرسال.'; err.style.display = 'block'; } return; }
+      send.disabled = true;
+      try {
+        var res = await fetch('/api/complaints', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            topic: (el('clientComplaintTopic') || {}).value,
+            category: (el('clientComplaintCategory') || {}).value,
+            details: details
+          })
+        });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok) throw new Error((data && (data.message || data.error)) || ('HTTP ' + res.status));
+        if (el('clientComplaintDetails')) el('clientComplaintDetails').value = '';
+        await load();
+      } catch (e) {
+        if (err) { err.textContent = 'لم تُسجّل الشكوى: ' + (e.message || 'REQUEST_FAILED'); err.style.display = 'block'; }
+      } finally {
+        send.disabled = false;
+      }
+    });
+    load();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

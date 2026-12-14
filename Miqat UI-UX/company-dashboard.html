@@ -767,6 +767,41 @@
           </div>
         </section>
 
+        <!-- A complaint filed by the company as itself. The submitter is the
+             session, so this form cannot choose which company it files as, and it
+             cannot name a responsible company: that is the desk's decision. -->
+        <section class="company-feeds-section" aria-labelledby="companyComplaintsTitle" id="companyComplaintsSection">
+          <div class="section-title-wrap">
+            <h2 class="section-title" id="companyComplaintsTitle">الشكاوى</h2>
+            <p class="section-subtitle">سجّل شكوى باسم الشركة، وهي تصل لمكتب الشكاوى بالإدارة. الرد الأول يستحق خلال ثلاثة أيام عمل من التسجيل.</p>
+          </div>
+          <div class="feed-card" style="padding:1rem;">
+            <div id="companyComplaintForm" style="display:grid;gap:0.5rem;max-width:34rem;">
+              <label for="companyComplaintTopic">الموضوع</label>
+              <select id="companyComplaintTopic" class="form-control">
+                <option value="booking">حجز</option>
+                <option value="company">شركة</option>
+                <option value="employee">موظف</option>
+                <option value="unspecified">غير محدد</option>
+              </select>
+              <label for="companyComplaintCategory">التصنيف</label>
+              <select id="companyComplaintCategory" class="form-control">
+                <option value="service">خدمة</option>
+                <option value="payment">دفع</option>
+                <option value="delay">تأخير</option>
+                <option value="conduct">سلوك</option>
+                <option value="other">أخرى</option>
+              </select>
+              <label for="companyComplaintDetails">ما حدث</label>
+              <textarea id="companyComplaintDetails" class="form-control" rows="4"></textarea>
+              <div><button type="button" class="btn btn-primary btn-sm" id="companyComplaintSend">إرسال الشكوى</button></div>
+            </div>
+            <p id="companyComplaintsEmpty" style="display:none;">لا توجد شكاوى مسجلة.</p>
+            <p id="companyComplaintsError" style="display:none;color:#b42318;"></p>
+            <div id="companyComplaintsList" style="display:grid;gap:0.5rem;margin-top:0.75rem;"></div>
+          </div>
+        </section>
+
       </div>
 
     </div>

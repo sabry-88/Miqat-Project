@@ -383,6 +383,42 @@
           <ul id="clientNotificationsList" class="client-notif-list"></ul>
         </section>
 
+        <!-- A complaint filed by the customer, and the ones already filed. The
+             submitter is the session, so this form cannot choose whose name it
+             files under, and it cannot name a responsible company: that decision
+             is the desk's, written at closure. -->
+        <section class="account-card" aria-labelledby="cardComplaintsTitle" id="clientComplaintsCard">
+          <div class="account-card-header">
+            <h2 class="account-card-title" id="cardComplaintsTitle">الشكاوى</h2>
+          </div>
+          <p class="client-summary-line">سجّل شكوى عن خدمة أو دفعة أو تأخير، وهي تصل لمكتب الشكاوى بالإدارة. الرد الأول يستحق خلال ثلاثة أيام عمل من التسجيل.</p>
+          <div id="clientComplaintForm" style="display:grid;gap:0.5rem;max-width:32rem;">
+            <label for="clientComplaintTopic">الموضوع</label>
+            <select id="clientComplaintTopic" class="form-control">
+              <option value="booking">حجز</option>
+              <option value="company">شركة</option>
+              <option value="employee">موظف</option>
+              <option value="unspecified">غير محدد</option>
+            </select>
+            <label for="clientComplaintCategory">التصنيف</label>
+            <select id="clientComplaintCategory" class="form-control">
+              <option value="service">خدمة</option>
+              <option value="payment">دفع</option>
+              <option value="delay">تأخير</option>
+              <option value="conduct">سلوك</option>
+              <option value="other">أخرى</option>
+            </select>
+            <label for="clientComplaintDetails">ما حدث</label>
+            <textarea id="clientComplaintDetails" class="form-control" rows="4"></textarea>
+            <div>
+              <button type="button" class="btn btn-primary btn-sm" id="clientComplaintSend">إرسال الشكوى</button>
+            </div>
+          </div>
+          <p class="client-empty" id="clientComplaintsEmpty" style="display:none;">لا توجد شكاوى مسجلة.</p>
+          <p class="client-error" id="clientComplaintsError" style="display:none;"></p>
+          <div id="clientComplaintsList" class="client-bookings-list"></div>
+        </section>
+
       </div>
 
     </div>

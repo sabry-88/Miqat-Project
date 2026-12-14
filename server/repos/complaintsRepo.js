@@ -76,17 +76,23 @@ function getComplaint(id) {
   return decorate(rowById(id));
 }
 
-function listComplaints({ status = null, companyId = null, limit = 200 } = {}) {
+function listComplaints({ status = null, companyId = null, submittedByPersonId = null, submittedByCompanyId = null, limit = 200 } = {}) {
   const where = [];
   const params = [];
   if (status) { where.push('c.status = ?'); params.push(status); }
   if (companyId) { where.push('c.subject_company_id = ?'); params.push(companyId); }
+  // The submitter's own view: what this person or this company filed, and nothing
+  // else. The desk's list is the whole table.
+  if (submittedByPersonId) { where.push('c.submitted_by_person_id = ?'); params.push(submittedByPersonId); }
+  if (submittedByCompanyId) { where.push('c.submitted_by_company_id = ?'); params.push(submittedByCompanyId); }
   const sql = `
     SELECT c.*, p.full_name AS submitter_name,
+           sco.name_ar AS submitter_company_ar, sco.name_en AS submitter_company_en,
            sc.name_ar AS subject_company_ar, sc.name_en AS subject_company_en,
            b.reference AS booking_reference
     FROM complaints c
     LEFT JOIN persons p ON p.id = c.submitted_by_person_id
+    LEFT JOIN companies sco ON sco.id = c.submitted_by_company_id
     LEFT JOIN companies sc ON sc.id = c.subject_company_id
     LEFT JOIN bookings b ON b.id = c.booking_id
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}

@@ -395,8 +395,8 @@
           ? 'What counts as the first response is not settled, so the button records the time it happened and claims nothing about what produced it.'
           : 'اللي بيتحسب «رد أول» لسه غير محسوم، فالزر بيسجل وقت الرد ومش بيدّعي حاجة عن اللي أنتجه.') + '</p>' +
         '<p class="sls-card-desc" style="margin:0;">' + esc(en()
-          ? 'A customer or a company filing for itself has no screen yet: there is no route that lets a submitter open a complaint, so every row here was recorded by the desk on their behalf.'
-          : 'مقدّم الشكوى من العميل أو الشركة لسه مالوش شاشة: مفيش مسار بيسمح لمقدّم الشكوى يفتح شكوى بنفسه، فكل صف هنا سجّله المكتب بالنيابة.') + '</p>' +
+          ? 'A customer files from the account page and a company from its dashboard, as itself. Those rows arrive here with the submitter recorded as themselves; the ones this desk records say so, and it is the desk that names a responsible company.'
+          : 'العميل بيقدّم شكوته من صفحة حسابه، والشركة من لوحة تحكمها باسمها. الشكاوى دي بتوصل هنا ومقدّمها مسجّل بنفسه، واللي المكتب بيسجّلها بيبان إنها بالنيابة، والمكتب هو اللي بيحدد الشركة المسؤولة.') + '</p>' +
       '</div>';
 
     root.innerHTML = head + body + notes + '</section>';

@@ -10704,6 +10704,21 @@ area = '135 approving an application links the applicant login instead of creati
     check(typeof sessions135 === 'number', 'the linked login is the applicant own session holder (' + sessions135 + ' sessions)', String(sessions135));
   }
 
+area = '136 a request that throws answers 500 and the server keeps serving';
+  {
+    const srv136 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    check(srv136.indexOf('async function handleRequest(req, res)') !== -1, 'the request handler is a named function that can be wrapped', 'handler');
+    check(srv136.indexOf('http.createServer((req, res) =>') !== -1 && srv136.indexOf('.catch((err) =>') !== -1,
+      'the server wraps it in a catch instead of trusting it', 'wrapper');
+    check(srv136.indexOf("error: 'INTERNAL_ERROR'") !== -1, 'a failed request answers 500 with a named error', 'response');
+    check(srv136.indexOf("process.on('unhandledRejection'") !== -1, 'a rejected promise that escapes is logged, not fatal', 'backstop');
+
+    let r136 = await call('POST', '/api/requests', { body: { customerName: null } });
+    check(r136.s >= 400 && r136.s < 500, 'a bad request is refused, not fatal', 'HTTP ' + r136.s);
+    r136 = await call('GET', '/api/health');
+    check(r136.s === 200, 'the server is still answering afterwards', 'HTTP ' + r136.s);
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

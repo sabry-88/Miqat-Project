@@ -386,7 +386,7 @@ function resolveUserDestination(user) {
 /**
  * Main HTTP Handler
  */
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   // CORS Preflight
   if (req.method === 'OPTIONS') {
     const cors = getCorsHeaders(req);
@@ -6828,6 +6828,36 @@ const server = http.createServer(async (req, res) => {
 
     fs.createReadStream(filePath).pipe(res);
   });
+}
+
+/**
+ * One request must never end the process for everybody.
+ *
+ * handleRequest is async, and a route that throws inside it used to reject the
+ * promise the server never looked at: Node answers an unhandled rejection by
+ * exiting, so a single bad request took the whole server down. The wrapper below
+ * answers 500 and keeps serving, and a rejected promise that escapes some other
+ * path is logged rather than fatal.
+ */
+const server = http.createServer((req, res) => {
+  Promise.resolve()
+    .then(() => handleRequest(req, res))
+    .catch((err) => {
+      const line = (err && err.stack ? String(err.stack).split('\n')[0] : String(err));
+      console.error('[http] request failed: ' + line);
+      try {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ success: false, error: 'INTERNAL_ERROR' }));
+        } else {
+          res.end();
+        }
+      } catch (_) {}
+    });
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[process] unhandled rejection: ' + (reason && reason.stack ? String(reason.stack).split('\n')[0] : String(reason)));
 });
 
 // The reassignment sweep runs unattended. It is in-process on purpose: this

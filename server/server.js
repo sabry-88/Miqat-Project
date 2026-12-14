@@ -3409,6 +3409,150 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, plans: db.getDevelopmentPlans({ userId, limit: 200 }) });
   }
 
+  // Bulk import batches: the run, its rejected lines, and the commit. The counts
+  // are checked against the file in the repo, so a batch can never claim more
+  // rows than it had.
+  if (pathname === '/api/admin/import-batches' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const imports = require('./repos/importsRepo');
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const id = url.searchParams.get('id');
+    if (id) {
+      const batch = imports.getBatch(id);
+      if (!batch) return sendJson(res, 404, { success: false, error: 'BATCH_NOT_FOUND' });
+      return sendJson(res, 200, { success: true, batch, errors: imports.listErrors(id) });
+    }
+    return sendJson(res, 200, { success: true, batches: imports.listBatches() });
+  }
+
+  if (pathname === '/api/admin/import-batches' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'imports.batches'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const imports = require('./repos/importsRepo');
+    try {
+      const body = await parseJsonBody(req);
+      const batch = imports.createBatch({ fileName: body.file_name || body.fileName, totalRows: body.total_rows, createdByUserId: adminUser.id });
+      return sendJson(res, 201, { success: true, batch });
+    } catch (err) { return sendJson(res, 400, { success: false, error: err.code || err.message }); }
+  }
+
+  const importErrorMatch = pathname.match(/^\/api\/admin\/import-batches\/([^/]+)\/errors$/);
+  if (importErrorMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'imports.batches'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const imports = require('./repos/importsRepo');
+    try {
+      const body = await parseJsonBody(req);
+      const batch = imports.addError({
+        batchId: decodeURIComponent(importErrorMatch[1]), rowNumber: body.row_number,
+        columnName: body.column_name || null, message: body.message, rawLine: body.raw_line || null
+      });
+      return sendJson(res, 201, { success: true, batch });
+    } catch (err) {
+      const code = err.code || err.message;
+      return sendJson(res, code === 'BATCH_NOT_FOUND' ? 404 : (code === 'BATCH_ALREADY_COMMITTED' ? 409 : 400), { success: false, error: code });
+    }
+  }
+
+  const importValidateMatch = pathname.match(/^\/api\/admin\/import-batches\/([^/]+)\/validate$/);
+  if (importValidateMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'imports.batches'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const imports = require('./repos/importsRepo');
+    try {
+      const body = await parseJsonBody(req);
+      const batch = imports.validateBatch(decodeURIComponent(importValidateMatch[1]), {
+        validRows: body.valid_rows, duplicateRows: body.duplicate_rows
+      });
+      return sendJson(res, 200, { success: true, batch });
+    } catch (err) {
+      const code = err.code || err.message;
+      const status = code === 'BATCH_NOT_FOUND' ? 404 : (code === 'BATCH_NOT_DRAFT' || code === 'BATCH_COUNTS_EXCEED_TOTAL' ? 409 : 400);
+      return sendJson(res, status, { success: false, error: code, total_rows: err.total_rows, counted: err.counted });
+    }
+  }
+
+  const importCommitMatch = pathname.match(/^\/api\/admin\/import-batches\/([^/]+)\/commit$/);
+  if (importCommitMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'imports.batches'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const imports = require('./repos/importsRepo');
+    try {
+      const batch = imports.commitBatch(decodeURIComponent(importCommitMatch[1]));
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: adminUser.id, entityType: 'import_batch', entityId: batch.id,
+          action: 'import_committed', description: 'Import committed: ' + batch.reference + ' (' + batch.valid_rows + ' valid)'
+        });
+      } catch (_) {}
+      return sendJson(res, 200, { success: true, batch });
+    } catch (err) {
+      const code = err.code || err.message;
+      return sendJson(res, code === 'BATCH_NOT_FOUND' ? 404 : 409, { success: false, error: code, status: err.status || null });
+    }
+  }
+
+  // Invitations: the row the create-account page writes instead of inventing an
+  // account, and the acceptance that names the user it created.
+  if (pathname === '/api/admin/invitations' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const imports = require('./repos/importsRepo');
+    return sendJson(res, 200, { success: true, invitations: imports.listInvitations() });
+  }
+
+  if (pathname === '/api/admin/invitations' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'invitations.create'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const imports = require('./repos/importsRepo');
+    try {
+      const body = await parseJsonBody(req);
+      const inv = imports.createInvitation({
+        phone: body.phone, email: body.email || null, role: body.role,
+        invitedByUserId: adminUser.id, expiresAt: body.expires_at
+      });
+      return sendJson(res, 201, { success: true, invitation: inv });
+    } catch (err) {
+      const code = err.code || err.message;
+      return sendJson(res, code === 'INVITATION_ALREADY_OPEN' ? 409 : 400, { success: false, error: code });
+    }
+  }
+
+  const invitationActMatch = pathname.match(/^\/api\/admin\/invitations\/([^/]+)\/(accept|revoke)$/);
+  if (invitationActMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, invitationActMatch[2] === 'accept' ? 'invitations.accept' : 'invitations.revoke'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const imports = require('./repos/importsRepo');
+    const invId = decodeURIComponent(invitationActMatch[1]);
+    try {
+      if (invitationActMatch[2] === 'accept') {
+        const body = await parseJsonBody(req);
+        return sendJson(res, 200, { success: true, invitation: imports.acceptInvitation(invId, body.user_id || body.userId) });
+      }
+      return sendJson(res, 200, { success: true, invitation: imports.revokeInvitation(invId) });
+    } catch (err) {
+      const code = err.code || err.message;
+      // A missing invitation or user is a 404, a missing field is the caller's
+      // mistake (400), and a decision the row's state forbids is a 409.
+      const status = (code === 'INVITATION_NOT_FOUND' || code === 'USER_NOT_FOUND') ? 404
+        : (code === 'ACCEPTED_USER_REQUIRED' ? 400 : 409);
+      return sendJson(res, status, { success: false, error: code });
+    }
+  }
+
   if (pathname === '/api/admin/break-glass' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

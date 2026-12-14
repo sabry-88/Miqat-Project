@@ -1444,6 +1444,56 @@ CREATE INDEX idx_activity_entity ON activity_events(entity_type, entity_id, crea
 -- A permission an employee asks the administration to grant. The employee's
 -- role permissions live in roles.permissions_json; this is the request to widen
 -- them, kept with its reason and the decision made on it.
+-- One row per bulk import run, and one row per rejected line inside it. The
+-- counts on the batch are the numbers the screen prints; the error rows are what
+-- a person reads when a file does not load.
+CREATE TABLE IF NOT EXISTS import_batches (
+  id                TEXT PRIMARY KEY,
+  reference         TEXT NOT NULL UNIQUE,
+  file_name         TEXT NOT NULL,
+  total_rows        INTEGER NOT NULL DEFAULT 0 CHECK (total_rows >= 0),
+  valid_rows        INTEGER NOT NULL DEFAULT 0 CHECK (valid_rows >= 0),
+  duplicate_rows    INTEGER NOT NULL DEFAULT 0 CHECK (duplicate_rows >= 0),
+  error_rows        INTEGER NOT NULL DEFAULT 0 CHECK (error_rows >= 0),
+  status            TEXT NOT NULL DEFAULT 'draft'
+                    CHECK (status IN ('draft','validated','committed','failed')),
+  created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  committed_at      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_import_batches_status ON import_batches(status, created_at);
+
+CREATE TABLE IF NOT EXISTS import_batch_errors (
+  id           TEXT PRIMARY KEY,
+  batch_id     TEXT NOT NULL REFERENCES import_batches(id) ON DELETE CASCADE,
+  row_number   INTEGER NOT NULL CHECK (row_number >= 1),
+  column_name  TEXT,
+  message      TEXT NOT NULL,
+  raw_line     TEXT,
+  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_import_batch_errors ON import_batch_errors(batch_id, row_number);
+
+-- An invitation to create an account. One open invitation per phone number, so a
+-- second invite to the same number cannot sit beside the first.
+CREATE TABLE IF NOT EXISTS invitations (
+  id                 TEXT PRIMARY KEY,
+  reference          TEXT NOT NULL UNIQUE,
+  phone              TEXT NOT NULL,
+  email              TEXT,
+  role               TEXT NOT NULL,
+  status             TEXT NOT NULL DEFAULT 'pending'
+                     CHECK (status IN ('pending','sent','accepted','expired','revoked')),
+  invited_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  accepted_user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  expires_at         TEXT NOT NULL,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_invitations_open_phone ON invitations(phone)
+  WHERE status IN ('pending','sent');
+CREATE INDEX IF NOT EXISTS idx_invitations_status ON invitations(status, expires_at);
+
 CREATE TABLE permission_requests (
   id             TEXT PRIMARY KEY,
   reference      TEXT NOT NULL UNIQUE,

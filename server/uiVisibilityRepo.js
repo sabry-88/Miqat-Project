@@ -285,7 +285,11 @@ const CAPABILITIES = {
   'sales.reassign': 'Move a customer to another sales employee',
   'payouts.approve': 'Approve a commission payout against the employee commission',
   'payouts.create': 'Record a commission payout against the commissions it draws on',
-  'payouts.delete': 'Delete a draft commission payout that was not approved'
+  'payouts.delete': 'Delete a draft commission payout that was not approved',
+  'imports.batches': 'Record, validate and commit a bulk import batch',
+  'invitations.create': 'Invite a new account by phone number',
+  'invitations.accept': 'Accept an invitation and name the user it created',
+  'invitations.revoke': 'Revoke an invitation that was not accepted'
 };
 
 function isKnownCapability(key) {

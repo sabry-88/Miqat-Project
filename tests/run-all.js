@@ -8425,6 +8425,133 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(/D\.performOperationAction\([\s\S]{0,400}?\.then\(/.test(dash83), 'the operation dialog waits for the route before it closes');
   }
 
+  area = '84 import batches and invitations are rows';
+  {
+    const db84 = openDb();
+    const tables84 = db84.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('import_batches','import_batch_errors','invitations')").all().map((r) => r.name);
+    const idx84 = db84.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_invitations_open_phone'").get();
+    const admin84 = one(db84, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    db84.close();
+    check(tables84.length === 3, 'the three tables exist in the schema', JSON.stringify(tables84));
+    check(Boolean(idx84), 'one open invitation per phone is an index, not a convention');
+
+    // a batch: create, reject lines, validate, commit
+    let b84 = await call('POST', '/api/admin/import-batches', { body: { file_name: 'x.csv', total_rows: 10 } });
+    check(b84.s === 401, 'the import batch route refuses an anonymous caller', 'HTTP ' + b84.s);
+    b84 = await call('POST', '/api/admin/import-batches', { token: tok.admin, body: { file_name: 'حالة-٨٤.csv', total_rows: 10 } });
+    const batch84 = (b84.j && b84.j.batch) || {};
+    check((b84.s === 200 || b84.s === 201) && Boolean(batch84.id) && batch84.status === 'draft',
+      'the admin records a batch as a draft', 'HTTP ' + b84.s + ' ' + JSON.stringify(batch84).slice(0, 80));
+    let e84 = await call('POST', '/api/admin/import-batches/' + batch84.id + '/errors', { token: tok.admin, body: { row_number: 3, column_name: 'phone', message: 'رقم غير صحيح', raw_line: 'a,b,c' } });
+    check((e84.s === 200 || e84.s === 201) && e84.j.batch.error_rows === 1, 'a rejected line is recorded on the batch', 'HTTP ' + e84.s);
+    e84 = await call('POST', '/api/admin/import-batches/' + batch84.id + '/errors', { token: tok.admin, body: { row_number: 7, column_name: 'email', message: 'بريد مكرر' } });
+    check(e84.j.batch.error_rows === 2, 'the batch error count is the number of error lines');
+    e84 = await call('POST', '/api/admin/import-batches/imp_missing_84/errors', { token: tok.admin, body: { row_number: 1, message: 'x' } });
+    check(e84.s === 404, 'an unknown batch is a 404', 'HTTP ' + e84.s);
+    let v84 = await call('POST', '/api/admin/import-batches/' + batch84.id + '/validate', { token: tok.admin, body: { valid_rows: 9, duplicate_rows: 1 } });
+    check(v84.s === 409 && v84.j.error === 'BATCH_COUNTS_EXCEED_TOTAL',
+      'counts that add up to more than the file are refused by name', 'HTTP ' + v84.s + ' ' + JSON.stringify(v84.j).slice(0, 90));
+    v84 = await call('POST', '/api/admin/import-batches/' + batch84.id + '/validate', { token: tok.admin, body: { valid_rows: 7, duplicate_rows: 1 } });
+    check(v84.s === 200 && v84.j.batch.status === 'validated' && v84.j.batch.error_rows === 2,
+      'the batch validates with its counts and its error lines', 'HTTP ' + v84.s + ' ' + JSON.stringify(v84.j.batch || {}).slice(0, 90));
+    let c84 = await call('POST', '/api/admin/import-batches/' + batch84.id + '/commit', { token: tok.admin });
+    check(c84.s === 200 && c84.j.batch.status === 'committed' && Boolean(c84.j.batch.committed_at),
+      'the admin commits the batch and the row carries the time', 'HTTP ' + c84.s + ' ' + JSON.stringify(c84.j.batch || {}).slice(0, 90));
+    c84 = await call('POST', '/api/admin/import-batches/' + batch84.id + '/commit', { token: tok.admin });
+    check(c84.s === 409 && c84.j.error === 'BATCH_NOT_VALIDATED', 'a committed batch cannot be committed twice', 'HTTP ' + c84.s);
+    e84 = await call('POST', '/api/admin/import-batches/' + batch84.id + '/errors', { token: tok.admin, body: { row_number: 9, message: 'بعد الاعتماد' } });
+    check(e84.s === 409 && e84.j.error === 'BATCH_ALREADY_COMMITTED', 'a committed batch takes no new error lines', 'HTTP ' + e84.s);
+
+    // the repo is the last line, not only the route
+    const repoProbe84 = path.join(SCRATCH, 'repo-probe-84.js');
+    fs.writeFileSync(repoProbe84, [
+      "const r = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'importsRepo')) + ");",
+      "let over = null, notValidated = null;",
+      "try { r.validateBatch(" + JSON.stringify(batch84.id) + ", { validRows: 50, duplicateRows: 0 }); } catch (e) { over = e.code; }",
+      "const b = r.createBatch({ fileName: 'probe.csv', totalRows: 2 });",
+      "try { r.commitBatch(b.id); } catch (e) { notValidated = e.code; }",
+      "console.log(JSON.stringify({ over, notValidated, batchId: b.id }));"
+    ].join('\n'));
+    const repoRun84 = spawnSync(process.execPath, [repoProbe84], { cwd: ROOT, env: Object.assign({}, ENV, { MIQAT_DB_PATH: DB_FILE }), encoding: 'utf8' });
+    let repoOut84 = {};
+    try { repoOut84 = JSON.parse(String(repoRun84.stdout).trim().split('\n').pop()); } catch (_) {}
+    check(repoOut84.over === 'BATCH_NOT_DRAFT' || repoOut84.over === 'BATCH_COUNTS_EXCEED_TOTAL',
+      'the repo refuses a count that does not fit the file, with no route involved', JSON.stringify(repoOut84));
+    check(repoOut84.notValidated === 'BATCH_NOT_VALIDATED', 'the repo refuses a commit from draft', JSON.stringify(repoOut84));
+
+    // invitations
+    const future84 = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+    const past84 = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    let i84 = await call('POST', '/api/admin/invitations', { body: { phone: '01099887700', role: 'customer', expires_at: future84 } });
+    check(i84.s === 401, 'the invitations route refuses an anonymous caller', 'HTTP ' + i84.s);
+    i84 = await call('POST', '/api/admin/invitations', { token: tok.admin, body: { phone: '01099887700', role: 'customer', expires_at: past84 } });
+    check(i84.s === 400 && i84.j.error === 'EXPIRES_IN_PAST', 'an invitation that has already expired is refused', 'HTTP ' + i84.s + ' ' + JSON.stringify(i84.j).slice(0, 60));
+    i84 = await call('POST', '/api/admin/invitations', { token: tok.admin, body: { phone: '01099887700', role: 'customer', expires_at: future84 } });
+    const inv84 = (i84.j && i84.j.invitation) || {};
+    check((i84.s === 200 || i84.s === 201) && inv84.status === 'pending', 'the admin invites a phone number', 'HTTP ' + i84.s + ' ' + JSON.stringify(inv84).slice(0, 80));
+    const again84 = await call('POST', '/api/admin/invitations', { token: tok.admin, body: { phone: '01099887700', role: 'customer', expires_at: future84 } });
+    check(again84.s === 409 && again84.j.error === 'INVITATION_ALREADY_OPEN', 'a second open invitation to the same phone is refused', 'HTTP ' + again84.s);
+    let a84 = await call('POST', '/api/admin/invitations/' + inv84.id + '/accept', { token: tok.admin, body: {} });
+    check(a84.s === 400 && a84.j.error === 'ACCEPTED_USER_REQUIRED', 'accepting needs the user it created', 'HTTP ' + a84.s);
+    a84 = await call('POST', '/api/admin/invitations/' + inv84.id + '/accept', { token: tok.admin, body: { user_id: admin84.id } });
+    check(a84.s === 200 && a84.j.invitation.status === 'accepted' && a84.j.invitation.accepted_user_id === admin84.id,
+      'the accepted invitation names the user it created', 'HTTP ' + a84.s + ' ' + JSON.stringify(a84.j.invitation || {}).slice(0, 90));
+    a84 = await call('POST', '/api/admin/invitations/' + inv84.id + '/accept', { token: tok.admin, body: { user_id: admin84.id } });
+    check(a84.s === 409 && a84.j.error === 'INVITATION_ALREADY_ACCEPTED', 'an accepted invitation cannot be accepted again', 'HTTP ' + a84.s);
+    let r84 = await call('POST', '/api/admin/invitations/' + inv84.id + '/revoke', { token: tok.admin });
+    check(r84.s === 409 && r84.j.error === 'INVITATION_ALREADY_ACCEPTED', 'an accepted invitation cannot be revoked', 'HTTP ' + r84.s);
+
+    // an invitation that expires between creation and acceptance
+    const inv2 = await call('POST', '/api/admin/invitations', { token: tok.admin, body: { phone: '01099887711', role: 'customer', expires_at: future84 } });
+    const inv2row = (inv2.j && inv2.j.invitation) || {};
+    const db84b = openDb();
+    db84b.prepare('UPDATE invitations SET expires_at = ? WHERE id = ?').run(past84, inv2row.id);
+    db84b.close();
+    let x84 = await call('POST', '/api/admin/invitations/' + inv2row.id + '/accept', { token: tok.admin, body: { user_id: admin84.id } });
+    check(x84.s === 409 && x84.j.error === 'INVITATION_EXPIRED', 'an invitation that expired cannot be accepted', 'HTTP ' + x84.s);
+    const db84c = openDb();
+    const expired84 = one(db84c, 'SELECT status FROM invitations WHERE id = ?', inv2row.id) || {};
+    db84c.close();
+    check(expired84.status === 'expired', 'the refused acceptance marks the invitation expired', JSON.stringify(expired84));
+
+    // the migration both ways, on a copy
+    const migDb84 = path.join(SCRATCH, 'mig-84.db');
+    const cp84 = openDb();
+    cp84.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    cp84.close();
+    fs.copyFileSync(DB_FILE, migDb84);
+    const migProbe84 = path.join(SCRATCH, 'mig-probe-84.js');
+    fs.writeFileSync(migProbe84, [
+      "const d = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
+      "const refused = d.ensureImportAndInvitationTables('down');",
+      "d.db.prepare('DELETE FROM import_batch_errors').run();",
+      "d.db.prepare('DELETE FROM import_batches').run();",
+      "d.db.prepare('DELETE FROM invitations').run();",
+      "const dropped = d.ensureImportAndInvitationTables('down');",
+      "const afterDrop = d.db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name IN ('import_batches','invitations')\").all().length;",
+      "const back = d.ensureImportAndInvitationTables('up');",
+      "const afterUp = d.db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name IN ('import_batches','import_batch_errors','invitations')\").all().length;",
+      "console.log(JSON.stringify({ refused, dropped, afterDrop, back, afterUp }));"
+    ].join('\n'));
+    const migRun84 = spawnSync(process.execPath, [migProbe84], { cwd: ROOT, env: Object.assign({}, ENV, { MIQAT_DB_PATH: migDb84 }), encoding: 'utf8' });
+    let migOut84 = {};
+    try { migOut84 = JSON.parse(String(migRun84.stdout).trim().split('\n').pop()); } catch (_) {}
+    check(migOut84.refused && migOut84.refused.changed === false && migOut84.refused.reason === 'tables hold rows',
+      'the down step refuses while the tables hold rows', JSON.stringify(migOut84.refused));
+    check(migOut84.dropped && migOut84.dropped.changed === true && migOut84.afterDrop === 0,
+      'the down step drops the empty tables', JSON.stringify({ dropped: migOut84.dropped, left: migOut84.afterDrop }));
+    check(migOut84.back && migOut84.back.changed === true && migOut84.afterUp === 3,
+      'the up step puts all three back', JSON.stringify({ back: migOut84.back, tables: migOut84.afterUp }));
+
+    // clean up
+    const clean84 = openDb();
+    clean84.prepare('DELETE FROM import_batch_errors').run();
+    clean84.prepare('DELETE FROM import_batches').run();
+    clean84.prepare('DELETE FROM invitations').run();
+    clean84.prepare("DELETE FROM activity_events WHERE entity_type = 'import_batch'").run();
+    clean84.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

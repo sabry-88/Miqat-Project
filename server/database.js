@@ -1062,6 +1062,92 @@ function accrualUniqueOnPayoutItems(direction = 'drop') {
 
 accrualUniqueOnPayoutItems('drop');
 
+/**
+ * The bulk import tables and the invitations table are additive. A database
+ * created before them gets them here, and the counts of the tables around them
+ * are checked before and after so a migration can never quietly move a row.
+ * The down step drops them only when they are empty: a table holding rows is a
+ * record, and dropping it would be losing one.
+ */
+function ensureImportAndInvitationTables(direction = 'up') {
+  const watched = ['tasks', 'users', 'sales_employees'];
+  const before = {};
+  for (const t of watched) {
+    if (tableExists(t)) before[t] = db.prepare('SELECT COUNT(*) AS c FROM "' + t + '"').get().c;
+  }
+  if (direction === 'up') {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS import_batches (
+        id                TEXT PRIMARY KEY,
+        reference         TEXT NOT NULL UNIQUE,
+        file_name         TEXT NOT NULL,
+        total_rows        INTEGER NOT NULL DEFAULT 0 CHECK (total_rows >= 0),
+        valid_rows        INTEGER NOT NULL DEFAULT 0 CHECK (valid_rows >= 0),
+        duplicate_rows    INTEGER NOT NULL DEFAULT 0 CHECK (duplicate_rows >= 0),
+        error_rows        INTEGER NOT NULL DEFAULT 0 CHECK (error_rows >= 0),
+        status            TEXT NOT NULL DEFAULT 'draft'
+                          CHECK (status IN ('draft','validated','committed','failed')),
+        created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        committed_at      TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_import_batches_status ON import_batches(status, created_at);
+      CREATE TABLE IF NOT EXISTS import_batch_errors (
+        id           TEXT PRIMARY KEY,
+        batch_id     TEXT NOT NULL REFERENCES import_batches(id) ON DELETE CASCADE,
+        row_number   INTEGER NOT NULL CHECK (row_number >= 1),
+        column_name  TEXT,
+        message      TEXT NOT NULL,
+        raw_line     TEXT,
+        created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_import_batch_errors ON import_batch_errors(batch_id, row_number);
+      CREATE TABLE IF NOT EXISTS invitations (
+        id                 TEXT PRIMARY KEY,
+        reference          TEXT NOT NULL UNIQUE,
+        phone              TEXT NOT NULL,
+        email              TEXT,
+        role               TEXT NOT NULL,
+        status             TEXT NOT NULL DEFAULT 'pending'
+                           CHECK (status IN ('pending','sent','accepted','expired','revoked')),
+        invited_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        accepted_user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+        expires_at         TEXT NOT NULL,
+        created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_invitations_open_phone ON invitations(phone)
+        WHERE status IN ('pending','sent');
+      CREATE INDEX IF NOT EXISTS idx_invitations_status ON invitations(status, expires_at);
+    `);
+  } else if (direction === 'down') {
+    const held = ['import_batch_errors', 'import_batches', 'invitations']
+      .filter((t) => tableExists(t))
+      .map((t) => ({ t, c: db.prepare('SELECT COUNT(*) AS c FROM "' + t + '"').get().c }))
+      .filter((x) => x.c > 0);
+    if (held.length) return { changed: false, reason: 'tables hold rows', held };
+    db.exec(`
+      DROP INDEX IF EXISTS idx_import_batch_errors;
+      DROP TABLE IF EXISTS import_batch_errors;
+      DROP INDEX IF EXISTS idx_import_batches_status;
+      DROP TABLE IF EXISTS import_batches;
+      DROP INDEX IF EXISTS idx_invitations_open_phone;
+      DROP INDEX IF EXISTS idx_invitations_status;
+      DROP TABLE IF EXISTS invitations;
+    `);
+  }
+  for (const t of watched) {
+    if (!tableExists(t)) continue;
+    const after = db.prepare('SELECT COUNT(*) AS c FROM "' + t + '"').get().c;
+    if (before[t] !== after) throw new Error('IMPORT_INVITATION_MIGRATION_MOVED_ROWS:' + t);
+  }
+  return { changed: true };
+}
+
+ensureImportAndInvitationTables('up');
+
+
+
 function tableCount() {
   return db.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").get().c;
 }
@@ -1070,5 +1156,5 @@ module.exports = {
   db, DB_PATH, DATA_DIR, SCHEMA_PATH, columnExists, ensureColumns, ensureRefundWorkflow,
   ensureDocumentReview, ensureShiftRules, ensureAccountsOpsTables, ensureGovernanceTables, ensureActivitySampleTable,
   applySchema, isInitialised, tableExists, nowIso, newId, tx, tableCount, archive, inspect,
-  accrualUniqueOnPayoutItems, payoutItemUniqueColumns
+  accrualUniqueOnPayoutItems, payoutItemUniqueColumns, ensureImportAndInvitationTables
 };

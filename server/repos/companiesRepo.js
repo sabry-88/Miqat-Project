@@ -2,7 +2,7 @@
  * COMPANIES REPOSITORY - companies, applications, company users, agreements,
  * commission rates and staff profiles.
  */
-const { db, nowIso, newId } = require('../database');
+const { db, nowIso, newId, tx } = require('../database');
 
 // --- companies -------------------------------------------------------------
 function createCompany({ id = null, nameAr, nameEn = null, licenseNumber = null, licenseExpiresOn = null,
@@ -223,6 +223,63 @@ function addCommissionRule({ id = null, agreementId, rateBp, base = 'booking_val
   return db.prepare('SELECT * FROM agreement_commission_rules WHERE id = ?').get(rid);
 }
 
+/**
+ * A NEW VERSION OF A COMMISSION RULE
+ *
+ * Sabry's rule: every new version carries an explicit effective date, the
+ * version it replaces ends the day before that date, and no two versions of the
+ * same rule under the same agreement may overlap in time. Commissions already
+ * posted are never recalculated from this alone - nothing here touches a
+ * commission, a booking or a posted amount.
+ *
+ * So the caller gives one date. The end date of the previous version is derived
+ * here, never typed: a date that lands inside an existing version's window is
+ * refused rather than saved, which is how an overlap would otherwise get in.
+ */
+function dayBefore(isoDate) {
+  const d = new Date(String(isoDate).slice(0, 10) + 'T00:00:00.000Z');
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function addRuleVersion({ agreementId, rateBp, effectiveFrom, createdByUserId = null }) {
+  const day = String(effectiveFrom || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('EFFECTIVE_DATE_REQUIRED');
+  const rate = Number(rateBp);
+  if (!Number.isInteger(rate) || rate < 0 || rate > 10000) throw new Error('INVALID_COMMISSION_RATE');
+  if (!getAgreement(agreementId)) throw new Error('AGREEMENT_NOT_FOUND');
+  // The versions of one agreement form a timeline. Only the newest one is open,
+  // and a new version may start after it began (which closes it the day before).
+  // A date that falls on or before the newest version's start lands inside the
+  // window an earlier version already holds, and that is the overlap to refuse.
+  const latest = db.prepare(`
+    SELECT id, effective_from, effective_to FROM agreement_commission_rules
+    WHERE agreement_id = ? ORDER BY effective_from DESC LIMIT 1
+  `).get(agreementId);
+  if (latest && day <= String(latest.effective_from).slice(0, 10)) {
+    const covering = db.prepare(`
+      SELECT id, effective_from, effective_to FROM agreement_commission_rules
+      WHERE agreement_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?)
+      ORDER BY effective_from DESC LIMIT 1
+    `).get(agreementId, day, day) || latest;
+    const e = new Error('RULE_WINDOW_OVERLAP');
+    e.code = 'RULE_WINDOW_OVERLAP';
+    e.from = covering.effective_from;
+    e.to = covering.effective_to;
+    throw e;
+  }
+  const previous = latest && String(latest.effective_from).slice(0, 10) < day ? latest : null;
+  return tx(() => {
+    if (previous) {
+      // The version this one replaces ends the day before it starts. Derived, never typed.
+      db.prepare('UPDATE agreement_commission_rules SET effective_to = ? WHERE id = ?').run(dayBefore(day), previous.id);
+    }
+    return addCommissionRule({
+      agreementId, rateBp: rate, effectiveFrom: day, effectiveTo: null, createdByUserId
+    });
+  });
+}
+
 /** The rate that was in force on a given day: this is how a booking gets its rate. */
 function getRuleForAgreementAt(agreementId, isoDate) {
   const day = String(isoDate || nowIso()).slice(0, 10);
@@ -278,6 +335,7 @@ function nextEmployeeCode(prefix) {
 
 module.exports = {
   createCompany, getCompany, getCompanyByLicense, listCompanies, updateCompany,
+  addRuleVersion, dayBefore,
   linkUserToCompany, getCompanyOfUser, listUsersOfCompany,
   createApplication, getApplication, getLatestApplicationForPerson, updateApplicationStatus, linkApplicationToCompany,
   flagLicenceConflict, LICENCE_CONFLICT_STATUS,

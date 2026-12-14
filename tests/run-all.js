@@ -9842,8 +9842,11 @@ area = '113 the commission rule version dialog names its open window rule and pu
     check(comm113.indexOf('rv-badge') !== -1, 'the dialog carries a badge', 'badge');
     check(/id="rv-ok" disabled/.test(comm113), 'the publish button is disabled', 'publish');
     check(comm113.indexOf('D.createRuleVersion') === -1, 'the dialog no longer publishes into the page state', 'caller');
-    check(comm113.indexOf('النسخة الجديدة تبدأ من أنهي تاريخ') !== -1, 'the badge names the window question', 'question');
-    check(comm113.indexOf('مفيهاش اختيار للاتفاقية') !== -1, 'the badge names the missing agreement field', 'scope');
+    // The window rule is settled now, so the badge names what the dialog still
+    // lacks rather than a question that has an answer.
+    check(comm113.indexOf('قاعدة النافذة اتحددت') !== -1, 'the badge says the window rule is settled', 'settled');
+    check(comm113.indexOf('الاتفاقية اللي هتتنسخ') !== -1 && comm113.indexOf('تاريخ السريان') !== -1,
+      'the badge names the two fields the dialog still needs', 'scope');
     const pdata113 = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
     check(pdata113.indexOf('function createRuleVersion') === -1, 'the page-state writer is deleted', 'local writer');
     const pserv113 = fs.readFileSync(path.join(ROOT, 'server/db.js'), 'utf8');
@@ -10587,6 +10590,58 @@ area = '132 only the Super Admin decides an application, and a matching licence 
     const auditApprove132 = one(db132d, "SELECT action FROM audit_log WHERE action = 'COMPANY_APPLICATION_APPROVED' ORDER BY created_at DESC LIMIT 1") || {};
     db132d.close();
     check(!!auditApprove132.action, 'the approval itself is in the audit log', String(auditApprove132.action));
+  }
+
+area = '133 a commission rule version takes an effective date, and the version it replaces ends the day before';
+  {
+    const repo133 = fs.readFileSync(path.join(ROOT, 'server', 'repos', 'companiesRepo.js'), 'utf8');
+    check(repo133.indexOf('function addRuleVersion(') !== -1, 'the version writer exists', 'writer');
+    check(repo133.indexOf('function dayBefore(') !== -1 && repo133.indexOf('dayBefore(day)') !== -1,
+      'the previous end date is derived from the new effective date, never typed', 'derived');
+    check(repo133.indexOf('RULE_WINDOW_OVERLAP') !== -1, 'a date inside an existing window is refused by name', 'overlap');
+    const srv133 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    check(srv133.indexOf('commission-rules') !== -1 && srv133.indexOf("commissions.versions") !== -1,
+      'the route is behind its own capability', 'route');
+    check(/recaluat|recalculate/i.test(srv133.slice(srv133.indexOf('commission-rules'), srv133.indexOf('commission-rules') + 3000)) === false,
+      'the route recalculates nothing', 'no recalculation');
+
+    // A live agreement with one open rule, then a new version.
+    const db133 = openDb();
+    const agr133 = one(db133, "SELECT id FROM agreements WHERE status = 'active' LIMIT 1") || {};
+    const existingRule133 = one(db133, "SELECT id, effective_from, effective_to FROM agreement_commission_rules WHERE agreement_id = ? ORDER BY effective_from DESC LIMIT 1", agr133.id) || {};
+    db133.close();
+    check(!!agr133.id && !!existingRule133.id, 'an agreement with a commission rule exists to version', String(agr133.id));
+
+    // A date inside the open window is refused with the window named.
+    const inside133 = existingRule133.effective_from;
+    let r133 = await call('POST', '/api/admin/companies/agreements/' + agr133.id + '/commission-rules', { token: tok.admin, body: { rate_bp: 600, effective_from: inside133 } });
+    check(r133.s === 409 && r133.j.error === 'RULE_WINDOW_OVERLAP', 'an overlapping effective date is refused', 'HTTP ' + r133.s + ' ' + JSON.stringify(r133.j && r133.j.error));
+    check(typeof (r133.j && r133.j.message) === 'string' && r133.j.message.indexOf('التاريخ يقع داخل نسخة سارية') !== -1,
+      'the refusal says in Arabic which window it collides with', String(r133.j && r133.j.message));
+
+    // A date after it creates the version and closes the old one the day before.
+    const next133 = new Date(Date.parse(existingRule133.effective_from + 'T00:00:00Z'));
+    next133.setUTCDate(next133.getUTCDate() + 30);
+    const nextDay133 = next133.toISOString().slice(0, 10);
+    r133 = await call('POST', '/api/admin/companies/agreements/' + agr133.id + '/commission-rules', { token: tok.admin, body: { rate_bp: 700, effective_from: nextDay133 } });
+    check(r133.s === 201 && r133.j.data && r133.j.data.rate_bp === 700, 'the new version is recorded', 'HTTP ' + r133.s + ' ' + JSON.stringify(r133.j && r133.j.error));
+    const db133b = openDb();
+    const oldAfter133 = one(db133b, 'SELECT effective_to FROM agreement_commission_rules WHERE id = ?', existingRule133.id) || {};
+    const expected133 = new Date(Date.parse(nextDay133 + 'T00:00:00Z'));
+    expected133.setUTCDate(expected133.getUTCDate() - 1);
+    db133b.close();
+    check(oldAfter133.effective_to === expected133.toISOString().slice(0, 10),
+      'the version it replaces ends the day before the new effective date', String(oldAfter133.effective_to) + ' vs ' + expected133.toISOString().slice(0, 10));
+
+    // Versioning adds a rule and closes the old one; it changes nothing else.
+    const db133c = openDb();
+    const rules133 = one(db133c, 'SELECT COUNT(*) c FROM agreement_commission_rules WHERE agreement_id = ?', agr133.id).c;
+    db133c.close();
+    check(rules133 >= 2, 'the agreement holds both versions and nothing was rewritten away', String(rules133) + ' rules');
+
+    // A missing effective date is refused rather than defaulted to today.
+    r133 = await call('POST', '/api/admin/companies/agreements/' + agr133.id + '/commission-rules', { token: tok.admin, body: { rate_bp: 700 } });
+    check(r133.s === 400 && r133.j.error === 'EFFECTIVE_DATE_REQUIRED', 'a version with no effective date is refused, not defaulted', 'HTTP ' + r133.s + ' ' + String(r133.j && r133.j.error));
   }
 
   

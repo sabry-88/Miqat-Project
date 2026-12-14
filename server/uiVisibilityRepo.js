@@ -288,6 +288,7 @@ const CAPABILITIES = {
   'complaints.record': 'Record a complaint on a customer\'s or company\'s behalf',
   'complaints.review': 'Open a complaint and record the desk\'s first response',
   'complaints.close': 'Close a complaint and record whether the company was at fault',
+  'commissions.versions': 'Record a new version of an agreement\'s commission rule',
   'programs.create': 'Create a company program',
   'programs.approve': 'Approve a company program',
   'trips.reserve': 'Reserve seats on a trip',

@@ -5963,6 +5963,56 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // A new version of a commission rule. The caller gives the effective date and
+  // the rate; the version it replaces ends the day before that date, derived
+  // here, and a date that lands inside an existing window is refused instead of
+  // saved. Nothing recalculates a posted commission.
+  const ruleVersionMatch = pathname.match(/^\/api\/admin\/companies\/agreements\/([^/]+)\/commission-rules$/);
+  if (ruleVersionMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'commissions.versions'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const companies = require('./repos/companiesRepo');
+    const agreementId = decodeURIComponent(ruleVersionMatch[1]);
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    try {
+      const made = companies.addRuleVersion({
+        agreementId,
+        rateBp: b.rate_bp != null ? Number(b.rate_bp) : null,
+        effectiveFrom: b.effective_from || null,
+        createdByUserId: adminUser.id
+      });
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: adminUser.id, entityType: 'agreement', entityId: agreementId,
+          action: 'commission_rule_versioned',
+          description: 'rate ' + made.rate_bp + ' bp from ' + made.effective_from
+        });
+      } catch (_) {}
+      try {
+        db.recordAuditLog({
+          actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: null,
+          action: 'AGREEMENT_COMMISSION_RULE_VERSIONED',
+          details: { agreementId: agreementId, ruleId: made.id, rateBp: made.rate_bp, effectiveFrom: made.effective_from }
+        });
+      } catch (_) {}
+      return sendJson(res, 201, { success: true, data: made });
+    } catch (err) {
+      const code = err.code || err.message;
+      if (code === 'RULE_WINDOW_OVERLAP') {
+        return sendJson(res, 409, {
+          success: false, error: 'RULE_WINDOW_OVERLAP',
+          message: 'التاريخ يقع داخل نسخة سارية (' + err.from + ' — ' + (err.to || 'مفتوحة') + '). اختر تاريخاً بعد نهايتها.',
+          covering_from: err.from, covering_to: err.to || null
+        });
+      }
+      if (code === 'AGREEMENT_NOT_FOUND') return sendJson(res, 404, { success: false, error: code });
+      return sendJson(res, 400, { success: false, error: code });
+    }
+  }
+
   // A company application's decision was written on the page: the stage changed,
   // an audit line appeared, and on approval a company row was invented from the
   // local list. The application table has the status, the reviewer and the history

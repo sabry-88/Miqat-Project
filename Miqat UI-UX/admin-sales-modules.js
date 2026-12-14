@@ -699,7 +699,8 @@
           }).then(function (res) {
             var d = (res && res.data) || {};
             AW.showToast(d.changed
-              ? (en ? ('Target changed from ' + d.previous_target + ' to ' + d.new_target + '.') : ('تغيّر الهدف من ' + d.previous_target + ' إلى ' + d.new_target + '.'))
+              ? (en ? ('Target changed from ' + AW.formatNumber(d.previous_target) + ' to ' + AW.formatNumber(d.new_target) + '.')
+                    : ('تغيّر الهدف من ' + AW.formatNumber(d.previous_target) + ' إلى ' + AW.formatNumber(d.new_target) + '.'))
               : (en ? 'That is the current target already.' : 'هذا هو الهدف الحالي بالفعل.'));
             mountTargetsCard(root, en);
           }).catch(function (err) {

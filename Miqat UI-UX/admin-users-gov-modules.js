@@ -54,7 +54,7 @@
       root.innerHTML =
         '<section class="sls-card">' +
           '<h1 class="acc-page-title">' + AW.esc(en ? 'Roles & Permissions — Restricted Access' : 'مركز الأدوار والصلاحيات — وصول مقيد') + '</h1>' +
-          '<p class="acc-page-subtitle">' + AW.esc(en ? 'Detailed role and permission configuration is restricted exclusively to Super Admin.' : 'إعدادات الأدوار والصلاحيات التفصيلية مقصورة حصرياً على المشرف العام للنظام.') + '</p>' +
+          '<p class="acc-page-subtitle">' + AW.esc(en ? 'Detailed role and permission configuration is restricted exclusively to Super Admin.' : 'إعدادات الأدوار والصلاحيات التفصيلية مقصورة حصرياً على مدير النظام الأعلى.') + '</p>' +
           '<a href="admin-users-dashboard.html" class="acc-btn acc-btn-primary acc-btn-sm" style="margin-top:0.75rem;">' + AW.esc(en ? 'Back to All Users' : 'العودة إلى جميع المستخدمين') + '</a>' +
         '</section>';
       return;

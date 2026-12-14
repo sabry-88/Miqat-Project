@@ -595,15 +595,10 @@ function decideRefund(user, refundId, body = {}) {
       { accountCode: 'customer_refund_payable', direction: 'debit', amountPiastres: amount, bookingId: refund.booking_id, paymentId: refund.payment_id, refundId, description: 'Refund ' + refund.reference + ' approved' },
       { accountCode: cashAccount, direction: 'credit', amountPiastres: amount, bookingId: refund.booking_id, paymentId: refund.payment_id, refundId, description: 'Refund ' + refund.reference + ' paid out' }
     ]);
-    moneyRepo.markRefundPaid(refundId, { executedAt: nowIso() });
+    // Approving a refund is not paying it: the refund stays approved until a
+    // transfer is recorded, and only the transfer may write executed_at and move
+    // the payment and the booking. What the approval does is tell the customer.
     if (payment) {
-      const paidSoFar = db.prepare("SELECT COALESCE(SUM(amount_piastres),0) AS s FROM refunds WHERE payment_id = ? AND status = 'paid'").get(payment.id).s;
-      const fullPaid = payment.amount_piastres + (payment.fee_charged_to === 'customer' ? payment.gateway_fee_piastres : 0);
-      const paymentStatus = paidSoFar >= fullPaid ? 'refunded' : 'partially_refunded';
-      db.prepare('UPDATE payments SET status = ?, updated_at = ? WHERE id = ?').run(paymentStatus, nowIso(), payment.id);
-      if (paymentStatus === 'refunded') {
-        db.prepare("UPDATE bookings SET status = 'refunded', updated_at = ? WHERE id = ? AND status NOT IN ('refunded','cancelled')").run(nowIso(), refund.booking_id);
-      }
       const person = db.prepare('SELECT u.id AS user_id FROM bookings b JOIN users u ON u.person_id = b.person_id WHERE b.id = ?').get(refund.booking_id);
       if (person && person.user_id) {
         opsRepo.notifyUser({
@@ -965,7 +960,23 @@ function recordRefundTransfer(user, refundId, body = {}) {
   if (refund.status === 'rejected') throw new AccountsError('REFUND_REJECTED', 'A rejected refund cannot be transferred.');
   if (refund.transferred_at) throw new AccountsError('TRANSFER_ALREADY_RECORDED', 'A transfer is already recorded for this refund.');
   const reference = body.bankReference ? String(body.bankReference).slice(0, 120) : null;
-  db.prepare('UPDATE refunds SET transferred_at = ?, transfer_reference = ? WHERE id = ?').run(nowIso(), reference, refund.id);
+  moneyRepo.recordRefundTransfer(refund.id, { reference });
+  // An approved refund that has now been transferred is the moment it is
+  // executed: the transfer is recorded first, and only then is executed_at set
+  // and the payment and the booking move.
+  if (refund.status === 'approved') {
+    moneyRepo.markRefundPaid(refund.id, { executedAt: nowIso() });
+    const payment = db.prepare('SELECT * FROM payments WHERE id = ?').get(refund.payment_id);
+    if (payment) {
+      const paidSoFar = db.prepare("SELECT COALESCE(SUM(amount_piastres),0) AS s FROM refunds WHERE payment_id = ? AND status = 'paid'").get(payment.id).s;
+      const fullPaid = payment.amount_piastres + (payment.fee_charged_to === 'customer' ? payment.gateway_fee_piastres : 0);
+      const paymentStatus = paidSoFar >= fullPaid ? 'refunded' : 'partially_refunded';
+      db.prepare('UPDATE payments SET status = ?, updated_at = ? WHERE id = ?').run(paymentStatus, nowIso(), payment.id);
+      if (paymentStatus === 'refunded') {
+        db.prepare("UPDATE bookings SET status = 'refunded', updated_at = ? WHERE id = ? AND status NOT IN ('refunded','cancelled')").run(nowIso(), refund.booking_id);
+      }
+    }
+  }
   opsRepo.recordActivity({ actorUserId: user.id, entityType: 'refund', entityId: refund.id, action: 'refund_transfer_recorded', description: 'Transfer recorded for ' + refund.reference });
   return db.prepare('SELECT * FROM refunds WHERE id = ?').get(refund.id);
 }

@@ -205,7 +205,7 @@
           root.innerHTML =
             '<section class="sls-card">' +
               '<h1 class="acc-page-title">' + AW.esc(en ? 'My Profits — Restricted to Super Admin' : 'أرباحي — وصول مقيد للمشرف العام') + '</h1>' +
-              '<p class="acc-page-subtitle">' + AW.esc(en ? 'Financial profit oversight is strictly restricted to Super Admin.' : 'الاطلاع المالي وإدارة الأرباح مقصور حصرياً على المشرف العام للنظام.') + '</p>' +
+              '<p class="acc-page-subtitle">' + AW.esc(en ? 'Financial profit oversight is strictly restricted to Super Admin.' : 'الاطلاع المالي وإدارة الأرباح مقصور حصرياً على مدير النظام الأعلى.') + '</p>' +
               '<a href="admin-control-center.html" class="acc-btn acc-btn-primary acc-btn-sm" style="margin-top:0.75rem;">' + AW.esc(en ? 'Back to Control Center' : 'العودة إلى مركز التحكم') + '</a>' +
             '</section>';
           return;

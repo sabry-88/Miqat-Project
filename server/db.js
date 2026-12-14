@@ -1102,6 +1102,11 @@ function executeRefundAtomic({ paymentReference, reason, adminId, adminName }) {
     requestedByUserId: adminId
   });
   money.decideRefund(refund.id, { approved: true, approvedByUserId: adminId, note: cleanReason });
+  // The gateway path is the transfer: the refund leaves through the mock payment
+  // service, so the transfer is recorded first, marked as the simulation it is,
+  // and only then is the refund executed. A refund nobody transferred cannot
+  // claim to have been.
+  money.recordRefundTransfer(refund.id, { reference: 'SIM-' + refund.reference });
   money.markRefundPaid(refund.id);
   identity.recordAudit({
     actorRole: adminName, action: 'PAYMENT_REFUNDED', entityType: 'payment', entityId: payment.id,

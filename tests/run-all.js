@@ -1132,14 +1132,37 @@ async function main() {
   check(one(db, "SELECT count(*) c FROM ledger_entries WHERE refund_id = ?", refundId).c === 0, 'SQL: a refused refund writes no ledger entries');
   db.close(); db = openDb();
   r = await call('POST', accBase + '/refunds/' + refundId + '/decision', { token: tok.admin, body: { approved: true, note: 'موافق' } });
-  check(r.s === 200 && r.j.data && r.j.data.refund.status === 'paid', 'the admin approves: refund row approved and paid out', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
+  check(r.s === 200 && r.j.data && r.j.data.refund.status === 'approved', 'the admin approves: the refund is approved and waits for a transfer', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 200));
   const refundGroup = r.j.data && r.j.data.ledger_group_id;
   db.close(); db = openDb();
   const rg = grpBalance(refundGroup);
   check(rg.n === 2 && rg.net === 0, 'the approval wrote a balanced refund group (2 entries, net ' + rg.net + ')', JSON.stringify(rg));
-  check(one(db, 'SELECT status s FROM payments WHERE id = ?', 'pay_acct_1').s === 'refunded', 'SQL: the payment money state moved to refunded');
-  check(one(db, 'SELECT status s FROM bookings WHERE id = ?', 'bkg_acct_1').s === 'refunded', 'SQL: the booking money state moved to refunded');
+  // An approval is not a payout. Nothing may say «منفذ» until a transfer is
+  // recorded, so the approval leaves executed_at and transferred_at empty and the
+  // payment and the booking where they were.
+  const refundApproved13 = one(db, 'SELECT status, executed_at, transferred_at FROM refunds WHERE id = ?', refundId) || {};
+  check(refundApproved13.executed_at === null || refundApproved13.executed_at === undefined,
+    'SQL: approval writes no executed_at', JSON.stringify(refundApproved13));
+  check(refundApproved13.transferred_at === null || refundApproved13.transferred_at === undefined,
+    'SQL: approval records no transfer', JSON.stringify(refundApproved13));
+  check(one(db, 'SELECT status s FROM payments WHERE id = ?', 'pay_acct_1').s !== 'refunded',
+    'SQL: the payment is not marked refunded by an approval alone');
+  check(one(db, 'SELECT status s FROM bookings WHERE id = ?', 'bkg_acct_1').s !== 'refunded',
+    'SQL: the booking is not marked refunded by an approval alone');
   check(one(db, "SELECT status s FROM approvals WHERE target_type = 'refund' AND target_id = ?", refundId).s === 'approved', 'SQL: the approval row is written and approved');
+  db.close(); db = openDb();
+
+  // The transfer is the moment the refund is executed: recorded first, and only
+  // then does executed_at get a value.
+  r = await call('POST', accBase + '/refunds/' + refundId + '/transfer', { token: tok.accounts, body: { bankReference: 'BNK-REF-13' } });
+  check(r.s === 200, 'the transfer is recorded on the approved refund', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j || {}).slice(0, 140));
+  db.close(); db = openDb();
+  const paidRow = one(db, 'SELECT status, executed_at, transferred_at, transfer_reference FROM refunds WHERE id = ?', refundId) || {};
+  check(paidRow.status === 'paid' && Boolean(paidRow.executed_at) && Boolean(paidRow.transferred_at),
+    'SQL: the refund is executed with the transfer row behind it', JSON.stringify(paidRow));
+  check(paidRow.transfer_reference === 'BNK-REF-13', 'SQL: the transfer reference is the one that was recorded', String(paidRow.transfer_reference));
+  check(one(db, 'SELECT status s FROM payments WHERE id = ?', 'pay_acct_1').s === 'refunded', 'SQL: the payment money state moved to refunded with the transfer');
+  check(one(db, 'SELECT status s FROM bookings WHERE id = ?', 'bkg_acct_1').s === 'refunded', 'SQL: the booking money state moved to refunded with the transfer');
   db.close(); db = openDb();
 
   r = await call('POST', accBase + '/settlements', { token: tok.accounts, body: { bookingId: 'bkg_acct_1' } });
@@ -1795,8 +1818,11 @@ async function main() {
   r = await call('POST', accBase + '/refunds/ref_can_1/transfer', { token: tok.accounts, body: { bankReference: 'BNK-9001' } });
   check(r.s === 200, 'the transfer is recorded', 'HTTP ' + r.s);
   r = await call('GET', accBase + '/cancellations', { token: tok.accounts });
-  check((((r.j && r.j.data) || {}).rows || []).find((x) => x.id === 'can_1').refund_status === 'processing',
-    'a recorded transfer with no receipt shows قيد المعالجة البنكية');
+  // The transfer is what executes a refund, so a transferred refund reads
+  // completed; the processing state belongs to a transfer that was recorded on a
+  // refund nobody approved.
+  check((((r.j && r.j.data) || {}).rows || []).find((x) => x.id === 'can_1').refund_status === 'completed',
+    'a recorded transfer executes the refund and the cancellation reads completed');
 
   r = await call('POST', accBase + '/refunds/ref_can_1/transfer-failed', { token: tok.accounts, body: {} });
   check(r.s >= 400 && one(db, 'SELECT failed_at f FROM refunds WHERE id = ?', 'ref_can_1').f === null,
@@ -9933,6 +9959,29 @@ area = '115 an account is created from the directory through the route the wizar
     check(Boolean(person115.id), 'the person behind the account is in the table too', String(person115.id));
     const login115 = await call('POST', '/api/auth/login', { body: { identifier: phone115, password: PW } });
     check(login115.s === 200 && Boolean(login115.j && login115.j.token), 'the account can sign in, so it is a real login', 'HTTP ' + login115.s);
+  }
+
+  
+area = '116 the Super Admin tier carries one name on the admin screens';
+  {
+    // Sabry kept «مدير النظام الأعلى» as the tier's name on screen. Two names for
+    // one role on one screen is how a reader stops trusting the label, so no admin
+    // file may label the tier with anything else and the old phrase is gone.
+    const wrongMap = [];
+    const wrongPhrase = [];
+    for (const f of fs.readdirSync(UI).filter((x) => x.endsWith('.js'))) {
+      const src = fs.readFileSync(path.join(UI, f), 'utf8');
+      const maps = src.match(/super_admin:\s*\{\s*ar:\s*'([^']*)'/g) || [];
+      for (const m of maps) if (m.indexOf('مدير النظام الأعلى') === -1) wrongMap.push(f + ': ' + m.replace(/\s+/g, ' ').slice(0, 70));
+      if (src.indexOf('المشرف العام للنظام') !== -1) wrongPhrase.push(f);
+    }
+    check(wrongMap.length === 0, 'no admin screen labels the tier with another name', wrongMap.join(' | ').slice(0, 220));
+    check(wrongPhrase.length === 0, 'the old phrase for the tier is gone from every admin screen', wrongPhrase.join(', '));
+    const rolesSql = fs.readFileSync(path.join(ROOT, 'server/schema.sql'), 'utf8');
+    check(rolesSql.indexOf("'مدير النظام الأعلى'") !== -1, 'the roles table names the tier the same way', 'schema');
+    const usersMods = fs.readFileSync(path.join(UI, 'admin-users-modules.js'), 'utf8');
+    check(usersMods.indexOf("super_admin: { ar: 'مدير النظام الأعلى'") !== -1,
+      'the users directory sub-type label names the tier the way the roles table does', 'sub-type label');
   }
 
   

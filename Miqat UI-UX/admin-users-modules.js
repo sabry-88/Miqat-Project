@@ -81,7 +81,7 @@
 
   function subTypeLabel(st, en) {
     var m = {
-      super_admin: { ar: 'المشرف العام للنظام', en: 'Super Admin' },
+      super_admin: { ar: 'مدير النظام الأعلى', en: 'Super Admin' },
       executive_admin: { ar: 'مدير تنفيذي', en: 'Executive Admin' },
       team_lead: { ar: 'قائد فريق', en: 'Team Lead' },
       shared_desk: { ar: 'مكتب حسابات مشترك', en: 'Shared Accounts Desk' },

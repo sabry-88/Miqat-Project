@@ -210,7 +210,22 @@ function decideRefund(id, { approved, approvedByUserId, note = null }) {
   return getRefund(id);
 }
 
+/**
+ * A recorded transfer: the moment money left for the customer, with the
+ * reference the bank or the gateway gave. Nothing else may claim it.
+ */
+function recordRefundTransfer(id, { reference = null } = {}) {
+  db.prepare('UPDATE refunds SET transferred_at = ?, transfer_reference = ? WHERE id = ?')
+    .run(nowIso(), reference, id);
+  return getRefund(id);
+}
+
 function markRefundPaid(id, { executedAt = null } = {}) {
+  const before = getRefund(id);
+  // executed_at is a claim that the money went out. A refund with no recorded
+  // transfer has nothing behind that claim, so it is refused rather than written.
+  if (!before) return null;
+  if (!before.transferred_at) throw new Error('REFUND_TRANSFER_NOT_RECORDED');
   db.prepare("UPDATE refunds SET status = 'paid', executed_at = ? WHERE id = ?").run(executedAt || nowIso(), id);
   const refund = getRefund(id);
   if (!refund) return null;
@@ -377,7 +392,7 @@ module.exports = {
   allocate,
   createCorrection, getCorrection, listCorrections,
   postEntry, postGroup, listLedger, accountBalance,
-  createRefund, getRefund, getRefundByPayment, listRefunds, decideRefund, markRefundPaid,
+  createRefund, getRefund, getRefundByPayment, listRefunds, decideRefund, markRefundPaid, recordRefundTransfer,
   getDispute, resolveDispute, listDisputes,
   prepareSettlement, getSettlement, listSettlements, approveSettlement, executeSettlement,
   createExpense, getExpense, listExpenses, decideExpense,

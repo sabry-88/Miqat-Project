@@ -302,26 +302,18 @@
     });
   }
 
+  // decideRequest changed the request row in local state and saved it. The
+  // decision route for a permission request existed and nothing called it.
   function decideRequest(reqId, decision, note, isSuperAdmin) {
-    var st = load();
-    var req = st.requests.find(function (r) { return r.id === reqId; });
-    if (!req) return { ok: false, error: 'NOT_FOUND' };
-    if (req.requires_super_admin && decision === 'approved' && !isSuperAdmin) {
-      return { ok: false, error: 'SUPER_ADMIN_REQUIRED' };
-    }
-    req.status = decision;
-    if (decision === 'approved') {
-      var acc = st.accounts.find(function (a) { return a.id === req.target_id; });
-      if (acc && req.type === 'account_activation') acc.status = 'active';
-      if (acc && req.proposed_role_id) acc.role_id = req.proposed_role_id;
-      if (req.type === 'delegation_renewal') {
-        var del = st.delegations.find(function (d) { return d.account_id === req.target_id; });
-        if (del) { del.status = 'active'; del.expires_at = '2027-06-30'; }
-      }
-    }
-    addAudit(st, isSuperAdmin ? 'مدير النظام الأعلى' : 'مدير تنفيذي', isSuperAdmin ? 'Super Admin' : 'Executive Admin', (decision === 'approved' ? 'اعتماد' : 'رفض') + ' الطلب ' + reqId + (note ? ' — ' + note : ''), (decision === 'approved' ? 'Approved' : 'Rejected') + ' request ' + reqId, req.target_id, decision, decision === 'approved' ? 'معتمد' : 'مرفوض', decision === 'approved' ? 'Approved' : 'Rejected');
-    save(st);
-    return { ok: true, request: req };
+    if (!reqId) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    if (decision !== 'approved' && decision !== 'rejected') return Promise.resolve({ ok: false, error: 'DECISION_NOT_SUPPORTED' });
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
+    return window.AdminWorkspace.apiFetch('/api/admin/permission-requests/' + encodeURIComponent(reqId) + '/decide', {
+      method: 'POST',
+      body: JSON.stringify({ decision: decision, note: note || null })
+    }).then(function () { return syncFromBackend(); })
+      .then(function () { return { ok: true }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   function revokeSession(sessionId) {
@@ -389,13 +381,15 @@
     return { ok: true };
   }
 
+  // completeTask marked the import task done in local state. The complete route
+  // existed and nothing called it.
   function completeTask(taskId) {
-    var st = load();
-    var t = st.tasks.find(function (x) { return x.id === taskId; });
-    if (!t) return { ok: false };
-    t.done = !t.done;
-    save(st);
-    return { ok: true, task: t };
+    if (!taskId) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
+    return window.AdminWorkspace.apiFetch('/api/admin/admin-tasks/' + encodeURIComponent(taskId) + '/complete', { method: 'POST' })
+      .then(function () { return syncFromBackend(); })
+      .then(function () { return { ok: true }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   function resolveDuplicate(dupId, action) {

@@ -684,9 +684,16 @@
 
     root.querySelectorAll('[data-req-dec]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        D.actOnRequest(btn.getAttribute('data-req-id'), btn.getAttribute('data-req-dec'), '');
-        AW.showToast(en ? 'Request decision saved.' : 'تم حفظ القرار على الطلب.');
-        renderWorkflowsPage(root);
+        btn.disabled = true;
+        D.actOnRequest(btn.getAttribute('data-req-id'), btn.getAttribute('data-req-dec'), '').then(function (res) {
+          btn.disabled = false;
+          if (!res || !res.ok) {
+            AW.showToast((en ? 'Not decided: ' : 'لم يُحفظ القرار: ') + salesFailure(res && res.error, en));
+            return;
+          }
+          AW.showToast(en ? 'Request decision saved.' : 'تم حفظ القرار على الطلب.');
+          renderWorkflowsPage(root);
+        });
       });
     });
   }

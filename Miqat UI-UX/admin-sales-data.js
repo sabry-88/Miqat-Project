@@ -344,12 +344,18 @@
     return com;
   }
 
+  // actOnRequest set the request status on the page's own list. The decision
+  // route for an employee request existed and nothing called it.
   function actOnRequest(reqId, decision, note) {
-    var req = state.requests.find(function (x) { return x.id === reqId; });
-    if (!req) return null;
-    req.status = decision;
-    addAudit(req.id, 'قرار على الطلب ' + req.id + ': ' + decision, 'Request ' + req.id + ' decision: ' + decision, note);
-    return req;
+    if (!reqId) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    if (decision !== 'approved' && decision !== 'rejected') return Promise.resolve({ ok: false, error: 'DECISION_NOT_SUPPORTED' });
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
+    return window.AdminWorkspace.apiFetch('/api/admin/employee-requests/' + encodeURIComponent(reqId) + '/decide', {
+      method: 'POST',
+      body: JSON.stringify({ decision: decision, note: note || null })
+    }).then(function () { return window.AdminSalesData.syncFromBackend(); })
+      .then(function () { return { ok: true }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   // The lock flipped a local status and said so. It asks the users route now:

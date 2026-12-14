@@ -337,14 +337,14 @@
     return ctr;
   }
 
+  // approveAgreement set the status and published flag on the page's own list and
+  // logged it as done. The approve route was already there and nothing called it.
   function approveAgreement(agrId) {
-    var agr = state.agreements.find(function (a) { return a.id === agrId; });
-    if (!agr) return null;
-    var prev = agr.status;
-    agr.status = 'approved';
-    agr.published_to_accounts = true;
-    addAudit(agr.id, 'اعتماد ونشر الاتفاقية المالية للحسابات ' + agr.id, 'Approved & published financial agreement ' + agr.id, prev, 'approved', '');
-    return agr;
+    if (!agrId) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    return companiesPost('/api/admin/companies/agreements/' + encodeURIComponent(agrId) + '/approve', {})
+      .then(function () { return syncFromBackend(); })
+      .then(function () { return { ok: true }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   // A program and its trips are database rows. These three wrote rows here:

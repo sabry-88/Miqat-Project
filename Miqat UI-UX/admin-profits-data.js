@@ -221,14 +221,13 @@
       .then(function (r) { return decided(r, null); }, function (e) { return decided(null, e); });
   }
 
+  // resolveReconciliation flipped the local row and saved it; the write-off route
+  // that records the decision existed and nothing called it.
   function resolveReconciliation(id, note) {
-    var st = load();
-    var r = st.reconciliations.find(function (x) { return x.id === id; });
-    if (!r) return { ok: false };
-    var prev = r.status;
-    r.status = 'resolved';
-    save(st);
-    return { ok: true };
+    if (!id) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    return apiPost('/api/admin/profits/reconciliation/' + encodeURIComponent(id) + '/write-off', { note: note || null })
+      .then(syncFromBackend)
+      .then(function (r) { return decided(r, null); }, function (e) { return decided(null, e); });
   }
 
   function createRuleVersion(nameAr, nameEn, miqatPct, salesPct) {

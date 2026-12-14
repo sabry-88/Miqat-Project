@@ -8321,6 +8321,54 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'each commission carries what is left of it, read from the items');
   }
 
+  area = '82 buttons that had a route and never called it';
+  {
+    // Five mutations wrote to localStorage while a route that does the same
+    // thing sat in server.js uncalled.
+    const cases82 = [
+      { fn: 'decideRequest', file: 'admin-users-data.js', route: '/api/admin/permission-requests/',
+        path: '/api/admin/permission-requests/pr_missing_82/decide', body: { decision: 'approved' }, code: 'REQUEST_NOT_FOUND' },
+      { fn: 'completeTask', file: 'admin-users-data.js', route: '/api/admin/admin-tasks/',
+        path: '/api/admin/admin-tasks/tsk_missing_82/complete', body: {}, code: 'TASK_NOT_FOUND' },
+      { fn: 'actOnRequest', file: 'admin-sales-data.js', route: '/api/admin/employee-requests/',
+        path: '/api/admin/employee-requests/emp_missing_82/decide', body: { decision: 'approved' }, code: null },
+      { fn: 'resolveReconciliation', file: 'admin-profits-data.js', route: '/profits/reconciliation/',
+        path: '/api/admin/profits/reconciliation/case_missing_82/write-off', body: {}, code: 'NOT_FOUND' },
+      { fn: 'approveAgreement', file: 'admin-companies-data.js', route: '/companies/agreements/',
+        path: '/api/admin/companies/agreements/agr_missing_82/approve', body: {}, code: 'NOT_FOUND' }
+    ];
+
+    for (const c of cases82) {
+      const src = fs.readFileSync(path.join(UI, c.file), 'utf8');
+      const body = (src.match(new RegExp('function ' + c.fn + '[\\s\\S]*?\\n  \\}')) || [''])[0];
+      check(body.indexOf(c.route) !== -1, c.fn + ' calls the route that was already there', body.slice(0, 80));
+      check(/apiFetch|apiPost|companiesPost/.test(body), c.fn + ' sends the change to the server');
+      check(!/\bsave\(st\)|addAudit\(/.test(body), c.fn + ' no longer writes the change to local state');
+      const anon = await call('POST', c.path, { body: c.body });
+      check(anon.s === 401, c.fn + ' route refuses an anonymous caller', 'HTTP ' + anon.s);
+      const asSales = await call('POST', c.path, { token: tok.sales, body: c.body });
+      check(asSales.s === 401 || asSales.s === 403, c.fn + ' route refuses a sales employee', 'HTTP ' + asSales.s);
+      const missing = await call('POST', c.path, { token: tok.admin, body: c.body });
+      check(missing.s === 404 || missing.s === 400 || missing.s === 409,
+        c.fn + ' route refuses an id that is not there, by name',
+        'HTTP ' + missing.s + ' ' + JSON.stringify(missing.j || {}).slice(0, 70));
+      if (c.code) {
+        // The permission request route answers in its own envelope: a message and
+        // a code, not the plain error key the other four use.
+        const named = missing.j && (missing.j.error === c.code || missing.j.code === c.code);
+        check(named, c.fn + ' refusal names the missing record', JSON.stringify(missing.j || {}).slice(0, 70));
+      }
+    }
+
+    // The screens wait for the answer instead of saying it happened.
+    const gov = fs.readFileSync(path.join(UI, 'admin-users-gov-modules.js'), 'utf8');
+    check(/D\.decideRequest\([\s\S]{0,300}?\.then\(/.test(gov), 'the permission request buttons wait for the decision');
+    check(/D\.completeTask\([\s\S]{0,300}?\.then\(/.test(gov), 'the import task tick waits for the route');
+    check(/userFailureText/.test(gov), 'a refusal on those screens is printed in the reader\'s language');
+    const salesMods = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
+    check(/D\.actOnRequest\([\s\S]{0,300}?\.then\(/.test(salesMods), 'the employee request buttons wait for the decision');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

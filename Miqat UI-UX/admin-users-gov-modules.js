@@ -6,6 +6,30 @@
 
   var route = document.body.getAttribute('data-usr-route') || '';
 
+  // What a refused write in this module says. The server's code is the truth.
+  function userFailureText(code, en) {
+    var AR = {
+      NO_API: 'تعذّر الوصول إلى الخادم.',
+      REQUEST_FAILED: 'رفض الخادم الطلب.',
+      NOT_FOUND: 'لا يوجد سجل بهذا الرقم.',
+      TASK_NOT_FOUND: 'لا توجد مهمة بهذا الرقم.',
+      DECISION_NOT_SUPPORTED: 'هذا القرار غير مدعوم.',
+      DECISION_INVALID: 'القرار غير صحيح.',
+      CAPABILITY_HIDDEN: 'هذا الإجراء غير متاح لهذا الحساب.'
+    };
+    var EN = {
+      NO_API: 'the server was unreachable.',
+      REQUEST_FAILED: 'the server refused the request.',
+      NOT_FOUND: 'no record with that id.',
+      TASK_NOT_FOUND: 'no task with that id.',
+      DECISION_NOT_SUPPORTED: 'that decision is not supported.',
+      DECISION_INVALID: 'that decision is not valid.',
+      CAPABILITY_HIDDEN: 'this action is not available on this account.'
+    };
+    var map = en ? EN : AR;
+    return map[code] || ((en ? 'refused (' : 'رُفض الطلب (') + (code || 'REQUEST_FAILED') + ')');
+  }
+
   function renderHeader(titleAr, titleEn, subAr, subEn, actionsHtml) {
     var AW = window.AdminWorkspace, en = AW.isEn();
     return '<div class="sls-card adm-usr-header">' +
@@ -314,9 +338,16 @@
 
     root.querySelectorAll('[data-req]').forEach(function (b) {
       b.addEventListener('click', function () {
-        D.decideRequest(b.getAttribute('data-req'), b.getAttribute('data-dec'), '', true);
-        AW.showToast(en ? 'Decision saved.' : 'تم حفظ القرار.');
-        renderRequests();
+        b.disabled = true;
+        D.decideRequest(b.getAttribute('data-req'), b.getAttribute('data-dec'), '', true).then(function (res) {
+          b.disabled = false;
+          if (!res || !res.ok) {
+            AW.showToast((en ? 'Not decided: ' : 'لم يُحفظ القرار: ') + userFailureText(res && res.error, en));
+            return;
+          }
+          AW.showToast(en ? 'Decision saved.' : 'تم حفظ القرار.');
+          renderRequests();
+        });
       });
     });
   }
@@ -403,7 +434,18 @@
     });
 
     root.querySelectorAll('.tsk-cb').forEach(function (cb) {
-      cb.addEventListener('change', function () { D.completeTask(cb.value); renderImportTasks(); });
+      cb.addEventListener('change', function () {
+        cb.disabled = true;
+        D.completeTask(cb.value).then(function (res) {
+          cb.disabled = false;
+          if (!res || !res.ok) {
+            cb.checked = !cb.checked;
+            AW.showToast((en ? 'Not completed: ' : 'لم تُكمل المهمة: ') + userFailureText(res && res.error, en));
+            return;
+          }
+          renderImportTasks();
+        });
+      });
     });
   }
 

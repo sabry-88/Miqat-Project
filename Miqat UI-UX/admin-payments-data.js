@@ -444,26 +444,26 @@
     return prefs;
   }
 
-  function createCorrection(origId, newAmountEgp, reason, isSuperAdmin) {
-    if (!isSuperAdmin) return { ok: false, error: 'SUPER_ADMIN_REQUIRED' };
-    var st = load();
-    var orig = st.transactions.find(function (t) { return t.id === origId; });
-    if (!orig) return { ok: false };
-    var corrId = 'TXN-COR-' + String(st.transactions.length + 10);
-    st.transactions.unshift(Object.assign({}, orig, {
-      id: corrId,
-      ref: 'COR-' + orig.ref,
-      type: 'correction',
-      orig_amount: Number(newAmountEgp),
-      amount_egp: Number(newAmountEgp),
-      date: new Date().toISOString().slice(0, 10),
-      notes_ar: 'تصحيح مرتبط بالسجل الأصلي ' + orig.id + ' — ' + reason,
-      notes_en: 'Correction linked to original ' + orig.id + ' — ' + reason,
-      corrected_from: orig.id
-    }));
-    addAudit(st, 'المشرف العام للنظام', 'Super Admin', 'إنشاء قيد تصحيحي ' + corrId + ' مرتبط بالأصل ' + orig.id, 'Created correction ' + corrId + ' linked to ' + orig.id, String(orig.amount_egp), String(newAmountEgp), reason, reason);
-    save(st);
-    return { ok: true, id: corrId };
+  // A correction is a new record on the server, linked to the payment it
+  // corrects. This used to write one into localStorage and confirm it, so a
+  // correction nothing recorded looked recorded. The route answers with the row
+  // it wrote, or with the code that refused it.
+  function createCorrection(origId, newAmountEgp, reason) {
+    var amountPiastres = Math.round(Number(newAmountEgp) * 100);
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) {
+      return Promise.resolve({ ok: false, error: 'NO_API' });
+    }
+    return window.AdminWorkspace.apiFetch('/api/admin/payments/transactions/' + encodeURIComponent(origId) + '/correction', {
+      method: 'POST',
+      body: JSON.stringify({ corrected_amount_piastres: amountPiastres, reason: reason })
+    }).then(function (res) {
+      var row = res && res.data !== undefined ? res.data : res;
+      if (!row || !row.id) return { ok: false, error: 'CORRECTION_NOT_RECORDED' };
+      syncFromBackend();
+      return { ok: true, id: row.id };
+    }).catch(function (err) {
+      return { ok: false, error: (err && err.message) || 'CORRECTION_NOT_RECORDED' };
+    });
   }
 
 
@@ -624,6 +624,48 @@
           notes_ar: s.notes || null,
           notes_en: s.notes || null,
           corrected_from: null
+        });
+      });
+
+      // A correction is a record of its own, linked to the payment it corrects.
+      // It reads in the ledger beside that payment and never replaces it.
+      ((data.transactions || {}).corrections || []).forEach(function (c) {
+        rows.push({
+          id: c.id,
+          ref: 'COR-' + (c.payment_reference || c.payment_id),
+          type: 'correction',
+          direction: 'correction',
+          orig_currency: 'EGP',
+          orig_amount: egpFromPiastres(c.corrected_amount_piastres),
+          fx_rate: 1,
+          fx_date: (c.created_at || '').slice(0, 10),
+          amount_egp: egpFromPiastres(c.corrected_amount_piastres),
+          gateway_fee_egp: 0,
+          method: c.payment_method || null,
+          account_id: null,
+          company_id: c.company_id || null,
+          company_ar: c.company_name_ar || '—',
+          company_en: c.company_name_en || '—',
+          customer_ar: c.payer_name || '—',
+          customer_en: c.payer_name || '—',
+          employee_id: null,
+          employee_ar: c.created_by_name || null,
+          employee_en: c.created_by_name || null,
+          booking_id: null,
+          booking_reference: c.booking_reference || null,
+          contract_id: null,
+          program_ar: null,
+          program_en: null,
+          status: 'correction',
+          db_status: 'recorded',
+          approval: 'approved',
+          date: (c.created_at || '').slice(0, 10),
+          proof: null,
+          notes_ar: c.reason,
+          notes_en: c.reason,
+          corrected_from: c.payment_id,
+          original_amount_egp: c.original_amount_piastres === null || c.original_amount_piastres === undefined
+            ? null : egpFromPiastres(c.original_amount_piastres)
         });
       });
 

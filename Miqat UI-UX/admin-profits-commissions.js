@@ -68,21 +68,23 @@
     document.getElementById('com-new-rule').addEventListener('click', function () {
       SH.openModal(en ? 'Create Historical Commission Rule Version' : 'إصدار نسخة قاعدة عمولات جديدة',
         '<p class="sls-card-desc" style="margin-bottom:0.75rem;">' + AW.esc(en ? 'Historical bookings are never silently recalculated when a new rule version is issued.' : 'لا يتم إعادة احتساب الحجوزات التاريخية تلقائياً عند إصدار قاعدة جديدة.') + '</p>' +
+        '<div id="rv-badge" style="border:1px solid var(--color-border, #d8d2c4);border-radius:0.6rem;padding:0.65rem 0.75rem;margin-bottom:0.75rem;background:rgba(0,0,0,0.02);">' +
+          '<strong style="display:block;margin-bottom:0.35rem;">' + AW.esc(en ? 'Nothing is published from here yet' : 'مفيش إصدار من الشاشة دي قبل قرار') + '</strong>' +
+          '<span class="sls-card-desc">' + AW.esc(en
+            ? 'A version belongs to one agreement\'s commission rule, and this dialog has no agreement field. One rule is still open with the product owner: when the new version starts, when the previous one ends, and whether two versions can be in force at once. The table carries a start and an end date per rule and nobody has said how they are read together, so no version is written until that is settled.'
+            : 'النسخة بتاعة قاعدة عمولة اتفاقية معينة، والشاشة دي مفيهاش اختيار للاتفاقية. وفيه سؤال لسه مفتوح عند صاحب المنتج: النسخة الجديدة تبدأ من أنهي تاريخ، والقديمة تقف إمتى، وهل ينفع نسختين ساريتين في نفس الوقت؟ الجدول فيه تاريخ بداية وتاريخ نهاية للقاعدة ومحدش قال إزاي بيتقروا مع بعض، فمفيش نسخة هتتكتب قبل ما ده يتحدد.') + '</span>' +
+        '</div>' +
         '<div style="display:grid;gap:0.65rem;">' +
           '<input id="rv-ar" class="adm-usr-search-input" style="padding-inline-start:0.75rem;" placeholder="' + AW.esc(en ? 'Rule name (AR)' : 'اسم القاعدة بالعربية') + '">' +
           '<div class="adm-usr-2col"><input id="rv-m" type="number" class="adm-usr-search-input" style="padding-inline-start:0.75rem;" value="15"><input id="rv-s" type="number" class="adm-usr-search-input" style="padding-inline-start:0.75rem;" value="4"></div>' +
         '</div>',
         '<button type="button" class="acc-btn acc-btn-secondary" id="rv-x">' + AW.esc(en ? 'Cancel' : 'إلغاء') + '</button>' +
-        '<button type="button" class="acc-btn acc-btn-primary" id="rv-ok">' + AW.esc(en ? 'Publish Version' : 'إصدار القاعدة') + '</button>',
+        '<button type="button" class="acc-btn acc-btn-primary" id="rv-ok" disabled>' + AW.esc(en ? 'Publish Version' : 'إصدار القاعدة') + '</button>',
         function (dlg) {
+          // The publish path is off until the window rule is decided. It used to
+          // write a version into the page's own state and confirm it, so a rule
+          // nothing recorded looked recorded.
           dlg.querySelector('#rv-x').addEventListener('click', SH.closeModal);
-          dlg.querySelector('#rv-ok').addEventListener('click', function () {
-            var n = dlg.querySelector('#rv-ar').value.trim() || (en ? 'Updated Commission Policy' : 'لائحة عمولات محدثة');
-            D.createRuleVersion(n, n, dlg.querySelector('#rv-m').value, dlg.querySelector('#rv-s').value);
-            SH.closeModal();
-            AW.showToast(en ? 'New rule version published.' : 'تم إصدار النسخة الجديدة للقاعدة.');
-            renderCommissions();
-          });
         }
       );
     });

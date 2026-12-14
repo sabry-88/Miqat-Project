@@ -5547,6 +5547,49 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // A linked correction: the ledger is append-only, so a correction is a new row
+  // pointing at the payment it corrects, and the payment keeps its own amount.
+  // The screen labels this action Super Admin, so the route holds the same line
+  // and the capability lets one person be denied the control and the route.
+  const paymentCorrectionMatch = pathname.match(/^\/api\/admin\/payments\/transactions\/([^/]+)\/correction$/);
+  if (paymentCorrectionMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    if (adminUser.role !== 'super_admin') {
+      return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin may record a linked correction.' });
+    }
+    try { uiVisibilityRepo.requireCapability(adminUser, 'payments.correct'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const money = require('./repos/moneyRepo');
+    const paymentId = decodeURIComponent(paymentCorrectionMatch[1]);
+    const payment = money.getPaymentById(paymentId);
+    if (!payment) return sendJson(res, 404, { success: false, error: 'PAYMENT_NOT_FOUND' });
+    let body = {};
+    try { body = (await parseJsonBody(req)) || {}; } catch (_) { body = {}; }
+    const reason = String(body.reason || '').trim();
+    if (!reason) return sendJson(res, 400, { success: false, error: 'REASON_REQUIRED' });
+    const corrected = Number(body.corrected_amount_piastres);
+    if (!Number.isInteger(corrected) || corrected <= 0) {
+      return sendJson(res, 400, { success: false, error: 'INVALID_AMOUNT' });
+    }
+    try {
+      const row = money.createCorrection({
+        paymentId, correctedAmountPiastres: corrected,
+        reason: reason.slice(0, 500), createdByUserId: adminUser.id
+      });
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: adminUser.id, entityType: 'payment', entityId: paymentId,
+          action: 'payment_correction_recorded',
+          description: payment.amount_piastres + ' -> ' + corrected + ' piastres — ' + reason.slice(0, 200)
+        });
+      } catch (_) {}
+      return sendJson(res, 201, { success: true, data: row });
+    } catch (err) {
+      return sendJson(res, 409, { success: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/admin/profits/overview' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

@@ -913,6 +913,21 @@ CREATE TABLE payment_allocations (
   UNIQUE (payment_id, schedule_id)
 ) STRICT;
 
+-- A correction is a NEW record linked to the payment it corrects; the payment
+-- row itself is never edited, because the ledger is append-only and the original
+-- amount has to stay readable beside the corrected one. The reason is mandatory:
+-- a corrected figure with no stated reason is an amount nobody can explain later.
+CREATE TABLE payment_corrections (
+  id                        TEXT PRIMARY KEY,
+  payment_id                TEXT NOT NULL REFERENCES payments(id) ON DELETE RESTRICT,
+  corrected_amount_piastres INTEGER NOT NULL CHECK (corrected_amount_piastres > 0),
+  reason                    TEXT NOT NULL,
+  created_by_user_id        TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX idx_payment_corrections_payment ON payment_corrections(payment_id, created_at);
+
 -- A refund is a NEW record linked to the payment it reverses; the original
 -- payment is never edited away. Decision 6: only the admin approves it.
 -- Decision 8: no penalty is subtracted.

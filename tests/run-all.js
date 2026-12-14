@@ -9126,7 +9126,7 @@ area = '98 the Super Admin tier is real and only it ends sessions or approves ac
       'the approvals card draws no decision button a regular administrator would be refused on', 'approvals card gate');
     const srv98 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
     const gates98 = (srv98.match(/if \(adminUser\.role !== 'super_admin'\)|if \(approver\.role !== 'super_admin'\)/g) || []).length;
-    check(gates98 === 3, 'all three routes carry the Super Admin gate', gates98 + ' gates');
+    check(gates98 === 4, 'every Super Admin route carries the gate: end one session, end all sessions, decide an account, record a payment correction', gates98 + ' gates');
     const mig98 = path.join(ROOT, 'server/migrations/001-promote-super-admin.js');
     check(fs.existsSync(mig98), 'the promotion migration exists as its own file', 'migration');
     const migSrc98 = fs.readFileSync(mig98, 'utf8');
@@ -9728,6 +9728,102 @@ area = '111 the role dialog changes a role through the route and cannot hand out
       check(Boolean(m111) && m111[0].indexOf("u.role === 'super_admin'") !== -1,
         'the gate in ' + file + ' admits the Super Admin tier', m111 ? m111[0].replace(/\s+/g, ' ').slice(0, 120) : 'gate not found');
     });
+  }
+
+  
+area = '112 a linked payment correction is recorded through its route and the original payment is untouched';
+  {
+    // The ledger dialog used to write a correction into the page's own state and
+    // confirm it, so a correction nothing recorded looked recorded. The table is
+    // new: a correction is its own row pointing at the payment it corrects, and
+    // the payment keeps its own amount because the ledger is append-only.
+    const ov112 = await call('GET', '/api/admin/payments/overview', { token: tok.admin });
+    const pay112 = (((ov112.j || {}).transactions || {}).payments || [])[0] || null;
+    check(Boolean(pay112 && pay112.id), 'the payments overview carries a payment to correct', JSON.stringify((ov112.j || {}).transactions || {}).slice(0, 120));
+    const pid112 = pay112 ? pay112.id : 'pay_missing_112';
+    const corrUrl112 = '/api/admin/payments/transactions/' + encodeURIComponent(pid112) + '/correction';
+
+    let r112 = await call('POST', corrUrl112, { body: { corrected_amount_piastres: 100, reason: 'فحص' } });
+    check(r112.s === 401, 'recording a correction refuses an anonymous caller', 'HTTP ' + r112.s);
+    r112 = await call('POST', corrUrl112, { token: tok.client, body: { corrected_amount_piastres: 100, reason: 'فحص' } });
+    check(r112.s === 403, 'a customer cannot record a correction', 'HTTP ' + r112.s);
+
+    // A plain administrator holds the admin console but not the tier the screen
+    // labels this action with, so the route has to say no to them.
+    const phone112 = '01200001912';
+    const made112 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'مدير فحص ١١٢', phone: phone112, role: 'admin', password: PW, status: 'active' } });
+    check(made112.s === 201, 'a plain administrator account is created for the gate', 'HTTP ' + made112.s + ' ' + JSON.stringify(made112.j || {}).slice(0, 100));
+    const login112 = await call('POST', '/api/auth/login', { body: { identifier: phone112, password: PW } });
+    const tokPlain112 = login112.j && login112.j.token;
+    check(Boolean(tokPlain112), 'the plain administrator signs in', JSON.stringify(login112.j || {}).slice(0, 100));
+    r112 = await call('POST', corrUrl112, { token: tokPlain112, body: { corrected_amount_piastres: 100, reason: 'فحص' } });
+    check(r112.s === 403 && r112.j.error === 'SUPER_ADMIN_REQUIRED',
+      'a plain administrator is refused: the screen labels this action Super Admin', 'HTTP ' + r112.s + ' ' + JSON.stringify(r112.j || {}).slice(0, 90));
+
+    r112 = await call('POST', '/api/admin/payments/transactions/pay_missing_112/correction', { token: tok.admin, body: { corrected_amount_piastres: 100, reason: 'فحص' } });
+    check(r112.s === 404 && r112.j.error === 'PAYMENT_NOT_FOUND', 'an unknown payment is a 404', 'HTTP ' + r112.s + ' ' + JSON.stringify(r112.j || {}).slice(0, 80));
+    r112 = await call('POST', corrUrl112, { token: tok.admin, body: { corrected_amount_piastres: 100 } });
+    check(r112.s === 400 && r112.j.error === 'REASON_REQUIRED', 'a correction without a reason is refused', 'HTTP ' + r112.s);
+    r112 = await call('POST', corrUrl112, { token: tok.admin, body: { corrected_amount_piastres: 0, reason: 'فحص' } });
+    check(r112.s === 400 && r112.j.error === 'INVALID_AMOUNT', 'a corrected amount of zero is refused', 'HTTP ' + r112.s);
+
+    const amount112 = Number(pay112 && pay112.amount_piastres) || 12345;
+    const target112 = amount112 + 500;
+    r112 = await call('POST', corrUrl112, { token: tok.admin, body: { corrected_amount_piastres: target112, reason: 'تصحيح فحص ١١٢' } });
+    check(r112.s === 201 && r112.j && r112.j.data && r112.j.data.id,
+      'the Super Admin records the correction', 'HTTP ' + r112.s + ' ' + JSON.stringify(r112.j || {}).slice(0, 120));
+    const corr112 = (r112.j && r112.j.data) || {};
+
+    const db112 = openDb();
+    const row112 = one(db112, 'SELECT * FROM payment_corrections WHERE id = ?', corr112.id || 'none') || {};
+    const payRow112 = one(db112, 'SELECT amount_piastres FROM payments WHERE id = ?', pid112) || {};
+    const act112 = one(db112, "SELECT description FROM activity_events WHERE entity_id = ? AND action = 'payment_correction_recorded' ORDER BY created_at DESC LIMIT 1", pid112) || {};
+    db112.close();
+    check(row112.payment_id === pid112 && row112.corrected_amount_piastres === target112,
+      'the correction row points at the payment and carries the corrected amount', JSON.stringify(row112).slice(0, 140));
+    check(String(row112.reason || '') === 'تصحيح فحص ١١٢', 'the reason is stored with it', String(row112.reason));
+    check(Boolean(row112.created_by_user_id), 'the row records who wrote it', String(row112.created_by_user_id));
+    check(payRow112.amount_piastres === amount112, 'the payment keeps its own amount: the ledger is append-only', amount112 + ' -> ' + payRow112.amount_piastres);
+    check(String(act112.description || '').indexOf(String(target112)) !== -1, 'the correction is written to the activity log', String(act112.description));
+
+    const ov112b = await call('GET', '/api/admin/payments/overview', { token: tok.admin });
+    const listed112 = ((((ov112b.j || {}).transactions || {}).corrections) || []).filter(function (c) { return c.id === corr112.id; })[0];
+    check(Boolean(listed112), 'the correction reads back in the payments overview', JSON.stringify((ov112b.j || {}).transactions || {}).slice(0, 100));
+    check(Boolean(listed112 && listed112.payment_reference), 'the overview names the payment it corrects', JSON.stringify(listed112 || {}).slice(0, 120));
+
+    const pdata112 = fs.readFileSync(path.join(UI, 'admin-payments-data.js'), 'utf8');
+    check(pdata112.indexOf("'/api/admin/payments/transactions/' + encodeURIComponent(origId) + '/correction'") !== -1,
+      'the dialog posts to the correction route', 'caller');
+    check(pdata112.indexOf('TXN-COR-') === -1, 'the locally minted correction id is gone', 'local writer');
+    const pledger112 = fs.readFileSync(path.join(UI, 'admin-payments-ledger.js'), 'utf8');
+    check(pledger112.indexOf('D.createCorrection(t.id, dlg.querySelector') === -1,
+      'the dialog no longer writes and confirms in one step', 'handler');
+    check(pledger112.indexOf('لم يتم تسجيل القيد التصحيحي') !== -1, 'a refused correction says so instead of confirming', 'refusal');
+    check(pledger112.indexOf('correctionsHtml') !== -1, 'the receipt draws the corrections recorded against it', 'list');
+    const pschema112 = fs.readFileSync(path.join(ROOT, 'server/schema.sql'), 'utf8');
+    check(pschema112.indexOf('CREATE TABLE payment_corrections') !== -1, 'the table is in the schema', 'schema');
+    const pdatabase112 = fs.readFileSync(path.join(ROOT, 'server/database.js'), 'utf8');
+    check(pdatabase112.indexOf('ensurePaymentCorrections') !== -1, 'an existing database gets the table on load', 'upgrade');
+  }
+
+  
+area = '113 the commission rule version dialog names its open window rule and publishes nothing';
+  {
+    // The dialog offered a name and two percentages and wrote a version into the
+    // page's own state. The versions the page lists come from
+    // agreement_commission_rules, one rule per agreement, and a new version has to
+    // close the previous one's window - a rule nobody has stated. So the badge
+    // names the question and the publish path stays off.
+    const comm113 = fs.readFileSync(path.join(UI, 'admin-profits-commissions.js'), 'utf8');
+    check(comm113.indexOf('rv-badge') !== -1, 'the dialog carries a badge', 'badge');
+    check(/id="rv-ok" disabled/.test(comm113), 'the publish button is disabled', 'publish');
+    check(comm113.indexOf('D.createRuleVersion') === -1, 'the dialog no longer publishes into the page state', 'caller');
+    check(comm113.indexOf('النسخة الجديدة تبدأ من أنهي تاريخ') !== -1, 'the badge names the window question', 'question');
+    check(comm113.indexOf('مفيهاش اختيار للاتفاقية') !== -1, 'the badge names the missing agreement field', 'scope');
+    const pdata113 = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
+    check(pdata113.indexOf('function createRuleVersion') === -1, 'the page-state writer is deleted', 'local writer');
+    const pserv113 = fs.readFileSync(path.join(ROOT, 'server/db.js'), 'utf8');
+    check(pserv113.indexOf('FROM agreement_commission_rules') !== -1, 'the versions the page lists come from the rules table', 'source');
   }
 
   

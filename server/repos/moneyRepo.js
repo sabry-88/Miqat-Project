@@ -68,6 +68,33 @@ function updatePayment(id, fields = {}) {
   return getPaymentById(id);
 }
 
+/**
+ * A linked correction. The ledger is append-only, so this is a new row pointing
+ * at the payment it corrects; the payment itself keeps its own amount. Nothing
+ * here rewrites history, and the original is never deleted.
+ */
+function createCorrection({ id = null, paymentId, correctedAmountPiastres, reason, createdByUserId = null }) {
+  const cid = id || newId('pcor');
+  db.prepare(`
+    INSERT INTO payment_corrections (id, payment_id, corrected_amount_piastres, reason, created_by_user_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(cid, paymentId, correctedAmountPiastres, reason, createdByUserId, nowIso());
+  return getCorrection(cid);
+}
+
+function getCorrection(id) {
+  if (!id) return null;
+  return db.prepare('SELECT * FROM payment_corrections WHERE id = ?').get(id) || null;
+}
+
+function listCorrections({ paymentId = null, limit = 200 } = {}) {
+  if (paymentId) {
+    return db.prepare('SELECT * FROM payment_corrections WHERE payment_id = ? ORDER BY created_at DESC LIMIT ?')
+      .all(paymentId, limit);
+  }
+  return db.prepare('SELECT * FROM payment_corrections ORDER BY created_at DESC LIMIT ?').all(limit);
+}
+
 function allocate({ paymentId, scheduleId, amountPiastres }) {
   const existing = db.prepare('SELECT id FROM payment_allocations WHERE payment_id = ? AND schedule_id = ?')
     .get(paymentId, scheduleId);
@@ -324,6 +351,7 @@ module.exports = {
   listReconciliationCases,
   createPayment, getPaymentByReference, getPaymentById, getPaymentByIdempotencyKey, listPayments, updatePayment,
   allocate,
+  createCorrection, getCorrection, listCorrections,
   postEntry, postGroup, listLedger, accountBalance,
   createRefund, getRefund, getRefundByPayment, listRefunds, decideRefund, markRefundPaid,
   prepareSettlement, getSettlement, listSettlements, approveSettlement, executeSettlement,

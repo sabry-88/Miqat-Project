@@ -83,6 +83,27 @@ function columnExists(table, column) {
   return db.prepare('PRAGMA table_info("' + table + '")').all().some((c) => c.name === column);
 }
 
+/**
+ * The linked payment corrections. A database created before this table existed
+ * gets it on load, so nobody has to delete their data to record a correction.
+ * A correction is a new row pointing at the payment it corrects: the payments
+ * row is never rewritten, and the original amount stays readable beside it.
+ */
+function ensurePaymentCorrections() {
+  if (!tableExists('payments')) return;
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS payment_corrections (
+      id                        TEXT PRIMARY KEY,
+      payment_id                TEXT NOT NULL REFERENCES payments(id) ON DELETE RESTRICT,
+      corrected_amount_piastres INTEGER NOT NULL CHECK (corrected_amount_piastres > 0),
+      reason                    TEXT NOT NULL,
+      created_by_user_id        TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS idx_payment_corrections_payment ON payment_corrections(payment_id, created_at);
+  `);
+}
+
 function ensureColumns() {
   // is_demo: which rows the installer planted. A row is demo only when the code
   // that wrote it said so - the seeding functions set the flag on the rows they
@@ -590,6 +611,7 @@ function ensureSettlementStates() {
 }
 
 ensureColumns();
+ensurePaymentCorrections();
 ensureRefundWorkflow();
 ensureDocumentReview();
 ensureShiftRules();
@@ -1153,7 +1175,7 @@ function tableCount() {
 }
 
 module.exports = {
-  db, DB_PATH, DATA_DIR, SCHEMA_PATH, columnExists, ensureColumns, ensureRefundWorkflow,
+  db, DB_PATH, DATA_DIR, SCHEMA_PATH, columnExists, ensureColumns, ensureRefundWorkflow, ensurePaymentCorrections,
   ensureDocumentReview, ensureShiftRules, ensureAccountsOpsTables, ensureGovernanceTables, ensureActivitySampleTable,
   applySchema, isInitialised, tableExists, nowIso, newId, tx, tableCount, archive, inspect,
   accrualUniqueOnPayoutItems, payoutItemUniqueColumns, ensureImportAndInvitationTables

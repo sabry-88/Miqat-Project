@@ -39,12 +39,48 @@
             '<td data-label="' + AW.esc(en ? 'Amount' : 'المبلغ') + '">' + AW.esc(SH.formatMoney(t.orig_amount, en, t.orig_currency)) + ' → <strong>' + AW.esc(SH.formatMoney(t.amount_egp, en)) + '</strong></td>' +
             '<td data-label="' + AW.esc(en ? 'Employee' : 'الموظف') + '">' + AW.esc((en ? t.employee_en : t.employee_ar) || '—') + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(t.status, en) + '</td>' +
-            '<td data-label="' + AW.esc(en ? 'Receipt' : 'السند') + '"><a href="admin-payments-transaction.html?id=' + t.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Inspect' : 'عرض') + '</a></td></tr>';
+            '<td data-label="' + AW.esc(en ? 'Receipt' : 'السند') + '"><a href="admin-payments-transaction.html?id=' + AW.esc(t.type === 'correction' && t.corrected_from ? t.corrected_from : t.id) + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Inspect' : 'عرض') + '</a></td></tr>';
         }).join('') +
       '</tbody></table></div></section>';
 
     document.getElementById('led-q').addEventListener('input', function (e) { ledQ = e.target.value; renderLedger(); });
     document.getElementById('led-dir').addEventListener('change', function (e) { ledDir = e.target.value; renderLedger(); });
+  }
+
+  // The corrections recorded against one payment. Each is a record of its own
+  // that points at this payment, so the receipt shows them beside the original
+  // amount instead of the page carrying a list nothing wrote.
+  function correctionsOf(paymentId) {
+    var D = window.AdminPaymentsData, st = D.getState();
+    return (st.transactions || []).filter(function (x) {
+      return x.type === 'correction' && x.corrected_from === paymentId;
+    });
+  }
+
+  function correctionsHtml(t, en) {
+    var AW = window.AdminWorkspace, SH = window.AdminPaymentsShell;
+    var list = correctionsOf(t.id);
+    if (!list.length) return '';
+    return '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' +
+        AW.esc(en ? 'Linked Corrections' : 'القيود التصحيحية المرتبطة') + '</h2>' +
+      '<div class="adm-usr-table-wrap" tabindex="0"><table class="adm-usr-table"><thead><tr><th>' +
+        AW.esc(en ? 'Correction' : 'القيد') + '</th><th>' + AW.esc(en ? 'Corrected Amount' : 'المبلغ المصحح') + '</th><th>' +
+        AW.esc(en ? 'Reason' : 'السبب') + '</th><th>' + AW.esc(en ? 'Recorded By' : 'سجّله') + '</th></tr></thead><tbody>' +
+      list.map(function (c) {
+        return '<tr><td data-label="' + AW.esc(en ? 'Correction' : 'القيد') + '"><strong>' + AW.esc(c.ref) + '</strong><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(c.date || '') + '</div></td>' +
+          '<td data-label="' + AW.esc(en ? 'Amount' : 'المبلغ') + '">' + AW.esc(SH.formatMoney(c.amount_egp, en)) + '</td>' +
+          '<td data-label="' + AW.esc(en ? 'Reason' : 'السبب') + '">' + AW.esc(en ? c.notes_en : c.notes_ar) + '</td>' +
+          '<td data-label="' + AW.esc(en ? 'Recorded By' : 'سجّله') + '">' + AW.esc((en ? c.employee_en : c.employee_ar) || '—') + '</td></tr>';
+      }).join('') + '</tbody></table></div></section>';
+  }
+
+  // The screen labels the correction a Super Admin action; this holds the same
+  // line here, so an administrator without the tier is told the rule instead of
+  // posting and reading a refusal code.
+  function isSuperAdminTier() {
+    var AW = window.AdminWorkspace;
+    var u = AW && AW.getUser ? AW.getUser() : null;
+    return Boolean(u) && u.role === 'super_admin';
   }
 
   function renderTransaction() {
@@ -71,7 +107,8 @@
           '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="txn-cor-btn">' + AW.esc(en ? 'Create Linked Correction (Super Admin)' : 'إنشاء قيد تصحيحي مرتبط (المشرف العام)') + '</button>' +
           '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="txn-prt-btn">' + AW.esc(en ? 'Print Receipt' : 'طباعة الإيصال') + '</button>' +
         '</div>' +
-      '</section>';
+      '</section>' +
+      correctionsHtml(t, en);
 
     document.getElementById('txn-prt-btn').addEventListener('click', function () { window.print(); });
     document.getElementById('txn-cor-btn').addEventListener('click', function () {
@@ -84,12 +121,42 @@
         function (dlg) {
           dlg.querySelector('#cor-x').addEventListener('click', SH.closeModal);
           dlg.querySelector('#cor-ok').addEventListener('click', function () {
+            var btn = dlg.querySelector('#cor-ok');
             var rsn = dlg.querySelector('#cor-rsn').value.trim();
             if (!rsn) { AW.showToast(en ? 'Reason is required.' : 'سبب التصحيح إلزامي.'); return; }
-            D.createCorrection(t.id, dlg.querySelector('#cor-amt').value, rsn, SH.isSuperAdmin());
-            SH.closeModal();
-            AW.showToast(en ? 'Linked correction created.' : 'تم إنشاء القيد التصحيحي بنجاح.');
-            renderTransaction();
+            var amt = Number(dlg.querySelector('#cor-amt').value);
+            if (!isFinite(amt) || amt <= 0) {
+              AW.showToast(en ? 'The corrected amount must be more than zero.' : 'المبلغ المصحح لازم يكون أكبر من صفر.');
+              return;
+            }
+            if (!isSuperAdminTier()) {
+              AW.showToast(en ? 'Recording a linked correction is a Super Admin action.' : 'تسجيل القيد التصحيحي المرتبط من صلاحية المشرف العام.');
+              return;
+            }
+            if (btn) btn.disabled = true;
+            D.createCorrection(t.id, amt, rsn).then(function (res) {
+              if (res && res.ok) {
+                SH.closeModal();
+                AW.showToast(en ? 'Linked correction recorded.' : 'تم تسجيل القيد التصحيحي المرتبط.');
+                renderTransaction();
+                return;
+              }
+              if (btn) btn.disabled = false;
+              var code = (res && res.error) || '';
+              var msg = en ? 'The correction was not recorded.' : 'لم يتم تسجيل القيد التصحيحي.';
+              if (code === 'SUPER_ADMIN_REQUIRED') {
+                msg = en ? 'Recording a linked correction is a Super Admin action.' : 'تسجيل القيد التصحيحي المرتبط من صلاحية المشرف العام.';
+              } else if (code === 'PAYMENT_NOT_FOUND') {
+                msg = en ? 'The original payment is not in the database.' : 'السند الأصلي مش موجود في قاعدة البيانات.';
+              } else if (code === 'CAPABILITY_HIDDEN') {
+                msg = en ? 'This action is not available to this account.' : 'الإجراء ده مش متاح للحساب ده.';
+              } else if (code === 'REASON_REQUIRED') {
+                msg = en ? 'Reason is required.' : 'سبب التصحيح إلزامي.';
+              } else if (code === 'INVALID_AMOUNT') {
+                msg = en ? 'The corrected amount must be more than zero.' : 'المبلغ المصحح لازم يكون أكبر من صفر.';
+              }
+              AW.showToast(msg);
+            });
           });
         }
       );

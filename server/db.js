@@ -3512,8 +3512,26 @@ function getAdminPaymentsOverview() {
     FROM expenses ORDER BY spent_on DESC
   `).all();
 
+  // A linked correction reads beside the payment it corrects. The row carries
+  // the names the ledger prints, and it never replaces the payment's own amount.
+  const corrections = money.listCorrections({ limit: 200 }).map((c) => {
+    const p = money.getPaymentById(c.payment_id);
+    const bk = p ? bookingOf(p.booking_id) : {};
+    return Object.assign({}, c, {
+      payment_reference: p ? p.reference : null,
+      original_amount_piastres: p ? p.amount_piastres : null,
+      payment_method: p ? p.method : null,
+      booking_reference: bk.reference || null,
+      company_id: bk.company_id || null,
+      company_name_ar: bk.company_ar || null,
+      company_name_en: bk.company_en || null,
+      created_by_name: userOf(c.created_by_user_id),
+      payer_name: p ? nameOf(p.payer_person_id) : null
+    });
+  });
+
   return {
-    transactions: { payments, refunds, settlements },
+    transactions: { payments, refunds, settlements, corrections },
     companies,
     accounts,
     ledger,

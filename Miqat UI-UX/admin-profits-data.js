@@ -223,20 +223,6 @@
 
   // resolveReconciliation flipped the local row and saved it; the write-off route
   // that records the decision existed and nothing called it.
-  function createRuleVersion(nameAr, nameEn, miqatPct, salesPct) {
-    var st = load();
-    st.ruleVersions.forEach(function (rv) { if (rv.status === 'active') rv.status = 'archived'; });
-    var id = 'RV-' + Date.now().toString().slice(-4);
-    st.ruleVersions.unshift({
-      id: id, name_ar: nameAr, name_en: nameEn,
-      scope_ar: 'القاعدة النشطة الجديدة (لا تعدل السجلات التاريخية)',
-      scope_en: 'New active rule (historical records preserved)',
-      miqat_pct: Number(miqatPct) || 15, sales_pct: Number(salesPct) || 4,
-      effective_from: new Date().toISOString().slice(0, 10), effective_to: null, status: 'active'
-    });
-    save(st);
-    return { ok: true };
-  }
 
   var EMPLOYEE_META = {
     'EMP-SLS-02': {
@@ -763,8 +749,7 @@
     decideRefund: decideRefund,
     approvePayout: approvePayout,
     recordPayout: recordPayout,
-    deletePayout: deletePayout,
-    createRuleVersion: createRuleVersion
+    deletePayout: deletePayout
   };
   // Read the database as soon as the page is ready; the shell redraws on refresh.
   function bootSync() { try { syncFromBackend(); } catch (_) {} }

@@ -127,7 +127,8 @@
       rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'status-pill-slate' },
       active: { ar: 'نشطة', en: 'Active', cls: 'status-pill-navy' },
       inactive: { ar: 'غير نشطة', en: 'Inactive', cls: 'status-pill-slate' },
-      suspended: { ar: 'موقوفة', en: 'Suspended', cls: 'status-pill-amber' }
+      suspended: { ar: 'موقوفة', en: 'Suspended', cls: 'status-pill-amber' },
+      correction: { ar: 'قيد تصحيحي', en: 'Correction', cls: 'status-pill-blue' }
     };
     var m = map[status] || { ar: status, en: status, cls: 'status-pill-slate' };
     return '<span class="status-pill ' + m.cls + '">' + window.AdminWorkspace.esc(en ? m.en : m.ar) + '</span>';

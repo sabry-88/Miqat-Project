@@ -288,17 +288,26 @@
         '<th>' + AW.esc(en ? 'Role requested' : 'الدور المطلوب') + '</th>' +
         '<th>' + AW.esc(en ? 'Requested on' : 'تاريخ الطلب') + '</th>' +
         '<th>' + AW.esc(en ? 'Decision' : 'القرار') + '</th>' +
-      '</tr></thead><tbody>' + liveApprovals.items.map(function (a) {
+      '</tr></thead><tbody>' + (function () {
+      // The route is the Super Admin's alone, so a regular administrator sees the
+      // queue and a line saying whose decision it is, and no button it would refuse.
+      var viewer = null;
+      try { viewer = AW.getUser ? AW.getUser() : null; } catch (e) { viewer = null; }
+      var isSuper = Boolean(viewer && viewer.role === 'super_admin');
+      return liveApprovals.items.map(function (a) {
         var role = en ? (a.role_title_en || a.role) : (a.role_title_ar || a.role);
         return '<tr><td><strong>' + AW.esc(en ? (a.name_en || a.name) : a.name) + '</strong></td>' +
           '<td>' + AW.esc(a.phone || '—') + '</td>' +
           '<td>' + AW.esc(role) + '</td>' +
           '<td>' + AW.esc(a.created_at ? AW.formatDateTime(a.created_at) : '—') + '</td>' +
-          '<td><div style="display:flex;gap:0.4rem;flex-wrap:wrap;">' +
-            '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-acc-decide="approve" data-acc-id="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
-            '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-acc-decide="reject" data-acc-id="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' +
-          '</div></td></tr>';
-      }).join('') + '</tbody></table></div>';
+          '<td>' + (isSuper
+            ? '<div style="display:flex;gap:0.4rem;flex-wrap:wrap;">' +
+                '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-acc-decide="approve" data-acc-id="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
+                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-acc-decide="reject" data-acc-id="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' +
+              '</div>'
+            : '<span style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Only the Super Admin decides an account' : 'قرار الحساب من صلاحية مدير النظام الأعلى') + '</span>') + '</td></tr>';
+      }).join('');
+      })() + '</tbody></table></div>';
   }
 
   function mountApprovalsQueue(root, AW, SH, en) {

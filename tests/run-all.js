@@ -9119,6 +9119,8 @@ area = '98 the Super Admin tier is real and only it ends sessions or approves ac
     const ops98 = fs.readFileSync(path.join(UI, 'admin-create-ops.js'), 'utf8');
     check(ops98.indexOf("role === 'super_admin'") !== -1 && ops98.indexOf('Only the Super Admin ends sessions') !== -1,
       'the card draws no end-session control a regular administrator would be refused on', 'card gate');
+    check(ops98.indexOf('Only the Super Admin decides an account') !== -1 && ops98.indexOf("viewer.role === 'super_admin'") !== -1,
+      'the approvals card draws no decision button a regular administrator would be refused on', 'approvals card gate');
     const srv98 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
     const gates98 = (srv98.match(/if \(adminUser\.role !== 'super_admin'\)|if \(approver\.role !== 'super_admin'\)/g) || []).length;
     check(gates98 === 3, 'all three routes carry the Super Admin gate', gates98 + ' gates');

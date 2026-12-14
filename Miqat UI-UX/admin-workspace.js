@@ -366,12 +366,35 @@
         throw new Error('ADMIN_UNAUTHORIZED');
       }
       currentUser = data.user;
+      hideSuperAdminOnlyNav(currentUser);
       return currentUser;
     } catch (err) {
       if (err && err.message !== 'AUTH_REQUIRED' && err.message !== 'ADMIN_UNAUTHORIZED') {
         window.location.replace('login.html?redirect=' + encodeURIComponent(window.location.pathname.split('/').pop() || 'admin-control-center.html'));
       }
       throw err;
+    }
+  }
+
+  // The nine admin pages (and the health page the navigation links without a
+  // label) are the Super Admin's alone. The server refuses the file itself, so
+  // this is not the permission: it is only so a regular administrator is not
+  // offered a link that answers 403.
+  var SUPER_ADMIN_ONLY_NAV = [
+    'admin-control-center.html', 'admin-accounts-dashboard.html', 'admin-sales-dashboard.html',
+    'admin-companies-dashboard.html', 'admin-users-dashboard.html', 'admin-profits-dashboard.html',
+    'admin-transactions.html', 'admin-create-account.html', 'admin-daily-requests.html',
+    'admin-system-health.html'
+  ];
+  function hideSuperAdminOnlyNav(user) {
+    if (!user || user.role === 'super_admin') return;
+    var links = document.querySelectorAll('a[href]');
+    for (var i = 0; i < links.length; i++) {
+      var href = String(links[i].getAttribute('href') || '').split('?')[0].split('/').pop();
+      if (SUPER_ADMIN_ONLY_NAV.indexOf(href) !== -1) {
+        links[i].style.display = 'none';
+        links[i].setAttribute('aria-hidden', 'true');
+      }
     }
   }
 

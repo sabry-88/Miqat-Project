@@ -6829,6 +6829,39 @@ async function handleRequest(req, res) {
   }
 
   // ==================== STATIC FILE SERVING ====================
+  // Nine admin pages are the Super Admin's alone. A hidden link is not a
+  // permission, so the refusal happens here, on the file itself: a regular
+  // administrator who types the URL gets the same answer as one who never saw it.
+  // admin-system-health.html is a tenth admin page the navigation links without a
+  // label; it is guarded too, because the rule is about the pages, not the count.
+  const SUPER_ADMIN_ONLY_PAGES = [
+    '/admin-control-center.html',
+    '/admin-accounts-dashboard.html',
+    '/admin-sales-dashboard.html',
+    '/admin-companies-dashboard.html',
+    '/admin-users-dashboard.html',
+    '/admin-profits-dashboard.html',
+    '/admin-transactions.html',
+    '/admin-create-account.html',
+    '/admin-daily-requests.html',
+    '/admin-system-health.html'
+  ];
+  {
+    const asked = decodeURIComponent(pathname);
+    if (SUPER_ADMIN_ONLY_PAGES.indexOf(asked) !== -1) {
+      const viewer = getSessionUser(req);
+      if (!viewer || viewer.role !== 'super_admin') {
+        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>وصول مقيد</title></head><body style="font-family:system-ui;padding:3rem;text-align:center;">' +
+          '<h1 style="font-size:1.4rem;">وصول مقيد</h1>' +
+          '<p>هذه الصفحة لمدير النظام الأعلى وحده. سجّل الدخول بحساب مدير النظام الأعلى للوصول إليها.</p>' +
+          '<p style="color:#666;font-size:0.9rem;" dir="ltr">Restricted: this page is for the Super Admin tier only.</p>' +
+          '</body></html>');
+        return;
+      }
+    }
+  }
+
   let reqPath = decodeURIComponent(pathname);
   if (reqPath === '/' || reqPath === '') {
     reqPath = '/index.html';

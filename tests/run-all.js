@@ -374,11 +374,21 @@ async function main() {
   area = '8 html pages';
   const pages = walk(UI);
   check(pages.length > 20, 'found ' + pages.length + ' html pages to walk');
+  // The nine Super Admin pages (and the tenth the nav links without a label) are
+  // refused to a visitor with no session; every other page stays public.
+  const SUPER_ADMIN_ONLY = [
+    'admin-control-center.html', 'admin-accounts-dashboard.html', 'admin-sales-dashboard.html',
+    'admin-companies-dashboard.html', 'admin-users-dashboard.html', 'admin-profits-dashboard.html',
+    'admin-transactions.html', 'admin-create-account.html', 'admin-daily-requests.html',
+    'admin-system-health.html'
+  ];
   for (const f of pages) {
     const rel = path.relative(UI, f).split(path.sep).map(encodeURIComponent).join('/');
+    const restricted = SUPER_ADMIN_ONLY.indexOf(path.basename(f)) !== -1;
     let s = 0, len = 0;
     try { const x = await fetch(BASE + '/' + rel); s = x.status; len = (await x.text()).length; } catch (e) { s = -1; }
-    check(s === 200 && len > 0, rel + ' -> 200 non-empty', 'HTTP ' + s + ' bytes=' + len);
+    if (restricted) check(s === 403 && len > 0, rel + ' -> 403 without a Super Admin session', 'HTTP ' + s + ' bytes=' + len);
+    else check(s === 200 && len > 0, rel + ' -> 200 non-empty', 'HTTP ' + s + ' bytes=' + len);
   }
 
   // ---------------------------------------------------------------- 9 admin data
@@ -10780,6 +10790,47 @@ area = '139 a licence review appears in the queue with its own line, not inside 
     check(srv139.indexOf('مراجعة ترخيص: الترخيص مطابق') !== -1, 'the queue names a licence review as one', 'reason');
     const mod139 = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
     check(mod139.indexOf('value="license_review"') !== -1, 'the applications page can filter to it on its own', 'filter');
+  }
+
+area = '140 the Super Admin pages are refused on the file, not only hidden in the navigation';
+  {
+    const srv140 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    check(srv140.indexOf('const SUPER_ADMIN_ONLY_PAGES') !== -1, 'the server holds the list of exclusive pages', 'list');
+    check(srv140.indexOf("viewer.role !== 'super_admin'") !== -1, 'the file itself is refused to any other tier', 'gate');
+
+    // A regular administrator is refused the file by direct request.
+    const regPhone140 = '0110001' + String(Date.now()).slice(-5);
+    let r140 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'Regular Admin Pages', phone: regPhone140, governorate: 'cairo', role: 'admin', password: 'RegPages@Test1', status: 'active' } });
+    check(r140.s === 200 || r140.s === 201, 'a regular administrator exists', 'HTTP ' + r140.s);
+    const login140 = await call('POST', '/api/auth/login', { body: { identifier: regPhone140, password: 'RegPages@Test1' } });
+    const regTok140 = (login140.j && login140.j.token) || null;
+    check(!!regTok140, 'the regular administrator signs in', 'HTTP ' + login140.s);
+
+    const regPage140 = await fetch(BASE + '/admin-control-center.html', { headers: { Authorization: 'Bearer ' + regTok140 } });
+    check(regPage140.status === 403, 'a regular administrator gets 403 on the page itself', 'HTTP ' + regPage140.status);
+    const regBody140 = await regPage140.text();
+    check(/وصول مقيد/.test(regBody140), 'the refusal is a page a person can read, not a blank', String(regBody140.length) + ' bytes');
+
+    const saPage140 = await fetch(BASE + '/admin-control-center.html', { headers: { Authorization: 'Bearer ' + tok.admin } });
+    check(saPage140.status === 200, 'the Super Admin gets the page', 'HTTP ' + saPage140.status);
+    const other140 = await fetch(BASE + '/login.html', { headers: { Authorization: 'Bearer ' + regTok140 } });
+    check(other140.status === 200, 'a page that is not on the list stays open', 'HTTP ' + other140.status);
+  }
+
+area = '141 the nine admin pages are hidden in the navigation for anyone but the Super Admin';
+  {
+    const aw141 = fs.readFileSync(path.join(UI, 'admin-workspace.js'), 'utf8');
+    check(aw141.indexOf('function hideSuperAdminOnlyNav(') !== -1, 'the navigation knows which links are exclusive', 'nav');
+    check(aw141.indexOf("if (!user || user.role === 'super_admin') return;") !== -1, 'the Super Admin keeps them', 'tier');
+    check(aw141.indexOf('hideSuperAdminOnlyNav(currentUser);') !== -1, 'the hiding runs as soon as the session user is known', 'call');
+    const srv141 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    const list141 = srv141.slice(srv141.indexOf('const SUPER_ADMIN_ONLY_PAGES'), srv141.indexOf('];', srv141.indexOf('const SUPER_ADMIN_ONLY_PAGES')));
+    const pages141 = (list141.match(/'\/admin-[a-z-]+\.html'/g) || []);
+    check(pages141.length === 10, 'the server list holds the nine navigation pages and the unlabelled health page', String(pages141.length) + ' entries');
+    // The navigation itself offers exactly nine of them.
+    const navHtml141 = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.html'), 'utf8');
+    const navLinks141 = (navHtml141.match(/class="acc-nav-item[^"]*"[^>]*>|<a href="admin-[a-z-]+\.html" class="acc-nav-item/g) || []);
+    check((navHtml141.match(/class="acc-nav-item/g) || []).length === 9, 'the sidebar carries nine admin links', String((navHtml141.match(/class="acc-nav-item/g) || []).length));
   }
 
   

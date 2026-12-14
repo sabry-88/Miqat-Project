@@ -263,6 +263,7 @@ const CAPABILITIES = {
   'sales.customers.cancel': 'Cancel a customer from the sales workspace',
   'documents.approve': 'Approve a document a company uploaded',
   'agreements.approve': 'Approve a company agreement',
+  'accounts.approve': 'Approve or reject a new account',
   'requests.assign': 'Assign a request to an employee',
   'shifts.bonus': 'Record a shift bonus',
   'contracts.sign': 'Sign a contract on the company side',

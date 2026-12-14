@@ -3503,6 +3503,44 @@ const server = http.createServer(async (req, res) => {
 
   // Invitations: the row the create-account page writes instead of inventing an
   // account, and the acceptance that names the user it created.
+  // Pending account approvals: the existing pending accounts, and the two
+  // decisions. Sabry's rule is that only the super admin decides, so the
+  // restriction is here rather than only on the button: requireAdminContext
+  // admits the active top administrator and refuses everyone else with a 403.
+  if (pathname === '/api/admin/account-approvals' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const approvals = require('./repos/accountApprovalsRepo');
+    return sendJson(res, 200, { success: true, accounts: approvals.listPending() });
+  }
+
+  const accountDecisionMatch = pathname.match(/^\/api\/admin\/account-approvals\/([^/]+)\/(approve|reject)$/);
+  if (accountDecisionMatch && req.method === 'POST') {
+    const approver = requireAdminContext(req, res);
+    if (!approver) return;
+    try { uiVisibilityRepo.requireCapability(approver, 'accounts.approve'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const approvals = require('./repos/accountApprovalsRepo');
+    const accountId = decodeURIComponent(accountDecisionMatch[1]);
+    const decision = accountDecisionMatch[2];
+    try {
+      const body = await parseJsonBody(req);
+      const out = approvals.decide(accountId, decision, { actorUserId: approver.id, note: body && body.note });
+      // Audited the way the other admin user mutations are: the audit log names the
+      // administrator, the account, and the previous and new status.
+      db.recordAuditLog({
+        actorUserId: approver.id, actorRole: approver.role, targetUserId: accountId,
+        action: decision === 'approve' ? 'ADMIN_ACCOUNT_APPROVED' : 'ADMIN_ACCOUNT_REJECTED',
+        details: { prevStatus: out.previous_status, newStatus: out.status, note: out.note || null }
+      });
+      return sendJson(res, 200, { success: true, account: out });
+    } catch (err) {
+      const code = err.code || err.message;
+      const status = code === 'ACCOUNT_NOT_FOUND' ? 404 : (code === 'ACCOUNT_NOT_PENDING' ? 409 : 400);
+      return sendJson(res, status, { success: false, error: code });
+    }
+  }
+
   // The roles the invitation form offers: read from the roles table, never a
   // list held in the page.
   if (pathname === '/api/admin/roles' && req.method === 'GET') {

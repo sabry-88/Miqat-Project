@@ -8641,14 +8641,94 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(ops88.indexOf('data-apr-ok') === -1 && ops88.indexOf('data-apr-rej') === -1,
       'the approve and reject buttons that wrote nothing are gone', 'no apr buttons');
     check(ops88.indexOf('data-ses-rev') === -1, 'the remote-logout button that wrote nothing is gone', 'no session revoke');
-    check(/ops-approvals-badge/.test(ops88) && /create-account\/pending/.test(ops88),
-      'the approvals block shows the live pending count from the database', 'pending badge');
+    check(/ops-approvals-host/.test(ops88) && /\/api\/admin\/account-approvals/.test(ops88),
+      'the approvals block is the live pending queue, not a count badge', 'queue host');
     check(/no route lists a session with its device/.test(ops88) || /لا يوجد مسار يسرد الجلسة/.test(ops88),
       'the sessions block names what is missing in one line', 'sessions badge');
-    check(/The row list and the approve\/reject route are not built/.test(ops88) || /مسار الاعتماد أو الرفض غير مبنيين/.test(ops88),
-      'the approvals badge names what is missing in one line', 'approvals badge text');
+    check(ops88.indexOf('ops-approvals-badge') === -1, 'the count-only badge the queue replaced is gone', 'badge removed');
     check(ops88.indexOf('197.54.12.88') === -1 && ops88.indexOf('عمر السعدني') === -1,
       'no prototype person or address survives in this view', 'no prototype rows');
+  }
+
+  area = '89 pending account approvals are decided by the super admin only';
+  {
+    // Sabry's rule: only the super admin approves or rejects a new account, and the
+    // list is the existing pending accounts. The rows below are scratch users this
+    // area creates and removes; the seeded pending account is only read, never moved.
+    const db89 = openDb();
+    const stamp89 = Date.now().toString().slice(-6);
+    const pend89 = 'usr_pend89_' + stamp89;
+    const pend89b = 'usr_pend89b_' + stamp89;
+    const role89 = one(db89, "SELECT id FROM roles WHERE id <> 'admin' LIMIT 1") || { id: 'accounts_employee' };
+    const admin89 = one(db89, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const seededPending89 = db89.prepare("SELECT id, status FROM users WHERE status = 'pending_review'").all();
+    const ins89 = db89.prepare("INSERT INTO users (id, name, name_en, phone, email, role, status, password_salt, password_hash, created_at, updated_at) VALUES (?,?,?,?,?,?, 'pending_review', 's', 'h', ?, ?)");
+    ins89.run(pend89, 'حالة اعتماد ٨٩', 'Approval case 89', '01099880' + stamp89, 'pend89' + stamp89 + '@miqat.test', role89.id, '2026-12-14T09:00:00.000Z', '2026-12-14T09:00:00.000Z');
+    ins89.run(pend89b, 'حالة رفض ٨٩', 'Rejection case 89', '01099881' + stamp89, 'pend89b' + stamp89 + '@miqat.test', role89.id, '2026-12-14T09:00:00.000Z', '2026-12-14T09:00:00.000Z');
+    db89.close();
+
+    // A fresh non-admin session, because earlier areas end sessions.
+    const login89 = await call('POST', '/api/auth/login', { body: { identifier: '01156379994', password: PW } });
+    const salesTok89 = login89.j && login89.j.token;
+    check(Boolean(salesTok89), 'a sales session is available to try the restriction with', 'HTTP ' + login89.s);
+
+    let l89 = await call('GET', '/api/admin/account-approvals');
+    check(l89.s === 401, 'the pending list refuses an anonymous caller', 'HTTP ' + l89.s);
+    l89 = await call('GET', '/api/admin/account-approvals', { token: salesTok89 });
+    check(l89.s === 403, 'a sales account cannot read the approval queue', 'HTTP ' + l89.s);
+    l89 = await call('GET', '/api/admin/account-approvals', { token: tok.admin });
+    const ids89 = (l89.j.accounts || []).map((a) => a.id);
+    check(l89.s === 200 && ids89.indexOf(pend89) !== -1 && ids89.indexOf(pend89b) !== -1,
+      'the queue is the pending accounts already in the users table', 'HTTP ' + l89.s + ' ' + ids89.length + ' rows');
+    const row89 = (l89.j.accounts || []).find((a) => a.id === pend89) || {};
+    check(Boolean(row89.name) && Boolean(row89.role) && Boolean(row89.created_at),
+      'each pending row carries who, the role asked for, and when', JSON.stringify(row89).slice(0, 90));
+
+    let d89 = await call('POST', '/api/admin/account-approvals/' + pend89 + '/approve', { token: salesTok89 });
+    check(d89.s === 403, 'a sales account cannot approve an account', 'HTTP ' + d89.s);
+    d89 = await call('POST', '/api/admin/account-approvals/' + pend89 + '/reject', { token: salesTok89 });
+    check(d89.s === 403, 'a sales account cannot reject an account', 'HTTP ' + d89.s);
+
+    d89 = await call('POST', '/api/admin/account-approvals/' + pend89 + '/approve', { token: tok.admin });
+    check(d89.s === 200 && d89.j.account.status === 'active' && d89.j.account.previous_status === 'pending_review',
+      'the super admin approves and the account leaves pending', 'HTTP ' + d89.s + ' ' + JSON.stringify(d89.j).slice(0, 90));
+    d89 = await call('POST', '/api/admin/account-approvals/' + pend89 + '/approve', { token: tok.admin });
+    check(d89.s === 409 && d89.j.error === 'ACCOUNT_NOT_PENDING', 'an approved account cannot be decided again', 'HTTP ' + d89.s);
+
+    d89 = await call('POST', '/api/admin/account-approvals/' + pend89b + '/reject', { token: tok.admin });
+    check(d89.s === 200 && d89.j.account.status === 'rejected', 'the super admin rejects and the decision is recorded', 'HTTP ' + d89.s);
+
+    const db89b = openDb();
+    const kept89 = one(db89b, 'SELECT id, status, name FROM users WHERE id = ?', pend89b);
+    const appr89 = one(db89b, 'SELECT id, status FROM users WHERE id = ?', pend89);
+    const audited89 = db89b.prepare("SELECT action, actor_user_id FROM audit_log WHERE entity_id = ?").all(pend89);
+    const audited89b = db89b.prepare("SELECT action, actor_user_id FROM audit_log WHERE entity_id = ?").all(pend89b);
+    const stillPending89 = db89b.prepare("SELECT id FROM users WHERE status = 'pending_review'").all().map((r) => r.id);
+    check(Boolean(kept89) && kept89.status === 'rejected' && kept89.name === 'حالة رفض ٨٩',
+      'a rejected account keeps its row and its history', JSON.stringify(kept89).slice(0, 90));
+    check(Boolean(appr89) && appr89.status === 'active', 'an approved account is active in the table', JSON.stringify(appr89));
+    check(audited89.length === 1 && audited89[0].action === 'ADMIN_ACCOUNT_APPROVED' && Boolean(audited89[0].actor_user_id)
+      && audited89b.length === 1 && audited89b[0].action === 'ADMIN_ACCOUNT_REJECTED',
+      'both decisions are in the audit trail with the administrator named',
+      JSON.stringify(audited89) + ' ' + JSON.stringify(audited89b));
+    check(seededPending89.every((r) => stillPending89.indexOf(r.id) !== -1),
+      'no account that was already pending moved', JSON.stringify(seededPending89.map((r) => r.id)));
+    check(stillPending89.indexOf(pend89) === -1 && stillPending89.indexOf(pend89b) === -1,
+      'neither scratch account is left pending', JSON.stringify(stillPending89));
+    // The audit log is append-only by trigger, so the decision rows stay: they are
+    // the record of what this area did, and deleting them would defeat the point.
+    db89b.prepare('DELETE FROM users WHERE id IN (?,?)').run(pend89, pend89b);
+    const left89 = db89b.prepare('SELECT COUNT(*) AS c FROM users WHERE id IN (?,?)').get(pend89, pend89b).c;
+    db89b.close();
+    check(left89 === 0, 'the scratch accounts are removed again', String(left89));
+
+    const ops89 = fs.readFileSync(path.join(UI, 'admin-create-ops.js'), 'utf8');
+    check(ops89.indexOf('/api/admin/account-approvals') !== -1 && ops89.indexOf('data-acc-decide') !== -1,
+      'the card lists the queue and offers both decisions', 'queue card');
+    check(/No mail or messaging provider is connected in this build, so approving sends the person nothing/.test(ops89)
+      || /لا يوجد مزوّد بريد أو رسائل مربوط في هذا الإصدار، فالاعتماد لا يرسل/.test(ops89),
+      'the card says in one line that approving sends nothing', 'no-send line');
+    check(ops89.indexOf('ops-approvals-badge') === -1, 'the badge this card replaced is gone', 'badge removed');
   }
 
   const readmeForTotal = path.join(ROOT, 'README.md');

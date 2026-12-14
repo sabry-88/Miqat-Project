@@ -20,15 +20,12 @@
         '<div class="adm-usr-header-actions"><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="ops-back">' + AW.esc(en ? 'Back to Dashboard' : 'العودة للوحة') + '</button></div>' +
       '</div>' +
 
-      /* Approval queue. The approvals table holds a pending count and the route
-         /api/admin/create-account/pending returns it, but no route lists the
-         pending rows or records an approve or reject decision, so the queue is
-         not drawn: a row list here would be a row list the database never gave. */
-      '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
+      /* Pending account approvals: the pending accounts already in the users
+         table, and the two decisions Sabry specified. No new table: it is the
+         existing pending list, and only the super admin may decide. */
+      '<section class="sls-card" style="display:grid;gap:0.75rem;" id="ops-approvals-host">' +
         '<h2 class="sls-card-title">' + AW.esc(en ? 'Pending Account Approvals' : 'طابور الاعتمادات والمراجعة') + '</h2>' +
-        '<p class="sls-card-desc" style="margin:0;" id="ops-approvals-badge">' + AW.esc(en
-          ? 'Reading the pending count from the database…'
-          : 'جارٍ قراءة عدد الطلبات المعلقة من قاعدة البيانات…') + '</p>' +
+        '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the pending accounts…' : 'جارٍ قراءة الحسابات المعلقة…') + '</p>' +
       '</section>' +
 
       /* Sessions. The sessions table records tokens and expiry, but no route
@@ -42,24 +39,8 @@
           : 'غير معروض: لا يوجد مسار يسرد الجلسة مع جهازها وعنوان IP وآخر نشاط، وإنهاء الجلسة عن بُعد بلا مسار، فلا يمكن قراءة جدول الجلسات ولا إنهاؤها من هنا.') + '</p>' +
       '</section>';
 
+    mountApprovalsQueue(root, AW, SH, en);
     mountInvitesCard(root, AW, SH, en);
-
-    // The pending count is a real figure from the approvals and users tables; the
-    // row list and the decision route are what this screen is still missing.
-    AW.apiFetch('/api/admin/create-account/pending', { method: 'GET' }).then(function (r) {
-      var badge = document.getElementById('ops-approvals-badge');
-      if (!badge || !r || !r.success) return;
-      var pending = Number(r.approvals_pending || 0);
-      var usersPending = Number(r.users_pending || 0);
-      badge.textContent = en
-        ? (pending + ' approval request(s) and ' + usersPending + ' account(s) are pending in the database. The row list and the approve/reject route are not built, so no decision can be recorded from this screen yet.')
-        : (pending + ' طلب اعتماد و' + usersPending + ' حساب معلّق في قاعدة البيانات. قائمة الصفوف ومسار الاعتماد أو الرفض غير مبنيين بعد، فلا يمكن تسجيل قرار من هذه الشاشة حتى الآن.');
-    }).catch(function () {
-      var badge = document.getElementById('ops-approvals-badge');
-      if (badge) badge.textContent = en
-        ? 'The pending count could not be read from the database.'
-        : 'تعذّرت قراءة عدد الطلبات المعلقة من قاعدة البيانات.';
-    });
 
     document.getElementById('ops-back').addEventListener('click', function () { SH.navigate('dashboard'); });
   }
@@ -141,6 +122,90 @@
         D.deleteDraft(b.getAttribute('data-drf-del'));
         SH.showToast(en ? 'Draft deleted' : 'تم حذف المسودة');
         renderAudit();
+      });
+    });
+  }
+
+  // --- pending account approvals ---------------------------------------------
+  // Sabry's rule: only the super admin approves or rejects a new account, and the
+  // list is the pending accounts already in the database. The server enforces the
+  // restriction; this card only draws what the route returned.
+  var liveApprovals = { loaded: false, loading: false, items: null };
+
+  function loadApprovals(then) {
+    var AW = window.AdminWorkspace;
+    if (!AW || !AW.apiFetch) return;
+    liveApprovals.loading = true;
+    AW.apiFetch('/api/admin/account-approvals', { method: 'GET' }).then(function (r) {
+      liveApprovals.items = (r && r.success && Array.isArray(r.accounts)) ? r.accounts : [];
+    }).catch(function () { liveApprovals.items = null; }).then(function () {
+      liveApprovals.loaded = true;
+      liveApprovals.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
+  function approvalsQueueHtml(AW, SH, en) {
+    var head = '<h2 class="sls-card-title">' + AW.esc(en ? 'Pending Account Approvals' : 'طابور الاعتمادات والمراجعة') + '</h2>' +
+      '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+        ? 'Approving makes the account active and rejecting records the decision and keeps the row. No mail or messaging provider is connected in this build, so approving sends the person nothing: the account simply stops being pending.'
+        : 'الاعتماد يجعل الحساب نشطاً، والرفض يسجّل القرار ويُبقي الصف. لا يوجد مزوّد بريد أو رسائل مربوط في هذا الإصدار، فالاعتماد لا يرسل للشخص أي رسالة: الحساب يتوقف عن كونه معلّقاً فقط.') + '</p>';
+    if (!liveApprovals.loaded) {
+      return head + '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the pending accounts…' : 'جارٍ قراءة الحسابات المعلقة…') + '</p>';
+    }
+    if (liveApprovals.items === null) {
+      return head + '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'The pending accounts could not be read from the database.' : 'تعذّرت قراءة الحسابات المعلقة من قاعدة البيانات.') + '</p>';
+    }
+    if (!liveApprovals.items.length) {
+      return head + '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No account is pending in the database.' : 'لا يوجد حساب معلّق في قاعدة البيانات.') + '</p>';
+    }
+    return head +
+      '<div style="overflow-x:auto;"><table class="sls-table"><thead><tr>' +
+        '<th>' + AW.esc(en ? 'Name' : 'الاسم') + '</th>' +
+        '<th>' + AW.esc(en ? 'Phone' : 'الهاتف') + '</th>' +
+        '<th>' + AW.esc(en ? 'Role requested' : 'الدور المطلوب') + '</th>' +
+        '<th>' + AW.esc(en ? 'Requested on' : 'تاريخ الطلب') + '</th>' +
+        '<th>' + AW.esc(en ? 'Decision' : 'القرار') + '</th>' +
+      '</tr></thead><tbody>' + liveApprovals.items.map(function (a) {
+        var role = en ? (a.role_title_en || a.role) : (a.role_title_ar || a.role);
+        return '<tr><td><strong>' + AW.esc(en ? (a.name_en || a.name) : a.name) + '</strong></td>' +
+          '<td>' + AW.esc(a.phone || '—') + '</td>' +
+          '<td>' + AW.esc(role) + '</td>' +
+          '<td>' + AW.esc(a.created_at ? AW.formatDateTime(a.created_at) : '—') + '</td>' +
+          '<td><div style="display:flex;gap:0.4rem;flex-wrap:wrap;">' +
+            '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-acc-decide="approve" data-acc-id="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
+            '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-acc-decide="reject" data-acc-id="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' +
+          '</div></td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
+  function mountApprovalsQueue(root, AW, SH, en) {
+    var host = document.getElementById('ops-approvals-host');
+    if (!host) return;
+    host.innerHTML = approvalsQueueHtml(AW, SH, en);
+    if (!liveApprovals.loaded && !liveApprovals.loading) {
+      loadApprovals(function () {
+        if (document.getElementById('ops-approvals-host') === host) mountApprovalsQueue(root, AW, SH, en);
+      });
+      return;
+    }
+    host.querySelectorAll('[data-acc-decide]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var decision = btn.getAttribute('data-acc-decide');
+        var id = btn.getAttribute('data-acc-id');
+        btn.disabled = true;
+        AW.apiFetch('/api/admin/account-approvals/' + encodeURIComponent(id) + '/' + decision, { method: 'POST', body: JSON.stringify({}) })
+          .then(function () {
+            AW.showToast(decision === 'approve'
+              ? (en ? 'Account approved. No message was sent.' : 'اعتُمد الحساب، ولم تُرسل أي رسالة.')
+              : (en ? 'Account rejected and the decision recorded.' : 'رُفض الحساب وسُجّل القرار.'));
+            liveApprovals.loaded = false;
+            mountApprovalsQueue(root, AW, SH, en);
+          })
+          .catch(function (err) {
+            btn.disabled = false;
+            AW.showToast((en ? 'Not recorded: ' : 'لم يُسجَّل القرار: ') + ((err && err.message) || '—'));
+          });
       });
     });
   }

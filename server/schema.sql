@@ -1873,7 +1873,7 @@ CREATE INDEX IF NOT EXISTS idx_activity_samples_user ON activity_samples(user_id
 CREATE TABLE IF NOT EXISTS accounts_operations (
   id              TEXT PRIMARY KEY,
   reference       TEXT NOT NULL UNIQUE,
-  kind            TEXT NOT NULL CHECK (kind IN ('collection','refund','settlement','reconciliation','adjustment')),
+  kind            TEXT NOT NULL CHECK (kind IN ('collection','refund','settlement','reconciliation','adjustment','booking','contract','trip_change','payment')),
   title_ar        TEXT NOT NULL,
   title_en        TEXT,
   customer_name   TEXT,

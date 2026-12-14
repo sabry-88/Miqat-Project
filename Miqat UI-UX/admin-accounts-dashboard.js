@@ -793,12 +793,19 @@
         '<div class="adm-acc-bar-track"><div class="adm-acc-bar-fill" style="width:' + Math.max(0, Math.min(100, pct)) + '%;"></div></div></div>';
     };
 
+    // The nine kinds the table accepts. The four Sabry settled tonight are their
+    // own kinds, not aliases of the older five, so each gets its own name here and
+    // its own card in the breakdown.
     var KIND = {
       collection: en ? 'Collections' : 'تحصيل',
       refund: en ? 'Refunds' : 'استرداد',
       settlement: en ? 'Settlements' : 'تسوية',
       reconciliation: en ? 'Reconciliation' : 'مطابقة',
-      adjustment: en ? 'Adjustments' : 'تسوية يدوية'
+      adjustment: en ? 'Adjustments' : 'تسوية يدوية',
+      booking: en ? 'Bookings' : 'حجوزات',
+      contract: en ? 'Contracts' : 'عقود',
+      trip_change: en ? 'Trip changes' : 'تعديلات رحلات',
+      payment: en ? 'Payments' : 'تحصيلات'
     };
     var STATUS = {
       pending: en ? 'Pending' : 'معلقة',
@@ -1781,10 +1788,48 @@
       if (b && newDlg) b.addEventListener('click', function () { newDlg.close(); });
     });
     if (newForm && newDlg) {
-      // Nothing is created from this dialog: its six types have no agreed mapping
-      // onto the five kinds the operations table accepts, so the badge inside it
-      // names the decision and the button stays disabled until it is made.
-      newForm.addEventListener('submit', function (e) { e.preventDefault(); });
+      // Sabry settled the mapping: the six types are six kinds of their own, so the
+      // dialog creates a real task row through the operations route and the page
+      // reads the queue back.
+      newForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        var submitBtn = document.getElementById('adm-acc-new-submit');
+        var titleEl = document.getElementById('new-task-title');
+        var typeEl = document.getElementById('new-task-type');
+        var empEl = document.getElementById('new-task-emp');
+        var amountEl = document.getElementById('new-task-amount');
+        var prioEl = document.getElementById('new-task-priority');
+        var noteEl = document.getElementById('new-task-note');
+        var title = (titleEl && titleEl.value || '').trim();
+        if (!title) { AW.showToast(en ? 'A task needs a title.' : 'المهمة تحتاج عنواناً.'); return; }
+        var payload = {
+          kind: (typeEl && typeEl.value) || 'booking',
+          title_ar: title,
+          title_en: null,
+          customer_name: (noteEl && noteEl.value || '').trim() || null,
+          amount_piastres: Math.round(Number(amountEl && amountEl.value || 0) * 100),
+          status: 'pending',
+          assigned_user_id: (empEl && empEl.value) || null,
+          sla_due_at: (prioEl && prioEl.value === 'due_soon')
+            ? new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString() : null
+        };
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+          var made = await AW.apiFetch('/api/accounts/operations', { method: 'POST', body: JSON.stringify(payload) });
+          if (made && made.success) {
+            AW.showToast(en ? 'Task created and assigned.' : 'تم إنشاء المهمة وإسنادها.');
+            newDlg.close();
+            await loadLiveSummary();
+            renderAll();
+          } else {
+            AW.showToast((en ? 'The task was not created: ' : 'لم تُنشأ المهمة: ') + ((made && made.error) || 'REQUEST_FAILED'));
+          }
+        } catch (err) {
+          AW.showToast((en ? 'The task was not created: ' : 'لم تُنشأ المهمة: ') + ((err && err.message) || 'REQUEST_FAILED'));
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      });
     }
 
     bindFloatingTooltip();

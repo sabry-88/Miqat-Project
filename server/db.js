@@ -1599,7 +1599,7 @@ function createAccountsOperation(payload = {}, adminUser = null) {
   const id = 'op_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex');
   const count = db.prepare('SELECT COUNT(*) AS c FROM accounts_operations').get().c + 1;
   const reference = 'OPS-' + String(count).padStart(5, '0');
-  const kind = ['collection', 'refund', 'settlement', 'reconciliation', 'adjustment'].includes(payload.kind) ? payload.kind : 'adjustment';
+  const kind = ['collection', 'refund', 'settlement', 'reconciliation', 'adjustment', 'booking', 'contract', 'trip_change', 'payment'].includes(payload.kind) ? payload.kind : 'adjustment';
   db.prepare(`INSERT INTO accounts_operations
     (id, reference, kind, title_ar, title_en, customer_name, company_id, amount_piastres, status, assigned_user_id, sla_due_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(

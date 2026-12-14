@@ -9550,28 +9550,24 @@ area = '107 the duplicate-record prototype is deleted, not wired';
   }
 
   
-area = '108 the new accounts task dialog names its mapping decision and creates nothing';
+area = '108 the accounts task dialog creates a real task now that the mapping is settled';
   {
-    // Row ٤٠ of the plan. The route exists (POST /api/accounts/operations), so this
-    // row is route-exists, not needs-a-route. What blocks wiring it is a mapping:
-    // the dialog offers six types and the table accepts five kinds, and a payment is
-    // not obviously a collection. The badge names that, and the create path is off.
+    // This row was badged while six dialog types had no mapping onto the table's
+    // kinds. Sabry settled it: four of them are kinds of their own. The badge is
+    // gone and the dialog posts, so what this area holds is that the old
+    // do-nothing path is not back.
     const srv108 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
     check(/pathname === '\/api\/accounts\/operations' && req.method === 'POST'/.test(srv108),
       'the route that records an accounts operation exists', 'route');
     const html108 = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.html'), 'utf8');
-    check(html108.indexOf('adm-acc-new-badge') !== -1, 'the dialog carries a badge', 'badge');
-    check(html108.indexOf('collection') !== -1 && html108.indexOf('adjustment') !== -1
-      && html108.indexOf('trip_change') !== -1 && html108.indexOf('payment') !== -1,
-      'the badge names the six dialog types and the five table kinds side by side', 'both lists');
-    check(html108.indexOf('not obviously a collection') !== -1 || html108.indexOf('ليس بالضرورة collection') !== -1,
-      'the badge names the specific doubt rather than only the gap', 'doubt named');
-    check(/id="adm-acc-new-submit"[^>]*disabled/.test(html108), 'the create button is disabled', 'submit');
+    check(html108.indexOf('adm-acc-new-badge') !== -1, 'the dialog keeps its explanatory line', 'badge');
+    check(html108.indexOf('لا يُنشئ مهمة بعد') === -1, 'the line no longer says it creates nothing', 'badge text');
+    check(/id="adm-acc-new-submit"[^>]*disabled/.test(html108) === false, 'the create button is live', 'submit');
     const dash108 = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
-    check(dash108.indexOf('createOperationTask') === -1, 'the page no longer calls a page-state creator', 'caller');
-    check(dash108.indexOf("'/api/accounts/operations'") === -1, 'the dialog posts nothing to the route yet', 'unwired');
+    check(dash108.indexOf('createOperationTask') === -1, 'the page never calls a page-state creator', 'caller');
+    check(dash108.indexOf("'/api/accounts/operations'") !== -1, 'the dialog posts to the route', 'wired');
     const data108 = fs.readFileSync(path.join(UI, 'admin-accounts-data.js'), 'utf8');
-    check(data108.indexOf('createOperationTask') === -1, 'the page-state creator is deleted', 'local creator');
+    check(data108.indexOf('createOperationTask') === -1, 'the page-state creator is still deleted', 'local creator');
   }
 
   
@@ -10398,6 +10394,57 @@ area = '127 a complaint is filed, reviewed, answered and closed by an administra
     db127b.close();
     check(hist127[0] === 'new' && hist127.indexOf('under_review') !== -1 && hist127[hist127.length - 1] === 'resolved',
       'the history keeps every move it made', JSON.stringify(hist127));
+  }
+
+area = '128 the four new accounts-task kinds are kinds of their own, and the create dialog creates a real task';
+  {
+    const KINDS128 = ['booking', 'contract', 'trip_change', 'payment'];
+    const schema128 = fs.readFileSync(path.join(ROOT, 'server', 'schema.sql'), 'utf8');
+    const dbjs128 = fs.readFileSync(path.join(ROOT, 'server', 'database.js'), 'utf8');
+    const db128 = fs.readFileSync(path.join(ROOT, 'server', 'db.js'), 'utf8');
+    KINDS128.forEach(function (k) {
+      check(schema128.indexOf("'" + k + "'") !== -1, k + ' is a kind the table accepts', 'schema');
+      check(db128.indexOf("'" + k + "'") !== -1, k + ' is a kind the writer accepts', 'whitelist');
+    });
+    check(dbjs128.indexOf('function ensureOperationKinds()') !== -1, 'an existing database gets the wider list without losing a row', 'migration');
+    check(dbjs128.indexOf("db.sql.indexOf") !== -1 || dbjs128.indexOf(".indexOf(\"'trip_change'\")") !== -1 || dbjs128.indexOf("indexOf(\"'trip_change'\")") !== -1,
+      'the migration only rebuilds a table that lacks the new kinds', 'guard');
+
+    // The older kinds stay kinds: nothing was reclassified or removed.
+    ['collection', 'refund', 'settlement', 'reconciliation', 'adjustment'].forEach(function (k) {
+      check(schema128.indexOf("'" + k + "'") !== -1 && db128.indexOf("'" + k + "'") !== -1, k + ' still exists', 'old kind');
+    });
+
+    // Each new kind is created as itself and reads back as itself.
+    for (const k of KINDS128) {
+      const r = await call('POST', '/api/accounts/operations', { token: tok.admin, body: {
+        kind: k, title_ar: 'مهمة ' + k, amount_piastres: 2500000, status: 'pending'
+      } });
+      check(r.s === 201 && r.j.success === true, 'a ' + k + ' task is created', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j && r.j.error));
+      check(r.j.operation && r.j.operation.kind === k, 'the ' + k + ' task keeps its own kind', String(r.j.operation && r.j.operation.kind));
+    }
+    let r128 = await call('GET', '/api/accounts/operations?limit=200', { token: tok.admin });
+    check(r128.s === 200 && r128.j.success === true, 'the queue reads back', 'HTTP ' + r128.s);
+    const kinds128 = (r128.j.operations || []).map(function (o) { return o.kind; });
+    KINDS128.forEach(function (k) {
+      check(kinds128.indexOf(k) !== -1, 'the queue lists the ' + k + ' row it created', k);
+    });
+
+    // An unknown kind still falls back rather than being stored as itself.
+    r128 = await call('POST', '/api/accounts/operations', { token: tok.admin, body: { kind: 'not_a_kind', title_ar: 'نوع غير معروف' } });
+    check(r128.s === 201 && r128.j.operation.kind === 'adjustment', 'an unknown kind is not invented into the table', String(r128.j.operation && r128.j.operation.kind));
+
+    // The dialog creates a task instead of doing nothing.
+    const ui128 = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
+    check(ui128.indexOf("'/api/accounts/operations', { method: 'POST'") !== -1, 'the dialog posts to the operations route', 'post');
+    check(ui128.indexOf("newForm.addEventListener('submit', function (e) { e.preventDefault(); })") === -1,
+      'the do-nothing submit handler is gone', 'handler');
+    const html128 = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.html'), 'utf8');
+    check(html128.indexOf('id="adm-acc-new-submit" disabled') === -1, 'the create button is no longer disabled', 'button');
+    check(html128.indexOf('لا يُنشئ مهمة بعد') === -1, 'the badge saying it creates nothing is gone', 'badge');
+    KINDS128.forEach(function (k) {
+      check(ui128.indexOf(k + ':') !== -1, 'the breakdown names the ' + k + ' kind', k);
+    });
   }
 
   

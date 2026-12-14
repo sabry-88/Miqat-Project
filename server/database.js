@@ -738,7 +738,62 @@ ensureStaffPreferences();
 ensureStaffPresence();
 ensureSettlementStates();
 ensurePaymentMethods();
+/**
+ * ACCOUNTS OPERATION KINDS
+ *
+ * The screen offers six kinds of accounts task: booking, contract, refund,
+ * trip_change, payment and settlement. Four of them had no kind of their own, so
+ * the create dialog was badged and did nothing. Sabry settled it: they are four
+ * kinds in their own right, not aliases of the older five. A CHECK constraint
+ * cannot be altered in place, so a database built before this gets the table
+ * rebuilt with the wider list and every existing row copied across unchanged -
+ * nothing is reclassified, and the older kinds stay.
+ */
+function ensureOperationKinds() {
+  if (!tableExists('accounts_operations')) return;
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'accounts_operations'").get() || {};
+  if (!row.sql || row.sql.indexOf("'trip_change'") !== -1) return;
+  const hadFk = db.prepare('PRAGMA foreign_keys').get();
+  try {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    db.exec('BEGIN IMMEDIATE;');
+    db.exec(`
+      CREATE TABLE accounts_operations_new (
+        id              TEXT PRIMARY KEY,
+        reference       TEXT NOT NULL UNIQUE,
+        kind            TEXT NOT NULL CHECK (kind IN ('collection','refund','settlement','reconciliation','adjustment','booking','contract','trip_change','payment')),
+        title_ar        TEXT NOT NULL,
+        title_en        TEXT,
+        customer_name   TEXT,
+        company_id      TEXT REFERENCES companies(id) ON DELETE SET NULL,
+        amount_piastres INTEGER NOT NULL DEFAULT 0,
+        status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','in_progress','approved','rejected','completed')),
+        assigned_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        sla_due_at      TEXT,
+        created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+      INSERT INTO accounts_operations_new
+        SELECT id, reference, kind, title_ar, title_en, customer_name, company_id, amount_piastres,
+               status, assigned_user_id, sla_due_at, created_at, updated_at
+        FROM accounts_operations;
+      DROP TABLE accounts_operations;
+      ALTER TABLE accounts_operations_new RENAME TO accounts_operations;
+      CREATE INDEX IF NOT EXISTS idx_accounts_ops_queue ON accounts_operations(status, created_at);
+      CREATE INDEX IF NOT EXISTS idx_accounts_ops_assignee ON accounts_operations(assigned_user_id, status);
+    `);
+    db.exec('COMMIT;');
+    console.log('[database] accounts_operations accepts the four new kinds; existing rows copied unchanged');
+  } catch (err) {
+    try { db.exec('ROLLBACK;'); } catch (_) {}
+    console.log('[database] accounts_operations kind migration failed: ' + err.message);
+  } finally {
+    try { db.exec('PRAGMA foreign_keys = ' + (hadFk && hadFk.foreign_keys ? 'ON' : 'OFF') + ';'); } catch (_) {}
+  }
+}
+
 ensureAccountsOpsTables();
+ensureOperationKinds();
 ensureActivitySampleTable();
 ensureGovernanceTables();
 
@@ -787,7 +842,7 @@ function ensureAccountsOpsTables() {
     CREATE TABLE IF NOT EXISTS accounts_operations (
       id              TEXT PRIMARY KEY,
       reference       TEXT NOT NULL UNIQUE,
-      kind            TEXT NOT NULL CHECK (kind IN ('collection','refund','settlement','reconciliation','adjustment')),
+      kind            TEXT NOT NULL CHECK (kind IN ('collection','refund','settlement','reconciliation','adjustment','booking','contract','trip_change','payment')),
       title_ar        TEXT NOT NULL,
       title_en        TEXT,
       customer_name   TEXT,

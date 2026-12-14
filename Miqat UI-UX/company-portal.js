@@ -1147,9 +1147,11 @@
 
     let html = '';
     activities.forEach(act => {
-      const title = currentLang === 'ar' ? act.title_ar : act.title_en;
-      const desc = currentLang === 'ar' ? act.desc_ar : act.desc_en;
-      const time = currentLang === 'ar' ? act.relative_ar : act.relative_en;
+      // A field that never reached the mapper used to print the word undefined.
+      // Every value here falls back to something true or to nothing at all.
+      const title = (currentLang === 'ar' ? act.title_ar : (act.title_en || act.title_ar)) || '';
+      const desc = (currentLang === 'ar' ? act.desc_ar : (act.desc_en || act.desc_ar)) || '';
+      const time = (currentLang === 'ar' ? act.relative_ar : (act.relative_en || act.relative_ar)) || act.timestamp || '';
 
       html += `
         <div class="activity-timeline-item">
@@ -1159,9 +1161,9 @@
           <div class="timeline-content">
             <div class="timeline-header-row">
               <strong class="timeline-title">${title}</strong>
-              <time class="timeline-time">${time}</time>
+              ${time ? `<time class="timeline-time">${time}</time>` : ''}
             </div>
-            <p class="timeline-desc">${desc}</p>
+            ${desc ? `<p class="timeline-desc">${desc}</p>` : ''}
           </div>
         </div>
       `;
@@ -1177,9 +1179,11 @@
 
     let html = '';
     notifications.forEach(notif => {
-      const title = currentLang === 'ar' ? notif.title_ar : notif.title_en;
-      const msg = currentLang === 'ar' ? notif.message_ar : notif.message_en;
-      const badge = currentLang === 'ar' ? (notif.badge_ar || notif.badge) : (notif.badge_en || notif.badge);
+      const title = (currentLang === 'ar' ? notif.title_ar : (notif.title_en || notif.title_ar)) || '';
+      const msg = (currentLang === 'ar' ? notif.message_ar : (notif.message_en || notif.message_ar)) || '';
+      // A notification with no named type carries no badge: a badge reading
+      // undefined is worse than no badge.
+      const badge = currentLang === 'ar' ? (notif.badge_ar || '') : (notif.badge_en || '');
 
       html += `
         <div class="notification-item ${notif.unread ? 'is-unread' : ''}">
@@ -1188,7 +1192,7 @@
               ${notif.unread ? '<span class="unread-dot" aria-label="غير مقروء"></span>' : ''}
               <strong class="notif-title">${title}</strong>
             </div>
-            <span class="notif-badge">${badge}</span>
+            ${badge ? `<span class="notif-badge">${badge}</span>` : ''}
           </div>
           <p class="notif-message">${msg}</p>
           <div class="notif-footer-row">

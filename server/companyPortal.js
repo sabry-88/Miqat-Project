@@ -603,22 +603,43 @@ function getDashboard(companyId, period = 'all', specificDate = null) {
     monthlyActivity,
     recentBookings: filtered.slice(0, 8),
     allBookings,
+    // The keys are the ones the dashboard reads. They used to be description_* and
+    // timestamp while the page asked for desc_* and relative_*, so every activity
+    // card printed the word undefined twice. relative_* carries the timestamp
+    // itself: no relative phrase is computed anywhere, and inventing one here would
+    // be a claim about time the data does not make.
     activities: notifications.slice(0, 5).map((n) => ({
       title_ar: n.title_ar,
-      title_en: n.title_en,
+      title_en: n.title_en || n.title_ar,
       timestamp: n.date,
-      description_ar: n.message_ar,
-      description_en: n.message_en
+      desc_ar: n.message_ar,
+      desc_en: n.message_en || n.message_ar,
+      relative_ar: n.date,
+      relative_en: n.date
     })),
     notifications
   };
 }
 
 // --- notifications --------------------------------------------------------
+// A notification's badge is a word for its type, and a type nobody has named gets
+// no badge at all rather than the word undefined.
+const NOTIFICATION_BADGES = {
+  booking_created: { ar: 'حجز جديد', en: 'New booking' },
+  booking_cancellation: { ar: 'إلغاء حجز', en: 'Booking cancelled' },
+  payment_received: { ar: 'دفعة', en: 'Payment' },
+  payment_refunded: { ar: 'استرداد', en: 'Refund' },
+  contract_pending: { ar: 'عقد', en: 'Contract' },
+  document_uploaded: { ar: 'مستند', en: 'Document' }
+};
+
 function shapeNotification(row) {
+  const badge = NOTIFICATION_BADGES[row.type] || null;
   return {
     id: row.id,
     type: row.type,
+    badge_ar: badge ? badge.ar : null,
+    badge_en: badge ? badge.en : null,
     title_ar: row.title_ar,
     title_en: row.title_en || row.title_ar,
     message_ar: row.message_ar,

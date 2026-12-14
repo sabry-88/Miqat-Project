@@ -11099,6 +11099,34 @@ area = '145 a customer and a company file their own complaint, as themselves';
   }
 
   
+area = '146 the company dashboard activity cards read the fields the route sends';
+  {
+    // The two activity cards printed the word undefined twice each: the route sent
+    // description_* and timestamp while the page asked for desc_* and relative_*.
+    // The route now sends the keys the page reads, the page falls back instead of
+    // interpolating a missing value, and a badge with no word is not drawn at all.
+    const compLogin146 = await call('POST', '/api/auth/login', { body: { identifier: '01156379990', password: PW } });
+    const dash146 = await call('GET', '/api/company/dashboard', { token: compLogin146.j && compLogin146.j.token });
+    check(dash146.s === 200, 'the company reads its dashboard', 'HTTP ' + dash146.s);
+    const acts146 = ((dash146.j && dash146.j.data && dash146.j.data.activities) || []);
+    check(acts146.length > 0, 'the dashboard carries activities to render', 'n=' + acts146.length);
+    const bad146 = acts146.filter((a) => !a.title_ar || !a.desc_ar || !a.relative_ar || a.desc_ar === 'undefined' || a.relative_ar === 'undefined');
+    check(bad146.length === 0, 'every activity carries a title, a description and a time', JSON.stringify(bad146.slice(0, 2)));
+    check(acts146.every((a) => a.description_ar === undefined), 'the route no longer sends keys the page does not read', 'legacy key');
+
+    const notes146 = ((dash146.j && dash146.j.data && dash146.j.data.notifications) || []);
+    const unbadged146 = notes146.filter((n) => n.type === 'booking_created' && !n.badge_ar);
+    check(notes146.length === 0 || unbadged146.length === 0, 'a named notification type carries its badge word', JSON.stringify(unbadged146.slice(0, 1)));
+    const srv146 = fs.readFileSync(path.join(ROOT, 'server', 'companyPortal.js'), 'utf8');
+    check(srv146.indexOf('desc_ar: n.message_ar') !== -1 && srv146.indexOf('relative_ar: n.date') !== -1,
+      'the activity mapper sends the keys the dashboard reads', 'mapper');
+    const portal146 = fs.readFileSync(path.join(UI, 'company-portal.js'), 'utf8');
+    check(portal146.indexOf("|| act.timestamp || ''") !== -1 && portal146.indexOf('${time ?') !== -1,
+      'the page falls back instead of printing a missing value', 'page fallback');
+    check(portal146.indexOf('${badge ?') !== -1, 'a notification with no badge word draws no badge', 'badge');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

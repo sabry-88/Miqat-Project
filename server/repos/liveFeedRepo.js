@@ -96,21 +96,28 @@ function envelope(columns, rows, source, total) {
 }
 
 /** The money notices the admin portal received, newest first. */
-function adminMoneyNotices(limit) {
+function adminMoneyNotices(limit, viewerUserId) {
   const take = clampLimit(limit);
   const marks = MONEY_NOTICE_CATEGORIES.map(() => '?').join(', ');
   const where = `n.portal = 'admin' AND n.category IN (${marks})`;
   const total = db.prepare(`SELECT COUNT(*) AS n FROM notifications n WHERE ${where}`).get(...MONEY_NOTICE_CATEGORIES).n;
   const rows = db.prepare(`
     SELECT n.id, n.category, n.title_ar, n.title_en, n.body_ar, n.body_en,
-           n.priority, n.is_read, n.action_url, n.entity_type, n.entity_id, n.created_at
+           n.priority, n.is_read, n.action_url, n.entity_type, n.entity_id, n.created_at,
+           n.recipient_user_id
     FROM notifications n
     WHERE ${where}
     ORDER BY n.created_at DESC
     LIMIT ?
   `).all(...MONEY_NOTICE_CATEGORIES, take).map((r) => {
     const label = NOTICE_LABELS[r.category] || [r.category, r.category];
+    // The id and the ownership flag are what let the page offer a mark-read
+    // button only on a row the read route will accept.
+    const mine = Boolean(viewerUserId) && r.recipient_user_id === viewerUserId;
     return {
+      id: r.id,
+      mine,
+      can_mark_read: mine && !r.is_read,
       at: r.created_at,
       category: label[0],
       category_en: label[1],

@@ -442,7 +442,6 @@
         '</section>' +
         '<section class="sls-card adm-pay-compact-card"><div class="adm-acc-row-actions" style="justify-content:space-between;"><h2 class="sls-card-title">' + AW.esc(en ? 'Backup Storage & Critical Alerts' : 'سعة النسخ الاحتياطي والتنبيهات') + '</h2><a href="admin-payments-alerts.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'All Alerts' : 'كل التنبيهات') + '</a></div>' +
           '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? 'Backup storage' : 'سعة النسخ الاحتياطي') + '</strong><span class="status-pill status-pill-amber">' + AW.esc(en ? 'not recorded' : 'غير مسجلة') + '</span></div><div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? 'No table records backup size or quota, so this card shows no percentage.' : 'لا يوجد جدول يسجّل حجم النسخ الاحتياطي أو سعتها، لذلك لا تعرض هذه البطاقة أي نسبة.') + '</div></div>' +
-          st.alerts.slice(0, 2).map(function (al) { return '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? al.title_en : al.title_ar) + '</strong>' + SH.statusPill(al.priority, en) + '</div><a href="' + al.href + '" class="acc-btn acc-btn-secondary acc-btn-sm" style="align-self:flex-start;">' + AW.esc(en ? 'Open' : 'فتح') + '</a></div>'; }).join('') +
         '</section>' +
       '</div>' +
       '<div id="adm-pay-tooltip" class="adm-usr-tooltip"></div>';

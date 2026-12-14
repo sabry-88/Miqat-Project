@@ -27,7 +27,6 @@
     commissions: [],
     bonuses: [],
     disputes: [],
-    alerts: [],
     auditLogs: []
   };
 
@@ -171,8 +170,7 @@
       opProfit: opProfit,
       grossMargin: grossMargin,
       opMargin: opMargin,
-      storagePct: Math.round((st.storageUsedMb / st.storageQuotaMb) * 100),
-      unreadAlerts: st.alerts.filter(function (a) { return !a.read; }).length
+      storagePct: Math.round((st.storageUsedMb / st.storageQuotaMb) * 100)
     };
   }
 
@@ -470,12 +468,6 @@
 
 
 
-  function toggleAlertRead(id) {
-    var st = load();
-    var a = st.alerts.find(function (x) { return x.id === id; });
-    if (a) { a.read = !a.read; save(st); }
-  }
-
   function resolveDispute(id, isSuperAdmin) {
     if (!isSuperAdmin) return { ok: false, error: 'SUPER_ADMIN_REQUIRED' };
     var st = load();
@@ -745,7 +737,6 @@
     getDashboardPrefs: getDashboardPrefs,
     saveDashboardPrefs: saveDashboardPrefs,
     createCorrection: createCorrection,
-    toggleAlertRead: toggleAlertRead,
     resolveDispute: resolveDispute
   };
 

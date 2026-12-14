@@ -103,6 +103,10 @@ function listUserNotifications(userId, { limit = 50, unreadOnly = false } = {}) 
   return db.prepare(sql).all(userId, limit);
 }
 
+function getNotification(id) {
+  return db.prepare('SELECT * FROM notifications WHERE id = ?').get(id);
+}
+
 function markNotificationRead(id, isRead = true) {
   db.prepare('UPDATE notifications SET is_read = ?, read_at = ? WHERE id = ?').run(isRead ? 1 : 0, isRead ? nowIso() : null, id);
   return db.prepare('SELECT * FROM notifications WHERE id = ?').get(id);
@@ -266,7 +270,7 @@ function listActivity({ entityType = null, limit = 100 } = {}) {
 
 module.exports = {
   createInternalRequest, getInternalRequest, listInternalRequests, updateInternalRequest,
-  notifyUser, listUserNotifications, markNotificationRead,
+  notifyUser, listUserNotifications, getNotification, markNotificationRead,
   userIdsForPerson, adminUserIds, accountsUserIds, notifyUsers, userNotificationSummary, markAllUserNotificationsRead,
   notifyCompany, listCompanyNotifications, companyNotificationSummary,
   markCompanyNotificationRead, markAllCompanyNotificationsRead,

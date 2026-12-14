@@ -66,12 +66,16 @@
   }
 
   function render(host, payload) {
+    var readRoute = host.getAttribute('data-live-feed-read') || '';
     var title = headingText(host);
     var desc = descText(host);
     var cols = (payload && payload.columns) || [];
     var rows = (payload && payload.rows) || [];
     var source = (payload && payload.source) || '';
     var total = payload && typeof payload.total === 'number' ? payload.total : rows.length;
+    // A row gets a button only when the server said this reader may mark it read,
+    // so no control is ever drawn on a notice the route would refuse.
+    var anyReadable = Boolean(readRoute) && rows.some(function (r) { return r && r.can_mark_read; });
 
     var body;
     if (!cols.length) {
@@ -83,9 +87,17 @@
     } else {
       body = '<div style="overflow-x:auto;"><table class="sls-table"><thead><tr>' +
         cols.map(function (c) { return '<th>' + esc(en() ? (c.en || c.ar) : (c.ar || c.en)) + '</th>'; }).join('') +
+        (anyReadable ? '<th>' + (en() ? 'Action' : 'إجراء') + '</th>' : '') +
         '</tr></thead><tbody>' +
         rows.map(function (row) {
-          return '<tr>' + cols.map(function (c) { return '<td>' + cell(row, c) + '</td>'; }).join('') + '</tr>';
+          var act = '';
+          if (anyReadable) {
+            act = '<td>' + (row && row.can_mark_read
+              ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-feed-read="' + esc(row.id) + '">' +
+                (en() ? 'Mark read' : 'تحديده مقروءاً') + '</button>'
+              : '') + '</td>';
+          }
+          return '<tr>' + cols.map(function (c) { return '<td>' + cell(row, c) + '</td>'; }).join('') + act + '</tr>';
         }).join('') +
         '</tbody></table></div>';
     }
@@ -101,6 +113,39 @@
               esc(en() ? total + ' rows' : total + ' صف') + '</p>'
           : '') +
       '</article>';
+
+    if (anyReadable) {
+      [].slice.call(host.querySelectorAll('[data-feed-read]')).forEach(function (b) {
+        b.addEventListener('click', function () {
+          var id = b.getAttribute('data-feed-read');
+          b.disabled = true;
+          markRead(readRoute, id).then(function () { load(host); }).catch(function (err) {
+            b.disabled = false;
+            var aw = AW();
+            var msg = (err && err.message) || '';
+            if (aw && typeof aw.showToast === 'function') {
+              aw.showToast((en() ? 'Not marked read: ' : 'لم تُسجَّل القراءة: ') + (msg || '—'));
+            }
+          });
+        });
+      });
+    }
+  }
+
+  // One press, one row, one route: the notice the reader owns is marked read on
+  // the server, and the card is redrawn from the table rather than patched here.
+  function markRead(template, id) {
+    var url = template.replace('{id}', encodeURIComponent(String(id == null ? '' : id)));
+    var headers = { 'content-type': 'application/json' };
+    var t = token();
+    if (t) headers.authorization = 'Bearer ' + t;
+    return fetch(url, { method: 'POST', headers: headers, credentials: 'include', body: '{}' })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (body) {
+          if (!r.ok) throw new Error((body && (body.error || body.message)) || ('HTTP ' + r.status));
+          return body;
+        });
+      });
   }
 
   function load(host) {

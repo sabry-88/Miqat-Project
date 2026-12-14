@@ -5661,8 +5661,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(/trends: \[\]/.test(cmpData) && cmpData.indexOf('quality: 90') === -1,
       'the companies dashboard holds no planted monthly series');
     const payAlerts = fs.readFileSync(path.join(UI, 'admin-payments-data.js'), 'utf8');
-    check(/alerts: \[\]/.test(payAlerts) && payAlerts.indexOf('ALT-02') === -1,
-      'the payments alerts state holds no planted alert row');
+    check(payAlerts.indexOf('st.alerts') === -1 && payAlerts.indexOf('alerts: []') === -1 && payAlerts.indexOf('ALT-02') === -1,
+      'the payments alerts state is gone, so it holds no planted alert row');
     const govSrc = fs.readFileSync(path.join(UI, 'admin-profits-gov.js'), 'utf8');
     const prfData = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
     check(govSrc.indexOf("'/api/admin/profits/audit'") !== -1, 'the governance page reads the audit trail from its route');
@@ -5720,8 +5720,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(detProto === 0, 'and no longer carries the all-prototype marker it outgrew');
     // The payments alerts page drew an empty card above its live log and told
     // the reader about a prototype list that was no longer on the page.
-    check(payOpsSrc.indexOf('(st.alerts.length ?') !== -1,
-      'the prototype alerts card is not drawn at all when it holds no row');
+    check(payOpsSrc.indexOf('renderAlerts') === -1 && payOpsSrc.indexOf('data-tog-al') === -1,
+      'the prototype alerts card is deleted rather than drawn empty');
     const payAlertsHtml = fs.readFileSync(path.join(UI, 'admin-payments-alerts.html'), 'utf8');
     check(payAlertsHtml.indexOf('القائمة التجريبية') === -1 && payAlertsHtml.indexOf('لا صف في هذا السجل') !== -1,
       'the live alerts card describes its own empty log instead of a neighbouring list that is gone');
@@ -8971,6 +8971,74 @@ area = '96 signing an account out everywhere ends only that account';
     check(ops96.indexOf('ses-all-confirm') !== -1 && /This ends every live session of/.test(ops96),
       'the control asks first and the question names the account', 'confirmation');
     check(ops96.indexOf('data-ses-end=') !== -1, 'the single-session control is still there and unchanged', 'single session');
+  }
+
+  
+area = '97 a money notice is marked read on the server, only for its reader';
+  {
+    // The alerts page carried a prototype card that flipped a flag in the page's
+    // own empty store. It is gone, and the live notices card now marks a notice
+    // read through the route that already exists: POST /api/admin/notifications/:id/read.
+    // A button is drawn only on a row the route will accept, which is why the feed
+    // now returns the notice id and whether it belongs to the reader.
+    const db97 = openDb();
+    const adminRow97 = one(db97, "SELECT id FROM users WHERE role = 'admin' LIMIT 1");
+    const otherRow97 = one(db97, "SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1");
+    check(Boolean(adminRow97 && adminRow97.id) && Boolean(otherRow97 && otherRow97.id), 'there are two accounts to address a notice to', 'admin/other');
+    const mineId97 = 'ntf_test97_mine', otherId97 = 'ntf_test97_other';
+    db97.prepare("DELETE FROM notifications WHERE id IN (?, ?)").run(mineId97, otherId97);
+    const ins97 = db97.prepare("INSERT INTO notifications (id, recipient_user_id, portal, category, title_ar, title_en, body_ar, is_read, created_at) VALUES (?, ?, 'admin', 'payment', ?, ?, ?, 0, ?)");
+    ins97.run(mineId97, adminRow97.id, 'تنبيه مالي للقارئ', 'A money notice for the reader', 'دفعة وصلت', new Date().toISOString());
+    ins97.run(otherId97, otherRow97.id, 'تنبيه مالي لمدير آخر', 'A money notice for another admin', 'دفعة وصلت', new Date().toISOString());
+    db97.close();
+
+    let r97 = await call('GET', '/api/admin/payments/notices?limit=50', { token: tok.admin });
+    const rows97 = (r97.j && r97.j.rows) || [];
+    const mine97 = rows97.filter(function (x) { return x.id === mineId97; })[0];
+    const other97 = rows97.filter(function (x) { return x.id === otherId97; })[0];
+    check(r97.s === 200 && Boolean(mine97) && Boolean(other97), 'the notices feed returns both notices', 'HTTP ' + r97.s + ' rows ' + rows97.length);
+    check(Boolean(mine97 && mine97.id === mineId97), 'each notice carries its own id so the page can act on it', 'id present');
+    check(Boolean(mine97 && mine97.can_mark_read === true), 'a notice addressed to the reader can be marked read', JSON.stringify(mine97 && mine97.can_mark_read));
+    check(Boolean(other97 && other97.can_mark_read === false), 'a notice addressed to another admin offers no button', JSON.stringify(other97 && other97.can_mark_read));
+
+    r97 = await call('POST', '/api/admin/notifications/' + otherId97 + '/read', { token: tok.admin, body: {} });
+    check(r97.s === 404, 'the route refuses a notice that is not the reader\'s', 'HTTP ' + r97.s);
+    const db97b = openDb();
+    const untouched97 = one(db97b, 'SELECT is_read FROM notifications WHERE id = ?', otherId97);
+    db97b.close();
+    check(untouched97 && untouched97.is_read === 0, 'the other admin\'s notice is untouched', 'is_read ' + (untouched97 && untouched97.is_read));
+
+    r97 = await call('POST', '/api/admin/notifications/' + mineId97 + '/read', { token: tok.admin, body: {} });
+    check(r97.s === 200, 'the reader\'s own notice is marked read', 'HTTP ' + r97.s);
+    const db97c = openDb();
+    const read97 = one(db97c, 'SELECT is_read, read_at FROM notifications WHERE id = ?', mineId97);
+    db97c.close();
+    check(read97 && read97.is_read === 1 && Boolean(read97.read_at), 'the row records the read in the table', JSON.stringify(read97));
+
+    r97 = await call('GET', '/api/admin/payments/notices?limit=50', { token: tok.admin });
+    const after97 = ((r97.j && r97.j.rows) || []).filter(function (x) { return x.id === mineId97; })[0];
+    check(Boolean(after97 && after97.can_mark_read === false), 'a notice already read offers no button', JSON.stringify(after97 && after97.can_mark_read));
+
+    const db97d = openDb();
+    db97d.prepare('DELETE FROM notifications WHERE id IN (?, ?)').run(mineId97, otherId97);
+    db97d.close();
+
+    const feed97 = fs.readFileSync(path.join(UI, 'admin-live-feed.js'), 'utf8');
+    check(feed97.indexOf('data-live-feed-read') !== -1 && feed97.indexOf('can_mark_read') !== -1,
+      'the card draws a control only on a row the server said the reader owns', 'renderer');
+    const alertsHtml97 = fs.readFileSync(path.join(UI, 'admin-payments-alerts.html'), 'utf8');
+    check(alertsHtml97.indexOf('data-live-feed-read="/api/admin/notifications/{id}/read"') !== -1,
+      'the notices card points at the route that exists', 'route attribute');
+    check(alertsHtml97.indexOf('adm-money-notices-open-question') !== -1,
+      'the visibility question is recorded on the page as an open question', 'open question');
+    const ops97 = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
+    const data97 = fs.readFileSync(path.join(UI, 'admin-payments-data.js'), 'utf8');
+    const dash97 = fs.readFileSync(path.join(UI, 'admin-payments-dashboard.js'), 'utf8');
+    check(ops97.indexOf('renderAlerts') === -1 && ops97.indexOf('data-tog-al') === -1,
+      'the prototype alerts card is gone from the page', 'prototype card');
+    check(data97.indexOf('toggleAlertRead') === -1 && data97.indexOf('st.alerts') === -1,
+      'the local alerts store and its toggle are gone', 'local store');
+    check(dash97.indexOf('st.alerts') === -1, 'the dashboard no longer slices the same empty store', 'dashboard');
   }
 
   

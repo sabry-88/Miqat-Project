@@ -83,7 +83,12 @@
            data-live-feed-title="التنبيهات المالية الواردة فعلاً"
            data-live-feed-title-en="Money notices that actually arrived"
            data-live-feed-desc="التنبيهات التي وصلت فعلاً إلى بوابة الإدارة عن دفعة أو مرتجع أو تسوية أو عقد أو حجز جاهز للإقفال، من جدول التنبيهات، والأحدث أولاً. لا صف في هذا السجل يعني أنه لم يصل تنبيه بعد."
-           data-live-feed-desc-en="The notices the admin portal actually received about a payment, a refund, a settlement, a contract or a booking ready to close, read from the notifications table, newest first. An empty log means no notice has arrived yet."></div>
+           data-live-feed-desc-en="The notices the admin portal actually received about a payment, a refund, a settlement, a contract or a booking ready to close, read from the notifications table, newest first. An empty log means no notice has arrived yet."
+           data-live-feed-read="/api/admin/notifications/{id}/read"></div>
+      <p class="sls-card-desc" id="adm-money-notices-open-question" style="margin:0.6rem 0 0;">
+        سؤال مفتوح لصاحب المنتج: تعرض هذه البطاقة تنبيهات جميع المديرين، بينما لا يقبل تسجيل القراءة إلا تنبيهاً موجهاً إلى القارئ نفسه. لم يُحسم بعد هل تُقصر البطاقة على تنبيهات القارئ أم يُسمح للمدير بتسجيل القراءة على تنبيه مشترك، ولم تتغير الرؤية في أي اتجاه حتى يُحسم.
+        <span dir="ltr" style="display:block;">Open question for the product owner: this card shows every administrator's notices, while marking a notice read is accepted only for one addressed to the reader. Whether the card should be scoped to the reader or an administrator should be able to mark a shared notice read is not decided, and visibility has not been changed either way.</span>
+      </p>
     </main>
   </div>
 

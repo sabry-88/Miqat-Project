@@ -257,26 +257,6 @@
     });
   }
 
-  function renderAlerts() {
-    var root = document.getElementById('pay-page-root');
-    var AW = window.AdminWorkspace, D = window.AdminPaymentsData, SH = window.AdminPaymentsShell;
-    var en = AW.isEn(), st = D.getState();
-
-    root.innerHTML =
-      hdr('مركز التنبيهات والإشعارات المالية', 'Financial Alerts & Notifications',
-        'متابعة الدفعات غير الموثقة، التحويلات المتأخرة، العمولات المستحقة، وحدود سعة النسخ الاحتياطي.',
-        'Unverified receipts, overdue transfers, eligible commissions, and backup storage warnings.') +
-      (st.alerts.length ? '<section class="sls-card"><div style="display:grid;gap:0.6rem;">' +
-        st.alerts.map(function (a) {
-          return '<div class="adm-usr-feed-item"><div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? a.title_en : a.title_ar) + '</strong>' + SH.statusPill(a.priority, en) + '</div>' +
-            '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((en ? a.owner_en : a.owner_ar) + ' • ' + AW.formatDate(a.date) + ' • ' + (a.read ? (en ? 'Read' : 'مقروء') : (en ? 'Unread' : 'غير مقروء'))) + '</div>' +
-            '<div class="adm-acc-row-actions"><a href="' + a.href + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open Record' : 'فتح السجل') + '</a><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-tog-al="' + a.id + '">' + AW.esc(a.read ? (en ? 'Mark Unread' : 'تحديد كغير مقروء') : (en ? 'Mark Read' : 'تحديد كمقروء')) + '</button></div></div>';
-        }).join('') +
-      '</div></section>' : '<section class="sls-card"><p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No alert is recorded yet.' : 'لا توجد تنبيهات مسجلة حتى الآن.') + '</p></section>');
-
-    root.querySelectorAll('[data-tog-al]').forEach(function (b) { b.addEventListener('click', function () { D.toggleAlertRead(b.getAttribute('data-tog-al')); renderAlerts(); }); });
-  }
-
   function renderCompare() {
     var root = document.getElementById('pay-page-root');
     var AW = window.AdminWorkspace, D = window.AdminPaymentsData, SH = window.AdminPaymentsShell;
@@ -525,7 +505,6 @@
     if (route === 'admin-payments-reconciliation.html') renderReconciliation();
     else if (route === 'admin-payments-reports.html') renderReports();
     else if (route === 'admin-payments-backup.html') renderBackup();
-    else if (route === 'admin-payments-alerts.html') renderAlerts();
     else if (route === 'admin-payments-compare.html') renderCompare();
   }
 

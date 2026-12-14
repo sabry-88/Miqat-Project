@@ -4503,8 +4503,12 @@ const server = http.createServer(async (req, res) => {
   if (adminNotifReadMatch && req.method === 'POST') {
     const user = requireAdminContext(req, res);
     if (!user) return;
-    const row = opsRepo.markNotificationRead(decodeURIComponent(adminNotifReadMatch[1]), true);
-    if (!row || row.recipient_user_id !== user.id) return sendJson(res, 404, { success: false, error: 'NOTIFICATION_NOT_FOUND' });
+    // Read the row before writing it: a notice addressed to another administrator
+    // is refused without being touched.
+    const notifId = decodeURIComponent(adminNotifReadMatch[1]);
+    const existing = opsRepo.getNotification(notifId);
+    if (!existing || existing.recipient_user_id !== user.id) return sendJson(res, 404, { success: false, error: 'NOTIFICATION_NOT_FOUND' });
+    const row = opsRepo.markNotificationRead(notifId, true);
     return sendJson(res, 200, { success: true, data: row });
   }
 
@@ -5748,7 +5752,7 @@ const server = http.createServer(async (req, res) => {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
     try {
-      return sendJson(res, 200, Object.assign({ success: true }, db.liveFeed.adminMoneyNotices(searchParams.get('limit'))));
+      return sendJson(res, 200, Object.assign({ success: true }, db.liveFeed.adminMoneyNotices(searchParams.get('limit'), adminUser.id)));
     } catch (err) {
       return sendJson(res, 500, { success: false, error: err.message });
     }

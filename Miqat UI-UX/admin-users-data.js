@@ -270,16 +270,6 @@
       .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
-  function revokeSession(sessionId) {
-    var st = load();
-    var s = st.sessions.find(function (x) { return x.id === sessionId; });
-    if (!s) return { ok: false };
-    s.status = 'revoked';
-    addAudit(st, 'مدير النظام', 'System Owner', 'إنهاء الجلسة ' + sessionId, 'Revoked session ' + sessionId, s.account_id, 'success', 'منفذ', 'Executed');
-    save(st);
-    return { ok: true };
-  }
-
   function saveAdminLayout(adminId, layoutObj) {
     var st = load();
     st.adminLayouts[adminId || 'ADM-1'] = layoutObj;
@@ -481,7 +471,6 @@
     changeAccountStatus: changeAccountStatus,
     submitPermissionChange: submitPermissionChange,
     decideRequest: decideRequest,
-    revokeSession: revokeSession,
     saveAdminLayout: saveAdminLayout,
     completeTask: completeTask,
   };

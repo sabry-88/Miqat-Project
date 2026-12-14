@@ -396,53 +396,6 @@
     return conflicts;
   }
 
-  function updateApproval(id, nextStatus) {
-    var st = load();
-    var item = st.approvals.find(function (a) { return a.id === id; });
-    if (!item) return;
-    var prev = item.status;
-    item.status = nextStatus;
-    if (nextStatus === 'approved' && window.AdminUsersData) {
-      var uSt = window.AdminUsersData.getState();
-      var acc = uSt.accounts.find(function (a) { return a.id === item.account_id; });
-      if (acc) { acc.status = 'active'; savePage5State(uSt); }
-    }
-    st.audit.unshift({
-      id: 'AUD-' + Date.now().toString().slice(-4),
-      ts: new Date().toISOString().slice(0, 16).replace('T', ' '),
-      actor_ar: 'عبدالرحمن المنصور',
-      actor_en: 'Abdulrahman Al-Mansour',
-      account_ar: item.name_ar,
-      account_en: item.name_en,
-      type: item.type,
-      action_ar: nextStatus === 'approved' ? 'اعتماد طلب إنشاء الحساب' : 'رفض/تعديل طلب إنشاء الحساب',
-      action_en: nextStatus === 'approved' ? 'Approved account creation request' : 'Rejected/returned account request',
-      reason_ar: item.reason_ar,
-      reason_en: item.reason_en,
-      prev_val: prev,
-      new_val: nextStatus,
-      result: nextStatus
-    });
-    save(st);
-  }
-
-  function updateInvitation(id, action) {
-    var st = load();
-    var inv = st.invitations.find(function (i) { return i.id === id; });
-    if (!inv) return;
-    if (action === 'resend') inv.status = 'sent_expiring';
-    else if (action === 'verify') inv.contact_verified = true;
-    else if (action === 'activate') { inv.status = 'activated'; inv.contact_verified = true; }
-    save(st);
-  }
-
-  function revokeSession(id) {
-    var st = load();
-    var ses = st.sessions.find(function (s) { return s.id === id; });
-    if (ses) ses.status = 'revoked';
-    save(st);
-  }
-
   function saveTemplate(tpl) {
     var st = load();
     var idx = st.templates.findIndex(function (t) { return t.id === tpl.id; });
@@ -486,9 +439,6 @@
     saveDraft: saveDraft,
     deleteDraft: deleteDraft,
     detectPermissionConflicts: detectPermissionConflicts,
-    updateApproval: updateApproval,
-    updateInvitation: updateInvitation,
-    revokeSession: revokeSession,
     saveTemplate: saveTemplate
   };
 })();

@@ -670,27 +670,6 @@
     return t;
   }
 
-  function decideDataUpdate(updId, decision) {
-    var u = ext.dataUpdateRequests.find(function (x) { return x.id === updId; });
-    if (!u) return null;
-    u.status = decision;
-    saveExt();
-    window.AdminCompaniesData.addAudit(u.id, 'قرار طلب تحديث بيانات ' + u.id + ': ' + decision, 'Data update ' + u.id + ': ' + decision, 'pending_approval', decision, '');
-    return u;
-  }
-
-  function renewDocument(docId, newDate) {
-    var st = window.AdminCompaniesData.getState();
-    var doc = st.documents.find(function (d) { return d.id === docId; });
-    if (!doc) return null;
-    doc.expires_at = newDate || '2027-12-31';
-    doc.status = 'valid';
-    var verNum = parseFloat(String(doc.version).replace(/[^0-9.]/g, '')) || 1;
-    doc.version = 'v' + (verNum + 0.1).toFixed(1);
-    window.AdminCompaniesData.addAudit(doc.id, 'تجديد المستند ' + doc.id + ' إلى ' + doc.version, 'Renewed document ' + doc.id + ' to ' + doc.version, 'expired', 'valid', '');
-    return doc;
-  }
-
   function globalSearch(query) {
     var q = String(query || '').trim().toLowerCase();
     var st = window.AdminCompaniesData.getState();
@@ -722,8 +701,6 @@
   var baseReset = window.AdminCompaniesData.resetAll;
   window.AdminCompaniesData.getExt = function () { return ext; };
   window.AdminCompaniesData.completeTask = completeTask;
-  window.AdminCompaniesData.decideDataUpdate = decideDataUpdate;
-  window.AdminCompaniesData.renewDocument = renewDocument;
   window.AdminCompaniesData.globalSearch = globalSearch;
   window.AdminCompaniesData.resetAll = function () {
     try { localStorage.removeItem(EXT_KEY); } catch (_) {}

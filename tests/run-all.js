@@ -10303,6 +10303,31 @@ area = '124 the profits expenses list is the database, and its approve control d
     check(r124.s === 409 && r124.j.error === 'EXPENSE_ALREADY_DECIDED', 'a decided expense cannot be decided again', 'HTTP ' + r124.s);
   }
 
+area = '125 the dead page-only writers are gone, and the routes that own their jobs stay';
+  {
+    // Six writers had no caller at all: they flipped a page row, wrote an audit
+    // line and told the reader it was done, while the route that owns the job
+    // was already there. Deleting them is the honest fix, not building a second
+    // route behind a control nobody has.
+    const create125 = fs.readFileSync(path.join(UI, 'admin-create-data.js'), 'utf8');
+    ['updateApproval', 'updateInvitation', 'revokeSession'].forEach(function (n) {
+      check(create125.indexOf('function ' + n + '(') === -1, n + ' is gone from the create module', n);
+    });
+    const comp125 = fs.readFileSync(path.join(UI, 'admin-companies-data.js'), 'utf8');
+    ['decideDataUpdate', 'renewDocument'].forEach(function (n) {
+      check(comp125.indexOf('function ' + n + '(') === -1, n + ' is gone from the companies module', n);
+    });
+    const users125 = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
+    check(users125.indexOf('function revokeSession(') === -1, 'revokeSession is gone from the users module', 'revokeSession');
+
+    // The jobs themselves are still served: the account-approval route decides,
+    // and it refuses a second decision.
+    const srv125 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    check(srv125.indexOf('account-approvals') !== -1, 'the account-approval route that owns the decision is still there', 'route');
+    let r125 = await call('GET', '/api/admin/account-approvals', { token: tok.admin });
+    check(r125.s === 200 && r125.j.success === true, 'the pending-approvals read answers', 'HTTP ' + r125.s);
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

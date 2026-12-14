@@ -301,48 +301,6 @@
     });
   }
 
-  function mergeDuplicateLead(primaryId, dupId) {
-    var st = load();
-    var pri = st.leads.find(function (l) { return l.id === primaryId; });
-    var dup = st.leads.find(function (l) { return l.id === dupId; });
-    if (!pri || !dup) return false;
-    dup.touchpoints.forEach(function (tp) { if (pri.touchpoints.indexOf(tp) < 0) pri.touchpoints.push(tp); });
-    pri.duplicate_of = null;
-    var ts = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    pri.timeline.unshift({
-      ts: ts,
-      type: 'merged',
-      ar: 'دمج مُتحكم للسجل المكرر ' + dupId + ' مع الاحتفاظ بنقاط اللمس',
-      en: 'Controlled merge of duplicate ' + dupId + ' preserving touchpoints'
-    });
-    st.leads = st.leads.filter(function (l) { return l.id !== dupId; });
-    st.audit.unshift({
-      id: 'AUD-' + Date.now().toString().slice(-4),
-      ts: ts,
-      actor_ar: 'مشرف المبيعات',
-      actor_en: 'Sales Admin',
-      target: primaryId,
-      action_ar: 'دمج سجل مكرر (' + dupId + ')',
-      action_en: 'Merged duplicate lead (' + dupId + ')',
-      prev: dupId,
-      next: primaryId,
-      reason_ar: 'تطابق الهاتف وتوحيد رحلة العميل',
-      reason_en: 'Phone match & unified customer journey'
-    });
-    save(st);
-    return true;
-  }
-
-
-  // The request pipeline as the database holds it. Leads come from `leads`,
-  // requests from `requests`; anything the tables do not carry is left at its
-  // empty value so the page can label it instead of inventing it.
-  var STAGE_FROM_STATUS = {
-    new: 'new_lead', assigned: 'assigned', contacted: 'contacted', qualified: 'qualified',
-    opportunity: 'opportunity', booked: 'booked', completed: 'completed',
-    lost: 'lost', cancelled: 'lost', spam: 'lost'
-  };
-
   function txt(v, fallback) { return (v === null || v === undefined || v === '') ? (fallback || '—') : v; }
 
   // A count inside an Arabic sentence uses the same digits as the rest of the
@@ -558,7 +516,6 @@
     getSourceLabel: getSourceLabel,
     getStageLabel: getStageLabel,
     filterLeads: filterLeads,
-    mergeDuplicateLead: mergeDuplicateLead
   };
   // Read the database as soon as the page is ready; the shell redraws on refresh.
   function bootSync() { try { syncFromBackend(); } catch (_) {} }

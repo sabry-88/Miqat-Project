@@ -54,6 +54,9 @@
           '<button type="button" class="acc-btn ' + (viewMode === 'kanban' ? 'acc-btn-primary' : 'acc-btn-secondary') + ' acc-btn-sm" data-lv="kanban">' + AW.esc(en ? 'Kanban' : 'كانبان') + '</button>' +
         '</div>' +
       '</div>' +
+      '<p class="sls-card-desc" style="margin:0 0 0.75rem;color:var(--color-text-muted);">' + AW.esc(en
+        ? 'Duplicate detection and merging a duplicate are not modelled in the database: the leads table holds no duplicate link and no touchpoint history. Merging also needs a decision about what happens to the duplicate\'s requests, bookings and payments, so no merge control is drawn here.'
+        : 'كشف التكرار ودمج سجل مكرر غير ممثلين في قاعدة البيانات: جدول العملاء المحتملين لا يحمل رابط تكرار ولا سجل نقاط تواصل. والدمج يحتاج قراراً فيما يحدث لطلبات السجل المكرر وحجوزاته ومدفوعاته، لذلك لا يُعرض أي زر دمج هنا.') + '</p>' +
 
       /* Search & Filters */
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
@@ -181,10 +184,6 @@
         '</div>' +
       '</div>' +
 
-      (lead.duplicate_of ? '<section class="sls-card" style="border-color:var(--color-warning);background:var(--color-accent-subtle);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">' +
-        '<strong style="color:var(--color-warning);">' + AW.esc(en ? 'Duplicate Detected: Matches ' + lead.duplicate_of + ' (Controlled merge required)' : 'تنبيه تكرار: يتطابق مع السجل ' + lead.duplicate_of + ' (يتطلب دمج مُتحكم)') + '</strong>' +
-        '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="prof-merge">' + AW.esc(en ? 'Controlled Merge' : 'تنفيذ الدمج المتحكم') + '</button>' +
-      '</section>' : '') +
 
       '<div class="adm-crt-2col-split">' +
         '<section class="sls-card" style="display:grid;gap:0.8rem;align-content:start;">' +
@@ -216,14 +215,6 @@
         '</section>' +
       '</div>';
 
-    var mrg = document.getElementById('prof-merge');
-    if (mrg) {
-      mrg.addEventListener('click', function () {
-        D.mergeDuplicateLead(lead.id, lead.duplicate_of);
-        SH.showToast(en ? 'Duplicate merged with audit log' : 'تم الدمج المتحكم وتسجيله في التدقيق');
-        renderProfile();
-      });
-    }
     // The two log buttons write an activity row and, on a first contact, move the
     // request to contacted and meet its first-response clock. All three land in
     // the database; a failure says so instead of showing a success message.

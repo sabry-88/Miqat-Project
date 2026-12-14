@@ -9339,6 +9339,30 @@ area = '102 no role list admits admin and leaves the Super Admin out';
   }
 
   
+area = '103 merging a duplicate lead is badged, not invented';
+  {
+    // Row ٢٧ of the plan: the profile view offered a "Controlled Merge" button that
+    // merged two page-data leads and wrote a fake audit line. No table holds a
+    // duplicate link or a touchpoint history, and what a merge does to the
+    // duplicate's requests, bookings and payments is a decision nobody has made, so
+    // the control is gone and the page says so in one line.
+    const schema103 = fs.readFileSync(path.join(ROOT, 'server/schema.sql'), 'utf8');
+    check(schema103.indexOf('duplicate_of') === -1 && schema103.indexOf('touchpoint') === -1,
+      'no table carries a duplicate link or a touchpoint history', 'schema');
+    const leads103 = fs.readFileSync(path.join(UI, 'admin-requests-leads.js'), 'utf8');
+    check(leads103.indexOf('prof-merge') === -1 && leads103.indexOf('Controlled Merge') === -1,
+      'the merge button is gone from the profile view', 'merge button');
+    check(leads103.indexOf('not modelled in the database') !== -1 || leads103.indexOf('غير ممثلين في قاعدة البيانات') !== -1,
+      'the page says in one line that merging is not modelled and needs a decision', 'badge');
+    check(leads103.indexOf('requests, bookings and payments') !== -1 || leads103.indexOf('طلبات السجل المكرر وحجوزاته ومدفوعاته') !== -1,
+      'the badge names the decision, not just the gap', 'decision named');
+    const reqData103 = fs.readFileSync(path.join(UI, 'admin-requests-data.js'), 'utf8');
+    check(reqData103.indexOf('mergeDuplicateLead') === -1, 'the page-state merge is deleted', 'local merge');
+    const srv103 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    check(srv103.indexOf('leads/') === -1 || srv103.indexOf('/merge') === -1, 'no merge route was invented', 'no route');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

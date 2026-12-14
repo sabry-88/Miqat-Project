@@ -7892,6 +7892,62 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the companies dashboard checks the gate before it renders');
   }
 
+  area = '77 an account lock asks the server';
+  {
+    // The users module changed the status locally, saved it, and fired the
+    // backend PATCH afterwards with the refusal swallowed into console.warn.
+    // The sales module flipped a 'locked' state the accounts table does not
+    // allow and never asked anyone.
+    const db77 = openDb();
+    const admin77 = one(db77, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const sales77 = one(db77, "SELECT id, status FROM users WHERE role = 'sales_employee' LIMIT 1") || {};
+    db77.close();
+    check(Boolean(admin77.id && sales77.id), 'SQL: an admin and a sales employee exist');
+
+    let u77 = await call('PATCH', '/api/admin/users/' + sales77.id + '/status', { body: { status: 'suspended' } });
+    check(u77.s === 401, 'the account status route refuses an anonymous caller', 'HTTP ' + u77.s);
+    u77 = await call('PATCH', '/api/admin/users/' + sales77.id + '/status', { token: tok.sales, body: { status: 'suspended' } });
+    check(u77.s === 403, 'the account status route refuses a sales employee', 'HTTP ' + u77.s);
+    u77 = await call('PATCH', '/api/admin/users/usr_not_77/status', { token: tok.admin, body: { status: 'suspended' } });
+    check(u77.s === 404, 'the account status route refuses an id that is not there', 'HTTP ' + u77.s);
+    u77 = await call('PATCH', '/api/admin/users/' + sales77.id + '/status', { token: tok.admin, body: { status: 'locked' } });
+    check(u77.s === 400, 'the account status route refuses a state the users table cannot hold', 'HTTP ' + u77.s + ' ' + JSON.stringify(u77.j).slice(0, 80));
+    u77 = await call('PATCH', '/api/admin/users/' + sales77.id + '/status', { token: tok.admin, body: { status: 'suspended', reason: 'case 77' } });
+    const db77b = openDb();
+    const afterStatus = one(db77b, 'SELECT status FROM users WHERE id = ?', sales77.id) || {};
+    db77b.close();
+    check(u77.s === 200 && afterStatus.status === 'suspended',
+      'the admin suspends the account and the database keeps it', 'HTTP ' + u77.s + ' ' + JSON.stringify(afterStatus));
+    u77 = await call('PATCH', '/api/admin/users/' + sales77.id + '/status', { token: tok.admin, body: { status: 'active', reason: 'case 77 restore' } });
+    const db77c = openDb();
+    const restored = one(db77c, 'SELECT status FROM users WHERE id = ?', sales77.id) || {};
+    db77c.close();
+    check(u77.s === 200 && restored.status === 'active', 'the account is restored', 'HTTP ' + u77.s + ' ' + JSON.stringify(restored));
+
+    const hide77 = openDb();
+    hide77.prepare('INSERT INTO hidden_ui_items (id, user_id, kind, target, capability, capability_scope, hidden_at) VALUES (?,?,?,?,?,?,?)')
+      .run('hui77_' + Date.now(), admin77.id, 'element', '[data-lock-emp]', 'users.status', '*', new Date().toISOString());
+    hide77.close();
+    u77 = await call('PATCH', '/api/admin/users/' + sales77.id + '/status', { token: tok.admin, body: { status: 'suspended' } });
+    check(u77.s === 403 && u77.j.error === 'CAPABILITY_HIDDEN',
+      'a hidden capability refuses the account status change on the route', 'HTTP ' + u77.s + ' ' + JSON.stringify(u77.j).slice(0, 90));
+    const unhide77 = openDb();
+    unhide77.prepare("DELETE FROM hidden_ui_items WHERE user_id = ? AND capability = 'users.status'").run(admin77.id);
+    unhide77.close();
+
+    // The page modules ask before they change anything.
+    const usersData = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
+    const statusFn = (usersData.match(/function changeAccountStatus[\s\S]*?\n  \}/) || [''])[0];
+    check(statusFn.indexOf('apiFetch') !== -1 && statusFn.indexOf('apiFetch') < statusFn.indexOf('addAudit'),
+      'the account status change posts before it writes anything locally', statusFn.slice(0, 90));
+    const salesData = fs.readFileSync(path.join(UI, 'admin-sales-data.js'), 'utf8');
+    const lockFn = (salesData.match(/function toggleAccountLock[\s\S]*?\n  \}/) || [''])[0];
+    check(lockFn.indexOf('/status') !== -1 && lockFn.indexOf("'locked'") === -1,
+      'the sales lock asks the users route and never writes the state the table cannot hold', lockFn.slice(0, 90));
+    check(/emp\.user_id/.test(lockFn),
+      'the lock posts to the user behind the sales row, not to the sales row id', lockFn.slice(0, 90));
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

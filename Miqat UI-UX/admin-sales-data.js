@@ -352,12 +352,24 @@
     return req;
   }
 
+  // The lock flipped a local status and said so. It asks the users route now:
+  // the accounts table allows active, pending_review, restricted, suspended,
+  // disabled, blocked and rejected, and 'locked' is not one of them.
   function toggleAccountLock(empId) {
     var emp = getEmployee(empId);
-    if (!emp) return null;
-    emp.account_status = emp.account_status === 'active' ? 'locked' : 'active';
-    addAudit(emp.id, 'تبديل حالة الحساب إلى ' + emp.account_status, 'Toggled account status to ' + emp.account_status, '');
-    return emp;
+    if (!emp) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
+    // The sales list is keyed by the sales_employees row; the status route takes
+    // the user behind it.
+    var userId = emp.user_id || emp.id;
+    if (!emp.user_id) return Promise.resolve({ ok: false, error: 'NO_USER_FOR_EMPLOYEE' });
+    var next = emp.account_status === 'active' ? 'suspended' : 'active';
+    return window.AdminWorkspace.apiFetch('/api/admin/users/' + encodeURIComponent(userId) + '/status', {
+      method: 'PATCH',
+      body: JSON.stringify({ status: next, reason: 'تبديل حالة الحساب من إدارة المبيعات' })
+    }).then(function () { return window.AdminSalesData.syncFromBackend(); })
+      .then(function () { return { ok: true, status: next }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   function updatePermission(empId, permKey, val) {
@@ -808,7 +820,7 @@
     var workedSec = (api.sessions || []).filter(function (x) { return x.employee_id === e.id; })
       .reduce(function (a, x) { return a + Number(x.worked_seconds || 0); }, 0);
     return {
-      id: e.id, name_ar: txt(e.name_ar), name_en: txt(e.name_en),
+      id: e.id, user_id: e.user_id || null, name_ar: txt(e.name_ar), name_en: txt(e.name_en),
       title_ar: txt(e.role_title_ar), title_en: txt(e.role_title_en), grade: '—',
       team_id: 'TEAM-' + slug(e.department_en || 'sales'),
       manager_ar: '—', manager_en: '—',

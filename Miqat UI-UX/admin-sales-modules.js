@@ -278,9 +278,13 @@
         }).join('') + '</tbody></table></div>';
       body.querySelectorAll('[data-lock-emp]').forEach(function (btn) {
         btn.addEventListener('click', function () {
-          D.toggleAccountLock(btn.getAttribute('data-lock-emp'));
-          AW.showToast(en ? 'Account security state updated.' : 'تم تحديث حالة أمان الحساب.');
-          renderEmployeesPage(root);
+          if (btn.disabled) return;
+          btn.disabled = true;
+          D.toggleAccountLock(btn.getAttribute('data-lock-emp')).then(function (res) {
+            if (res && res.ok) AW.showToast(en ? 'Account security state updated.' : 'تم تحديث حالة أمان الحساب.');
+            else AW.showToast((en ? 'Not changed: ' : 'لم تتغير الحالة: ') + (res && res.error ? res.error : 'REQUEST_FAILED'));
+            renderEmployeesPage(root);
+          });
         });
       });
     } else if (localState.empTab === 'permissions') {

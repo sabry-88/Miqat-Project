@@ -197,26 +197,37 @@
     };
   }
 
+  // The status change asked the server only after it had already changed the
+  // row here and saved it, and a refusal was swallowed into console.warn. The
+  // screen said the account was suspended whether or not the database agreed.
+  // It asks first now, and changes nothing when the answer is a refusal.
+  function backendStatusFor(newStatus) {
+    if (newStatus === 'pending_activation') return 'pending_review';
+    if (newStatus === 'closed' || newStatus === 'deactivated') return 'disabled';
+    return newStatus;
+  }
+
   function changeAccountStatus(accountId, newStatus, reason, actorIsSuperAdmin) {
     var st = load();
     var acc = st.accounts.find(function (a) { return a.id === accountId; });
-    if (!acc) return { ok: false, error: 'NOT_FOUND' };
-    if (acc.sub_type === 'super_admin' && !actorIsSuperAdmin) return { ok: false, error: 'SUPER_ADMIN_REQUIRED' };
-    var prev = acc.status;
-    acc.status = newStatus;
-    addAudit(st, 'مدير النظام', 'System Owner', 'تغيير حالة الحساب من ' + prev + ' إلى ' + newStatus + (reason ? ' — ' + reason : ''), 'Changed account status from ' + prev + ' to ' + newStatus + (reason ? ' — ' + reason : ''), acc.id, 'success', 'معتمد', 'Approved');
-    save(st);
+    if (!acc) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    if (acc.sub_type === 'super_admin' && !actorIsSuperAdmin) return Promise.resolve({ ok: false, error: 'SUPER_ADMIN_REQUIRED' });
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
 
-    if (String(accountId).indexOf('usr_') === 0 && window.AdminWorkspace && window.AdminWorkspace.apiFetch) {
-      var backendStatus = newStatus === 'pending_activation' ? 'pending_review' : (newStatus === 'closed' || newStatus === 'deactivated' ? 'disabled' : newStatus);
-      window.AdminWorkspace.apiFetch('/api/admin/users/' + encodeURIComponent(accountId) + '/status', {
-        method: 'PATCH',
-        body: JSON.stringify({ status: backendStatus, reason: reason || '' })
-      }).catch(function (err) {
-        console.warn('[AdminUsersData] Backend status sync notice:', err && err.message);
-      });
-    }
-    return { ok: true, account: acc };
+    return window.AdminWorkspace.apiFetch('/api/admin/users/' + encodeURIComponent(accountId) + '/status', {
+      method: 'PATCH',
+      body: JSON.stringify({ status: backendStatusFor(newStatus), reason: reason || '' })
+    }).then(function () {
+      return syncFromBackend();
+    }).then(function () {
+      var after = load();
+      var row = after.accounts.find(function (a) { return a.id === accountId; });
+      addAudit(after, 'مدير النظام', 'System Owner', 'تغيير حالة الحساب إلى ' + newStatus + (reason ? ' — ' + reason : ''), 'Changed account status to ' + newStatus + (reason ? ' — ' + reason : ''), accountId, 'success', 'معتمد', 'Approved');
+      save(after);
+      return { ok: true, account: row || acc };
+    }).then(null, function (err) {
+      return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' };
+    });
   }
 
   function createAccount(payload) {

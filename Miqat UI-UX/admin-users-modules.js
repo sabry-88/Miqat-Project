@@ -18,6 +18,32 @@
     if (qs.get('cat')) dirState.cat = qs.get('cat');
   } catch (_) {}
 
+  // What a refused account write says. The server's code is the truth.
+  function userFailure(code, en) {
+    var AR = {
+      NOT_FOUND: 'لا يوجد حساب بهذا الرقم.',
+      SUPER_ADMIN_REQUIRED: 'هذا التغيير من صلاحية المشرف العام.',
+      NO_API: 'تعذّر الوصول إلى الخادم.',
+      REQUEST_FAILED: 'رفض الخادم الطلب.',
+      USER_NOT_FOUND: 'لا يوجد مستخدم بهذا الرقم.',
+      INVALID_STATUS: 'حالة غير معروفة.',
+      LAST_ADMIN: 'لا يمكن تعطيل آخر حساب إدارة.',
+      SELF_STATUS: 'لا يوقف المدير حسابه بنفسه.'
+    };
+    var EN = {
+      NOT_FOUND: 'no account with that id.',
+      SUPER_ADMIN_REQUIRED: 'only the Super Admin can make that change.',
+      NO_API: 'the server was unreachable.',
+      REQUEST_FAILED: 'the server refused the request.',
+      USER_NOT_FOUND: 'no user with that id.',
+      INVALID_STATUS: 'unknown status.',
+      LAST_ADMIN: 'the last administrator account cannot be disabled.',
+      SELF_STATUS: 'an administrator cannot lock their own account.'
+    };
+    var map = en ? EN : AR;
+    return map[code] || ((en ? 'refused (' : 'رُفض الطلب (') + (code || 'REQUEST_FAILED') + ')');
+  }
+
   function catLabel(cat, en) {
     var m = {
       admin: { ar: 'إدارة', en: 'Admin' },
@@ -355,10 +381,12 @@
           function (dlg) {
             dlg.querySelector('#qs-x').addEventListener('click', SH.closeModal);
             dlg.querySelector('#qs-save').addEventListener('click', function () {
-              D.changeAccountStatus(id, dlg.querySelector('#qs-st').value, dlg.querySelector('#qs-rsn').value.trim(), true);
-              SH.closeModal();
-              AW.showToast(en ? 'Status updated.' : 'تم تحديث الحالة.');
-              renderDirectory();
+              D.changeAccountStatus(id, dlg.querySelector('#qs-st').value, dlg.querySelector('#qs-rsn').value.trim(), true).then(function (res) {
+                if (!res || !res.ok) { AW.showToast((en ? 'Not changed: ' : 'لم تتغير الحالة: ') + userFailure(res && res.error, en)); return; }
+                SH.closeModal();
+                AW.showToast(en ? 'Status updated.' : 'تم تحديث الحالة.');
+                renderDirectory();
+              });
             });
           }
         );
@@ -621,10 +649,12 @@
         function (dlg) {
           dlg.querySelector('#lf-x').addEventListener('click', SH.closeModal);
           dlg.querySelector('#lf-ok').addEventListener('click', function () {
-            D.changeAccountStatus(acc.id, dlg.querySelector('#lf-st').value, dlg.querySelector('#lf-rsn').value.trim(), true);
-            SH.closeModal();
-            AW.showToast(en ? 'Lifecycle updated.' : 'تم تحديث حالة الحساب.');
-            renderProfile();
+            D.changeAccountStatus(acc.id, dlg.querySelector('#lf-st').value, dlg.querySelector('#lf-rsn').value.trim(), true).then(function (res) {
+              if (!res || !res.ok) { AW.showToast((en ? 'Not changed: ' : 'لم تتغير الحالة: ') + userFailure(res && res.error, en)); return; }
+              SH.closeModal();
+              AW.showToast(en ? 'Lifecycle updated.' : 'تم تحديث حالة الحساب.');
+              renderProfile();
+            });
           });
         }
       );
@@ -642,10 +672,12 @@
           dlg.querySelector('#cl-ok').addEventListener('click', function () {
             var rsn = dlg.querySelector('#cl-rsn').value.trim();
             if (!rsn) { AW.showToast(en ? 'Reason is required.' : 'سبب الإغلاق إلزامي.'); return; }
-            D.changeAccountStatus(acc.id, 'closed', rsn, true);
-            SH.closeModal();
-            AW.showToast(en ? 'Account closed with retention preserved.' : 'تم إغلاق الحساب مع حفظ السجلات.');
-            renderProfile();
+            D.changeAccountStatus(acc.id, 'closed', rsn, true).then(function (res) {
+              if (!res || !res.ok) { AW.showToast((en ? 'Not closed: ' : 'لم يُغلق الحساب: ') + userFailure(res && res.error, en)); return; }
+              SH.closeModal();
+              AW.showToast(en ? 'Account closed with retention preserved.' : 'تم إغلاق الحساب مع حفظ السجلات.');
+              renderProfile();
+            });
           });
         }
       );

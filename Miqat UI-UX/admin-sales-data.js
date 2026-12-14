@@ -665,23 +665,24 @@
     });
   }
 
+  // A follow-up's completion is a database row: the admin route completes it,
+  // records who did it and the note, and reads back. The local version flipped
+  // the page's copy, moved the customer's last-contact stamp and told the reader
+  // the follow-up was done while the row stayed open.
   function updateFollowupStatus(fuId, newStatus, outcomeText) {
-    var fu = crm.followups.find(function (f) { return f.id === fuId; });
-    if (!fu) return null;
-    fu.status = newStatus;
-    if (newStatus === 'completed') {
-      fu.completed_at = new Date().toISOString();
-      fu.delay_hours = 0;
-      var cust = crm.customers.find(function (c) { return c.id === fu.customer_id; });
-      if (cust) cust.last_contact_at = fu.completed_at;
+    if (!fuId) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    if (newStatus !== 'completed') {
+      // The only transition the route records is completion; anything else is
+      // refused out loud rather than written on the page alone.
+      return Promise.resolve({ ok: false, error: 'ONLY_COMPLETION_IS_RECORDED' });
     }
-    if (outcomeText) {
-      fu.outcome_ar = outcomeText;
-      fu.outcome_en = outcomeText;
-    }
-    saveCrm();
-    window.AdminSalesData.addAudit(fu.id, 'تحديث حالة المتابعة ' + fu.id + ' إلى ' + newStatus, 'Updated follow-up ' + fu.id + ' to ' + newStatus, outcomeText);
-    return fu;
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
+    return window.AdminWorkspace.apiFetch('/api/admin/followups/' + encodeURIComponent(fuId) + '/complete', {
+      method: 'POST',
+      body: JSON.stringify({ note: outcomeText || null })
+    }).then(function () { return syncFromBackend(); })
+      .then(function () { return { ok: true }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   // The funnel used to match the prototype stage names only ('new',

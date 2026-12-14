@@ -10328,6 +10328,21 @@ area = '125 the dead page-only writers are gone, and the routes that own their j
     check(r125.s === 200 && r125.j.success === true, 'the pending-approvals read answers', 'HTTP ' + r125.s);
   }
 
+area = '126 a follow-up completion is recorded by the admin route, not on the page';
+  {
+    const data126 = fs.readFileSync(path.join(UI, 'admin-sales-data.js'), 'utf8');
+    const i126 = data126.indexOf('function updateFollowupStatus(');
+    const body126 = data126.slice(i126, data126.indexOf('\n  }\n', i126));
+    check(body126.indexOf('/api/admin/followups/') !== -1, 'the writer posts the completion to the admin route', 'post');
+    check(body126.indexOf('saveCrm()') === -1, 'the writer no longer writes the page copy', 'local write');
+    const mod126 = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
+    check(mod126.indexOf('لم تُكتمل المتابعة') !== -1, 'the control refuses out loud instead of confirming', 'toast');
+
+    let r126 = await call('POST', '/api/admin/followups/whatever/complete', { body: {} });
+    r126 = await call('POST', '/api/admin/followups/nope_' + Date.now() + '/complete', { token: tok.admin, body: {} });
+    check(r126.s === 404, 'an unknown follow-up is a 404', 'HTTP ' + r126.s);
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

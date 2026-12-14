@@ -987,9 +987,13 @@
     });
     root.querySelectorAll('[data-complete-fu]').forEach(function (b) {
       b.addEventListener('click', function () {
-        D.updateFollowupStatus(b.getAttribute('data-complete-fu'), 'completed', en ? 'Completed by Admin review' : 'تمت المتابعة وإثباتها إدارياً');
-        AW.showToast(en ? 'Follow-up marked completed.' : 'تم إتمام المتابعة وتحديث آخر تواصل.');
-        renderCustomersPage(root);
+        b.disabled = true;
+        D.updateFollowupStatus(b.getAttribute('data-complete-fu'), 'completed', en ? 'Completed by Admin review' : 'تمت المتابعة وإثباتها إدارياً').then(function (res) {
+          b.disabled = false;
+          if (res && res.ok) AW.showToast(en ? 'Follow-up marked completed.' : 'تم إتمام المتابعة وتحديث آخر تواصل.');
+          else AW.showToast((en ? 'The follow-up was not completed: ' : 'لم تُكتمل المتابعة: ') + ((res && res.error) || 'REQUEST_FAILED'));
+          renderCustomersPage(root);
+        });
       });
     });
     var ras = document.getElementById('cust-reassign-sel');

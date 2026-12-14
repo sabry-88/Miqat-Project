@@ -170,7 +170,7 @@
                 if (okBtn) okBtn.disabled = false;
                 var code = (res && res.error) || '';
                 var msg = en ? 'The dispute was not closed.' : 'ماتقفلش النزاع.';
-                if (code === 'SUPER_ADMIN_REQUIRED') msg = en ? 'Closing a dispute is a Super Admin action.' : 'إغلاق النزاع من صلاحية المشرف العام.';
+                if (code === 'SUPER_ADMIN_REQUIRED') msg = en ? 'Closing a dispute is a Super Admin action.' : 'إغلاق النزاع من صلاحية مدير النظام الأعلى.';
                 else if (code === 'DISPUTE_ALREADY_RESOLVED') msg = en ? 'This dispute is already closed.' : 'النزاع ده مقفول بالفعل.';
                 else if (code === 'DISPUTE_NOT_FOUND') msg = en ? 'The dispute is not in the database.' : 'النزاع مش موجود في قاعدة البيانات.';
                 else if (code === 'DISPUTE_RESOLUTION_REQUIRED') msg = en ? 'A resolution needs what settled it.' : 'لازم تكتب إزاي اتحل النزاع.';

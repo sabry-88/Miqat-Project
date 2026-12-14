@@ -226,51 +226,6 @@
     });
   }
 
-  function createAccount(payload) {
-    var st = load();
-    var pId = payload.person_id;
-    if (!pId) {
-      pId = 'PER-' + String(st.persons.length + 101);
-      st.persons.push({
-        id: pId,
-        name_ar: payload.name_ar || payload.name_en,
-        name_en: payload.name_en || payload.name_ar,
-        phone: payload.phone || '01000009999',
-        email: payload.email || 'user@miqat.local',
-        city_ar: payload.city_ar || 'القاهرة',
-        city_en: payload.city_en || 'Cairo',
-        lifecycle: 'active',
-        duplicate_flag: false,
-        joined_at: new Date().toISOString().slice(0, 10),
-        notes_ar: payload.notes || '',
-        notes_en: payload.notes || ''
-      });
-    }
-    var aId = 'ACC-NEW-' + String(st.accounts.length + 1);
-    var newAcc = {
-      id: aId, person_id: pId,
-      username: payload.username || ('usr_' + aId.toLowerCase()),
-      category: payload.category || 'customer',
-      sub_type: payload.sub_type || 'standard',
-      role_id: payload.role_id || 'ROL-CUSTOMER',
-      status: payload.status || 'pending_activation',
-      department_id: payload.department_id || null,
-      secondary_departments: [],
-      company_id: payload.company_id || null,
-      branch_ids: [],
-      access_level: 'standard',
-      mfa: !!payload.mfa,
-      risk: 'low',
-      last_login: null,
-      created_at: new Date().toISOString().slice(0, 10),
-      attr_mode: payload.category === 'accounts_employee' ? 'shared_desk_attribution' : 'individual'
-    };
-    st.accounts.unshift(newAcc);
-    addAudit(st, 'مدير النظام', 'System Owner', 'إنشاء حساب مستقل جديد ' + aId + ' للهوية ' + pId, 'Created independent account ' + aId + ' for person ' + pId, aId, 'success', 'معتمد', 'Approved');
-    save(st);
-    return { ok: true, account: newAcc };
-  }
-
   // submitPermissionChange edited the local role and wrote an audit row saying a
   // Super Admin had approved it; a sensitive role queued a request with an id
   // counted off the local list. The role now goes through the users role route.
@@ -323,22 +278,6 @@
     addAudit(st, 'مدير النظام', 'System Owner', 'إنهاء الجلسة ' + sessionId, 'Revoked session ' + sessionId, s.account_id, 'success', 'منفذ', 'Executed');
     save(st);
     return { ok: true };
-  }
-
-  function runBulkImport(fileName, rows) {
-    var st = load();
-    var valid = 0, dups = 0, errs = 0;
-    rows.forEach(function (r) {
-      if (!r.name_ar || !r.email) { errs++; return; }
-      var exists = st.persons.some(function (p) { return p.email === r.email || p.phone === r.phone; });
-      if (exists) { dups++; return; }
-      createAccount({ name_ar: r.name_ar, name_en: r.name_en || r.name_ar, email: r.email, phone: r.phone, category: r.category || 'customer', role_id: r.role_id || 'ROL-CUSTOMER', status: 'pending_activation' });
-      valid++;
-    });
-    st = load();
-    st.importHistory.unshift({ id: 'IMP-' + String(st.importHistory.length + 10), file_name: fileName, total: rows.length, valid: valid, duplicates: dups, errors: errs, status: 'completed', by_ar: 'مدير النظام', by_en: 'System Owner', at: new Date().toISOString() });
-    save(st);
-    return { ok: true, valid: valid, duplicates: dups, errors: errs };
   }
 
   function saveAdminLayout(adminId, layoutObj) {
@@ -540,11 +479,9 @@
     getDept: getDept,
     computeKpis: computeKpis,
     changeAccountStatus: changeAccountStatus,
-    createAccount: createAccount,
     submitPermissionChange: submitPermissionChange,
     decideRequest: decideRequest,
     revokeSession: revokeSession,
-    runBulkImport: runBulkImport,
     saveAdminLayout: saveAdminLayout,
     completeTask: completeTask,
   };

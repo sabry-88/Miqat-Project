@@ -9799,6 +9799,8 @@ area = '112 a linked payment correction is recorded through its route and the or
     check(pledger112.indexOf('D.createCorrection(t.id, dlg.querySelector') === -1,
       'the dialog no longer writes and confirms in one step', 'handler');
     check(pledger112.indexOf('لم يتم تسجيل القيد التصحيحي') !== -1, 'a refused correction says so instead of confirming', 'refusal');
+    check(pledger112.indexOf('صلاحية مدير النظام الأعلى') !== -1 && pledger112.indexOf('صلاحية المشرف العام') === -1,
+      'the refusal names the tier the way the roles table names it', 'label');
     check(pledger112.indexOf('correctionsHtml') !== -1, 'the receipt draws the corrections recorded against it', 'list');
     const pschema112 = fs.readFileSync(path.join(ROOT, 'server/schema.sql'), 'utf8');
     check(pschema112.indexOf('CREATE TABLE payment_corrections') !== -1, 'the table is in the schema', 'schema');
@@ -9890,7 +9892,47 @@ area = '114 a financial dispute is resolved through the admin route and the row 
     check(pdata114.indexOf("d.status = 'resolved'") === -1, 'the local status flip is gone', 'local writer');
     const pops114 = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
     check(pops114.indexOf('data-res-dsp-dispute') !== -1, 'the disputes centre carries the control', 'control');
-    check(pops114.indexOf('إغلاق النزاع من صلاحية المشرف العام') !== -1, 'the refusal is worded for the reader', 'refusal');
+    check(pops114.indexOf('إغلاق النزاع من صلاحية مدير النظام الأعلى') !== -1, 'the refusal names the tier the way the roles table names it', 'label');
+  }
+
+  
+area = '115 an account is created from the directory through the route the wizard posts to';
+  {
+    // The row was filed as "route exists, no control". The control is there: the
+    // directory header carries «إنشاء حساب» for the Super Admin and it opens the
+    // create page, whose wizard posts to POST /api/admin/users. What was left was a
+    // local writer nothing called, which would have written an account into the
+    // page's own state if anything ever did.
+    const dir115 = fs.readFileSync(path.join(UI, 'admin-users-modules.js'), 'utf8');
+    check(dir115.indexOf('admin-create-account.html') !== -1 && dir115.indexOf("en ? 'Create Account' : 'إنشاء حساب'") !== -1,
+      'the directory header carries the create control', 'control');
+    check(/SH\.isSuperAdmin\(\) \? '<a href="admin-create-account\.html"/.test(dir115),
+      'the control is drawn for the Super Admin the route admits', 'gate');
+    const wiz115 = fs.readFileSync(path.join(UI, 'admin-create-wizards.js'), 'utf8');
+    check(wiz115.indexOf("'/api/admin/users'") !== -1 && wiz115.indexOf("'/api/admin/companies'") !== -1,
+      'the wizard creates through the two real routes', 'caller');
+    const data115 = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
+    check(data115.indexOf('function createAccount') === -1, 'the local account writer is gone', 'leftover');
+    check(data115.indexOf('function runBulkImport') === -1, 'the local import writer that called it is gone', 'leftover');
+    const gov115 = fs.readFileSync(path.join(UI, 'admin-users-gov-modules.js'), 'utf8');
+    check(gov115.indexOf("'/api/admin/import-batches'") !== -1, 'the import page records batches through its route', 'imports');
+
+    const phone115 = '01200001915';
+    let r115 = await call('POST', '/api/admin/users', { body: { name: 'حساب فحص ١١٥', phone: phone115, role: 'customer', password: PW, status: 'active' } });
+    check(r115.s === 401, 'creating an account refuses an anonymous caller', 'HTTP ' + r115.s);
+    r115 = await call('POST', '/api/admin/users', { token: tok.client, body: { name: 'حساب فحص ١١٥', phone: phone115, role: 'customer', password: PW, status: 'active' } });
+    check(r115.s === 403, 'a customer cannot create an account', 'HTTP ' + r115.s);
+    r115 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'حساب فحص ١١٥', phone: phone115, role: 'customer', password: PW, status: 'active' } });
+    check(r115.s === 201 && r115.j && r115.j.user && r115.j.user.id, 'the Super Admin creates the account', 'HTTP ' + r115.s + ' ' + JSON.stringify(r115.j || {}).slice(0, 120));
+    const uid115 = (r115.j && r115.j.user && r115.j.user.id) || 'usr_missing_115';
+    const db115 = openDb();
+    const row115 = one(db115, 'SELECT id, phone, role, status FROM users WHERE id = ?', uid115) || {};
+    const person115 = one(db115, 'SELECT id FROM persons WHERE phone = ?', phone115) || {};
+    db115.close();
+    check(row115.phone === phone115 && row115.role === 'customer', 'the account row is the row the route returned', JSON.stringify(row115));
+    check(Boolean(person115.id), 'the person behind the account is in the table too', String(person115.id));
+    const login115 = await call('POST', '/api/auth/login', { body: { identifier: phone115, password: PW } });
+    check(login115.s === 200 && Boolean(login115.j && login115.j.token), 'the account can sign in, so it is a real login', 'HTTP ' + login115.s);
   }
 
   

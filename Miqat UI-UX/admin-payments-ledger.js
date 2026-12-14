@@ -104,7 +104,7 @@
         (t.employee_id ? '' : '<p class="sls-card-desc" style="margin-bottom:0.85rem;">' + AW.esc(en ? 'No employee is recorded on this payment: it came in through the client portal.' : 'لم يُسجَّل موظف استلم هذه الدفعة: وصلت عبر بوابة العميل.') + '</p>') +
         ((t.notes_ar || t.notes_en) ? '<p class="sls-card-desc" style="margin-bottom:0.85rem;">' + AW.esc(en ? t.notes_en : t.notes_ar) + '</p>' : '') +
         '<div class="adm-acc-row-actions">' +
-          '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="txn-cor-btn">' + AW.esc(en ? 'Create Linked Correction (Super Admin)' : 'إنشاء قيد تصحيحي مرتبط (المشرف العام)') + '</button>' +
+          '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="txn-cor-btn">' + AW.esc(en ? 'Create Linked Correction (Super Admin)' : 'إنشاء قيد تصحيحي مرتبط (مدير النظام الأعلى)') + '</button>' +
           '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="txn-prt-btn">' + AW.esc(en ? 'Print Receipt' : 'طباعة الإيصال') + '</button>' +
         '</div>' +
       '</section>' +
@@ -130,7 +130,7 @@
               return;
             }
             if (!isSuperAdminTier()) {
-              AW.showToast(en ? 'Recording a linked correction is a Super Admin action.' : 'تسجيل القيد التصحيحي المرتبط من صلاحية المشرف العام.');
+              AW.showToast(en ? 'Recording a linked correction is a Super Admin action.' : 'تسجيل القيد التصحيحي المرتبط من صلاحية مدير النظام الأعلى.');
               return;
             }
             if (btn) btn.disabled = true;
@@ -145,7 +145,7 @@
               var code = (res && res.error) || '';
               var msg = en ? 'The correction was not recorded.' : 'لم يتم تسجيل القيد التصحيحي.';
               if (code === 'SUPER_ADMIN_REQUIRED') {
-                msg = en ? 'Recording a linked correction is a Super Admin action.' : 'تسجيل القيد التصحيحي المرتبط من صلاحية المشرف العام.';
+                msg = en ? 'Recording a linked correction is a Super Admin action.' : 'تسجيل القيد التصحيحي المرتبط من صلاحية مدير النظام الأعلى.';
               } else if (code === 'PAYMENT_NOT_FOUND') {
                 msg = en ? 'The original payment is not in the database.' : 'السند الأصلي مش موجود في قاعدة البيانات.';
               } else if (code === 'CAPABILITY_HIDDEN') {

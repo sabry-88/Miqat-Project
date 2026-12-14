@@ -5973,6 +5973,10 @@ const server = http.createServer(async (req, res) => {
     if (!adminUser) return;
     try { uiVisibilityRepo.requireCapability(adminUser, 'companies.applications.decide'); }
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    // Sabry's rule: only the Super Admin reviews a company application. The
+    // capability above is a denial list, not a tier, so the tier is checked here
+    // the same way the account-approval route checks it.
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin approves or rejects a company application.' });
     const companiesRepo = require('./repos/companiesRepo');
     const applicationId = decodeURIComponent(applicationDecisionMatch[1]);
     let b = {};
@@ -5992,6 +5996,29 @@ const server = http.createServer(async (req, res) => {
     }
     let company = null;
     if (decision === 'approved' && !application.company_id) {
+      // A licence that already belongs to a company creates nothing: no duplicate,
+      // no link by name. The application is flagged and waits for the Super Admin.
+      const licenceMatch = application.license_number ? companiesRepo.getCompanyByLicense(application.license_number) : null;
+      if (licenceMatch) {
+        const flagged = companiesRepo.flagLicenceConflict(applicationId, {
+          matchedCompanyId: licenceMatch.id, actorUserId: adminUser.id, note: b.note || null
+        });
+        try {
+          require('./repos/opsRepo').recordActivity({
+            actorUserId: adminUser.id, entityType: 'company_application', entityId: applicationId,
+            action: 'application_licence_conflict',
+            description: applicationId + ' licence matches company ' + licenceMatch.id + '; nothing created'
+          });
+        } catch (_) {}
+        try {
+          db.recordAuditLog({
+            actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: null,
+            action: 'COMPANY_APPLICATION_LICENCE_CONFLICT',
+            details: { applicationId: applicationId, matchedCompanyId: licenceMatch.id, licence: application.license_number }
+          });
+        } catch (_) {}
+        return sendJson(res, 409, { success: false, error: 'LICENSE_CONFLICT', matched_company_id: licenceMatch.id, data: { application: flagged } });
+      }
       // The application table says company_id stays null until approval, so approval is
       // where the company row comes from: the proposed name and licence it carries.
       company = companiesRepo.createCompany({
@@ -6014,6 +6041,16 @@ const server = http.createServer(async (req, res) => {
         actorUserId: adminUser.id, entityType: 'company_application', entityId: applicationId,
         action: 'application_' + decision,
         description: 'Application ' + applicationId + ' -> ' + decision + (company ? '; company ' + company.id : '')
+      });
+    } catch (_) {}
+    // The decision belongs in the audit log, not only in the activity feed: the
+    // account-approval route writes one, and this route decides whether a company
+    // exists at all.
+    try {
+      db.recordAuditLog({
+        actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: null,
+        action: 'COMPANY_APPLICATION_' + String(decision).toUpperCase(),
+        details: { applicationId: applicationId, companyId: company ? company.id : null, note: b.note || null }
       });
     } catch (_) {}
     return sendJson(res, 200, { success: true, data: { application: companiesRepo.getApplication(applicationId), company: company } });

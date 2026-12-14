@@ -9152,7 +9152,7 @@ area = '98 the Super Admin tier is real and only it ends sessions or approves ac
       'the approvals card draws no decision button a regular administrator would be refused on', 'approvals card gate');
     const srv98 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
     const gates98 = (srv98.match(/if \(adminUser\.role !== 'super_admin'\)|if \(approver\.role !== 'super_admin'\)/g) || []).length;
-    check(gates98 === 5, 'every Super Admin route carries the gate: end one session, end all sessions, decide an account, record a payment correction, resolve a dispute', gates98 + ' gates');
+    check(gates98 === 6, 'every Super Admin route carries the gate: end one session, end all sessions, decide an account, decide a company application, record a payment correction, resolve a dispute', gates98 + ' gates');
     const mig98 = path.join(ROOT, 'server/migrations/001-promote-super-admin.js');
     check(fs.existsSync(mig98), 'the promotion migration exists as its own file', 'migration');
     const migSrc98 = fs.readFileSync(mig98, 'utf8');
@@ -10528,6 +10528,65 @@ area = '131 the queue row reads its kind as a word and its action as an action';
     check(!!listed131.sla_due_at, 'the deadline reaches the queue as a value, not a dash', String(listed131.sla_due_at));
     const plain131 = ((r131.j && r131.j.operations) || []).filter(function (o) { return !o.sla_due_at; });
     check(plain131.length >= 1, 'a task created without a deadline carries none', String(plain131.length));
+  }
+
+area = '132 only the Super Admin decides an application, and a matching licence creates no company';
+  {
+    const srv132 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    const routeStart132 = srv132.indexOf('applicationDecisionMatch && req.method');
+    const route132 = srv132.slice(routeStart132, routeStart132 + 4000);
+    check(route132.indexOf("adminUser.role !== 'super_admin'") !== -1 && route132.indexOf('SUPER_ADMIN_REQUIRED') !== -1,
+      'the route carries the same tier line as the account-approval route', 'tier');
+    check(route132.indexOf('getCompanyByLicense') !== -1, 'it compares the licence before creating anything', 'licence');
+    check(route132.indexOf('LICENSE_CONFLICT') !== -1, 'a matching licence is refused by name', 'code');
+    check(route132.indexOf('flagLicenceConflict') !== -1, 'the application is flagged rather than created', 'flag');
+    check(route132.indexOf('COMPANY_APPLICATION_') !== -1 && route132.indexOf('recordAuditLog') !== -1,
+      'the decision writes an audit row, not only an activity line', 'audit');
+
+    const regPhone132 = '0110000' + String(Date.now()).slice(-5);
+    let r132 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'Regular Admin QA', phone: regPhone132, governorate: 'cairo', role: 'admin', password: 'RegAdmin@Test1', status: 'active' } });
+    check(r132.s === 200 || r132.s === 201, 'a regular administrator exists for the test', 'HTTP ' + r132.s + ' ' + JSON.stringify(r132.j && r132.j.error));
+    const regLogin132 = await call('POST', '/api/auth/login', { body: { identifier: regPhone132, password: 'RegAdmin@Test1' } });
+    const regTok132 = (regLogin132.j && regLogin132.j.token) || null;
+    check(!!regTok132, 'the regular administrator can sign in', 'HTTP ' + regLogin132.s);
+
+    const db132 = openDb();
+    const now132 = Date.now();
+    const person132 = 'per_appr132_' + now132;
+    db132.prepare('INSERT INTO persons (id, full_name, phone) VALUES (?, ?, ?)').run(person132, 'متقدم اختبار الصلاحية', '0122' + String(now132).slice(-6));
+    const app132 = 'app_tier_' + now132;
+    db132.prepare("INSERT INTO company_applications (id, applicant_person_id, proposed_name_ar, license_number, status) VALUES (?, ?, ?, ?, 'submitted')")
+      .run(app132, person132, 'شركة اختبار الصلاحية', 'LIC-TIER-' + String(now132).slice(-6));
+    const existing132 = one(db132, 'SELECT license_number FROM companies WHERE license_number IS NOT NULL LIMIT 1') || {};
+    const appDup132 = 'app_dup_' + now132;
+    db132.prepare("INSERT INTO company_applications (id, applicant_person_id, proposed_name_ar, license_number, status) VALUES (?, ?, ?, ?, 'submitted')")
+      .run(appDup132, person132, 'شركة ترخيص مكرر', existing132.license_number || 'LIC-NONE');
+    db132.close();
+
+    r132 = await call('POST', '/api/admin/companies/applications/' + app132 + '/decision', { token: regTok132, body: { decision: 'approved' } });
+    check(r132.s === 403 && r132.j.error === 'SUPER_ADMIN_REQUIRED', 'a regular administrator cannot decide an application', 'HTTP ' + r132.s + ' ' + JSON.stringify(r132.j && r132.j.error));
+
+    const db132b = openDb();
+    const companiesBefore132 = one(db132b, 'SELECT COUNT(*) c FROM companies').c;
+    db132b.close();
+    r132 = await call('POST', '/api/admin/companies/applications/' + appDup132 + '/decision', { token: tok.admin, body: { decision: 'approved' } });
+    check(r132.s === 409 && r132.j.error === 'LICENSE_CONFLICT', 'an approval whose licence matches is refused', 'HTTP ' + r132.s + ' ' + JSON.stringify(r132.j && r132.j.error));
+    const db132c = openDb();
+    const companiesAfter132 = one(db132c, 'SELECT COUNT(*) c FROM companies').c;
+    const flagged132 = one(db132c, 'SELECT status, company_id, notes FROM company_applications WHERE id = ?', appDup132) || {};
+    const audit132 = one(db132c, "SELECT action FROM audit_log WHERE action = 'COMPANY_APPLICATION_LICENCE_CONFLICT' ORDER BY created_at DESC LIMIT 1") || {};
+    db132c.close();
+    check(companiesAfter132 === companiesBefore132, 'no company is created for a matching licence', companiesBefore132 + ' -> ' + companiesAfter132);
+    check(!flagged132.company_id, 'nothing is linked to the application', String(flagged132.company_id));
+    check(/ترخيص مطابق/.test(String(flagged132.notes)), 'the application carries the reason it is waiting', String(flagged132.notes).slice(0, 40));
+    check(!!audit132.action, 'the conflict is in the audit log', String(audit132.action));
+
+    r132 = await call('POST', '/api/admin/companies/applications/' + app132 + '/decision', { token: tok.admin, body: { decision: 'approved' } });
+    check(r132.s === 200 && r132.j.data.application.status === 'approved', 'a clean application still approves', 'HTTP ' + r132.s);
+    const db132d = openDb();
+    const auditApprove132 = one(db132d, "SELECT action FROM audit_log WHERE action = 'COMPANY_APPLICATION_APPROVED' ORDER BY created_at DESC LIMIT 1") || {};
+    db132d.close();
+    check(!!auditApprove132.action, 'the approval itself is in the audit log', String(auditApprove132.action));
   }
 
   

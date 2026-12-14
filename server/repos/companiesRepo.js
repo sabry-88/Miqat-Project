@@ -127,6 +127,31 @@ function updateApplicationStatus(id, status, { reviewerUserId = null, notes = nu
   return getApplication(id);
 }
 
+// Sabry's rule: a licence that matches an existing company creates no duplicate
+// and is not auto-linked by name. The application waits for the Super Admin with
+// the reason recorded on it. WHICH state it waits in is not settled yet - his own
+// queue state, or the ordinary under-review state - so it is one constant here:
+// change this line when he answers, and nothing else moves.
+const LICENCE_CONFLICT_STATUS = 'needs_information';
+
+function flagLicenceConflict(applicationId, { matchedCompanyId = null, actorUserId = null, note = null } = {}) {
+  const before = getApplication(applicationId);
+  if (!before) return null;
+  const text = 'ترخيص مطابق لشركة قائمة' + (matchedCompanyId ? ' (' + matchedCompanyId + ')' : '') +
+    (note ? ' — ' + note : '') + ' — بانتظار قرار مدير النظام الأعلى';
+  const at = nowIso();
+  db.prepare(`
+    UPDATE company_applications
+       SET status = ?, notes = ?, reviewed_by_user_id = COALESCE(?, reviewed_by_user_id), reviewed_at = ?, updated_at = ?
+     WHERE id = ?
+  `).run(LICENCE_CONFLICT_STATUS, text, actorUserId, at, at, applicationId);
+  db.prepare(`
+    INSERT INTO company_application_history (id, application_id, from_status, to_status, actor_user_id, note, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(newId('cah'), applicationId, before.status, LICENCE_CONFLICT_STATUS, actorUserId, text, at);
+  return getApplication(applicationId);
+}
+
 function linkApplicationToCompany(applicationId, companyId) {
   db.prepare('UPDATE company_applications SET company_id = ?, updated_at = ? WHERE id = ?')
     .run(companyId, nowIso(), applicationId);
@@ -255,6 +280,7 @@ module.exports = {
   createCompany, getCompany, getCompanyByLicense, listCompanies, updateCompany,
   linkUserToCompany, getCompanyOfUser, listUsersOfCompany,
   createApplication, getApplication, getLatestApplicationForPerson, updateApplicationStatus, linkApplicationToCompany,
+  flagLicenceConflict, LICENCE_CONFLICT_STATUS,
   createAgreement, getAgreement, approveAgreement, getCompanyAgreement, listAgreements, addCommissionRule,
   getRuleForAgreementAt, getCurrentRule,
   upsertStaffProfile, getStaffProfile, nextEmployeeCode

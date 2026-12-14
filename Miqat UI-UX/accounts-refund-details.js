@@ -500,9 +500,27 @@
   }
 
   // Populate Tab 3: Cancellation Details & Attachments
+  //
+  // A refund can exist with no cancellation behind it: the customer asked for
+  // the money back without cancelling a trip, and the server answers
+  // cancellation: null for it. This used to read c.id on that null, which threw
+  // and stopped refreshAllViews before the refund-operations tab was drawn, so a
+  // completed refund showed no transfer line and «٠ ج.م» disbursed. The tab now
+  // says there is no cancellation instead of taking the whole page down with it.
   function renderCancellationTab() {
     if (!currentRefund) return;
     const c = currentRefund.cancellation;
+    if (!c) {
+      ['det-can-id', 'det-can-date', 'det-can-policy', 'det-can-fee', 'det-can-reason'].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = currentLang === 'ar' ? 'لا يوجد إلغاء مرتبط بهذا الاسترداد' : 'No cancellation is linked to this refund';
+      });
+      const attachEmpty = document.getElementById('det-can-attachments');
+      if (attachEmpty) attachEmpty.innerHTML = '<p class="sls-card-desc" style="margin:0;">' + (currentLang === 'ar' ? 'لا توجد مرفقات.' : 'No attachments.') + '</p>';
+      const badgeEmpty = document.getElementById('badge-tab-attachments');
+      if (badgeEmpty) badgeEmpty.textContent = formatNumber(0);
+      return;
+    }
 
     document.getElementById('det-can-id').textContent = c.id;
     document.getElementById('det-can-date').textContent = c.date;
@@ -637,10 +655,10 @@
             <td style="font-family: var(--font-mono, monospace); font-weight: 700;">${t.id}</td>
             <td style="font-family: var(--font-mono, monospace); font-size: 0.78rem;">${t.transfer_ref}</td>
             <td style="font-variant-numeric: tabular-nums;">${t.date}</td>
-            <td>${currentLang === 'ar' ? t.method_ar : t.method_en}</td>
+            <td>${currentLang === 'ar' ? (t.method_ar || 'غير مسجل') : (t.method_en || 'Not recorded')}</td>
             <td class="ref-col-num" style="color: var(--color-primary); font-weight: 700;">${formatCurrency(t.amount)}</td>
             <td style="font-size: 0.76rem;">${t.recipient_details}</td>
-            <td style="font-size: 0.76rem;">${t.employee}</td>
+            <td style="font-size: 0.76rem;">${t.employee || '—'}</td>
             <td>
               <button type="button" class="btn btn-secondary btn-sm" onclick="window.previewReceiptSlip('${t.id}')">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>

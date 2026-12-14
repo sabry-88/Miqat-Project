@@ -600,6 +600,12 @@
         recipient_details: b.customer_phone || null,
         recipient_name: b.customer_name || null,
         recorded_by: t.transferred_by_name || null,
+        // The transfer row records the reference and the amount; the method and
+        // the employee are not on it, so the screen says they are not recorded
+        // instead of printing "undefined".
+        method_ar: t.method_ar || null,
+        method_en: t.method_en || null,
+        employee: t.transferred_by_name || null,
         customer_confirmed: Boolean(t.customer_confirmed_at)
       };
     });

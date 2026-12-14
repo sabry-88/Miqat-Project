@@ -9985,6 +9985,44 @@ area = '116 the Super Admin tier carries one name on the admin screens';
   }
 
   
+area = '117 a refund that was transferred draws its transfer, and a refund with no cancellation still loads';
+  {
+    // The refund screen threw on a refund that has no cancellation behind it
+    // (renderCancellationTab read c.id on null), and the throw stopped the refresh
+    // before the refund-operations tab was drawn, so a completed refund showed no
+    // transfer line and «٠ ج.م» disbursed. Both halves are checked here.
+    const details117 = fs.readFileSync(path.join(UI, 'accounts-refund-details.js'), 'utf8');
+    check(details117.indexOf('if (!c) {') !== -1 && details117.indexOf('No cancellation is linked to this refund') !== -1,
+      'the cancellation tab says there is no cancellation instead of reading .id on null', 'guard');
+    check(details117.indexOf('${t.transfer_ref}') !== -1 && details117.indexOf('formatCurrency(t.amount)') !== -1,
+      'the refund-operations tab draws the transfer reference and its amount', 'transfer row');
+    const api117 = fs.readFileSync(path.join(UI, 'accounts-api-data.js'), 'utf8');
+    check(api117.indexOf('var transfers = (d.transfers || []).map') !== -1 && api117.indexOf('transfer_ref: t.transfer_reference') !== -1,
+      'the page state maps the transfer the server returns', 'mapping');
+
+    // And the server side of it: a transferred refund answers with its transfer.
+    const ref117 = 'run-all-117-' + Date.now();
+    let r117 = await call('POST', '/api/payments/initiate', { token: tok.client, body: { programId: 'umrah_economy', travelersCount: 1, paymentOption: 'full', idempotencyKey: ref117 } });
+    const pref117 = r117.j && r117.j.payment && r117.j.payment.reference;
+    await call('POST', '/api/payments/' + pref117 + '/process', { token: tok.client, body: { scenario: 'success' } });
+    const acc117 = await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } });
+    const made117 = await call('POST', '/api/accounts/portal/refunds', { token: acc117.j && acc117.j.token, body: { paymentReference: pref117, reason: 'فحص ١١٧' } });
+    const rid117 = made117.j && made117.j.data && made117.j.data.refund && made117.j.data.refund.id;
+    await call('POST', '/api/accounts/portal/refunds/' + encodeURIComponent(rid117) + '/decision', { token: tok.admin, body: { approved: true, note: 'موافق' } });
+    r117 = await call('GET', '/api/accounts/portal/refunds/' + encodeURIComponent(rid117), { token: acc117.j && acc117.j.token });
+    check(r117.s === 200 && Array.isArray((r117.j.data || {}).transfers) && r117.j.data.transfers.length === 0,
+      'an approved refund with no transfer answers with an empty transfer list', 'HTTP ' + r117.s);
+    check(((r117.j.data || {}).cancellation === null), 'that refund has no cancellation behind it, which is the null the screen threw on', JSON.stringify((r117.j.data || {}).cancellation));
+    await call('POST', '/api/accounts/portal/refunds/' + encodeURIComponent(rid117) + '/transfer', { token: acc117.j && acc117.j.token, body: { bankReference: 'BNK-117' } });
+    r117 = await call('GET', '/api/accounts/portal/refunds/' + encodeURIComponent(rid117), { token: acc117.j && acc117.j.token });
+    const tr117 = (((r117.j.data || {}).transfers) || [])[0] || {};
+    check(tr117.transfer_reference === 'BNK-117' && Number(tr117.amount_piastres) > 0,
+      'a transferred refund answers with the transfer reference and its amount', JSON.stringify(tr117).slice(0, 140));
+    check(Number((r117.j.data || {}).financials && r117.j.data.financials.actually_refunded_piastres) > 0,
+      'the money already refunded is the transferred amount, not zero', JSON.stringify((r117.j.data || {}).financials || {}).slice(0, 120));
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

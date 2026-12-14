@@ -419,7 +419,12 @@
     if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return false;
     try {
       var data = await window.AdminWorkspace.apiFetch('/api/admin/companies/overview', { method: 'GET' });
-      if (!data || !data.success || !Array.isArray(data.companies)) return false;
+      if (!data || !data.success || !Array.isArray(data.companies)) {
+        window.ADMIN_COMPANIES_LIVE = 'failed';
+        try { if (window.AdminWorkspace && window.AdminWorkspace.refresh) window.AdminWorkspace.refresh(); } catch (_) {}
+        return false;
+      }
+      window.ADMIN_COMPANIES_LIVE = 'ok';
 
       var st = loadState();
 
@@ -576,7 +581,11 @@
       if (window.AdminWorkspace.refresh) window.AdminWorkspace.refresh();
       return true;
     } catch (err) {
-      console.warn('[AdminCompaniesData] syncFromBackend fallback:', err && err.message);
+      // A refused read is not an empty company list. The shell draws the failure
+      // line and no figure at all.
+      window.ADMIN_COMPANIES_LIVE = 'failed';
+      try { if (window.AdminWorkspace && window.AdminWorkspace.refresh) window.AdminWorkspace.refresh(); } catch (_) {}
+      console.warn('[AdminCompaniesData] syncFromBackend failed:', err && err.message);
       return false;
     }
   }

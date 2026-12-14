@@ -7812,6 +7812,86 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(t75.s === 400 && t75.j.error === 'INVALID_SEATS', 'a seat count of zero is refused', 'HTTP ' + t75.s + ' ' + t75.j.error);
   }
 
+  area = '76 a companies page paints nothing until the read answers';
+  {
+    // The companies screens drew their prototype state at once and kept it when
+    // the read failed. The gate is one function in the shell every companies
+    // page renders through; these cases run the real shell and the real data
+    // module, then the real page modules.
+    const vm = require('vm');
+    const shellSrc = fs.readFileSync(path.join(UI, 'admin-companies-shell.js'), 'utf8');
+    const dataSrc = fs.readFileSync(path.join(UI, 'admin-companies-data.js'), 'utf8');
+
+    function loadShell(live) {
+      const sandbox = {
+        console: { log() {}, warn() {}, error() {} },
+        document: { readyState: 'complete', addEventListener() {}, getElementById: () => null,
+          querySelector: () => null, querySelectorAll: () => [] },
+        localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+        Date, JSON, Math, Promise, Object, Array, String, Number, RegExp, Intl
+      };
+      sandbox.window = sandbox;
+      if (live) sandbox.ADMIN_COMPANIES_LIVE = live;
+      vm.createContext(sandbox);
+      vm.runInContext(shellSrc, sandbox, { filename: 'admin-companies-shell.js' });
+      return sandbox;
+    }
+
+    function rootStub() { return { innerHTML: '' }; }
+
+    const refusedShell = loadShell('failed');
+    const refusedRoot = rootStub();
+    const refusedPainted = refusedShell.AdminCompaniesShell.gate(refusedRoot, false);
+    check(refusedPainted === true && refusedRoot.innerHTML.indexOf('تعذّرت قراءة البيانات') !== -1,
+      'a refused companies read paints one line and stops the page', refusedRoot.innerHTML.slice(0, 120));
+    check(refusedRoot.innerHTML.indexOf('<tr') === -1 && refusedRoot.innerHTML.indexOf('كيلو') === -1,
+      'the refused state carries no row and no figure');
+
+    const waitingShell = loadShell(null);
+    const waitingRoot = rootStub();
+    check(waitingShell.AdminCompaniesShell.gate(waitingRoot, false) === true &&
+      waitingRoot.innerHTML.indexOf('جارٍ قراءة البيانات') !== -1,
+      'before any answer the page says it is reading, not a prototype number', waitingRoot.innerHTML.slice(0, 80));
+
+    const liveShell = loadShell('ok');
+    const liveRoot = rootStub();
+    check(liveShell.AdminCompaniesShell.gate(liveRoot, false) === false && liveRoot.innerHTML === '',
+      'an answered read lets the page draw itself');
+
+    function loadData(answer) {
+      const sandbox = {
+        console: { log() {}, warn() {}, error() {} },
+        document: { readyState: 'complete', addEventListener() {}, getElementById: () => null },
+        localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+        Date, JSON, Math, Promise, Object, Array, String, Number, RegExp, Intl, encodeURIComponent,
+        setTimeout: (f) => { try { f(); } catch (e) {} return 0; }, clearTimeout() {}
+      };
+      sandbox.window = sandbox;
+      sandbox.AdminWorkspace = {
+        refresh() {},
+        apiFetch() { return answer === 'ok'
+          ? Promise.resolve({ success: true, companies: [] })
+          : Promise.reject(new Error('REFUSED')); }
+      };
+      vm.createContext(sandbox);
+      vm.runInContext(dataSrc, sandbox, { filename: 'admin-companies-data.js' });
+      return sandbox;
+    }
+    const okData = loadData('ok');
+    await sleep(20);
+    check(okData.ADMIN_COMPANIES_LIVE === 'ok', 'an answered read records that it answered', String(okData.ADMIN_COMPANIES_LIVE));
+    const failedData = loadData('failed');
+    await sleep(20);
+    check(failedData.ADMIN_COMPANIES_LIVE === 'failed', 'a refused read records that it failed', String(failedData.ADMIN_COMPANIES_LIVE));
+
+    const modulesSrc = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
+    const dashboardSrc = fs.readFileSync(path.join(UI, 'admin-companies-dashboard.js'), 'utf8');
+    check(/if \(SH\.gate\(root, AW\.isEn\(\)\)\) return;/.test(modulesSrc),
+      'the companies page modules check the gate before they render');
+    check(/if \(SH\.gate\(root, en\)\) return;/.test(dashboardSrc),
+      'the companies dashboard checks the gate before it renders');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

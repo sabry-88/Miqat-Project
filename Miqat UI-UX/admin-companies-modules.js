@@ -164,7 +164,7 @@
       '<p class="sls-item-meta" style="margin:0 0 0.75rem;">' +
         AW.esc(en
           ? 'Companies and their status come from the companies table, and the quality score comes from the company quality table (companies with no measured score say "not recorded"). Risk level and compliance have no table, so the page says that instead of showing a score.'
-          : 'الشركات وحالتها من جدول الشركات، ودرجة الجودة من جدول درجات جودة الشركات (والشركة اللي ملهاش قياس مكتوب عليها «غير مسجلة»). أما مستوى المخاطر والامتثال فلا توجد جداول تسجلهما، فالصفحة تقول ذلك بدلاً من عرض درجة.') +
+          : 'الشركات وحالتها من جدول الشركات، ودرجة الجودة من جدول درجات جودة الشركات (والشركة التي لا يوجد لها قياس مكتوب عليها «غير مسجلة»). أما مستوى المخاطر والامتثال فلا توجد جداول تسجلهما، فالصفحة تقول ذلك بدلاً من عرض درجة.') +
       '</p>' +
       header(
         'دليل الشركات والمحفظة والمقارنة',
@@ -1117,6 +1117,8 @@
   function render() {
     var root = document.getElementById('cmp-page-root');
     if (!root) return;
+    // No prototype row before the read answers.
+    if (SH.gate(root, AW.isEn())) return;
     SH.renderHybridNav(route);
     if (route === 'admin-companies-applications.html') renderApplications(root);
     else if (route === 'admin-companies-portfolio.html') renderPortfolio(root);

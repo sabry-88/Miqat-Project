@@ -87,6 +87,8 @@
     var root = document.getElementById('cmp-page-root');
     if (!root) return;
     var en = AW.isEn();
+    // No prototype figure before the read answers.
+    if (SH.gate(root, en)) return;
     var st = D.getState();
     var ext = D.getExt ? D.getExt() : { tasks: [], trends: [] };
     var conflicts = D.detectAgreementConflicts();

@@ -127,8 +127,33 @@
     if (dr) dr.classList.remove('is-open');
   }
 
+  // The live-only gate. Nothing on a companies page may be painted until the
+  // overview has answered: the pages used to draw their prototype state at once
+  // and keep it when the read failed. Returns true when it painted the
+  // unmeasured state, so the caller stops there.
+  function gate(root, en) {
+    var live = window.ADMIN_COMPANIES_LIVE || 'unknown';
+    if (live === 'ok') return false;
+    if (root) {
+      root.innerHTML =
+        '<section class="sls-card"><p class="acc-page-subtitle" style="margin:0;">' +
+          escapeText(live === 'failed'
+            ? (en ? 'The data could not be read from the database. No figure is shown in its place.'
+                  : 'تعذّرت قراءة البيانات من قاعدة البيانات. لا يُعرض أي رقم بدلاً منها.')
+            : (en ? 'Reading the data…' : 'جارٍ قراءة البيانات…')) +
+        '</p></section>';
+    }
+    return true;
+  }
+
+  function escapeText(v) {
+    return String(v === null || v === undefined ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
   window.AdminCompaniesShell = {
     GROUPS: GROUPS,
+    gate: gate,
     renderHybridNav: renderHybridNav,
     statusPill: statusPill,
     openDrawer: openDrawer,

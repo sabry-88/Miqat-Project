@@ -10502,6 +10502,34 @@ area = '130 the operations queue draws a task the dialog just created';
       'the queue read returns the created row with its kind and status', JSON.stringify({ kind: listed130.kind, status: listed130.status }));
   }
 
+area = '131 the queue row reads its kind as a word and its action as an action';
+  {
+    const dash131 = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
+    const live131 = dash131.slice(dash131.indexOf('function renderLiveOpsTable'));
+    const map131 = live131.slice(0, live131.indexOf('if (!rows.length)'));
+    ['booking', 'contract', 'trip_change', 'payment'].forEach(function (k) {
+      check(map131.indexOf(k + ':') !== -1, 'the live queue names the ' + k + ' kind instead of printing its code', k);
+    });
+    check(live131.indexOf('بدء التنفيذ') !== -1 && live131.indexOf('إنهاء التنفيذ') !== -1,
+      'the row action says what it does rather than one word that reads as loose letters', 'labels');
+    check(live131.indexOf('white-space:nowrap') !== -1 && live131.indexOf('min-width:6.5rem') !== -1,
+      'the action cannot wrap or clip in its cell', 'width');
+    check(live131.indexOf('dir="ltr"') !== -1 && live131.indexOf('KIND[k2] === KIND[o.kind]') !== -1,
+      'two kinds sharing one Arabic word carry their code beside it', 'collision');
+    check(live131.indexOf("var slaText = o.sla_due_at ? AW.formatDateTime(o.sla_due_at) : '—';") !== -1,
+      'the deadline cell is an honest dash when the row has no deadline', 'sla');
+
+    const due131 = new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString();
+    let r131 = await call('POST', '/api/accounts/operations', { token: tok.admin, body: { kind: 'contract', title_ar: 'مهمة عقد بمهلة', amount_piastres: 500000, status: 'pending', sla_due_at: due131 } });
+    check(r131.s === 201, 'a task with a deadline is created', 'HTTP ' + r131.s);
+    const made131 = (r131.j && r131.j.operation) || {};
+    r131 = await call('GET', '/api/accounts/operations?limit=200', { token: tok.admin });
+    const listed131 = ((r131.j && r131.j.operations) || []).filter(function (o) { return o.id === made131.id; })[0] || {};
+    check(!!listed131.sla_due_at, 'the deadline reaches the queue as a value, not a dash', String(listed131.sla_due_at));
+    const plain131 = ((r131.j && r131.j.operations) || []).filter(function (o) { return !o.sla_due_at; });
+    check(plain131.length >= 1, 'a task created without a deadline carries none', String(plain131.length));
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

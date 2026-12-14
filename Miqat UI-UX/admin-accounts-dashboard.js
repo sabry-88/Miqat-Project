@@ -1198,12 +1198,19 @@
   // rather than as a made-up countdown.
   function renderLiveOpsTable(rows) {
     var en = AW.isEn();
+    // All nine kinds the table accepts, so the type column never prints a raw
+    // code: the four Sabry settled (booking, contract, trip_change, payment) are
+    // kinds of their own and read as words here like the older five.
     var KIND = {
       collection: en ? 'Collection' : 'تحصيل',
       refund: en ? 'Refund' : 'استرداد',
       settlement: en ? 'Settlement' : 'تسوية',
       reconciliation: en ? 'Reconciliation' : 'مطابقة',
-      adjustment: en ? 'Adjustment' : 'تسوية يدوية'
+      adjustment: en ? 'Adjustment' : 'تسوية يدوية',
+      booking: en ? 'Booking' : 'حجز',
+      contract: en ? 'Contract' : 'عقد',
+      trip_change: en ? 'Trip change' : 'تعديل رحلة',
+      payment: en ? 'Payment' : 'تحصيل'
     };
     if (!rows.length) return '<p class="sls-card-desc">' + AW.esc(en ? 'The operations queue holds no row for this tab.' : 'لا توجد صفوف في هذا القسم.') + '</p>';
     // The buttons below post one status change each; the row that comes back is
@@ -1239,14 +1246,22 @@
           rejected: en ? 'Rejected' : 'مرفوضة',
           completed: en ? 'Completed' : 'منتهية'
         };
+        // A one-word label in a narrow cell reads as loose letters, so the action
+        // says what it does and cannot wrap or clip.
         var action = o.status === 'pending'
-          ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-op-start="' + AW.esc(o.id) + '">' + AW.esc(en ? 'Start' : 'بدء') + '</button>'
+          ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" style="white-space:nowrap;min-width:6.5rem;" data-op-start="' + AW.esc(o.id) + '">' + AW.esc(en ? 'Start work' : 'بدء التنفيذ') + '</button>'
           : (o.status === 'in_progress'
-            ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-op-finish="' + AW.esc(o.id) + '">' + AW.esc(en ? 'Finish' : 'إنهاء') + '</button>'
+            ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" style="white-space:nowrap;min-width:6.5rem;" data-op-finish="' + AW.esc(o.id) + '">' + AW.esc(en ? 'Finish work' : 'إنهاء التنفيذ') + '</button>'
             : '<span class="adm-acc-kpi-sub">' + AW.esc(en ? 'No open interval' : 'لا فترة مفتوحة') + '</span>');
         return '<tr>' +
           '<td><strong>' + AW.esc(o.reference) + '</strong><div class="adm-acc-kpi-sub">' + AW.esc(en ? o.title_en : o.title_ar) + '</div></td>' +
-          '<td>' + AW.esc(KIND[o.kind] || o.kind) + '</td>' +
+          // Two kinds share the Arabic word «تحصيل» (collection and payment), so a
+          // label that another kind also uses carries its own code beside it. The
+          // word itself is Sabry's to settle; this only stops two different kinds
+          // reading identically in the same column.
+          '<td>' + AW.esc(KIND[o.kind] || o.kind) +
+            (KIND[o.kind] && Object.keys(KIND).filter(function (k2) { return KIND[k2] === KIND[o.kind]; }).length > 1
+              ? ' <span class="adm-acc-kpi-sub" dir="ltr">(' + AW.esc(o.kind) + ')</span>' : '') + '</td>' +
           '<td>' + AW.esc(o.customer_name || (en ? o.company_name_en : o.company_name_ar) || '—') + '</td>' +
           '<td class="adm-acc-num">' + AW.formatNumber(Math.round(o.amount_piastres / 100)) + ' ' + tr('egp') + '</td>' +
           '<td><span class="status-pill status-pill-slate">' + AW.esc(STATUS[o.status] || o.status) + '</span></td>' +

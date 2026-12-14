@@ -5047,7 +5047,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const compSrc = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
   const targetsCard = compSrc.slice(compSrc.indexOf('Active Monthly Targets'), compSrc.indexOf('Commission Calculation Ledger'));
   check(targetsCard.indexOf('data-save-tgt') === -1 && compSrc.indexOf('D.updateEmployeeTarget') === -1, 'the monthly targets card carries no save control and no page-state write');
-  check(targetsCard.indexOf('مالوش عمود هدف') !== -1, 'the monthly targets card names the gap instead of showing sample targets');
+  // The column does exist (sales_employees.monthly_target), so the card reads it
+  // and edits it through the route instead of naming a gap that is not there.
+  check(targetsCard.indexOf('sales_employees.monthly_target') !== -1 && targetsCard.indexOf('sales-targets-body') !== -1,
+    'the monthly targets card reads the stored column instead of printing a sample target');
   const wStart = compSrc.indexOf('Evaluation Weights & Incentives');
   const weightsCard = compSrc.slice(wStart, compSrc.indexOf('root.querySelectorAll(', wStart));
   check(weightsCard.indexOf('evalWeights') === -1, 'the evaluation weights card no longer prints the page weights');
@@ -9131,6 +9134,70 @@ area = '98 the Super Admin tier is real and only it ends sessions or approves ac
       'the migration takes the account id and writes the audit row', 'parameter + audit');
     check(migSrc98.indexOf("const raw = (process.argv[2] || '').trim()") !== -1 && migSrc98.indexOf('process.exit(2)') !== -1,
       'the migration refuses to run without an account, so it promotes nobody by default', 'no default');
+  }
+
+  
+area = '99 a monthly target is a number on the employee row, not a page value';
+  {
+    const db99 = openDb();
+    const emp99 = one(db99, 'SELECT id, monthly_target FROM sales_employees ORDER BY employee_code LIMIT 1');
+    db99.close();
+    check(Boolean(emp99 && emp99.id), 'a sales employee row exists to set a target on', JSON.stringify(emp99));
+
+    let r99 = await call('POST', '/api/admin/sales/employees/' + encodeURIComponent(emp99.id) + '/target', { body: { target: 42 } });
+    check(r99.s === 401, 'setting a target refuses an anonymous caller', 'HTTP ' + r99.s);
+    r99 = await call('POST', '/api/admin/sales/employees/' + encodeURIComponent(emp99.id) + '/target', { token: tok.client, body: { target: 42 } });
+    check(r99.s === 403, 'a customer account cannot set a target', 'HTTP ' + r99.s);
+    r99 = await call('POST', '/api/admin/sales/employees/emp_missing_99/target', { token: tok.admin, body: { target: 42 } });
+    check(r99.s === 404, 'an unknown employee is a 404', 'HTTP ' + r99.s);
+    r99 = await call('POST', '/api/admin/sales/employees/' + encodeURIComponent(emp99.id) + '/target', { token: tok.admin, body: { target: 0 } });
+    check(r99.s === 400, 'a zero target is refused', 'HTTP ' + r99.s);
+    r99 = await call('POST', '/api/admin/sales/employees/' + encodeURIComponent(emp99.id) + '/target', { token: tok.admin, body: { target: 2.5 } });
+    check(r99.s === 400, 'a fractional target is refused', 'HTTP ' + r99.s);
+    const db99b = openDb();
+    const unchanged99 = one(db99b, 'SELECT monthly_target FROM sales_employees WHERE id = ?', emp99.id);
+    db99b.close();
+    check(unchanged99 && unchanged99.monthly_target === emp99.monthly_target, 'the refused calls change nothing', String(unchanged99 && unchanged99.monthly_target));
+
+    const list99 = await call('GET', '/api/admin/sales/employees', { token: tok.admin });
+    const listed99 = ((list99.j && list99.j.employees) || []).filter(function (e) { return e.id === emp99.id; })[0];
+    check(Boolean(listed99 && listed99.monthly_target === emp99.monthly_target),
+      'the employees list carries the stored monthly target', JSON.stringify(listed99 && listed99.monthly_target));
+
+    r99 = await call('POST', '/api/admin/sales/employees/' + encodeURIComponent(emp99.id) + '/target', { token: tok.admin, body: { target: 4321, reason: 'اختبار الهدف الشهري' } });
+    const d99 = (r99.j && r99.j.data) || {};
+    check(r99.s === 200 && d99.changed === true && d99.new_target === 4321 && d99.previous_target === emp99.monthly_target,
+      'the change reports the previous and the new target', 'HTTP ' + r99.s + ' ' + JSON.stringify(d99).slice(0, 120));
+    const db99c = openDb();
+    const stored99 = one(db99c, 'SELECT monthly_target FROM sales_employees WHERE id = ?', emp99.id);
+    const audit99 = db99c.prepare("SELECT actor_user_id, action, entity_type, entity_id, before_json, after_json, reason FROM audit_log WHERE action = 'sales_employee.target' AND entity_id = ? ORDER BY created_at DESC LIMIT 1").get(emp99.id) || {};
+    db99c.close();
+    check(stored99 && stored99.monthly_target === 4321, 'the number lands on the employee row', String(stored99 && stored99.monthly_target));
+    check(audit99.action === 'sales_employee.target' && audit99.entity_type === 'sales_employee'
+      && String(audit99.before_json || '').indexOf('"monthly_target":' + emp99.monthly_target) !== -1
+      && String(audit99.after_json || '').indexOf('"monthly_target":4321') !== -1
+      && audit99.reason === 'اختبار الهدف الشهري',
+      'the audit row keeps the previous value, the new one and the reason', JSON.stringify(audit99).slice(0, 160));
+
+    r99 = await call('POST', '/api/admin/sales/employees/' + encodeURIComponent(emp99.id) + '/target', { token: tok.admin, body: { target: 4321 } });
+    check(r99.s === 200 && r99.j.data && r99.j.data.changed === false, 'setting the same number again changes nothing', 'HTTP ' + r99.s);
+
+    const db99d = openDb();
+    // The audit trail is append-only, so the target is put back and the audit rows
+    // stay: they are the record of what the suite did.
+    db99d.prepare('UPDATE sales_employees SET monthly_target = ? WHERE id = ?').run(emp99.monthly_target, emp99.id);
+    db99d.close();
+
+    const mods99 = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
+    check(mods99.indexOf("'/target'") !== -1 && mods99.indexOf('data-tgt-save') !== -1,
+      'the targets card writes through the route', 'card control');
+    check(mods99.indexOf('/api/admin/sales/employees') !== -1 && mods99.indexOf('monthly_target') !== -1,
+      'the card reads the target from the employees list', 'card read');
+    check(mods99.indexOf('has no target column') === -1 && mods99.indexOf('مالوش عمود هدف') === -1,
+      'the false claim that no target column exists is gone', 'badge');
+    const data99 = fs.readFileSync(path.join(UI, 'admin-sales-data.js'), 'utf8');
+    check(data99.indexOf('updateEmployeeTarget') === -1 && data99.indexOf('targetHistory') === -1,
+      'the page-local target setter and its history array are deleted', 'local setter');
   }
 
   

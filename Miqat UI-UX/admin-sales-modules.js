@@ -605,11 +605,12 @@
         'تعديل الأهداف مع سجل التغييرات، دورة حياة العمولة الكاملة، أوزان التقييم، ولوحة الحوافز والمنافسات.',
         'Target adjustments with audit trail, 6-stage commission lifecycle, evaluation weights, and incentive leaderboards.'
       ) +
-      '<section class="sls-card">' +
+      '<section class="sls-card" id="sales-targets-card">' +
         '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Active Monthly Targets (Editable with Audit History)' : 'الأهداف الشهرية النشطة (تعديل موثق بسجل التدقيق)') + '</h2></div></div>' +
         '<p class="sls-card-desc" style="margin:0;">' + (en
-          ? 'No monthly target is stored anywhere yet. sales_employees has no target column and no targets table exists, so this card shows no figures rather than sample targets.'
-          : 'مفيش هدف شهري مخزّن في أي مكان لحد الآن. جدول sales_employees مالوش عمود هدف ومفيش جدول أهداف، فالكارت مش بيعرض أرقام بدل أهداف تجريبية.') + '</p>' +
+          ? 'Read from sales_employees.monthly_target, a whole number of bookings, the same number the employee performance figures compare against. Each change writes an audit row carrying the previous value and the reason.'
+          : 'تُقرأ من عمود monthly_target في جدول sales_employees، وهو عدد صحيح من الحجوزات، وهو الرقم نفسه الذي تُقارن به أرقام أداء الموظف. وكل تعديل يكتب صف تدقيق يحمل القيمة السابقة والسبب.') + '</p>' +
+        '<div id="sales-targets-body"><p class="sls-card-desc" style="margin:0;">' + (en ? 'Reading the targets…' : 'جارٍ قراءة الأهداف…') + '</p></div>' +
       '</section>' +
       '<section class="sls-card">' +
         '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Commission Calculation Ledger & Lifecycle' : 'سجل احتساب العمولات ودورة الاعتماد') + '</h2></div></div>' +
@@ -646,6 +647,71 @@
         renderCompensationPage(root);
       });
     });
+    mountTargetsCard(root, en);
+  }
+
+  // The monthly target lives on the employee's row, so the card reads the list and
+  // writes back through the route; nothing here keeps a copy of the number.
+  function mountTargetsCard(root, en) {
+    var host = document.getElementById('sales-targets-body');
+    if (!host || !AW.apiFetch) return;
+    var draw = function (list, failed) {
+      if (failed) {
+        host.innerHTML = '<p class="sls-card-desc" style="margin:0;">' + (en
+          ? 'The employee targets could not be read from the database.'
+          : 'تعذّرت قراءة أهداف الموظفين من قاعدة البيانات.') + '</p>';
+        return;
+      }
+      if (!list.length) {
+        host.innerHTML = '<p class="sls-card-desc" style="margin:0;">' + (en
+          ? 'No sales employee is recorded, so there is no target to show.'
+          : 'لا يوجد موظف مبيعات مسجل، فلا يوجد هدف يُعرض.') + '</p>';
+        return;
+      }
+      host.innerHTML = '<div style="overflow-x:auto;"><table class="sls-table"><thead><tr>' +
+          '<th>' + (en ? 'Employee' : 'الموظف') + '</th>' +
+          '<th>' + (en ? 'Monthly target (bookings)' : 'الهدف الشهري (حجوزات)') + '</th>' +
+          '<th>' + (en ? 'New target' : 'الهدف الجديد') + '</th>' +
+          '<th>' + (en ? 'Reason' : 'السبب') + '</th>' +
+          '<th>' + (en ? 'Save' : 'حفظ') + '</th>' +
+        '</tr></thead><tbody>' + list.map(function (e2) {
+          var who = en ? (e2.name_en || e2.name_ar) : e2.name_ar;
+          return '<tr><td><strong>' + AW.esc(who) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(e2.employee_code || '') + '</div></td>' +
+            '<td class="adm-acc-num">' + AW.esc(AW.formatNumber(e2.monthly_target)) + '</td>' +
+            '<td><input type="number" min="1" step="1" class="acc-filter-select" style="width:7rem;" data-tgt-input="' + AW.esc(e2.id) + '" value="' + AW.esc(e2.monthly_target) + '"></td>' +
+            '<td><input type="text" class="acc-filter-select" style="width:14rem;" data-tgt-reason="' + AW.esc(e2.id) + '" placeholder="' + AW.esc(en ? 'optional' : 'اختياري') + '"></td>' +
+            '<td><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-tgt-save="' + AW.esc(e2.id) + '">' + AW.esc(en ? 'Save' : 'حفظ') + '</button></td></tr>';
+        }).join('') + '</tbody></table></div>';
+      host.querySelectorAll('[data-tgt-save]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var id = btn.getAttribute('data-tgt-save');
+          var input = host.querySelector('[data-tgt-input="' + id + '"]');
+          var reason = host.querySelector('[data-tgt-reason="' + id + '"]');
+          var value = input ? Number(input.value) : NaN;
+          if (!Number.isInteger(value) || value < 1) {
+            AW.showToast(en ? 'The target must be a whole number of at least 1.' : 'يجب أن يكون الهدف عدداً صحيحاً لا يقل عن ١.');
+            return;
+          }
+          btn.disabled = true;
+          AW.apiFetch('/api/admin/sales/employees/' + encodeURIComponent(id) + '/target', {
+            method: 'POST',
+            body: JSON.stringify({ target: value, reason: reason ? reason.value : '' })
+          }).then(function (res) {
+            var d = (res && res.data) || {};
+            AW.showToast(d.changed
+              ? (en ? ('Target changed from ' + d.previous_target + ' to ' + d.new_target + '.') : ('تغيّر الهدف من ' + d.previous_target + ' إلى ' + d.new_target + '.'))
+              : (en ? 'That is the current target already.' : 'هذا هو الهدف الحالي بالفعل.'));
+            mountTargetsCard(root, en);
+          }).catch(function (err) {
+            btn.disabled = false;
+            AW.showToast((en ? 'Not saved: ' : 'لم يُحفظ: ') + ((err && err.message) || '—'));
+          });
+        });
+      });
+    };
+    AW.apiFetch('/api/admin/sales/employees', { method: 'GET' }).then(function (r) {
+      draw((r && Array.isArray(r.employees)) ? r.employees : [], false);
+    }).catch(function () { draw([], true); });
   }
 
   /* -------------------- 6. WORKFLOWS, LIFECYCLE & REQUESTS -------------------- */

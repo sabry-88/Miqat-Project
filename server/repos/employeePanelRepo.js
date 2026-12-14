@@ -30,7 +30,7 @@
  * section says so with a null count and a note, never with a zero dressed as an
  * answer.
  */
-const { db, nowIso } = require('../database');
+const { db, nowIso, newId } = require('../database');
 
 const SETTING_KEY = 'employee_review_window_days';
 const DEFAULT_WINDOW_DAYS = null; // no silent default: the setting decides
@@ -271,6 +271,7 @@ function panel(employeeId, now = new Date()) {
 function employeeList() {
   return db.prepare(`
     SELECT e.id, e.employee_code, e.name_ar, e.name_en, e.status,
+           e.daily_target, e.weekly_target, e.monthly_target,
            s.presence, s.department_ar, s.department_en
       FROM sales_employees e
       LEFT JOIN staff_profiles s ON s.user_id = e.user_id
@@ -278,4 +279,32 @@ function employeeList() {
   `).all();
 }
 
-module.exports = { SETTING_KEY, windowDays, windowBounds, panel, employeeList };
+/**
+ * Set one employee's monthly target, and keep the previous value in the audit
+ * trail. The column is a whole number of bookings, which is how salesCrmRepo
+ * reads it (achieved bookings against monthly_target), so nothing here converts
+ * it to money or divides it.
+ */
+function setMonthlyTarget({ employeeId, target, actorUserId = null, reason = null }) {
+  const row = db.prepare('SELECT id, name_ar, name_en, monthly_target FROM sales_employees WHERE id = ?').get(employeeId);
+  if (!row) return { error: 'EMPLOYEE_NOT_FOUND' };
+  const next = Number(target);
+  if (!Number.isInteger(next) || next < 1) return { error: 'INVALID_TARGET' };
+  const previous = row.monthly_target;
+  if (previous === next) return { employee_id: row.id, previous_target: previous, new_target: next, changed: false };
+  const now = nowIso();
+  db.prepare('UPDATE sales_employees SET monthly_target = ?, updated_at = ? WHERE id = ?').run(next, now, row.id);
+  db.prepare(`
+    INSERT INTO audit_log (id, actor_user_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+    VALUES (?, ?, 'sales_employee.target', 'sales_employee', ?, ?, ?, ?, ?)
+  `).run(
+    newId('aud'), actorUserId, row.id,
+    JSON.stringify({ monthly_target: previous }),
+    JSON.stringify({ monthly_target: next }),
+    reason || 'تعديل الهدف الشهري لموظف مبيعات',
+    now
+  );
+  return { employee_id: row.id, previous_target: previous, new_target: next, changed: true };
+}
+
+module.exports = { SETTING_KEY, windowDays, windowBounds, panel, employeeList, setMonthlyTarget };

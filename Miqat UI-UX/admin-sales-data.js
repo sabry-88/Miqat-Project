@@ -259,7 +259,6 @@
       commissions: deepClone(DEFAULT_COMMISSIONS),
       requests: deepClone(DEFAULT_REQUESTS),
       workflows: deepClone(DEFAULT_WORKFLOWS),
-      targetHistory: [],
       auditLog: [
         { id: 'SAUD-1', time_iso: '2026-11-30T10:30:00.000Z', actor_ar: 'مدير النظام', actor_en: 'System Admin', entity: 'EMP-SLS-06', action_ar: 'تفعيل التغطية المؤقتة بواسطة نورهان عادل', action_en: 'Activated backup coverage via Nourhan Adel', note: '' }
       ],
@@ -302,24 +301,6 @@
 
   function getTeam(id) {
     return state.teams.find(function (t) { return t.id === id; }) || null;
-  }
-
-  function updateEmployeeTarget(empId, newTarget, reason) {
-    var emp = getEmployee(empId);
-    if (!emp) return null;
-    var prev = emp.monthly_target;
-    emp.monthly_target = Number(newTarget) || prev;
-    emp.target_pct = emp.monthly_target ? Number(((emp.sales_volume / emp.monthly_target) * 100).toFixed(1)) : 0;
-    state.targetHistory.unshift({
-      id: 'TGT-' + Date.now(),
-      time_iso: new Date().toISOString(),
-      emp_id: emp.id,
-      prev_val: prev,
-      new_val: emp.monthly_target,
-      reason: reason || ''
-    });
-    addAudit(emp.id, 'تعديل هدف المبيعات من ' + prev + ' إلى ' + emp.monthly_target, 'Updated sales target from ' + prev + ' to ' + emp.monthly_target, reason);
-    return emp;
   }
 
   function updateCommissionStage(comId, newStage, note) {
@@ -414,7 +395,6 @@
     getAuditLog: function () { return state.auditLog; },
     getEmployee: getEmployee,
     getTeam: getTeam,
-    updateEmployeeTarget: updateEmployeeTarget,
     updateCommissionStage: updateCommissionStage,
     actOnRequest: actOnRequest,
     toggleAccountLock: toggleAccountLock,

@@ -5997,6 +5997,31 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // A sales employee's monthly target is a number on their own row, so changing it
+  // is a write with an audit row carrying the previous value, not a page edit.
+  const salesTargetMatch = pathname.match(/^\/api\/admin\/sales\/employees\/([^/]+)\/target$/);
+  if (salesTargetMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'sales.targets'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const panelRepo = require('./repos/employeePanelRepo');
+    try {
+      const body = await parseJsonBody(req);
+      const out = panelRepo.setMonthlyTarget({
+        employeeId: decodeURIComponent(salesTargetMatch[1]),
+        target: body && body.target,
+        actorUserId: adminUser.id,
+        reason: body && typeof body.reason === 'string' ? body.reason.slice(0, 300) : null
+      });
+      if (out.error === 'EMPLOYEE_NOT_FOUND') return sendJson(res, 404, { success: false, error: out.error });
+      if (out.error === 'INVALID_TARGET') return sendJson(res, 400, { success: false, error: out.error });
+      return sendJson(res, 200, { success: true, data: out });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'TARGET_UPDATE_FAILED' });
+    }
+  }
+
   if (pathname.startsWith('/api/admin/sales/employees/') && pathname.endsWith('/panel') && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

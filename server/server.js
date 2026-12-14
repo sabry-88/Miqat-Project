@@ -3503,6 +3503,16 @@ const server = http.createServer(async (req, res) => {
 
   // Invitations: the row the create-account page writes instead of inventing an
   // account, and the acceptance that names the user it created.
+  // The roles the invitation form offers: read from the roles table, never a
+  // list held in the page.
+  if (pathname === '/api/admin/roles' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const roles = require('./repos/identityRepo').listRoles()
+      .map((r) => ({ id: r.id, title_ar: r.title_ar, title_en: r.title_en }));
+    return sendJson(res, 200, { success: true, roles });
+  }
+
   if (pathname === '/api/admin/invitations' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

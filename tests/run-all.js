@@ -8603,6 +8603,32 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     });
   }
 
+  area = '87 the invitation card records a row and never claims delivery';
+  {
+    // create-account.html had no form at all and submitAccountCreation wrote only
+    // to localStorage. The card now writes an invitation row, offers revoke on the
+    // open ones, and says in one line that nothing sends.
+    const ops87 = fs.readFileSync(path.join(UI, 'admin-create-ops.js'), 'utf8');
+    check(ops87.indexOf('/api/admin/invitations') !== -1 && ops87.indexOf("method: 'POST'") !== -1,
+      'the card records an invitation through the route', ops87.slice(0, 80));
+    check(ops87.indexOf('/revoke') !== -1, 'the card revokes an open invitation through the route', 'revoke route');
+    check(ops87.indexOf('/api/admin/roles') !== -1, 'the role list comes from the roles table', 'roles route');
+    check(/id="inv-expiry"/.test(ops87) && /function defaultExpiry/.test(ops87),
+      'the expiry has a visible, changeable default', 'expiry field');
+    check(/No mail or messaging provider is connected in this build/.test(ops87) || /لا يوجد مزوّد بريد أو رسائل مربوط/.test(ops87),
+      'the card says in one line that no message is sent', 'no-send line');
+    check(ops87.indexOf('محاكاة التفعيل') === -1 && ops87.indexOf('data-inv-act') === -1 && ops87.indexOf('data-inv-copy') === -1,
+      'the simulated activation card and its fake resend are gone', 'simulated card removed');
+    check(ops87.indexOf("status: 'sent'") === -1 && ops87.indexOf("'sent_expiring'") === -1,
+      'the card never sets a sent state it cannot deliver', 'no sent state');
+    const srv87 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    check(/pathname === '\/api\/admin\/roles' && req.method === 'GET'/.test(srv87), 'the roles route exists and is admin-only',
+      (srv87.match(/\/api\/admin\/roles[\s\S]{0,120}/) || [''])[0].slice(0, 90));
+    const repo87 = fs.readFileSync(path.join(ROOT, 'server/repos/importsRepo.js'), 'utf8');
+    check(/'pending'/.test(repo87) && /INVITATION_ALREADY_OPEN/.test(repo87),
+      'a created invitation is pending and one open invitation per phone', 'repo invariants');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

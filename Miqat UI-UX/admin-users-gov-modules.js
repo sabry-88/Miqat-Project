@@ -520,6 +520,9 @@
             ? 'Runs three sample rows through the duplicate check against the users this page reads, records the batch and its rejected lines in the database, then commits it. The counts below are what that run found, not a promised outcome.'
             : 'يُجري ثلاثة صفوف تجريبية على فحص التكرار مقابل المستخدمين الذين تقرأهم هذه الصفحة، ويسجّل الدفعة وصفوفها المرفوضة في قاعدة البيانات ثم ينفّذها. الأعداد أدناه هي ما وجده ذلك التشغيل فعلاً، وليست نتيجة موعودة.') + '</p>' +
           '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="imp-run" style="margin:0.55rem 0;">' + AW.esc(en ? 'Run and record a sample batch' : 'تشغيل دفعة تجريبية وتسجيلها') + '</button>' +
+          '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+            ? 'Uploading your own file is not in this version: there is no file picker here, and this control only runs the three sample rows below it.'
+            : 'رفع ملفك الخاص غير متاح في هذا الإصدار: لا يوجد منتقي ملفات هنا، وهذا الزر يشغّل الصفوف التجريبية الثلاثة فقط.') + '</p>' +
           historyHtml +
         '</section>' +
         '<section class="sls-card">' +

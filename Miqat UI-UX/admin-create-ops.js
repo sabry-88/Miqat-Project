@@ -40,34 +40,6 @@
         '</div>' +
       '</section>' +
 
-      /* Invitations & Activation Links */
-      '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
-        '<h2 class="sls-card-title">' + AW.esc(en ? 'Activation Invitations (Email & WhatsApp)' : 'دعوات التفعيل والروابط المؤقتة (بريد وواتساب)') + '</h2>' +
-        '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
-          '<th>' + AW.esc(en ? 'Account' : 'الحساب') + '</th>' +
-          '<th>' + AW.esc(en ? 'Channel' : 'القناة') + '</th>' +
-          '<th>' + AW.esc(en ? 'Expires' : 'ينتهي في') + '</th>' +
-          '<th>' + AW.esc(en ? 'Verification & MFA' : 'التحقق و MFA') + '</th>' +
-          '<th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th>' +
-          '<th>' + AW.esc(en ? 'Actions' : 'إجراءات') + '</th>' +
-        '</tr></thead><tbody>' +
-          st.invitations.map(function (inv) {
-            return '<tr>' +
-              '<td><strong>' + AW.esc(en ? inv.name_en : inv.name_ar) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(inv.id) + '</div></td>' +
-              '<td>' + AW.esc(D.translateEnum(inv.channel, en)) + '</td>' +
-              '<td>' + AW.esc(AW.formatDate(inv.expires_at)) + '</td>' +
-              '<td>' + AW.esc((inv.contact_verified ? (en ? 'Verified' : 'موثق') : (en ? 'Unverified' : 'غير موثق')) + ' • ' + (inv.mfa_required ? (en ? 'Mandatory MFA' : 'MFA إلزامية') : (en ? 'Optional MFA' : 'MFA اختيارية'))) + '</td>' +
-              '<td>' + SH.statusPill(inv.status, en) + '</td>' +
-              '<td><div style="display:flex;gap:0.4rem;flex-wrap:wrap;">' +
-                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-inv-copy="' + AW.esc(inv.id) + '">' + AW.esc(en ? 'Copy Link' : 'نسخ الرابط') + '</button>' +
-                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-inv-act="' + AW.esc(inv.id) + '" data-act="resend">' + AW.esc(en ? 'Resend' : 'إعادة إرسال') + '</button>' +
-                (inv.status !== 'activated' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-inv-act="' + AW.esc(inv.id) + '" data-act="activate">' + AW.esc(en ? 'Simulate Activate' : 'محاكاة التفعيل') + '</button>' : '') +
-              '</div></td>' +
-            '</tr>';
-          }).join('') +
-        '</tbody></table></div>' +
-      '</section>' +
-
       /* Active Sessions & Remote Logout */
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
         '<h2 class="sls-card-title">' + AW.esc(en ? 'Devices, Active Sessions & Remote Logout' : 'الأجهزة والجلسات النشطة وإنهاء الجلسات عن بُعد') + '</h2>' +
@@ -90,6 +62,8 @@
         '</tbody></table></div>' +
       '</section>';
 
+    mountInvitesCard(root, AW, SH, en);
+
     document.getElementById('ops-back').addEventListener('click', function () { SH.navigate('dashboard'); });
     root.querySelectorAll('[data-apr-ok]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -102,18 +76,6 @@
       b.addEventListener('click', function () {
         D.updateApproval(b.getAttribute('data-apr-rej'), 'rejected');
         SH.showToast(en ? 'Request rejected' : 'تم رفض الطلب وتسجيله في التدقيق');
-        renderOps();
-      });
-    });
-    root.querySelectorAll('[data-inv-copy]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        SH.showToast(en ? 'Activation link copied (simulated)' : 'تم نسخ رابط التفعيل المؤقت (محاكاة)');
-      });
-    });
-    root.querySelectorAll('[data-inv-act]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        D.updateInvitation(b.getAttribute('data-inv-act'), b.getAttribute('data-act'));
-        SH.showToast(en ? 'Invitation updated (simulated)' : 'تم تحديث حالة الدعوة (محاكاة)');
         renderOps();
       });
     });
@@ -205,6 +167,141 @@
         renderAudit();
       });
     });
+  }
+
+  // --- invitations -----------------------------------------------------------
+  // This card records an invitation row. Nothing in this build sends mail or a
+  // message, so a recorded invitation stays 'pending' and the card says it was
+  // not sent: a pill that claims delivery next to a button that only inserts a
+  // row would be the same lie as a KPI with an invented number.
+  var liveInvites = { loaded: false, loading: false, items: null, roles: null };
+
+  function loadInvites(then) {
+    var AW = window.AdminWorkspace;
+    if (!AW || !AW.apiFetch) return;
+    liveInvites.loading = true;
+    Promise.all([
+      AW.apiFetch('/api/admin/invitations', { method: 'GET' }).then(function (r) {
+        liveInvites.items = (r && r.success && Array.isArray(r.invitations)) ? r.invitations : [];
+      }).catch(function () { liveInvites.items = null; }),
+      AW.apiFetch('/api/admin/roles', { method: 'GET' }).then(function (r) {
+        liveInvites.roles = (r && r.success && Array.isArray(r.roles)) ? r.roles : [];
+      }).catch(function () { liveInvites.roles = null; })
+    ]).then(function () {
+      liveInvites.loaded = true;
+      liveInvites.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
+  function defaultExpiry() {
+    var d = new Date(Date.now() + 7 * 86400000);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function invitesCardHtml(AW, SH, en) {
+    if (!liveInvites.loaded) {
+      return '<section class="sls-card"><p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the invitations…' : 'جارٍ قراءة الدعوات…') + '</p></section>';
+    }
+    var roleOptions = (liveInvites.roles || []).map(function (r) {
+      return '<option value="' + AW.esc(r.id) + '">' + AW.esc(en ? (r.title_en || r.id) : (r.title_ar || r.id)) + '</option>';
+    }).join('');
+    var listHtml;
+    if (liveInvites.items === null) {
+      listHtml = '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'The invitations could not be read from the database.' : 'تعذّرت قراءة الدعوات من قاعدة البيانات.') + '</p>';
+    } else if (!liveInvites.items.length) {
+      listHtml = '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No invitation has been recorded yet.' : 'لم تُسجَّل أي دعوة بعد.') + '</p>';
+    } else {
+      listHtml = '<div style="overflow-x:auto;"><table class="sls-table"><thead><tr>' +
+        '<th>' + AW.esc(en ? 'Reference' : 'المرجع') + '</th>' +
+        '<th>' + AW.esc(en ? 'Phone' : 'الهاتف') + '</th>' +
+        '<th>' + AW.esc(en ? 'Role' : 'الدور') + '</th>' +
+        '<th>' + AW.esc(en ? 'State' : 'الحالة') + '</th>' +
+        '<th>' + AW.esc(en ? 'Expires' : 'تنتهي') + '</th>' +
+        '<th>' + AW.esc(en ? 'Action' : 'إجراء') + '</th>' +
+        '</tr></thead><tbody>' + liveInvites.items.map(function (v) {
+          var open = v.status === 'pending' || v.status === 'sent';
+          return '<tr><td>' + AW.esc(v.reference) + '</td>' +
+            '<td>' + AW.esc(v.phone) + '</td>' +
+            '<td>' + AW.esc(v.role) + '</td>' +
+            '<td>' + SH.statusPill(v.status, en) + (v.status === 'pending'
+              ? ' <span style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(en ? 'recorded, not sent' : 'مسجّلة، لم تُرسل') + '</span>'
+              : '') + '</td>' +
+            '<td>' + AW.esc(AW.formatDate(v.expires_at)) + '</td>' +
+            '<td>' + (open ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-inv-revoke="' + AW.esc(v.id) + '">' + AW.esc(en ? 'Revoke' : 'سحب') + '</button>' : '—') + '</td>' +
+          '</tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    return '<section class="sls-card" style="display:grid;gap:0.7rem;">' +
+      '<h2 class="sls-card-title">' + AW.esc(en ? 'Invitations recorded in the database' : 'الدعوات المسجّلة في قاعدة البيانات') + '</h2>' +
+      '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+        ? 'No mail or messaging provider is connected in this build, so a recorded invitation stays pending and no message is sent. Nothing here claims a delivery.'
+        : 'لا يوجد مزوّد بريد أو رسائل مربوط في هذا الإصدار، فالدعوة المسجّلة تبقى قيد الانتظار ولا تُرسل أي رسالة. لا شيء هنا يدّعي تسليماً.') + '</p>' +
+      '<div class="adm-crt-filter-grid">' +
+        '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="inv-phone">' + AW.esc(en ? 'Phone' : 'الهاتف') + '</label>' +
+          '<input type="tel" id="inv-phone" class="adm-usr-input" placeholder="01xxxxxxxxx"></div>' +
+        '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="inv-role">' + AW.esc(en ? 'Role' : 'الدور') + '</label>' +
+          '<select id="inv-role" class="adm-usr-select">' + roleOptions + '</select></div>' +
+        '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="inv-expiry">' + AW.esc(en ? 'Expires on' : 'تنتهي في') + '</label>' +
+          '<input type="date" id="inv-expiry" class="adm-usr-input" value="' + AW.esc(defaultExpiry()) + '"></div>' +
+      '</div>' +
+      '<div><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="inv-create">' + AW.esc(en ? 'Record the invitation' : 'تسجيل الدعوة') + '</button></div>' +
+      listHtml +
+    '</section>';
+  }
+
+  function mountInvitesCard(root, AW, SH, en) {
+    var host = document.createElement('div');
+    host.id = 'adm-invites-host';
+    host.innerHTML = invitesCardHtml(AW, SH, en);
+    root.appendChild(host);
+    if (!liveInvites.loaded && !liveInvites.loading) {
+      loadInvites(function () { if (document.getElementById('crt-page-root') === root) redrawInvites(root, AW, SH, en); });
+      return;
+    }
+    var createBtn = document.getElementById('inv-create');
+    if (createBtn) {
+      createBtn.addEventListener('click', function () {
+        var phoneEl = document.getElementById('inv-phone');
+        var roleEl = document.getElementById('inv-role');
+        var expEl = document.getElementById('inv-expiry');
+        var phone = phoneEl ? phoneEl.value : '';
+        var role = roleEl ? roleEl.value : '';
+        var expiry = expEl ? expEl.value : '';
+        createBtn.disabled = true;
+        AW.apiFetch('/api/admin/invitations', { method: 'POST', body: JSON.stringify({
+          phone: phone.trim(), role: role, expires_at: new Date(expiry + 'T23:59:59').toISOString()
+        }) }).then(function () {
+          AW.showToast(en ? 'Invitation recorded as pending. No message was sent.' : 'سُجّلت الدعوة قيد الانتظار، ولم تُرسل أي رسالة.');
+          liveInvites.loaded = false;
+          redrawInvites(root, AW, SH, en);
+        }).catch(function (err) {
+          createBtn.disabled = false;
+          AW.showToast((en ? 'Not recorded: ' : 'لم تُسجَّل الدعوة: ') + ((err && err.message) || '—'));
+        });
+      });
+    }
+    host.querySelectorAll('[data-inv-revoke]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        btn.disabled = true;
+        AW.apiFetch('/api/admin/invitations/' + encodeURIComponent(btn.getAttribute('data-inv-revoke')) + '/revoke', { method: 'POST', body: JSON.stringify({}) })
+          .then(function () {
+            AW.showToast(en ? 'Invitation revoked.' : 'سُحبت الدعوة.');
+            liveInvites.loaded = false;
+            redrawInvites(root, AW, SH, en);
+          })
+          .catch(function (err) {
+            btn.disabled = false;
+            AW.showToast((en ? 'Not revoked: ' : 'لم تُسحب الدعوة: ') + ((err && err.message) || '—'));
+          });
+      });
+    });
+  }
+
+  function redrawInvites(root, AW, SH, en) {
+    var old = document.getElementById('adm-invites-host');
+    if (old) old.remove();
+    mountInvitesCard(root, AW, SH, en);
   }
 
   window.AdminCreateShell.register('ops', renderOps);

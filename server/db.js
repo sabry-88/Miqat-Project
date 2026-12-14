@@ -1897,6 +1897,23 @@ function getAttentionQueue() {
 }
 
 
+/**
+ * Revoke one active delegation. Only an active one is revocable, and the audit row
+ * keeps the delegation, the delegate and the reason.
+ */
+function revokeDelegation(delegationId, { actorUserId = null, reason = null } = {}) {
+  const row = db.prepare('SELECT id, delegate_user_id, status, scope FROM permission_delegations WHERE id = ?').get(delegationId);
+  if (!row) return { error: 'DELEGATION_NOT_FOUND' };
+  if (row.status !== 'active') return { error: 'DELEGATION_NOT_ACTIVE', status: row.status };
+  db.prepare("UPDATE permission_delegations SET status = 'revoked' WHERE id = ?").run(row.id);
+  recordAuditLog({
+    actorUserId, actorRole: 'admin', targetUserId: row.delegate_user_id,
+    action: 'PERMISSION_DELEGATION_REVOKED',
+    details: { delegation: row.id, scope: row.scope, previous_status: row.status, reason: reason || null }
+  });
+  return { id: row.id, status: 'revoked', delegate_user_id: row.delegate_user_id };
+}
+
 // Delegations on record, and the open administration tasks.
 function getDelegations({ limit = 100 } = {}) {
   return db.prepare(`
@@ -3210,6 +3227,7 @@ module.exports = {
   getCompanyQualityScores,
   getAttentionQueue,
   getDelegations,
+  revokeDelegation,
   getAdminTasks,
   getDepartments,
   getSodRules,

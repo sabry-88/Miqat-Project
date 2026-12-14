@@ -563,9 +563,17 @@
 
     root.querySelectorAll('[data-rev-del]').forEach(function (b) {
       b.addEventListener('click', function () {
-        D.revokeDelegation(b.getAttribute('data-rev-del'));
-        AW.showToast(en ? 'Delegation revoked.' : 'تم سحب التفويض.');
-        renderCompaniesReps();
+        b.disabled = true;
+        AW.apiFetch('/api/admin/delegations/' + encodeURIComponent(b.getAttribute('data-rev-del')) + '/revoke', {
+          method: 'POST',
+          body: JSON.stringify({ reason: '' })
+        }).then(function () {
+          AW.showToast(en ? 'Delegation revoked.' : 'تم سحب التفويض.');
+          renderCompaniesReps();
+        }).catch(function (err) {
+          b.disabled = false;
+          AW.showToast((en ? 'Not revoked: ' : 'لم يُسحب: ') + ((err && err.message) || '—'));
+        });
       });
     });
   }

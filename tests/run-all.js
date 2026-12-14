@@ -9453,6 +9453,54 @@ area = '105 no UI role map or role test knows admin and forgets the Super Admin'
   }
 
   
+area = '106 a delegation is revoked on the server, once, and audited';
+  {
+    // Row ٣٨ of the plan: the reps card's revoke button changed a page-state copy
+    // while the list beside it was read from /api/admin/delegations. The table and
+    // the read route existed; only the write was missing.
+    const db106 = openDb();
+    const admin106 = one(db106, "SELECT id FROM users WHERE role IN ('admin','super_admin') ORDER BY created_at LIMIT 1");
+    const delegate106 = one(db106, "SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1");
+    db106.prepare("INSERT OR REPLACE INTO permission_delegations (id, delegator_user_id, delegate_user_id, scope, status, starts_at) VALUES ('del_test106', ?, ?, 'refunds.approve', 'active', ?)")
+      .run(admin106.id, delegate106.id, new Date().toISOString());
+    db106.close();
+
+    let r106 = await call('POST', '/api/admin/delegations/del_test106/revoke', { body: {} });
+    check(r106.s === 401, 'revoking a delegation refuses an anonymous caller', 'HTTP ' + r106.s);
+    r106 = await call('POST', '/api/admin/delegations/del_test106/revoke', { token: tok.sales === undefined ? tok.client : tok.client, body: {} });
+    check(r106.s === 403, 'a non-administrator cannot revoke a delegation', 'HTTP ' + r106.s);
+    r106 = await call('POST', '/api/admin/delegations/del_missing_106/revoke', { token: tok.admin, body: {} });
+    check(r106.s === 404, 'an unknown delegation is a 404', 'HTTP ' + r106.s);
+
+    r106 = await call('POST', '/api/admin/delegations/del_test106/revoke', { token: tok.admin, body: { reason: 'فحص سحب التفويض' } });
+    check(r106.s === 200 && r106.j.data && r106.j.data.status === 'revoked', 'the delegation is revoked', 'HTTP ' + r106.s + ' ' + JSON.stringify(r106.j).slice(0, 100));
+    const db106b = openDb();
+    const row106 = one(db106b, "SELECT status FROM permission_delegations WHERE id = 'del_test106'");
+    const audit106 = db106b.prepare("SELECT action, entity_type, entity_id, reason FROM audit_log WHERE action = 'PERMISSION_DELEGATION_REVOKED' ORDER BY created_at DESC LIMIT 1").get() || {};
+    db106b.close();
+    check(row106 && row106.status === 'revoked', 'the row in the table is revoked', row106 && row106.status);
+    check(audit106.action === 'PERMISSION_DELEGATION_REVOKED' && String(audit106.reason || '').indexOf('del_test106') !== -1,
+      'the audit row names the delegation and the reason', JSON.stringify(audit106).slice(0, 160));
+
+    r106 = await call('POST', '/api/admin/delegations/del_test106/revoke', { token: tok.admin, body: {} });
+    check(r106.s === 409 && r106.j.error === 'DELEGATION_NOT_ACTIVE', 'a second revoke is refused as not active', 'HTTP ' + r106.s);
+
+    const list106 = await call('GET', '/api/admin/delegations', { token: tok.admin });
+    const shown106 = ((list106.j && list106.j.delegations) || []).filter(function (d) { return d.id === 'del_test106'; })[0];
+    check(Boolean(shown106 && shown106.status === 'revoked'), 'the list the page reads shows it revoked', JSON.stringify(shown106).slice(0, 100));
+
+    const db106c = openDb();
+    db106c.prepare("DELETE FROM permission_delegations WHERE id = 'del_test106'").run();
+    db106c.close();
+
+    const mods106 = fs.readFileSync(path.join(UI, 'admin-users-modules.js'), 'utf8');
+    check(mods106.indexOf("'/revoke'") !== -1 && mods106.indexOf('data-rev-del') !== -1,
+      'the card posts the revoke to the route', 'card control');
+    const data106 = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
+    check(data106.indexOf('revokeDelegation') === -1, 'the page-state revoke is deleted', 'local revoke');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

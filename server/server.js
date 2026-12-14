@@ -3373,6 +3373,26 @@ const server = http.createServer(async (req, res) => {
     catch (err) { return sendJson(res, 500, { success: false, error: err.message }); }
   }
 
+  const delegationRevokeMatch = pathname.match(/^\/api\/admin\/delegations\/([^/]+)\/revoke$/);
+  if (delegationRevokeMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'permissions.revoke'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    try {
+      const body = await parseJsonBody(req);
+      const out = db.revokeDelegation(decodeURIComponent(delegationRevokeMatch[1]), {
+        actorUserId: adminUser.id,
+        reason: body && typeof body.reason === 'string' ? body.reason.slice(0, 300) : null
+      });
+      if (out.error === 'DELEGATION_NOT_FOUND') return sendJson(res, 404, { success: false, error: out.error });
+      if (out.error === 'DELEGATION_NOT_ACTIVE') return sendJson(res, 409, { success: false, error: out.error, status: out.status });
+      return sendJson(res, 200, { success: true, data: out });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'DELEGATION_REVOKE_FAILED' });
+    }
+  }
+
   if (pathname === '/api/admin/admin-tasks' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

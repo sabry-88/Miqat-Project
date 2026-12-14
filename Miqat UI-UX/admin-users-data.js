@@ -370,16 +370,6 @@
     return { ok: true };
   }
 
-  function revokeDelegation(delId) {
-    var st = load();
-    var d = st.delegations.find(function (x) { return x.id === delId; });
-    if (!d) return { ok: false };
-    d.status = 'revoked';
-    addAudit(st, 'مدير النظام', 'System Owner', 'سحب التفويض ' + delId, 'Revoked delegation ' + delId, d.account_id, 'success', 'منفذ', 'Executed');
-    save(st);
-    return { ok: true };
-  }
-
   async function syncFromBackend() {
     // The people screens paint a refusal line instead of tables when this read
     // has not succeeded. 'ok' is the only value that lets a table stand.
@@ -569,6 +559,5 @@
     saveAdminLayout: saveAdminLayout,
     completeTask: completeTask,
     resolveDuplicate: resolveDuplicate,
-    revokeDelegation: revokeDelegation
   };
 })();

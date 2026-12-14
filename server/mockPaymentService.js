@@ -337,7 +337,7 @@ function processPaymentSimulation({ paymentReference, customerId, scenario = 'su
  * Execute Mock Refund (Administrator Only)
  */
 function executeMockRefund({ paymentReference, reason, adminUser }) {
-  if (!adminUser || adminUser.role !== 'admin') {
+  if (!adminUser || (adminUser.role !== 'admin' && adminUser.role !== 'super_admin')) {
     const err = new Error('ADMIN_AUTHORIZATION_REQUIRED');
     err.code = 'FORBIDDEN';
     throw err;

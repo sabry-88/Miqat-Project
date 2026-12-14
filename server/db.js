@@ -361,7 +361,7 @@ function seedAdminAccount() {
   const cleanPhone = normalizePhone(phone);
   const existing = identity.findByPhone(cleanPhone);
   if (existing) {
-    if (existing.role === 'admin') return;
+    if (existing.role === 'admin' || existing.role === 'super_admin') return;
     console.warn('[seed] administrator ' + cleanPhone + ' skipped: that phone belongs to a ' + existing.role + ' account');
     return;
   }
@@ -369,7 +369,8 @@ function seedAdminAccount() {
     phone: cleanPhone,
     password,
     name: process.env.MIQAT_ADMIN_NAME || 'مدير النظام المعتمد',
-    email: process.env.MIQAT_ADMIN_EMAIL || 'admin@miqat.test'
+    email: process.env.MIQAT_ADMIN_EMAIL || 'admin@miqat.test',
+    role: 'super_admin'
   });
   // The administrator is the operator who installed this, not demo content: the
   // account is built from MIQAT_ADMIN_PASSWORD. Neither its user row nor its
@@ -698,16 +699,18 @@ function resetPasswordWithToken(rawToken, newPassword) {
   return true;
 }
 
-function provisionAdminUser({ phone, password, name = 'مدير النظام المعتمد', email = 'admin@miqat.test', resetPassword = false }) {
+function provisionAdminUser({ phone, password, name = 'مدير النظام المعتمد', email = 'admin@miqat.test', resetPassword = false, role = 'admin' }) {
+  // The owner account the seed installs holds the top tier, so the tier exists in
+  // a fresh database. Any other administrator is created as a regular admin.
   if (!phone || !password) throw new Error('ADMIN_PROVISION_MISSING_CREDENTIALS');
   const cleanPhone = normalizePhone(phone);
   const existing = identity.findByPhone(cleanPhone);
   if (existing) {
     if (resetPassword) {
       const { salt, hash } = hashPassword(password);
-      identity.updateUser(existing.id, { role: 'admin', status: 'active', password_salt: salt, password_hash: hash });
+      identity.updateUser(existing.id, { role, status: 'active', password_salt: salt, password_hash: hash });
       identity.deleteUserSessions(existing.id);
-    } else if (existing.role !== 'admin') {
+    } else if (existing.role !== 'admin' && existing.role !== 'super_admin') {
       throw new Error('PHONE_CONFLICT_NON_ADMIN:' + existing.id);
     }
     return getUserById(existing.id);
@@ -716,7 +719,7 @@ function provisionAdminUser({ phone, password, name = 'مدير النظام ا�
   const { salt, hash } = hashPassword(password);
   const row = identity.createUser({
     personId: person.id, name, nameEn: 'System Administrator', phone: cleanPhone,
-    email, governorate: 'cairo', role: 'admin', salt, hash
+    email, governorate: 'cairo', role, salt, hash
   });
   recordAuditLog({ actorUserId: row.id, actorRole: 'system', targetUserId: row.id, action: 'ADMIN_PROVISIONED', details: { phone: cleanPhone } });
   return getUserById(row.id);

@@ -74,7 +74,7 @@ function accountsUserIds() {
 
 /** Every active administrator, for the notices only the admin side should see. */
 function adminUserIds() {
-  return db.prepare("SELECT id FROM users WHERE role = 'admin' AND status = 'active'").all().map((r) => r.id);
+  return db.prepare("SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active'").all().map((r) => r.id);
 }
 
 /** One row per recipient, so the same notice can reach a person's accounts and the admins. */

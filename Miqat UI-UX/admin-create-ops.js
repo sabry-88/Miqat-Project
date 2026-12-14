@@ -165,18 +165,27 @@
         '<th>' + AW.esc(en ? 'Last activity' : 'آخر نشاط') + '</th>' +
         '<th>' + AW.esc(en ? 'Expires' : 'تنتهي') + '</th>' +
         '<th>' + AW.esc(en ? 'Action' : 'إجراء') + '</th>' +
-      '</tr></thead><tbody>' + liveSessions.items.map(function (s2) {
+      '</tr></thead><tbody>' + (function () {
+      // No button the server would refuse: a regular administrator sees the rows
+      // and a line saying whose decision ending a session is, and no control.
+      var viewer = null;
+      try { viewer = AW.getUser ? AW.getUser() : null; } catch (e) { viewer = null; }
+      var isSuper = Boolean(viewer && viewer.role === 'super_admin');
+      return liveSessions.items.map(function (s2) {
         var who = en ? (s2.name_en || s2.name) : s2.name;
         return '<tr><td><strong>' + AW.esc(who) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(s2.phone || '') + '</div></td>' +
           '<td>' + AW.esc(s2.device || (en ? 'unknown device' : 'جهاز غير معروف')) + '</td>' +
           '<td>' + AW.esc(s2.ip || (en ? 'unknown address' : 'عنوان غير معروف')) + '</td>' +
           '<td>' + AW.esc(s2.last_seen_at ? AW.formatDateTime(s2.last_seen_at) : '—') + '</td>' +
           '<td>' + AW.esc(s2.expires_at ? AW.formatDateTime(new Date(Number(s2.expires_at) * 1000).toISOString()) : '—') + '</td>' +
-          '<td><div style="display:flex;gap:0.35rem;flex-wrap:wrap;">' +
-            '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ses-end="' + AW.esc(s2.id) + '">' + AW.esc(en ? 'End this session' : 'إنهاء هذه الجلسة') + '</button>' +
-            '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ses-end-all="' + AW.esc(s2.user_id) + '" data-ses-who="' + AW.esc(who) + '">' + AW.esc(en ? 'Sign out everywhere' : 'الخروج من كل الأجهزة') + '</button>' +
-          '</div></td></tr>';
-      }).join('') + '</tbody></table></div>';
+          '<td>' + (isSuper
+            ? '<div style="display:flex;gap:0.35rem;flex-wrap:wrap;">' +
+                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ses-end="' + AW.esc(s2.id) + '">' + AW.esc(en ? 'End this session' : 'إنهاء هذه الجلسة') + '</button>' +
+                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ses-end-all="' + AW.esc(s2.user_id) + '" data-ses-who="' + AW.esc(who) + '">' + AW.esc(en ? 'Sign out everywhere' : 'الخروج من كل الأجهزة') + '</button>' +
+              '</div>'
+            : '<span style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Only the Super Admin ends sessions' : 'إنهاء الجلسات من صلاحية مدير النظام الأعلى') + '</span>') + '</td></tr>';
+      }).join('');
+      })() + '</tbody></table></div>';
   }
 
   function mountSessionsCard(root, AW, SH, en) {

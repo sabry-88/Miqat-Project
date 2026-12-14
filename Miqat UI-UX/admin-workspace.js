@@ -359,7 +359,9 @@
   async function requireAdminAuth() {
     try {
       var data = await apiFetch('/api/auth/me', { method: 'GET' });
-      if (!data.authenticated || !data.user || data.user.role !== 'admin' || (data.user.status || 'active') !== 'active') {
+      // Both administrator tiers use the console; the server decides which routes
+      // each one may call, and the pages draw no control the server would refuse.
+      if (!data.authenticated || !data.user || (data.user.role !== 'admin' && data.user.role !== 'super_admin') || (data.user.status || 'active') !== 'active') {
         window.location.replace('login.html?redirect=' + encodeURIComponent(window.location.pathname.split('/').pop() || 'admin-control-center.html'));
         throw new Error('ADMIN_UNAUTHORIZED');
       }

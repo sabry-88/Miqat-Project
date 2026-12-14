@@ -297,6 +297,13 @@ function getSessionUser(req) {
   return db.getUserBySessionToken(token);
 }
 
+// Both administrator tiers are administrators. The Super Admin is the higher of
+// the two and is decided route by route (the session ends and the account
+// approvals), never by this predicate.
+function isAdministrator(user) {
+  return Boolean(user) && (user.role === 'admin' || user.role === 'super_admin');
+}
+
 function buildSafeUserPayload(user) {
   if (!user) return null;
   return {
@@ -368,7 +375,7 @@ function resolveUserDestination(user) {
   }
 
   // 5. Admin
-  if (user.role === 'admin') {
+  if (user.role === 'admin' || user.role === 'super_admin') {
     return { valid: true, target: 'admin-control-center.html' };
   }
 
@@ -1827,7 +1834,7 @@ const server = http.createServer(async (req, res) => {
     const limit = parseInt(searchParams.get('limit') || '50', 10);
     const offset = parseInt(searchParams.get('offset') || '0', 10);
 
-    const staffRoles = new Set(['admin', 'sales_employee', 'sales_agent', 'accounts_employee', 'accountant']);
+    const staffRoles = new Set(['admin', 'super_admin', 'sales_employee', 'sales_agent', 'accounts_employee', 'accountant']);
     if (staffRoles.has(sessionUser.role)) {
       const requests = db.getAllRequests({ status, programId, limit, offset });
       return sendJson(res, 200, {
@@ -1978,7 +1985,7 @@ const server = http.createServer(async (req, res) => {
     if (!sessionUser) {
       return sendJson(res, 401, { success: false, error: 'Authentication required' });
     }
-    if (sessionUser.role !== 'admin') {
+    if (!isAdministrator(sessionUser)) {
       return sendJson(res, 403, { success: false, error: 'Admin authorization required' });
     }
 
@@ -1998,7 +2005,7 @@ const server = http.createServer(async (req, res) => {
       if (!sessionUser) {
         return sendJson(res, 401, { success: false, error: 'Authentication required' });
       }
-      if (sessionUser.role !== 'admin') {
+      if (!isAdministrator(sessionUser)) {
         return sendJson(res, 403, { success: false, error: 'Admin authorization required' });
       }
 
@@ -2042,7 +2049,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Access guard: Customer must own transaction OR user must be admin
-    if (sessionUser.role !== 'admin' && payment.customer_id !== sessionUser.id) {
+    if (!isAdministrator(sessionUser) && payment.customer_id !== sessionUser.id) {
       return sendJson(res, 403, { success: false, error: 'Access denied' });
     }
 
@@ -3031,7 +3038,7 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
       return null;
     }
-    if (!['accounts_employee', 'accountant', 'admin'].includes(user.role) || (user.status || 'active') !== 'active') {
+    if (!['accounts_employee', 'accountant', 'admin', 'super_admin'].includes(user.role) || (user.status || 'active') !== 'active') {
       sendJson(res, 403, { success: false, error: 'FORBIDDEN_ROLE' });
       return null;
     }
@@ -3519,10 +3526,11 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/admin/sessions/revoke-all' && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
-    // The same one line to tighten if Sabry says super admin only: add the
-    // top-administrator test the account approvals route uses here.
+    // Sabry's rule: only the Super Admin ends another account's sessions. A regular
+    // administrator is refused here and keeps every other admin route it holds.
     try { uiVisibilityRepo.requireCapability(adminUser, 'sessions.revoke'); }
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin may end another account\'s sessions.' });
     const sessions = require('./repos/sessionsRepo');
     try {
       const body = await parseJsonBody(req);
@@ -3544,10 +3552,11 @@ const server = http.createServer(async (req, res) => {
   if (sessionRevokeMatch && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
-    // One line to tighten to the super admin alone, if Sabry says so: add the
-    // same top-administrator test the account approvals route uses here.
+    // The same rule as the all-devices route: the Super Admin alone ends another
+    // account's session. Signing out of your own device is not this route.
     try { uiVisibilityRepo.requireCapability(adminUser, 'sessions.revoke'); }
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin may end another account\'s sessions.' });
     const sessions = require('./repos/sessionsRepo');
     try {
       const out = sessions.revokeSession(decodeURIComponent(sessionRevokeMatch[1]));
@@ -3580,6 +3589,9 @@ const server = http.createServer(async (req, res) => {
     if (!approver) return;
     try { uiVisibilityRepo.requireCapability(approver, 'accounts.approve'); }
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    // Sabry's rule for approvals is the same one: the Super Admin decides, not a
+    // regular administrator. The capability above is a denial list, not a tier.
+    if (approver.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin approves or rejects a new account.' });
     const approvals = require('./repos/accountApprovalsRepo');
     const accountId = decodeURIComponent(accountDecisionMatch[1]);
     const decision = accountDecisionMatch[2];
@@ -4425,7 +4437,10 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED', message: 'Authentication required' });
       return null;
     }
-    if (user.role !== 'admin' || (user.status || 'active') !== 'active') {
+    // Both administrator tiers reach the console. What separates them is decided
+    // route by route: the session ends and the account approvals are the Super
+    // Admin's alone, and every other admin route stays open to a regular admin.
+    if ((user.role !== 'admin' && user.role !== 'super_admin') || (user.status || 'active') !== 'active') {
       sendJson(res, 403, { success: false, error: 'ADMIN_FORBIDDEN', message: 'Active administrator role required' });
       return null;
     }

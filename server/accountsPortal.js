@@ -57,14 +57,14 @@ const egp = (piastres) => Math.round(Number(piastres) || 0) / 100;
 function staffFor(user) {
   if (!user || !user.id) throw new AccountsError('AUTH_REQUIRED', 'Sign in first.', 401);
   if ((user.status || 'active') !== 'active') throw new AccountsError('ACCOUNT_INACTIVE', 'This account is not active.', 403);
-  if (!ACCOUNTS_ROLES.includes(user.role) && user.role !== 'admin') {
+  if (!ACCOUNTS_ROLES.includes(user.role) && user.role !== 'admin' && user.role !== 'super_admin') {
     throw new AccountsError('FORBIDDEN_ROLE', 'The accounts portal is for the accounts role.', 403);
   }
   return user;
 }
 
 function adminOnly(user, what) {
-  if (!user || user.role !== 'admin') {
+  if (!user || (user.role !== 'admin' && user.role !== 'super_admin')) {
     throw new AccountsError('ADMIN_ONLY', 'Only an administrator can ' + what + '.', 403);
   }
   return user;

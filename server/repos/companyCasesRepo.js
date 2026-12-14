@@ -31,7 +31,7 @@ function rowById(id) {
 function listAssignableAdmins() {
   return db.prepare(`
     SELECT id, name, name_en FROM users
-     WHERE role = 'admin' AND COALESCE(status, 'active') = 'active'
+     WHERE role IN ('admin', 'super_admin') AND COALESCE(status, 'active') = 'active'
      ORDER BY name
   `).all();
 }

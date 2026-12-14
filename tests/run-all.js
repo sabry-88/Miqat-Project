@@ -33,7 +33,7 @@ const ACCOUNTS = [
   ['new company', '01156379991', 'new_company', 'new-company-overview.html'],
   ['accounts', '01156379993', 'accounts_employee', 'accounts-dashboard.html'],
   ['sales', '01156379994', 'sales_employee', 'sales-dashboard.html'],
-  ['admin', '01156379995', 'admin', 'admin-control-center.html']
+  ['admin', '01156379995', 'super_admin', 'admin-control-center.html']
 ];
 
 const results = []; // {area, name, ok, detail}
@@ -154,7 +154,7 @@ async function main() {
   }
   const uc0 = one(db, 'SELECT count(*) c FROM users').c;
   check(uc0 === 1, 'fresh install: exactly one account, the administrator', 'found ' + uc0);
-  const adminRow = one(db, "SELECT phone, role, is_demo FROM users WHERE role = 'admin'");
+  const adminRow = one(db, "SELECT phone, role, is_demo FROM users WHERE role IN ('admin', 'super_admin')");
   check(adminRow && Number(adminRow.is_demo) === 0, 'fresh install: that account is the administrator and not demo', JSON.stringify(adminRow));
   db.close();
 
@@ -4164,7 +4164,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(fs.existsSync(path.join(ENV.MIQAT_DOCUMENTS_DIR, miqatDocSql.file_path)), 'the bytes are on disk inside the project folder');
   const miqatAudit = one(db, "SELECT actor_user_id, actor_role, action, entity_id FROM audit_log WHERE action = 'document.upload' AND entity_id = ?", miqatDoc.id);
   const adminUserId = one(db, "SELECT id FROM users WHERE phone = '01156379995'").id;
-  check(miqatAudit && miqatAudit.actor_user_id === adminUserId && miqatAudit.actor_role === 'admin', 'the upload is in the audit trail with who did it', JSON.stringify(miqatAudit));
+  check(miqatAudit && miqatAudit.actor_user_id === adminUserId && (miqatAudit.actor_role === 'admin' || miqatAudit.actor_role === 'super_admin'), 'the upload is in the audit trail with who did it', JSON.stringify(miqatAudit));
 
   // The administrator uploads a company's document on its behalf.
   r = await call('POST', '/api/admin/documents', { token: tok.admin, body: { scope: 'company', companyId: compId, kind: 'commercial_registry', filename: 'cr.pdf', data: pdfData } });
@@ -4237,7 +4237,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   r = await call('POST', '/api/admin/documents/' + encodeURIComponent(companyUpload.id) + '/approve', { token: tok.admin });
   check(r.s === 200 && (r.j.data || {}).review_status === 'approved' && (r.j.data || {}).reviewed_at, 'the administrator approves it', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
   const approveAudit = one(db, "SELECT actor_user_id, actor_role FROM audit_log WHERE action = 'document.approve' AND entity_id = ?", companyUpload.id);
-  check(approveAudit && approveAudit.actor_user_id === adminUserId && approveAudit.actor_role === 'admin', 'the approval is in the audit trail with who did it', JSON.stringify(approveAudit));
+  check(approveAudit && approveAudit.actor_user_id === adminUserId && (approveAudit.actor_role === 'admin' || approveAudit.actor_role === 'super_admin'), 'the approval is in the audit trail with who did it', JSON.stringify(approveAudit));
   r = await call('POST', '/api/admin/documents/' + encodeURIComponent(companyUpload.id) + '/approve', { token: tok.admin });
   check(r.s === 409 && r.j.error === 'DOCUMENT_ALREADY_APPROVED', 'approving twice is refused, not silently repeated', 'HTTP ' + r.s);
   r = await call('GET', '/api/company/documents', { token: tok['old company'] });
@@ -4301,7 +4301,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const excRow = (r.j && r.j.data) || {};
   check(r.s === 201 && excRow.id, 'the administrator approves the exception for one employee and one day', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
   const excAudit = one(db, "SELECT actor_role, after_json FROM audit_log WHERE action = 'shift.exception.grant' AND entity_id = ?", excRow.id);
-  check(excAudit && excAudit.actor_role === 'admin', 'the exception is in the audit trail', JSON.stringify(excAudit));
+  check(excAudit && (excAudit.actor_role === 'admin' || excAudit.actor_role === 'super_admin'), 'the exception is in the audit trail', JSON.stringify(excAudit));
   r = await call('POST', '/api/admin/shifts/exceptions', { token: tok.admin, body: { employeeId: emp.id, workDate: cairoDay } });
   check(r.s === 409 && r.j.error === 'EXCEPTION_ALREADY_ACTIVE', 'a second exception for the same day is refused', 'HTTP ' + r.s);
   r = await call('POST', '/api/admin/shifts/exceptions', { token: tok.admin, body: { employeeId: 'emp_nope', workDate: cairoDay } });
@@ -4340,7 +4340,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const bonusRow = (r.j && r.j.data) || {};
   check(r.s === 201 && bonusRow.id && bonusRow.amount_piastres === 25000 && bonusRow.overtime_seconds >= 3500, 'the administrator records a bonus decision on the overtime', 'HTTP ' + r.s + ' ' + JSON.stringify(bonusRow).slice(0, 160));
   const bonusAudit = one(db, "SELECT actor_role, after_json FROM audit_log WHERE action = 'shift.bonus' AND entity_id = ?", otId);
-  check(bonusAudit && bonusAudit.actor_role === 'admin' && JSON.parse(bonusAudit.after_json || '{}').amount_piastres === 25000, 'the bonus decision is in the audit trail with the amount', JSON.stringify(bonusAudit));
+  check(bonusAudit && (bonusAudit.actor_role === 'admin' || bonusAudit.actor_role === 'super_admin') && JSON.parse(bonusAudit.after_json || '{}').amount_piastres === 25000, 'the bonus decision is in the audit trail with the amount', JSON.stringify(bonusAudit));
   r = await call('GET', '/api/admin/shifts/today?date=' + otDay, { token: tok.admin });
   const afterBonus = ((r.j && r.j.data && r.j.data.sessions) || []).find((x) => x.id === otId);
   check(afterBonus && afterBonus.bonus_total_piastres === 25000, 'the card total carries the recorded bonus', JSON.stringify(afterBonus && afterBonus.bonus_total_piastres));
@@ -4357,7 +4357,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   r = await call('POST', '/api/admin/shifts/rules', { token: tok.admin, body: { morningFrom: '07:30', morningTo: '19:30' } });
   check(r.s === 200 && (r.j.data || {}).morning_from === '07:30' && (r.j.data || {}).morning_to === '19:30', 'the administrator moves the window', JSON.stringify(r.j.data || {}).slice(0, 160));
   const windowAudit = one(db, "SELECT actor_role, after_json FROM audit_log WHERE action = 'settings.shift_window' ORDER BY created_at DESC LIMIT 1");
-  check(windowAudit && windowAudit.actor_role === 'admin' && JSON.parse(windowAudit.after_json || '{}').morning_window === '07:30-19:30', 'the window change is in the audit trail', JSON.stringify(windowAudit));
+  check(windowAudit && (windowAudit.actor_role === 'admin' || windowAudit.actor_role === 'super_admin') && JSON.parse(windowAudit.after_json || '{}').morning_window === '07:30-19:30', 'the window change is in the audit trail', JSON.stringify(windowAudit));
   r = await call('POST', '/api/admin/shifts/rules', { token: tok.admin, body: { morningFrom: '', morningTo: '' } });
   check(r.s === 200 && (r.j.data || {}).active === false, 'clearing the window switches the rule off', JSON.stringify(r.j.data || {}));
   r = await call('POST', '/api/admin/shifts/rules', { token: tok.admin, body: { morningFrom: '06:00', morningTo: '18:00' } });
@@ -4453,7 +4453,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(e2eEnd.status === 'confirmed' && e2eEnd.payment_state === 'paid' && e2eEnd.is_paid === true,
     'the signed booking reads as paid while it waits for the administrator', 'status ' + e2eEnd.status + ' paid ' + e2eEnd.payment_state);
   const readyNotice = one(db, "SELECT count(*) c FROM notifications WHERE category = 'booking_ready_to_close' AND entity_type = 'booking' AND entity_id = ?", e2e.id);
-  const adminCount = one(db, "SELECT count(*) c FROM users WHERE role = 'admin' AND status = 'active'").c;
+  const adminCount = one(db, "SELECT count(*) c FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active'").c;
   check(readyNotice && readyNotice.c === adminCount && adminCount > 0, 'every administrator is told the booking is finished and paid in full', JSON.stringify(readyNotice) + ' of ' + adminCount + ' admins');
   await call('GET', '/api/admin/bookings/closing', { token: tok.admin });
   const readyNotice2 = one(db, "SELECT count(*) c FROM notifications WHERE category = 'booking_ready_to_close' AND entity_type = 'booking' AND entity_id = ?", e2e.id);
@@ -4474,7 +4474,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     'the administrator closes the booking', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
   const completeAudit = one(db, "SELECT actor_role, after_json FROM audit_log WHERE action = 'booking.complete' AND entity_id = ?", e2e.id);
   const completeAfter = completeAudit ? JSON.parse(completeAudit.after_json || '{}') : {};
-  check(completeAudit && completeAudit.actor_role === 'admin' && completeAfter.contract_number,
+  check(completeAudit && (completeAudit.actor_role === 'admin' || completeAudit.actor_role === 'super_admin') && completeAfter.contract_number,
     'closing the booking is in the audit trail with the contract it closed on', JSON.stringify(completeAudit && completeAudit.after_json).slice(0, 160));
 
   // The closing decision opens the settlement path: the company gets paid.
@@ -4717,7 +4717,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // The money notices: the customer's payment in the end-to-end flow wrote one,
   // and a notice that is not about money must not appear on this card.
-  db.prepare("INSERT INTO notifications (id, recipient_user_id, portal, category, title_ar, title_en, created_at) VALUES ('ntf_test_badge', (SELECT id FROM users WHERE role = 'admin' LIMIT 1), 'admin', 'badge', 'شارة اختبار', 'test badge', ?)").run(new Date().toISOString());
+  db.prepare("INSERT INTO notifications (id, recipient_user_id, portal, category, title_ar, title_en, created_at) VALUES ('ntf_test_badge', (SELECT id FROM users WHERE role IN ('admin', 'super_admin') LIMIT 1), 'admin', 'badge', 'شارة اختبار', 'test badge', ?)").run(new Date().toISOString());
   r = await call('GET', '/api/admin/payments/notices', { token: tok.admin });
   const notices = (r.j && r.j.rows) || [];
   check(notices.length > 0, 'the notices card shows the money notice the paid booking wrote', String(notices.length));
@@ -4763,7 +4763,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(r.s === 200 && Array.isArray(appr.rows) && appr.source === 'approvals', 'the approval log card reads the approvals table', 'HTTP ' + r.s);
   const approvalTableSql = rows(db, 'SELECT count(*) c FROM approvals')[0].c;
   check(appr.total === approvalTableSql && appr.rows.length === Math.min(approvalTableSql, 25), 'the approval log card is the table, row for row', appr.rows.length + ' vs ' + approvalTableSql);
-  db.prepare("INSERT INTO approvals (id, target_type, target_id, requested_by_user_id, approved_by_user_id, status, decided_at, note, created_at) SELECT 'apr_test_1', 'refund', 'refund_test', (SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1), (SELECT id FROM users WHERE role = 'admin' LIMIT 1), 'approved', ?, 'قرار اختبار', ? WHERE NOT EXISTS (SELECT 1 FROM approvals WHERE id = 'apr_test_1')").run(new Date().toISOString(), new Date().toISOString());
+  db.prepare("INSERT INTO approvals (id, target_type, target_id, requested_by_user_id, approved_by_user_id, status, decided_at, note, created_at) SELECT 'apr_test_1', 'refund', 'refund_test', (SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1), (SELECT id FROM users WHERE role IN ('admin', 'super_admin') LIMIT 1), 'approved', ?, 'قرار اختبار', ? WHERE NOT EXISTS (SELECT 1 FROM approvals WHERE id = 'apr_test_1')").run(new Date().toISOString(), new Date().toISOString());
   r = await call('GET', '/api/admin/profits/approvals', { token: tok.admin });
   const apprMine = ((r.j && r.j.rows) || []).find((a) => a.target_id === 'refund_test');
   check(Boolean(apprMine) && apprMine.status === 'معتمد' && apprMine.target_type === 'مرتجع' && Boolean(apprMine.approver),
@@ -4829,7 +4829,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(cmd.s === 403, 'the case route refuses a sales account', 'HTTP ' + cmd.s);
 
   const caseCompany = rows(db, 'SELECT id FROM companies LIMIT 1')[0].id;
-  const caseAdmin = rows(db, "SELECT id FROM users WHERE role = 'admin' LIMIT 1")[0].id;
+  const caseAdminMe = await call('GET', '/api/auth/me', { token: tok.admin });
+  const caseAdmin = caseAdminMe.j && caseAdminMe.j.user && caseAdminMe.j.user.id;
   db.prepare("INSERT OR REPLACE INTO company_cases (id, company_id, kind, severity, status, title_ar, title_en, opened_by_user_id, opened_at, created_at) VALUES ('cc_test_cmd', ?, 'quality_complaint', 'high', 'open', 'حالة اختبار من مركز القيادة', 'Command centre test case', ?, ?, ?)")
     .run(caseCompany, caseAdmin, new Date().toISOString(), new Date().toISOString());
 
@@ -4873,7 +4874,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   esc = await call('POST', '/api/admin/company-cases/cc_test_esc/escalate', { token: tok.admin, body: {} });
   check(esc.s === 200 && esc.j && esc.j.changed === false, 'escalating a case already at high changes nothing');
 
-  const otherAdmin = rows(db, "SELECT id FROM users WHERE role = 'admin' AND id <> '" + caseAdmin + "' LIMIT 1")[0];
+  const otherAdmin = rows(db, "SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND id <> '" + caseAdmin + "' LIMIT 1")[0];
   if (otherAdmin) {
     let asg = await call('POST', '/api/admin/company-cases/cc_test_esc/assign', { token: tok.admin, body: { user_id: otherAdmin.id, note: 'اختبار الإسناد' } });
     check(asg.s === 200 && asg.j && asg.j.changed === true, 'reassigning a case is accepted', 'HTTP ' + asg.s);
@@ -5173,7 +5174,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let firstUsers = [];
   try { firstUsers = JSON.parse(String(firstRead.stdout).trim().split('\n').pop()); } catch (_) {}
   check(firstUsers.length === 1, 'the first run creates one account and no other', JSON.stringify(firstUsers) + ' stderr=' + String(firstRead.stderr || '').slice(-160));
-  check(firstUsers.some((u) => u.role === 'admin'), 'the administrator exists without running any bootstrap command');
+  check(firstUsers.some((u) => u.role === 'admin' || u.role === 'super_admin'), 'the administrator exists without running any bootstrap command');
   // The demo set is a command he runs, and it says what it loaded.
   const firstSeed = spawnSync(process.execPath, ['server/seed-demo.js'], { cwd: firstDir, env: Object.assign({}, firstEnv), encoding: 'utf8' });
   check(firstSeed.status === 0 && /\[demo\]/.test(firstSeed.stdout), 'the documented demo command runs on that folder', (firstSeed.stdout || '').slice(-160));
@@ -5274,7 +5275,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const seeded = rows(db, "SELECT phone, role FROM users WHERE phone IN ('01156379990','01156379991','01156379992','01156379993','01156379994','01156379995') ORDER BY phone");
   check(seeded.length === 6, 'a fresh database holds the six demo accounts');
   const seededRoles = seeded.map((x) => x.role).sort().join(',');
-  check(seededRoles === 'accounts_employee,admin,company,customer,new_company,sales_employee', 'the six cover the six roles', seededRoles);
+  check(seededRoles === 'accounts_employee,company,customer,new_company,sales_employee,super_admin', 'the six cover the six roles', seededRoles);
   for (const [label, phone] of ACCOUNTS) {
     const res = await call('POST', '/api/auth/login', { body: { identifier: phone, password: PW } });
     check(res.s === 200 && !!res.j.token, 'the ' + label + ' account signs in');
@@ -5333,7 +5334,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // database that holds nothing invented, so the row is made here by hand.
     freshDb.prepare("INSERT INTO companies (id, name_ar, name_en, license_number, commercial_registry, responsible_person, phone, email, status, created_at, updated_at, is_demo) VALUES ('comp_fresh_boot','شركة فحص','Fresh Boot Co','L-1','CR-1','Owner','01000000001','fresh@example.com','active',datetime('now'),datetime('now'),0)").run();
     const freshCompany = freshDb.prepare("SELECT id FROM companies WHERE id = 'comp_fresh_boot'").get();
-    const freshAdminRow = freshDb.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").get();
+    const freshAdminRow = freshDb.prepare("SELECT id FROM users WHERE role IN ('admin', 'super_admin') LIMIT 1").get();
     freshDb.prepare("INSERT INTO company_cases (id, company_id, kind, severity, status, title_ar, title_en, opened_by_user_id, opened_at, created_at) VALUES ('cc_fresh_boot', ?, 'quality_complaint', 'medium', 'open', 'حالة فحص أول تشغيل', 'Fresh boot case', ?, ?, ?)")
       .run(freshCompany.id, freshAdminRow.id, new Date().toISOString(), new Date().toISOString());
     freshDb.close();
@@ -5526,7 +5527,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const c = cnt(t);
       check(c === n, 'fresh boot: ' + t + ' = ' + n, 'found ' + c);
     }
-    check(cnt('users', "role = 'admin'") === 1, 'fresh boot: the administrator is there');
+    check(cnt('users', "role IN ('admin', 'super_admin')") === 1, 'fresh boot: the administrator is there');
     check(cnt('users', 'is_demo = 1') === 0, 'fresh boot: no account is flagged demo');
     check(cnt('roles') === 9 && cnt('channels') === 8 && cnt('ledger_accounts') === 11 && cnt('working_hours') === 7, 'fresh boot: the reference data is intact');
     check(cnt('sales_badges') === 4, 'fresh boot: the badge catalogue is there', 'found ' + cnt('sales_badges'));
@@ -5584,7 +5585,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(purge.status === 0, 'purge --confirm exits 0', (purge.stdout || '').slice(-200) + (purge.stderr || '').slice(-200));
     check(cnt('companies') === 1, 'after the purge only the owner-created company is left', 'found ' + cnt('companies'));
     check(cnt('companies', "id = 'comp_owner_real' AND is_demo = 0") === 1, 'the owner-created row survived untouched');
-    check(cnt('users') === 1 && cnt('users', "role = 'admin'") === 1, 'the administrator survived the purge');
+    check(cnt('users') === 1 && cnt('users', "role IN ('admin', 'super_admin')") === 1, 'the administrator survived the purge');
     check(cnt('programs') === 0 && cnt('trips') === 0 && cnt('offers') === 0, 'the invented catalogue is gone');
     check(cnt('sales_customers') === 0 && cnt('sales_employees') === 0 && cnt('sales_program_changelog') === 0, 'the invented sales activity is gone');
     check(cnt('sales_badges') === 4, 'the badge catalogue stays after the purge', 'found ' + cnt('sales_badges'));
@@ -6559,7 +6560,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const HOUR = 3600000;
 
     const holderUser = cdb.prepare("SELECT id FROM users WHERE phone = '01156379994'").get();
-    const adminUser = cdb.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1").get();
+    const adminUser = cdb.prepare("SELECT id FROM users WHERE role IN ('admin', 'super_admin') ORDER BY created_at LIMIT 1").get();
 
     // The employee the request should go to: available, free, with a live session.
     const takerId = 'usr_mv_taker_' + nowMs;
@@ -6594,7 +6595,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const notice = one(cdb, "SELECT title_ar, body_ar, entity_id, action_url FROM notifications WHERE portal = 'admin' AND category = 'request_reassigned' AND entity_id = ? ORDER BY created_at DESC LIMIT 1", reference);
     const after = one(cdb, "SELECT count(*) c FROM notifications WHERE portal = 'admin' AND category = 'request_reassigned'").c;
     check(after > before, 'the sweep tells the administrator that something moved', before + ' -> ' + after);
-    const adminCount = one(cdb, "SELECT count(*) c FROM users WHERE role = 'admin' AND status = 'active'").c;
+    const adminCount = one(cdb, "SELECT count(*) c FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active'").c;
     const noticeCount = one(cdb, "SELECT count(*) c FROM notifications WHERE portal = 'admin' AND category = 'request_reassigned' AND entity_id = ?", reference).c;
     check(noticeCount === adminCount,
       'one notice per active administrator, and no repeat for the same move', noticeCount + ' notices for ' + adminCount + ' admins');
@@ -6736,7 +6737,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(aiSrc.indexOf('لا يوجد مزود ذكاء اصطناعي') !== -1, 'the page says plainly that no provider is configured');
 
     const cdb = openDb();
-    const admin = cdb.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1").get();
+    const admin = cdb.prepare("SELECT id FROM users WHERE role IN ('admin', 'super_admin') ORDER BY created_at LIMIT 1").get();
     cdb.close();
     check(Boolean(admin), 'there is an administrator to open the page as');
 
@@ -7451,7 +7452,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const gateExpenseId = 'exp_gate_' + Date.now();
     gateDb.prepare('INSERT INTO expenses (id, category, description, amount_piastres, spent_on, status, created_at) VALUES (?,?,?,?,?,?,?)')
       .run(gateExpenseId, 'تشغيل', 'case 71', 420000, '2026-12-13', 'pending_approval', gateNow);
-    const adminRow = one(gateDb, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const adminRow = one(gateDb, "SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active' ORDER BY created_at LIMIT 1") || {};
     gateDb.close();
 
     let g = await call('POST', '/api/admin/profits/expenses/' + gateExpenseId + '/decision', { body: { approved: true } });
@@ -7697,7 +7698,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     // The route, not the page, holds the rule.
     const db74 = openDb();
-    const admin74 = one(db74, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const admin74 = one(db74, "SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active' ORDER BY created_at LIMIT 1") || {};
     const company74 = one(db74, 'SELECT id, status FROM companies ORDER BY created_at LIMIT 1') || {};
     db74.close();
     check(Boolean(company74.id), 'SQL: a company exists to change the status of');
@@ -7899,7 +7900,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // The sales module flipped a 'locked' state the accounts table does not
     // allow and never asked anyone.
     const db77 = openDb();
-    const admin77 = one(db77, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const admin77 = one(db77, "SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active' ORDER BY created_at LIMIT 1") || {};
     const sales77 = one(db77, "SELECT id, status FROM users WHERE role = 'sales_employee' LIMIT 1") || {};
     db77.close();
     check(Boolean(admin77.id && sales77.id), 'SQL: an admin and a sales employee exist');
@@ -8067,7 +8068,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the activity row lands on the employee who received the customer', JSON.stringify(act).slice(0, 120));
 
     const hide79 = openDb();
-    const admin79 = one(hide79, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const admin79 = one(hide79, "SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active' ORDER BY created_at LIMIT 1") || {};
     hide79.prepare('INSERT INTO hidden_ui_items (id, user_id, kind, target, capability, capability_scope, hidden_at) VALUES (?,?,?,?,?,?,?)')
       .run('hui79_' + Date.now(), admin79.id, 'element', '[data-reassign]', 'sales.reassign', '*', new Date().toISOString());
     hide79.close();
@@ -8105,7 +8106,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // what is left of the commission it draws from.
     const stamp80 = Date.now();
     const setup80 = openDb();
-    const admin80 = one(setup80, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const admin80 = one(setup80, "SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active' ORDER BY created_at LIMIT 1") || {};
     const sales80 = one(setup80, 'SELECT id, user_id FROM sales_employees LIMIT 1') || {};
     const salesUser80 = sales80.user_id || (one(setup80, "SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1") || {}).id;
     const booking80 = one(setup80, 'SELECT id FROM bookings LIMIT 1') || {};
@@ -8194,7 +8195,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     const stamp81 = Date.now();
     const setup81 = openDb();
-    const admin81 = one(setup81, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const admin81 = one(setup81, "SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active' ORDER BY created_at LIMIT 1") || {};
     const sales81 = one(setup81, 'SELECT id, user_id FROM sales_employees LIMIT 1') || {};
     const booking81 = one(setup81, 'SELECT id FROM bookings LIMIT 1') || {};
     const salesUser81 = sales81.user_id;
@@ -8399,7 +8400,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     let bgCall = await call('POST', '/api/admin/break-glass', { body: { reason: 'case 83' } });
     check(bgCall.s === 401, 'the break-glass route refuses an anonymous caller', 'HTTP ' + bgCall.s);
     const db83 = openDb();
-    const admin83 = one(db83, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const admin83 = one(db83, "SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active' ORDER BY created_at LIMIT 1") || {};
     db83.close();
     bgCall = await call('POST', '/api/admin/break-glass', { token: tok.admin, body: { reason: 'حالة ٨٣: فحص' } });
     check(bgCall.s === 201 || bgCall.s === 200, 'the admin records a break-glass entry', 'HTTP ' + bgCall.s + ' ' + JSON.stringify(bgCall.j || {}).slice(0, 60));
@@ -8430,7 +8431,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const db84 = openDb();
     const tables84 = db84.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('import_batches','import_batch_errors','invitations')").all().map((r) => r.name);
     const idx84 = db84.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_invitations_open_phone'").get();
-    const admin84 = one(db84, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const admin84 = one(db84, "SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active' ORDER BY created_at LIMIT 1") || {};
     db84.close();
     check(tables84.length === 3, 'the three tables exist in the schema', JSON.stringify(tables84));
     check(Boolean(idx84), 'one open invitation per phone is an index, not a convention');
@@ -8660,7 +8661,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const pend89 = 'usr_pend89_' + stamp89;
     const pend89b = 'usr_pend89b_' + stamp89;
     const role89 = one(db89, "SELECT id FROM roles WHERE id <> 'admin' LIMIT 1") || { id: 'accounts_employee' };
-    const admin89 = one(db89, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const admin89 = one(db89, "SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active' ORDER BY created_at LIMIT 1") || {};
     const seededPending89 = db89.prepare("SELECT id, status FROM users WHERE status = 'pending_review'").all();
     const ins89 = db89.prepare("INSERT INTO users (id, name, name_en, phone, email, role, status, password_salt, password_hash, created_at, updated_at) VALUES (?,?,?,?,?,?, 'pending_review', 's', 'h', ?, ?)");
     ins89.run(pend89, 'حالة اعتماد ٨٩', 'Approval case 89', '01099880' + stamp89, 'pend89' + stamp89 + '@miqat.test', role89.id, '2026-12-14T09:00:00.000Z', '2026-12-14T09:00:00.000Z');
@@ -8982,7 +8983,7 @@ area = '97 a money notice is marked read on the server, only for its reader';
     // A button is drawn only on a row the route will accept, which is why the feed
     // now returns the notice id and whether it belongs to the reader.
     const db97 = openDb();
-    const adminRow97 = one(db97, "SELECT id FROM users WHERE role = 'admin' LIMIT 1");
+    const adminRow97 = one(db97, "SELECT id FROM users WHERE role IN ('admin', 'super_admin') ORDER BY created_at LIMIT 1");
     const otherRow97 = one(db97, "SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1");
     check(Boolean(adminRow97 && adminRow97.id) && Boolean(otherRow97 && otherRow97.id), 'there are two accounts to address a notice to', 'admin/other');
     const mineId97 = 'ntf_test97_mine', otherId97 = 'ntf_test97_other';
@@ -9039,6 +9040,95 @@ area = '97 a money notice is marked read on the server, only for its reader';
     check(data97.indexOf('toggleAlertRead') === -1 && data97.indexOf('st.alerts') === -1,
       'the local alerts store and its toggle are gone', 'local store');
     check(dash97.indexOf('st.alerts') === -1, 'the dashboard no longer slices the same empty store', 'dashboard');
+  }
+
+  
+area = '98 the Super Admin tier is real and only it ends sessions or approves accounts';
+  {
+    const regPhone98 = '01200008898';
+    let r98 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'Regular Admin', nameEn: 'Regular Admin', phone: regPhone98, email: 'reg.admin@example.test', governorate: 'cairo', role: 'admin', password: 'RegAdmin@Test1', status: 'active' } });
+    check(r98.s === 201, 'a regular administrator account is created for the test', 'HTTP ' + r98.s + ' ' + JSON.stringify(r98.j).slice(0, 100));
+    const regLogin98 = await call('POST', '/api/auth/login', { body: { identifier: regPhone98, password: 'RegAdmin@Test1' } });
+    check(regLogin98.s === 200 && regLogin98.j.user && regLogin98.j.user.role === 'admin',
+      'the regular administrator signs in with role admin', 'HTTP ' + regLogin98.s);
+    const reg98 = regLogin98.j && regLogin98.j.token;
+    const me98 = await call('GET', '/api/auth/me', { token: tok.admin });
+    check(me98.j && me98.j.user && me98.j.user.role === 'super_admin', 'the seeded owner holds the Super Admin tier', me98.j && me98.j.user && me98.j.user.role);
+
+    const s1 = await call('POST', '/api/auth/login', { body: { identifier: '01156379994', password: PW } });
+    const s2 = await call('POST', '/api/auth/login', { body: { identifier: '01156379994', password: PW } });
+    const db98 = openDb();
+    const sales98 = one(db98, "SELECT id FROM users WHERE phone = '01156379994'");
+    const salesBefore98 = one(db98, 'SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?', sales98.id).c;
+    const oneSession98 = db98.prepare('SELECT token FROM sessions WHERE user_id = ? LIMIT 1').get(sales98.id);
+    db98.close();
+    check(salesBefore98 >= 2 && Boolean(oneSession98), 'the sales account has live sessions to end', salesBefore98 + ' sessions');
+
+    r98 = await call('POST', '/api/admin/sessions/revoke-all', { token: reg98, body: { user_id: sales98.id } });
+    check(r98.s === 403 && r98.j && r98.j.error === 'SUPER_ADMIN_REQUIRED', 'a regular administrator is refused on sign-out-everywhere', 'HTTP ' + r98.s + ' ' + JSON.stringify(r98.j).slice(0, 80));
+    const db98b = openDb();
+    const salesAfterRefusal98 = one(db98b, 'SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?', sales98.id).c;
+    db98b.close();
+    check(salesAfterRefusal98 === salesBefore98, 'the refused call ends no session', salesAfterRefusal98 + ' of ' + salesBefore98);
+
+    r98 = await call('POST', '/api/admin/sessions/' + encodeURIComponent(oneSession98.token) + '/revoke', { token: reg98, body: {} });
+    check(r98.s === 403 && r98.j && r98.j.error === 'SUPER_ADMIN_REQUIRED', 'a regular administrator is refused on ending one session', 'HTTP ' + r98.s + ' ' + JSON.stringify(r98.j).slice(0, 80));
+    const db98d = openDb();
+    const still98 = one(db98d, 'SELECT COUNT(*) AS c FROM sessions WHERE token = ?', oneSession98.token).c;
+    db98d.close();
+    check(still98 === 1, 'the refused call leaves that session alive', 'rows ' + still98);
+
+    const db98e = openDb();
+    const pendingId98 = 'usr_pending98_' + Date.now();
+    db98e.prepare("INSERT INTO users (id, name, name_en, phone, email, role, status, password_salt, password_hash, created_at, updated_at) VALUES (?, 'حساب معلق', 'Pending Account', '01200008899', 'pending98@example.test', 'customer', 'pending_review', 's', 'h', ?, ?)").run(pendingId98, new Date().toISOString(), new Date().toISOString());
+    db98e.close();
+    r98 = await call('POST', '/api/admin/account-approvals/' + pendingId98 + '/approve', { token: reg98, body: { note: 'x' } });
+    check(r98.s === 403 && r98.j && r98.j.error === 'SUPER_ADMIN_REQUIRED', 'a regular administrator is refused on approving an account', 'HTTP ' + r98.s + ' ' + JSON.stringify(r98.j).slice(0, 80));
+    const db98f = openDb();
+    const pendingAfter98 = one(db98f, 'SELECT status FROM users WHERE id = ?', pendingId98);
+    db98f.close();
+    check(pendingAfter98 && pendingAfter98.status === 'pending_review', 'the refused approval leaves the account pending', pendingAfter98 && pendingAfter98.status);
+
+    r98 = await call('POST', '/api/admin/account-approvals/' + pendingId98 + '/approve', { token: tok.admin, body: { note: 'approved in the suite' } });
+    check(r98.s === 200, 'the Super Admin approves the pending account', 'HTTP ' + r98.s + ' ' + JSON.stringify(r98.j).slice(0, 100));
+    const db98g = openDb();
+    const approved98 = one(db98g, 'SELECT status FROM users WHERE id = ?', pendingId98);
+    db98g.prepare('DELETE FROM users WHERE id = ?').run(pendingId98);
+    db98g.close();
+    check(approved98 && approved98.status === 'active', 'the approval makes the account active', approved98 && approved98.status);
+
+    const list98 = await call('GET', '/api/admin/sessions', { token: tok.admin });
+    const shown98 = ((list98.j && list98.j.sessions) || []).filter(function (x) { return x.user_id === sales98.id; })[0];
+    check(Boolean(shown98 && shown98.id), 'the sessions list shows the account a session id', JSON.stringify(shown98 && shown98.id));
+    r98 = await call('POST', '/api/admin/sessions/' + encodeURIComponent(shown98 ? shown98.id : 'none') + '/revoke', { token: tok.admin, body: {} });
+    check(r98.s === 200, 'the Super Admin ends one session', 'HTTP ' + r98.s);
+    r98 = await call('POST', '/api/admin/sessions/revoke-all', { token: tok.admin, body: { user_id: sales98.id } });
+    check(r98.s === 200 && r98.j && r98.j.revoked && r98.j.revoked.ended >= 1, 'the Super Admin ends every session of the account', 'HTTP ' + r98.s + ' ' + JSON.stringify(r98.j && r98.j.revoked));
+    const db98h = openDb();
+    const salesLeft98 = one(db98h, 'SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?', sales98.id).c;
+    db98h.prepare('DELETE FROM sessions WHERE user_id = ?').run(sales98.id);
+    db98h.close();
+    check(salesLeft98 === 0, 'every session of that account is gone', 'left ' + salesLeft98);
+
+    const own98 = await call('POST', '/api/auth/login', { body: { identifier: '01156379992', password: PW } });
+    r98 = await call('POST', '/api/auth/logout', { token: own98.j && own98.j.token });
+    check(r98.s === 200, 'a user signs out of their own session', 'HTTP ' + r98.s);
+    const dead98 = await call('GET', '/api/auth/me', { token: own98.j && own98.j.token });
+    check(dead98.j && dead98.j.authenticated === false, 'that sign-out ends only that session', 'authenticated ' + (dead98.j && dead98.j.authenticated));
+
+    const ops98 = fs.readFileSync(path.join(UI, 'admin-create-ops.js'), 'utf8');
+    check(ops98.indexOf("role === 'super_admin'") !== -1 && ops98.indexOf('Only the Super Admin ends sessions') !== -1,
+      'the card draws no end-session control a regular administrator would be refused on', 'card gate');
+    const srv98 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    const gates98 = (srv98.match(/if \(adminUser\.role !== 'super_admin'\)|if \(approver\.role !== 'super_admin'\)/g) || []).length;
+    check(gates98 === 3, 'all three routes carry the Super Admin gate', gates98 + ' gates');
+    const mig98 = path.join(ROOT, 'server/migrations/001-promote-super-admin.js');
+    check(fs.existsSync(mig98), 'the promotion migration exists as its own file', 'migration');
+    const migSrc98 = fs.readFileSync(mig98, 'utf8');
+    check(migSrc98.indexOf('process.argv[2]') !== -1 && migSrc98.indexOf('ADMIN_PROMOTED_SUPER_ADMIN') !== -1,
+      'the migration takes the account id and writes the audit row', 'parameter + audit');
+    check(migSrc98.indexOf("const raw = (process.argv[2] || '').trim()") !== -1 && migSrc98.indexOf('process.exit(2)') !== -1,
+      'the migration refuses to run without an account, so it promotes nobody by default', 'no default');
   }
 
   

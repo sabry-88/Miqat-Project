@@ -10176,6 +10176,40 @@ area = '121 lateness is elapsed clock time, not working minutes';
   }
 
   
+area = '122 the requests page reads its database, and the row says how late a request is';
+  {
+    // The module threw on its first row: STAGE_FROM_STATUS was referenced twice and
+    // never defined, so ADMIN_REQUESTS_LIVE went to 'failed' and the page told the
+    // reader it could not read the database while the database had answered 200.
+    const data122 = fs.readFileSync(path.join(UI, 'admin-requests-data.js'), 'utf8');
+    check(/var STAGE_FROM_STATUS = \{/.test(data122), 'the status-to-stage map the module reads is defined', 'map');
+    check(data122.indexOf("new: 'new_lead'") !== -1 && data122.indexOf("booking_in_progress: 'booking_in_progress'") !== -1,
+      'the map carries the statuses the requests table allows', 'values');
+    check(data122.indexOf('sla_late_minutes') !== -1, 'the page state carries the lateness in minutes', 'state');
+    const leads122 = fs.readFileSync(path.join(UI, 'admin-requests-leads.js'), 'utf8');
+    check(leads122.indexOf('متأخر بـ') !== -1 && leads122.indexOf('sla_late_minutes') !== -1,
+      'the row prints how late the request is, in minutes', 'cell');
+
+    // And the route the page reads answers, with the lateness on the row.
+    let r122 = await call('POST', '/api/requests', { body: { customerName: 'QA Late Row', customerPhone: '01000000099', programId: 'umrah_economy' } });
+    check(r122.s === 201, 'a request is filed for the row', 'HTTP ' + r122.s);
+    const reqId122 = (r122.j && (r122.j.request && r122.j.request.id || r122.j.data && r122.j.data.id || r122.j.id)) || null;
+    const db122 = openDb();
+    const sla122 = one(db122, 'SELECT id FROM request_sla WHERE request_id = ? ORDER BY created_at LIMIT 1', reqId122) || {};
+    const dueMs122 = Date.now() - 2 * 24 * 60 * 60 * 1000;
+    db122.prepare("UPDATE request_sla SET status = 'running', due_at = ? WHERE id = ?").run(new Date(dueMs122).toISOString(), sla122.id);
+    db122.close();
+    r122 = await call('GET', '/api/admin/requests/overview', { token: tok.admin });
+    check(r122.s === 200 && r122.j.success === true, 'the overview the page reads answers', 'HTTP ' + r122.s);
+    const row122 = ((r122.j.requests) || []).filter(function (x) { return x.id === reqId122; })[0] || {};
+    const elapsed122 = Math.round((Date.now() - dueMs122) / 60000);
+    check(Math.abs(Number(row122.sla_late_minutes) - elapsed122) <= 5,
+      'the row carries the lateness in elapsed minutes (' + elapsed122 + ')', String(row122.sla_late_minutes));
+    const open122 = ((r122.j.requests) || []).filter(function (x) { return !x.sla_late_minutes; });
+    check(open122.length >= 1, 'a request whose deadline has not passed carries no lateness', String(open122.length) + ' rows without one');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

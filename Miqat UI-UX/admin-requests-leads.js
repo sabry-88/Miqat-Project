@@ -87,7 +87,7 @@
                 '<td>' + AW.esc(D.getSourceLabel(l.source, en)) + '<div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(l.campaign_id) + '</div></td>' +
                 '<td>' + AW.esc(en ? l.program_en : l.program_ar) + '</td>' +
                 '<td>' + SH.statusPill(l.status, en) + (l.quality ? ' ' + SH.statusPill(l.quality, en) : '') + '</td>' +
-                '<td><div>' + AW.esc(empName(l.owner_id, en)) + '</div>' + (l.sla_overdue ? '<span class="status-pill status-pill-gold">' + AW.esc(en ? 'Late in follow-up' : 'متأخر في المتابعة') + '</span>' : (l.sla_working_mins == null ? '— ' + '' : '<span style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Elapsed: ' : 'منقضي: ') + AW.formatNumber(l.sla_working_mins) + (en ? ' hours' : ' ساعة')) + '</span>')) + '</td>' +
+                '<td><div>' + AW.esc(empName(l.owner_id, en)) + '</div>' + (l.sla_overdue ? '<span class="status-pill status-pill-gold">' + AW.esc(en ? 'Late by ' + AW.formatNumber(l.sla_late_minutes || 0) + ' min' : 'متأخر بـ ' + AW.formatNumber(l.sla_late_minutes || 0) + ' دقيقة') + '</span>' : (l.sla_working_mins == null ? '— ' + '' : '<span style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Elapsed: ' : 'منقضي: ') + AW.formatNumber(l.sla_working_mins) + (en ? ' hours' : ' ساعة')) + '</span>')) + '</td>' +
                 '<td style="font-variant-numeric:tabular-nums;">' + (l.potential_value == null ? '— ' + '' : AW.esc(SH.formatMoney(l.potential_value, en))) + '</td>' +
                 '<td><a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-requests-profile.html?id=' + encodeURIComponent(l.id) + '">' + AW.esc(en ? 'Profile' : 'بروفايل') + '</a></td>' +
               '</tr>';

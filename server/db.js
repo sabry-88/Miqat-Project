@@ -3674,6 +3674,14 @@ function getAdminRequestsOverview() {
              ORDER BY s.due_at ASC LIMIT 1) AS sla_status,
            (SELECT count(*) FROM request_sla s WHERE s.request_id = r.id AND s.status IN ('running','paused')
              AND s.due_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')) AS sla_overdue_count,
+           -- How late the request is, in elapsed clock minutes, the same reading
+           -- slaRepo.listForRequest gives: a deadline that passed on Friday evening
+           -- keeps running through the weekend.
+           (SELECT CAST((julianday('now') - julianday(s.due_at)) * 1440 AS INTEGER)
+              FROM request_sla s
+             WHERE s.request_id = r.id AND s.status IN ('running','paused')
+               AND s.due_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             ORDER BY s.due_at ASC LIMIT 1) AS sla_late_minutes,
            (SELECT u.name FROM lead_assignments la JOIN users u ON u.id = la.employee_user_id
              WHERE la.request_id = r.id AND la.unassigned_at IS NULL
              ORDER BY la.assigned_at DESC LIMIT 1) AS owner_name,

@@ -27,6 +27,25 @@
     { id: 'historical_import', ar: 'استيراد تاريخي', en: 'Historical Import', paid: false }
   ];
 
+  // The board's stage for a database status. The requests table allows new,
+  // assigned, contacted, qualified, opportunity, booking_in_progress, booked,
+  // completed, lost and cancelled; the pipeline also has stages the table cannot
+  // hold yet, and those simply never arrive from here. This map was referenced and
+  // never defined, so the whole requests module threw on its first row and the page
+  // told the reader it could not read the database while the database had answered.
+  var STAGE_FROM_STATUS = {
+    new: 'new_lead',
+    assigned: 'assigned',
+    contacted: 'contacted',
+    qualified: 'qualified',
+    opportunity: 'opportunity',
+    booking_in_progress: 'booking_in_progress',
+    booked: 'booked',
+    completed: 'completed',
+    lost: 'lost',
+    cancelled: 'lost'
+  };
+
   var PIPELINE_STAGES = [
     { id: 'new_lead', ar: 'طلب جديد', en: 'New Lead' },
     { id: 'assigned', ar: 'تم التوزيع', en: 'Assigned' },
@@ -415,6 +434,7 @@
       next_followup: null,
       duplicate_of: null,
       sla_due_at: req ? req.sla_due_at : null,
+      sla_late_minutes: req && req.sla_late_minutes != null ? Number(req.sla_late_minutes) : null,
       sla_overdue: Boolean(req && (req.sla_overdue_count > 0 || (req.sla_due_at && new Date(req.sla_due_at).getTime() < Date.now() && req.sla_status !== 'completed'))),
       notes: txt(l.notes, ''),
       touchpoints: [],
@@ -465,6 +485,7 @@
       next_followup: null,
       duplicate_of: null,
       sla_due_at: r.sla_due_at,
+      sla_late_minutes: r.sla_late_minutes != null ? Number(r.sla_late_minutes) : null,
       sla_overdue: Boolean(r.sla_overdue_count > 0 || (r.sla_due_at && new Date(r.sla_due_at).getTime() < Date.now() && r.sla_status !== 'completed')),
       notes: txt(r.notes, ''),
       touchpoints: [],

@@ -139,7 +139,11 @@
       read: { ar: 'مقروء', en: 'Read', cls: 'status-pill-slate' },
       success: { ar: 'ناجح', en: 'Success', cls: 'status-pill-navy' },
       disabled: { ar: 'معطّل', en: 'Disabled', cls: 'status-pill-slate' },
-      blocked: { ar: 'محظور', en: 'Blocked', cls: 'status-pill-amber' }
+      blocked: { ar: 'محظور', en: 'Blocked', cls: 'status-pill-amber' },
+      validated: { ar: 'مُتحقَّق منها', en: 'Validated', cls: 'status-pill-blue' },
+      committed: { ar: 'منفَّذة', en: 'Committed', cls: 'status-pill-navy' },
+      sent: { ar: 'مُرسلة', en: 'Sent', cls: 'status-pill-blue' },
+      accepted: { ar: 'مقبولة', en: 'Accepted', cls: 'status-pill-navy' }
     };
     Object.keys(extra).forEach(function (k) { if (!map[k]) map[k] = extra[k]; });
     function humanise(key) {

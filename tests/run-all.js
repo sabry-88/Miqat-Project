@@ -8580,6 +8580,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'every one of the six pages has the root the gate writes into');
   }
 
+  area = '86 the import card records its batch and reads it back';
+  {
+    // The bulk import card used to run a literal sample through a page-local
+    // history. It now writes a batch, its rejected lines, the validation and the
+    // commit through the routes, and renders the history from import_batches.
+    const gov86 = fs.readFileSync(path.join(UI, 'admin-users-gov-modules.js'), 'utf8');
+    const render86 = (gov86.match(/function renderImportTasks\(\)[\s\S]*?\n  \}\n/) || [''])[0];
+    check(render86.indexOf('/api/admin/import-batches') !== -1, 'the import card reads the batch list from its route', render86.slice(0, 80));
+    check(render86.indexOf('/errors') !== -1 && render86.indexOf('/validate') !== -1 && render86.indexOf('/commit') !== -1,
+      'the run writes the error lines, the validation and the commit', render86.slice(0, 80));
+    check(render86.indexOf('runBulkImport') === -1 && render86.indexOf('st.importHistory') === -1,
+      'the page-local import history and the simulated run are gone', render86.slice(0, 80));
+    check(render86.indexOf('data-imp-errors') !== -1 && render86.indexOf('import_batch_errors') === -1,
+      'the rejected lines are fetched per batch rather than invented', render86.slice(0, 80));
+    check(/The counts below are what that run found/.test(render86) || /ليست نتيجة موعودة/.test(render86),
+      'the card promises no outcome it has not measured', render86.slice(0, 80));
+    check(gov86.indexOf('prototype: [\'bulkImport\']') === -1, 'the import card is no longer marked prototype', 'mark removed');
+    const shell86 = fs.readFileSync(path.join(UI, 'admin-users-shell.js'), 'utf8');
+    ['validated', 'committed', 'sent', 'accepted'].forEach((k) => {
+      check(new RegExp(k + ": \\{ ar: '").test(shell86), 'the status pill carries a word for ' + k, k);
+    });
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

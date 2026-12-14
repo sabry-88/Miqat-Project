@@ -436,13 +436,78 @@
     document.getElementById('rep-print').addEventListener('click', function () { window.print(); });
   }
 
+  // Import batches and their rejected lines, read from import_batches and
+  // import_batch_errors. The history used to be a list held on the page; every
+  // row below is a database row, and the error list is that batch's own rows.
+  var liveBatches = { loaded: false, loading: false, items: null, errors: {}, open: null };
+  function loadBatches(then) {
+    if (liveBatches.loading) return;
+    liveBatches.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/import-batches', { method: 'GET' }).then(function (r) {
+      liveBatches.items = (r && r.success && Array.isArray(r.batches)) ? r.batches : [];
+    }).catch(function () { liveBatches.items = null; }).then(function () {
+      liveBatches.loaded = true;
+      liveBatches.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+  function loadBatchErrors(id, then) {
+    window.AdminWorkspace.apiFetch('/api/admin/import-batches?id=' + encodeURIComponent(id), { method: 'GET' }).then(function (r) {
+      liveBatches.errors[id] = (r && r.success && Array.isArray(r.errors)) ? r.errors : [];
+      liveBatches.open = id;
+    }).catch(function () { liveBatches.errors[id] = null; liveBatches.open = id; }).then(function () {
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderImportTasks() {
     if (!liveTasks.loaded && !liveTasks.loading) {
       loadTasks(function () { if (window.location.pathname.indexOf('admin-users-import-tasks') !== -1) renderImportTasks(); });
     }
+    if (!liveBatches.loaded && !liveBatches.loading) {
+      loadBatches(function () { if (window.location.pathname.indexOf('admin-users-import-tasks') !== -1) renderImportTasks(); });
+    }
     var root = document.getElementById('usr-page-root');
     var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
     var en = AW.isEn(), st = D.getState();
+
+    // The batch history, as import_batches holds it.
+    var historyHtml;
+    if (liveBatches.items === null && !liveBatches.loaded) {
+      historyHtml = '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the batches…' : 'جارٍ قراءة الدفعات…') + '</p>';
+    } else if (liveBatches.items === null) {
+      historyHtml = '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'The batches could not be read from the database.' : 'تعذّرت قراءة الدفعات من قاعدة البيانات.') + '</p>';
+    } else if (!liveBatches.items.length) {
+      historyHtml = '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No import batch has been recorded yet.' : 'لم تُسجَّل أي دفعة استيراد بعد.') + '</p>';
+    } else {
+      historyHtml = liveBatches.items.map(function (b) {
+        var counts = en
+          ? ('Rows: ' + b.total_rows + ' • Valid: ' + b.valid_rows + ' • Duplicate: ' + b.duplicate_rows + ' • Rejected: ' + b.error_rows)
+          : ('الصفوف: ' + b.total_rows + ' • صالح: ' + b.valid_rows + ' • مكرر: ' + b.duplicate_rows + ' • مرفوض: ' + b.error_rows);
+        var errs = liveBatches.errors[b.id];
+        var errHtml = '';
+        if (liveBatches.open === b.id) {
+          if (errs === null) {
+            errHtml = '<p class="sls-card-desc" style="margin:0.35rem 0 0;">' + AW.esc(en ? 'The rejected lines could not be read.' : 'تعذّرت قراءة الصفوف المرفوضة.') + '</p>';
+          } else if (!errs.length) {
+            errHtml = '<p class="sls-card-desc" style="margin:0.35rem 0 0;">' + AW.esc(en ? 'No rejected line in this batch.' : 'لا يوجد صف مرفوض في هذه الدفعة.') + '</p>';
+          } else {
+            errHtml = '<div style="overflow-x:auto;margin-top:0.35rem;"><table class="sls-table"><thead><tr>' +
+              '<th>' + AW.esc(en ? 'Row' : 'الصف') + '</th><th>' + AW.esc(en ? 'Column' : 'العمود') + '</th><th>' + AW.esc(en ? 'Reason' : 'السبب') + '</th><th>' + AW.esc(en ? 'Raw line' : 'السطر كما ورد') + '</th>' +
+              '</tr></thead><tbody>' + errs.map(function (e) {
+                return '<tr><td>' + AW.esc(String(e.row_number)) + '</td><td>' + AW.esc(e.column_name || '—') + '</td><td>' + AW.esc(e.message) + '</td><td>' + AW.esc(e.raw_line || '—') + '</td></tr>';
+              }).join('') + '</tbody></table></div>';
+          }
+        }
+        return '<div class="adm-usr-feed-item" style="margin-top:0.45rem;">' +
+          '<div class="adm-usr-kpi-top"><strong>' + AW.esc(b.reference + ' — ' + b.file_name) + '</strong>' + SH.statusPill(b.status, en) + '</div>' +
+          '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(counts) + (b.created_at ? ' • ' + AW.esc(AW.formatDateTime(b.created_at)) : '') + '</div>' +
+          '<button type="button" class="acc-btn acc-btn-sm" data-imp-errors="' + AW.esc(b.id) + '" style="margin-top:0.3rem;">' +
+            AW.esc(liveBatches.open === b.id ? (en ? 'Hide rejected lines' : 'إخفاء الصفوف المرفوضة') : (en ? 'Rejected lines' : 'الصفوف المرفوضة')) +
+          '</button>' + errHtml +
+        '</div>';
+      }).join('');
+    }
 
     root.innerHTML =
       renderHeader('مركز الاستيراد الجماعي ومهام الإدارة', 'Bulk Import & Administration Tasks',
@@ -450,12 +515,12 @@
         'Field validation, duplicate detection, preview before execution, and Admin task tracking.') +
       '<div class="adm-usr-2col">' +
         '<section class="sls-card">' +
-          '<h2 class="sls-card-title" style="margin-bottom:0.55rem;">' + AW.esc(en ? 'Controlled Bulk Import (Simulated)' : 'الاستيراد الجماعي المتحكم به (محاكاة)') + '</h2>' +
-          '<p class="sls-card-desc">' + AW.esc(en ? 'Run validated sample batch (3 rows: 1 valid, 1 duplicate, 1 invalid rejected).' : 'تشغيل دفعة تجريبية للتحقق (٣ صفوف: ١ صالح، ١ مكرر، ١ غير صالح مرفوض).') + '</p>' +
-          '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="imp-run" style="margin:0.55rem 0;">' + AW.esc(en ? 'Validate & Execute Sample Import' : 'فحص وتنفيذ الاستيراد التجريبي') + '</button>' +
-          st.importHistory.map(function (h) {
-            return '<div class="adm-usr-feed-item" style="margin-top:0.45rem;"><strong>' + AW.esc(h.file_name) + '</strong><div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(en ? ('Total: ' + h.total + ' • Valid: ' + h.valid + ' • Dup: ' + h.duplicates + ' • Err: ' + h.errors) : ('الإجمالي: ' + h.total + ' • صالح: ' + h.valid + ' • مكرر: ' + h.duplicates + ' • مرفوض: ' + h.errors)) + '</div></div>';
-          }).join('') +
+          '<h2 class="sls-card-title" style="margin-bottom:0.55rem;">' + AW.esc(en ? 'Controlled Bulk Import' : 'الاستيراد الجماعي المتحكم به') + '</h2>' +
+          '<p class="sls-card-desc">' + AW.esc(en
+            ? 'Runs three sample rows through the duplicate check against the users this page reads, records the batch and its rejected lines in the database, then commits it. The counts below are what that run found, not a promised outcome.'
+            : 'يُجري ثلاثة صفوف تجريبية على فحص التكرار مقابل المستخدمين الذين تقرأهم هذه الصفحة، ويسجّل الدفعة وصفوفها المرفوضة في قاعدة البيانات ثم ينفّذها. الأعداد أدناه هي ما وجده ذلك التشغيل فعلاً، وليست نتيجة موعودة.') + '</p>' +
+          '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="imp-run" style="margin:0.55rem 0;">' + AW.esc(en ? 'Run and record a sample batch' : 'تشغيل دفعة تجريبية وتسجيلها') + '</button>' +
+          historyHtml +
         '</section>' +
         '<section class="sls-card">' +
           '<h2 class="sls-card-title" style="margin-bottom:0.55rem;">' + AW.esc(en ? 'User Administration Tasks' : 'مهام إدارة المستخدمين') + '</h2>' +
@@ -468,17 +533,62 @@
                   '</div>';
                 }).join('')
               : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No open administration task.' : 'لا توجد مهام إدارة مفتوحة.') + '</p>')
-            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the tasks...' : 'بيقرا المهام...') + '</p>') +
+            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the tasks...' : 'جارٍ قراءة المهام…') + '</p>') +
         '</section>' +
       '</div>';
 
-    document.getElementById('imp-run').addEventListener('click', function () {
-      var res = D.runBulkImport('batch_sample_' + Date.now() + '.csv', [
-        { name_ar: 'حسام الدين علي', email: 'hossam.' + Date.now() + '@miqat.local', phone: '01099887766', category: 'customer' },
-        { name_ar: 'طارق العتيبي', email: 'tariq.cus@example.com', phone: '01033334001', category: 'customer' },
-        { name_ar: '', email: '', phone: '' }
-      ]);
-      AW.showToast(en ? ('Imported ' + res.valid + ', duplicates ' + res.duplicates + ', rejected ' + res.errors) : ('تم استيراد ' + res.valid + '، مكرر ' + res.duplicates + '، مرفوض ' + res.errors));
+    root.querySelectorAll('[data-imp-errors]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-imp-errors');
+        if (liveBatches.open === id) { liveBatches.open = null; renderImportTasks(); return; }
+        loadBatchErrors(id, function () { renderImportTasks(); });
+      });
+    });
+
+    document.getElementById('imp-run').addEventListener('click', async function () {
+      var btn = document.getElementById('imp-run');
+      btn.disabled = true;
+      var users = st.users || [];
+      var stamp = Date.now();
+      var rows = [
+        { row: 1, name_ar: 'حسام الدين علي', email: 'hossam.' + stamp + '@miqat.local', phone: '0109988' + String(stamp).slice(-4) },
+        { row: 2, name_ar: 'طارق العتيبي', email: 'tariq.cus@example.com', phone: '01033334001' },
+        { row: 3, name_ar: '', email: '', phone: '' }
+      ];
+      function isDuplicate(r) {
+        return users.some(function (u) {
+          return (u.email && r.email && String(u.email).toLowerCase() === r.email.toLowerCase()) ||
+                 (u.phone && r.phone && String(u.phone) === r.phone);
+        });
+      }
+      function isInvalid(r) { return !r.name_ar || !r.email || !r.phone; }
+      var invalid = rows.filter(isInvalid);
+      var dup = rows.filter(function (r) { return !isInvalid(r) && isDuplicate(r); });
+      var valid = rows.filter(function (r) { return !isInvalid(r) && !isDuplicate(r); });
+      var base = '/api/admin/import-batches';
+      try {
+        var made = await AW.apiFetch(base, { method: 'POST', body: JSON.stringify({ file_name: 'batch_sample_' + stamp + '.csv', total_rows: rows.length }) });
+        var batchId = made && made.batch && made.batch.id;
+        if (!batchId) throw new Error('BATCH_NOT_CREATED');
+        for (var i = 0; i < invalid.length; i++) {
+          await AW.apiFetch(base + '/' + encodeURIComponent(batchId) + '/errors', { method: 'POST', body: JSON.stringify({
+            row_number: invalid[i].row, column_name: 'name_ar,email,phone',
+            message: en ? 'The name, the email and the phone are empty.' : 'الاسم والبريد والهاتف فارغة.',
+            raw_line: ',,'
+          }) });
+        }
+        await AW.apiFetch(base + '/' + encodeURIComponent(batchId) + '/validate', { method: 'POST', body: JSON.stringify({ valid_rows: valid.length, duplicate_rows: dup.length }) });
+        await AW.apiFetch(base + '/' + encodeURIComponent(batchId) + '/commit', { method: 'POST', body: JSON.stringify({}) });
+        AW.showToast(en
+          ? ('Recorded batch: ' + valid.length + ' valid, ' + dup.length + ' duplicate, ' + invalid.length + ' rejected')
+          : ('سُجّلت الدفعة: ' + valid.length + ' صالح، ' + dup.length + ' مكرر، ' + invalid.length + ' مرفوض'));
+      } catch (err) {
+        AW.showToast((en ? 'The batch was not recorded: ' : 'لم تُسجَّل الدفعة: ') + ((err && err.message) || '—'));
+      }
+      btn.disabled = false;
+      liveBatches.loaded = false;
+      liveBatches.open = null;
+      liveBatches.errors = {};
       renderImportTasks();
     });
 
@@ -539,14 +649,9 @@
 
   window.AdminUsersShell.mountPage(route, dispatch);
 
-  // The bulk import card runs a literal sample batch through D.runBulkImport and
-  // says so on the card; there is no import table behind it.
-  if (window.MiqatCardSources) {
-    ['مهام إدارة المستخدمين', 'User Administration Tasks'].forEach(function (h) {
-      window.MiqatCardSources.mark(h, { db: [], prototype: ['bulkImport'] });
-    });
-  }
-
+  // Both cards on the import page read the database: the batch history from
+  // import_batches with its rejected lines from import_batch_errors, and the
+  // task list from tasks. Nothing on the page is held in the page's own state.
   // The active sessions card reads st.sessions, synced from /api/admin/users.
   if (window.MiqatCardSources) {
     ['الجلسات النشطة', 'Active Sessions'].forEach(function (h) {

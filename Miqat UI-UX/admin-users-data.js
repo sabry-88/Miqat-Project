@@ -326,24 +326,6 @@
     return { ok: true };
   }
 
-  function executeBulkAction(accountIds, action, reason, isSuperAdmin) {
-    var st = load();
-    var affected = 0;
-    var skippedSuper = 0;
-    accountIds.forEach(function (id) {
-      var acc = st.accounts.find(function (a) { return a.id === id; });
-      if (!acc) return;
-      if (acc.sub_type === 'super_admin' && !isSuperAdmin) { skippedSuper++; return; }
-      if (action === 'activate') acc.status = 'active';
-      else if (action === 'suspend') acc.status = 'suspended';
-      else if (action === 'restrict') acc.status = 'restricted';
-      affected++;
-    });
-    addAudit(st, 'مدير النظام', 'System Owner', 'عملية جماعية (' + action + ') على ' + affected + ' حساب' + (reason ? ' — ' + reason : ''), 'Bulk action (' + action + ') on ' + affected + ' accounts', 'BULK-' + affected, 'success', 'معتمد', 'Approved');
-    save(st);
-    return { ok: true, affected: affected, skippedSuper: skippedSuper };
-  }
-
   function runBulkImport(fileName, rows) {
     var st = load();
     var valid = 0, dups = 0, errs = 0;
@@ -409,6 +391,7 @@
 
       var roleMap = {
         admin: 'ROL-SUPER',
+        super_admin: 'ROL-SUPER',
         sales_employee: 'ROL-SLS-LEAD',
         sales_agent: 'ROL-SLS-AGENT',
         accounts_employee: 'ROL-ACC-SR',
@@ -420,6 +403,7 @@
       };
       var catMap = {
         admin: 'admin',
+        super_admin: 'admin',
         sales_employee: 'sales_employee',
         sales_agent: 'sales_employee',
         accounts_employee: 'accounts_employee',
@@ -473,7 +457,7 @@
           sub_type: u.role === 'admin' ? 'super_admin' : u.role,
           role_id: roleMap[u.role] || 'ROL-CUSTOMER',
           status: statusMap[u.status] || u.status || 'active',
-          department_id: (u.role === 'admin' ? 'DEP-EXEC' : (u.role.indexOf('sales') === 0 ? 'DEP-SLS' : (u.role.indexOf('account') === 0 ? 'DEP-ACC' : null))),
+          department_id: ((u.role === 'admin' || u.role === 'super_admin') ? 'DEP-EXEC' : (u.role.indexOf('sales') === 0 ? 'DEP-SLS' : (u.role.indexOf('account') === 0 ? 'DEP-ACC' : null))),
           secondary_departments: [],
           company_id: compId,
           branch_ids: [],
@@ -581,7 +565,6 @@
     submitPermissionChange: submitPermissionChange,
     decideRequest: decideRequest,
     revokeSession: revokeSession,
-    executeBulkAction: executeBulkAction,
     runBulkImport: runBulkImport,
     saveAdminLayout: saveAdminLayout,
     completeTask: completeTask,

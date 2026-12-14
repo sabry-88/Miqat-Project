@@ -9363,6 +9363,61 @@ area = '103 merging a duplicate lead is badged, not invented';
   }
 
   
+area = '104 a bulk status change is a list of real rows, audited one by one';
+  {
+    // Row ٣٤ of the plan: the directory's bulk action changed page-state accounts.
+    // It now posts the selected ids to a route that runs the same single-account
+    // status change per row, so each account keeps its own audit entry.
+    const db104 = openDb();
+    const admin104 = one(db104, "SELECT id FROM users WHERE role = 'super_admin' LIMIT 1") || one(db104, "SELECT id FROM users WHERE role = 'admin' LIMIT 1");
+    const mk = function (id, phone) {
+      db104.prepare("INSERT OR REPLACE INTO users (id, name, name_en, phone, email, role, status, password_salt, password_hash, created_at, updated_at) VALUES (?, 'حساب جماعي', 'Bulk Account', ?, ?, 'customer', 'active', 's', 'h', ?, ?)")
+        .run(id, phone, phone + '@example.test', new Date().toISOString(), new Date().toISOString());
+    };
+    mk('usr_bulk104_a', '01200001041');
+    mk('usr_bulk104_b', '01200001042');
+    db104.close();
+
+    let r104 = await call('POST', '/api/admin/users/bulk', { body: { ids: ['usr_bulk104_a'], action: 'suspend' } });
+    check(r104.s === 401, 'a bulk change refuses an anonymous caller', 'HTTP ' + r104.s);
+    r104 = await call('POST', '/api/admin/users/bulk', { token: tok.client, body: { ids: ['usr_bulk104_a'], action: 'suspend' } });
+    check(r104.s === 403, 'a customer cannot run a bulk change', 'HTTP ' + r104.s);
+    r104 = await call('POST', '/api/admin/users/bulk', { token: tok.admin, body: { ids: [], action: 'suspend' } });
+    check(r104.s === 400 && r104.j.error === 'NO_ACCOUNTS_SELECTED', 'an empty selection is refused', 'HTTP ' + r104.s);
+    r104 = await call('POST', '/api/admin/users/bulk', { token: tok.admin, body: { ids: ['usr_bulk104_a'], action: 'delete_everything' } });
+    check(r104.s === 400 && r104.j.error === 'INVALID_ACTION', 'an unknown action is refused', 'HTTP ' + r104.s);
+
+    r104 = await call('POST', '/api/admin/users/bulk', { token: tok.admin, body: { ids: ['usr_bulk104_a', 'usr_bulk104_b', admin104.id, 'usr_missing_104'], action: 'suspend', reason: 'فحص العملية الجماعية' } });
+    const out104 = r104.j || {};
+    check(r104.s === 200 && out104.affected === 2 && out104.skipped === 1 && out104.missing === 1,
+      'two accounts change, the Super Admin is skipped and the unknown id is reported', JSON.stringify(out104).slice(0, 140));
+
+    const db104b = openDb();
+    const a104 = one(db104b, "SELECT status FROM users WHERE id = 'usr_bulk104_a'");
+    const b104 = one(db104b, "SELECT status FROM users WHERE id = 'usr_bulk104_b'");
+    const adminAfter104 = one(db104b, "SELECT status FROM users WHERE id = ?", admin104.id);
+    const perRow104 = db104b.prepare("SELECT count(*) c FROM audit_log WHERE action = 'ADMIN_USER_STATUS_CHANGED' AND entity_id IN ('usr_bulk104_a','usr_bulk104_b')").get().c;
+    const summary104 = db104b.prepare("SELECT reason FROM audit_log WHERE action = 'ADMIN_BULK_USER_STATUS' ORDER BY created_at DESC LIMIT 1").get() || {};
+    db104b.close();
+    check(a104 && a104.status === 'suspended' && b104 && b104.status === 'suspended', 'both selected accounts are suspended', JSON.stringify([a104, b104]));
+    check(adminAfter104 && adminAfter104.status === 'active', 'the Super Admin account is untouched by a batch', adminAfter104 && adminAfter104.status);
+    check(perRow104 === 2, 'each account keeps its own audit entry', 'rows ' + perRow104);
+    check(String(summary104.reason || '').indexOf('"affected":2') !== -1, 'the batch leaves one summary entry naming the count', String(summary104.reason || '').slice(0, 120));
+
+    const db104c = openDb();
+    db104c.prepare("DELETE FROM users WHERE id IN ('usr_bulk104_a','usr_bulk104_b')").run();
+    db104c.close();
+
+    const mods104 = fs.readFileSync(path.join(UI, 'admin-users-modules.js'), 'utf8');
+    check(mods104.indexOf("'/api/admin/users/bulk'") !== -1 && mods104.indexOf('blk-go') !== -1,
+      'the bulk dialog posts to the route', 'dialog');
+    const data104 = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
+    check(data104.indexOf('executeBulkAction') === -1, 'the page-state bulk action is deleted', 'local bulk');
+    check(data104.indexOf("super_admin: 'ROL-SUPER'") !== -1 && data104.indexOf("super_admin: 'admin'") !== -1,
+      'the directory maps the Super Admin role instead of falling back to customer', 'role map');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

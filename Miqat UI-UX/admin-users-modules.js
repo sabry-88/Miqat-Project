@@ -358,11 +358,28 @@
         function (dlg) {
           dlg.querySelector('#blk-x').addEventListener('click', SH.closeModal);
           dlg.querySelector('#blk-go').addEventListener('click', function () {
-            var res = D.executeBulkAction(selIds, dlg.querySelector('#blk-act').value, dlg.querySelector('#blk-rsn').value.trim(), true);
-            dirState.selected = {};
-            SH.closeModal();
-            AW.showToast(en ? ('Updated ' + res.affected + ' accounts.') : ('تم تحديث ' + res.affected + ' حساب.'));
-            renderDirectory();
+            var go = dlg.querySelector('#blk-go');
+            go.disabled = true;
+            AW.apiFetch('/api/admin/users/bulk', {
+              method: 'POST',
+              body: JSON.stringify({
+                ids: selIds,
+                action: dlg.querySelector('#blk-act').value,
+                reason: dlg.querySelector('#blk-rsn').value.trim()
+              })
+            }).then(function (res) {
+              dirState.selected = {};
+              SH.closeModal();
+              var affected = (res && res.affected) || 0;
+              var skipped = (res && res.skipped) || 0;
+              AW.showToast(en
+                ? ('Updated ' + affected + ' accounts' + (skipped ? ', ' + skipped + ' left alone' : '') + '.')
+                : ('تم تحديث ' + AW.formatNumber(affected) + ' حساب' + (skipped ? '، وتُركت ' + AW.formatNumber(skipped) + ' دون تغيير' : '') + '.'));
+              return D.syncFromBackend().catch(function () {}).then(function () { renderDirectory(); });
+            }).catch(function (err) {
+              go.disabled = false;
+              AW.showToast((en ? 'Not applied: ' : 'لم تُطبَّق: ') + ((err && err.message) || '—'));
+            });
           });
         }
       );

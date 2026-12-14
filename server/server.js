@@ -5279,6 +5279,42 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // A bulk status change is the same decision as the single-account one, applied to
+  // a list: every account goes through adminUpdateUserStatus, so each row gets its
+  // own audit entry, and the batch leaves one summary entry behind.
+  if (pathname === '/api/admin/users/bulk' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'users.status'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const actions = { activate: 'active', suspend: 'suspended', restrict: 'restricted' };
+    try {
+      const body = await parseJsonBody(req);
+      const ids = Array.isArray(body && body.ids) ? body.ids.slice(0, 200) : [];
+      const status = actions[body && body.action];
+      if (!ids.length) return sendJson(res, 400, { success: false, error: 'NO_ACCOUNTS_SELECTED' });
+      if (!status) return sendJson(res, 400, { success: false, error: 'INVALID_ACTION' });
+      const reason = body && typeof body.reason === 'string' ? body.reason.slice(0, 300) : '';
+      let affected = 0, skipped = 0, missing = 0;
+      for (const rawId of ids) {
+        const target = db.getUserById(String(rawId));
+        if (!target) { missing++; continue; }
+        // A Super Admin account is never changed by a batch, and nobody changes
+        // their own status in one.
+        if (target.role === 'super_admin' || target.id === adminUser.id) { skipped++; continue; }
+        try { db.adminUpdateUserStatus(target.id, status, reason, adminUser); affected++; }
+        catch (err) { skipped++; }
+      }
+      db.recordAuditLog({
+        actorUserId: adminUser.id, actorRole: adminUser.role, action: 'ADMIN_BULK_USER_STATUS',
+        details: { action: body.action, status, requested: ids.length, affected, skipped, missing, reason }
+      });
+      return sendJson(res, 200, { success: true, affected, skipped, missing, requested: ids.length });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'BULK_STATUS_FAILED' });
+    }
+  }
+
   const admUserStatusMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/status$/);
   if (admUserStatusMatch && req.method === 'PATCH') {
     const adminUser = requireAdminContext(req, res);

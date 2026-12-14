@@ -713,7 +713,7 @@
     // The Super Admin is the active administrator: role 'admin' is the only role
     // the admin API admits, and the server enforces the same rule on the route.
     var me = (AW.getUser && AW.getUser()) || null;
-    var canApprove = !!me && me.role === 'admin' && (me.status || 'active') === 'active';
+    var canApprove = !!me && (me.role === 'admin' || me.role === 'super_admin') && (me.status || 'active') === 'active';
 
     root.innerHTML =
       header(

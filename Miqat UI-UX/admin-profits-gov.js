@@ -97,7 +97,7 @@
     // The Super Admin is the active administrator: role 'admin' is the only role
     // the admin API admits, and the route enforces the same rule.
     var me = (AW.getUser && AW.getUser()) || null;
-    var canWriteOff = !!me && me.role === 'admin' && (me.status || 'active') === 'active';
+    var canWriteOff = !!me && (me.role === 'admin' || me.role === 'super_admin') && (me.status || 'active') === 'active';
 
     root.innerHTML =
       hdr('مركز المطابقة المالية وكشف الفروقات', 'Financial Reconciliation Center',

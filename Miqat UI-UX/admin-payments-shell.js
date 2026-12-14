@@ -50,7 +50,7 @@
     var AW = window.AdminWorkspace;
     var u = AW && AW.getUser ? AW.getUser() : null;
     if (!u) return true;
-    return u.id === 'ADM-1' || u.sub_type === 'super_admin' || u.is_super_admin === true || u.role === 'admin';
+    return u.id === 'ADM-1' || u.sub_type === 'super_admin' || u.is_super_admin === true || u.role === 'admin' || u.role === 'super_admin';
   }
 
   function renderHybridNav(activeHref) {

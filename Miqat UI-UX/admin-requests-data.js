@@ -362,37 +362,6 @@
     return true;
   }
 
-  function executeAiAction(actionId, decision) {
-    var st = load();
-    var act = st.aiActions.find(function (a) { return a.id === actionId; });
-    if (!act) return;
-    var prev = act.status;
-    act.status = decision; // 'executed' | 'rolled_back' | 'rejected'
-    var ts = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    if (decision === 'executed' && act.kind === 'reallocate_budget') {
-      var c2 = st.campaigns.find(function (c) { return c.id === 'CMP-MKT-02'; });
-      var c3 = st.campaigns.find(function (c) { return c.id === 'CMP-MKT-03'; });
-      if (c2 && c3) { c2.budget.allocated += 25000; c3.budget.allocated = Math.max(25000, c3.budget.allocated - 25000); }
-    } else if (decision === 'rolled_back' && act.kind === 'reallocate_budget') {
-      var r2 = st.campaigns.find(function (c) { return c.id === 'CMP-MKT-02'; });
-      var r3 = st.campaigns.find(function (c) { return c.id === 'CMP-MKT-03'; });
-      if (r2 && r3) { r2.budget.allocated -= 25000; r3.budget.allocated += 25000; }
-    }
-    st.audit.unshift({
-      id: 'AUD-' + Date.now().toString().slice(-4),
-      ts: ts,
-      actor_ar: 'الذكاء التسويقي الموحد (بموافقة)',
-      actor_en: 'Unified AI Marketing (Approved)',
-      target: act.id,
-      action_ar: act.title_ar,
-      action_en: act.title_en,
-      prev: prev,
-      next: decision,
-      reason_ar: 'تنفيذ مقيد بحدود الصلاحيات والميزانية',
-      reason_en: 'Bounded execution within permission & budget limits'
-    });
-    save(st);
-  }
 
   // The request pipeline as the database holds it. Leads come from `leads`,
   // requests from `requests`; anything the tables do not carry is left at its
@@ -619,8 +588,7 @@
     getStageLabel: getStageLabel,
     filterLeads: filterLeads,
     movePipelineStage: movePipelineStage,
-    mergeDuplicateLead: mergeDuplicateLead,
-    executeAiAction: executeAiAction
+    mergeDuplicateLead: mergeDuplicateLead
   };
   // Read the database as soon as the page is ready; the shell redraws on refresh.
   function bootSync() { try { syncFromBackend(); } catch (_) {} }

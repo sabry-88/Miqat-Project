@@ -8840,6 +8840,32 @@ area = '92 the ops notification list is the live card, not a prototype list';
   }
 
   
+area = '93 the AI panels say what they cannot do instead of inventing it';
+  {
+    // st.aiActions had no table and no route behind it: the queue offered approve,
+    // reject and rollback buttons that moved a page array, and the assistant
+    // produced a made-up plan with a confidence figure. Both are gone.
+    const ai93 = fs.readFileSync(path.join(UI, 'admin-requests-ai-reports.js'), 'utf8');
+    const dash93 = fs.readFileSync(path.join(UI, 'admin-requests-dashboard.js'), 'utf8');
+    const data93 = fs.readFileSync(path.join(UI, 'admin-requests-data.js'), 'utf8');
+    check(ai93.indexOf('st.aiActions') === -1 && dash93.indexOf('st.aiActions') === -1,
+      'no screen reads the prototype AI actions any more', 'st.aiActions gone');
+    check(data93.indexOf('executeAiAction') === -1, 'the local-only action function is deleted with its controls', 'function gone');
+    check(ai93.indexOf('data-ai-exec') === -1 && ai93.indexOf('data-ai-rej') === -1 && ai93.indexOf('data-ai-rb') === -1,
+      'no approve, reject or rollback button is left behind', 'no fake controls');
+    check(/no AI actions table and no route exist/.test(ai93) || /لا يوجد جدول لإجراءات الذكاء الاصطناعي ولا مسار/.test(ai93),
+      'the queue says in one line that no table or route exists', 'queue badge');
+    check(/no model or provider is connected in this build/.test(ai93) || /لا يوجد نموذج أو مزوّد مربوط/.test(ai93),
+      'the assistant says in one line that nothing generates', 'assistant badge');
+    check(ai93.indexOf('195') === -1 && ai93.indexOf('25k EGP') === -1,
+      'the invented diagnosis figures are gone', 'no invented figures');
+    check(/no AI actions table and no route exist/.test(dash93) || /لا يوجد جدول لإجراءات الذكاء الاصطناعي ولا مسار/.test(dash93),
+      'the dashboard panel says the same in one line', 'dashboard badge');
+    const srv93 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    check(!/pathname[^\n]*api\/admin\/ai/.test(srv93), 'there is no AI route on the server to wire to', 'no ai route');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

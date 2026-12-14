@@ -99,7 +99,7 @@
         '<div>' +
           '<div style="font-size:0.75rem;color:var(--color-text-muted);margin-bottom:0.2rem;">' + AW.esc(en ? 'Control Center / Daily Requests / Executive Dashboard' : 'مركز التحكم / الطلبات اليومية / لوحة التحكم التنفيذية') + '</div>' +
           '<h1 class="acc-page-title">' + AW.esc(en ? 'Daily Requests — Acquisition, SLA & AI Marketing Command' : 'الطلبات اليومية — مركز الاستحواذ والتوزيع والذكاء التسويقي') + '</h1>' +
-          '<p class="acc-page-subtitle">' + AW.esc((en ? 'Role Scope: ' : 'نطاق الصلاحية: ') + (en ? perms.roleLabelEn : perms.roleLabelAr) + ' • ' + (en ? 'The request clock, the assignment rule, the funnel and the trend line are counted from the requests table; the AI recommendation panel below is page data, not the database.' : 'ساعة الطلبات وقاعدة التوزيع والقمع ومنحنى الاتجاه محسوبة من جدول الطلبات؛ أما لوحة توصيات الذكاء الاصطناعي أدناه فبيانات صفحة وليست من قاعدة البيانات.')) + '</p>' +
+          '<p class="acc-page-subtitle">' + AW.esc((en ? 'Role Scope: ' : 'نطاق الصلاحية: ') + (en ? perms.roleLabelEn : perms.roleLabelAr) + ' • ' + (en ? 'The request clock, the assignment rule, the funnel and the trend line are counted from the requests table; the AI recommendation panel below is page data, not the database.' : 'ساعة الطلبات وقاعدة التوزيع والقمع ومنحنى الاتجاه محسوبة من جدول الطلبات؛ أما لوحة توصيات الذكاء الاصطناعي أدناه فلا تعرض شيئاً، لأنه لا يوجد جدول إجراءات ولا مسار لها.')) + '</p>' +
         '</div>' +
         '<div class="adm-usr-header-actions">' +
           '<a href="admin-requests-distribution.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Distribution and request deadline (' + overdueCount + ')' : 'مركز التوزيع ومهلة الطلب (' + AW.formatNumber(overdueCount) + ')') + '</a>' +
@@ -208,14 +208,9 @@
           '<p class="sls-card-subtitle">' + AW.esc(en ? 'Marketing Manager + Media Buyer insights with explicit approval & confidence labels.' : 'تحليلات مدير التسويق ومشتري الإعلانات في نظام موحد مع توضيح الثقة والاعتماد.') + '</p></div>' +
           '<a href="admin-requests-ai.html" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open AI Command Center' : 'فتح مركز الذكاء الاصطناعي') + '</a>' +
         '</div>' +
-        '<div class="adm-usr-2col">' +
-          st.aiActions.map(function (a) {
-            return '<div class="adm-crt-inner-card" style="display:grid;gap:0.4rem;">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;"><strong>' + AW.esc(en ? a.title_en : a.title_ar) + '</strong>' + SH.statusPill(a.status, en) + '</div>' +
-              '<div style="font-size:0.78rem;"><strong>' + AW.esc(en ? 'Fact: ' : 'حقيقة موثقة: ') + '</strong>' + AW.esc(en ? a.fact_en : a.fact_ar) + '</div>' +
-              '<div style="font-size:0.76rem;color:var(--color-text-muted);"><strong>' + AW.esc(en ? 'Forecast: ' : 'توقع تقديري: ') + '</strong>' + AW.esc(en ? a.forecast_en : a.forecast_ar) + '</div>' +
-            '</div>';
-          }).join('') +
+        '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+          ? 'Not shown: no AI actions table and no route exist, so this panel lists nothing rather than prototype recommendations. The projection on the AI screen is computed from the requests on record.'
+          : 'غير معروض: لا يوجد جدول لإجراءات الذكاء الاصطناعي ولا مسار، فهذه اللوحة لا تعرض شيئاً بدلاً من توصيات نموذجية. أما التوقع في شاشة الذكاء فيُحسب من الطلبات المسجلة.') + '</p>' +
         '</div>' +
       '</section>';
 

@@ -23,7 +23,7 @@
     root.innerHTML =
       '<div class="sls-card adm-usr-header">' +
         '<div><h1 class="acc-page-title">' + AW.esc(en ? 'Unified AI Marketing Intelligence (Manager + Media Buyer)' : 'مركز ذكاء التسويق الموحد AI (مدير التسويق + مشتري الإعلانات)') + '</h1>' +
-        '<p class="acc-page-subtitle">' + AW.esc(en ? 'Campaign diagnostics, a demand projection computed from the requests on record, and bounded approved execution (Q5 & Q8). The projection is labelled as one; nothing here claims a seasonal model the database cannot support.' : 'تشخيص الحملات، وتوقع للطلب محسوب من الطلبات المسجلة، وتنفيذ مقيد باعتماد الصلاحيات (Q5 و Q8). التوقع مكتوب عليه إنه توقع، ومفيش أي ادعاء بنموذج موسمي قاعدة البيانات ما تقدرش تدعمه.') + '</p></div>' +
+        '<p class="acc-page-subtitle">' + AW.esc(en ? 'A demand projection computed from the requests on record, and nothing else: no model is connected, no AI action is stored, and the projection is labelled as one rather than presented as a seasonal model the database cannot support.' : 'توقع للطلب محسوب من الطلبات المسجلة، ولا شيء غيره: لا يوجد نموذج مربوط، ولا إجراء ذكاء اصطناعي مخزَّن، والتوقع مكتوب عليه أنه توقع لا نموذج موسمي لا تدعمه قاعدة البيانات.') + '</p></div>' +
         '<div class="adm-usr-header-actions"><a href="admin-daily-requests.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Back to Dashboard' : 'العودة للوحة') + '</a></div>' +
       '</div>' +
 
@@ -64,103 +64,27 @@
               '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(en ? 'A straight-line average of the recorded weeks, not a seasonal model: no table records seasonality.' : 'متوسط خطي على الأسابيع المسجلة، وليس نموذج موسمي: مفيش جدول بيسجل الموسمية.') + '</div>' +
             '</div>';
           })() +
-          '<div class="adm-crt-inner-card" style="display:grid;gap:0.35rem;font-size:0.82rem;">' +
-            '<strong>' + AW.esc(en ? 'Media Buyer & Funnel Root-Cause Diagnosis' : 'تشخيص مشتري الإعلانات وأسباب تسرب القمع') + '</strong>' +
-            '<div>' + AW.esc(en ? 'TikTok Economy ad creative attracts high raw clicks (195 leads) but only 15% qualify; shifting 25k EGP to Google Search raises projected verified ROAS.' : 'إعلان تيك توك الاقتصادي يجذب طلباً خاماً مرتفعاً (١٩٥ طلباً) بتأهيل ١٥٪ فقط؛ تحويل ٢٥ ألف ج.م لبحث جوجل يرفع العائد الموثق المتوقع.') + '</div>' +
-          '</div>' +
         '</section>' +
 
         '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'AI Marketing Plan & Strategy Assistant (Local Engine)' : 'مساعد خطة التسويق والتحليل الاستراتيجي (محرك محلي)') + '</h2>' +
-          '<textarea id="ai-prompt" class="adm-crt-textarea" placeholder="' + AW.esc(en ? 'Ask for a daily media-buying action plan, audience split, or lost-lead recovery...' : 'اطلب خطة عمل يومية لمشتري الإعلانات، أو تحليل الجماهير، أو استعادة الفرص المفقودة...') + '"></textarea>' +
-          '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="ai-ask-btn">' + AW.esc(en ? 'Generate Structured AI Plan' : 'توليد خطة وتوصية مهيكلة') + '</button>' +
-          '<div id="ai-ans-box" class="adm-crt-inner-card" style="font-size:0.8rem;display:none;"></div>' +
+          '<h2 class="sls-card-title">' + AW.esc(en ? 'AI Marketing Plan & Strategy Assistant' : 'مساعد خطة التسويق والتحليل الاستراتيجي') + '</h2>' +
+          '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+            ? 'Not shown: no model or provider is connected in this build and no table stores a plan, so this panel produces no recommendation rather than an invented one.'
+            : 'غير معروض: لا يوجد نموذج أو مزوّد مربوط في هذا الإصدار ولا جدول يحفظ خطة، فهذه اللوحة لا تُنتج توصية بدلاً من توصية مُختلقة.') + '</p>' +
         '</section>' +
       '</div>' +
 
-      /* Bounded AI Execution Queue (Q5) — Structured Status Tabs & Before/After Comparison */
+      /* Bounded AI actions. There is no actions table and no route behind this
+         queue, so it draws no row and offers no control: an approve, reject or
+         rollback button here would write nothing. */
       '<section class="sls-card" style="display:grid;gap:0.85rem;">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">' +
-          '<div><h2 class="sls-card-title">' + AW.esc(en ? 'Bounded AI Actions & Approval Governance' : 'إجراءات الذكاء الاصطناعي المقيدة والاعتماد') + '</h2>' +
-          '<p class="sls-card-subtitle">' + AW.esc(en ? 'Structured Before/After comparison, explicit approval limits, and reversible action audit.' : 'مقارنة منظمة قبل/بعد، حدود اعتماد صريحة، وإمكانية التراجع الموثقة.') + '</p></div>' +
-          '<div style="display:flex;gap:0.35rem;flex-wrap:wrap;">' +
-            [
-              ['all', 'الكل', 'All'],
-              ['pending_approval', 'بانتظار الاعتماد', 'Pending Approval'],
-              ['approved_ready', 'معتمد للتنفيذ', 'Approved Ready'],
-              ['executed', 'تم التنفيذ', 'Executed'],
-              ['rolled_back', 'تم التراجع', 'Rolled Back']
-            ].map(function (t) {
-              return '<button type="button" class="acc-btn ' + (aiStatusFilter === t[0] ? 'acc-btn-primary' : 'acc-btn-secondary') + ' acc-btn-sm" data-ai-flt="' + t[0] + '">' + AW.esc(en ? t[2] : t[1]) + '</button>';
-            }).join('') +
-          '</div>' +
-        '</div>' +
-        '<div class="adm-usr-2col">' +
-          (function () {
-            var list = st.aiActions.filter(function (a) { return aiStatusFilter === 'all' || a.status === aiStatusFilter; });
-            if (!list.length) return '<div class="adm-crt-inner-card" style="grid-column:1/-1;text-align:center;color:var(--color-text-muted);">' + AW.esc(en ? 'No AI actions in this status.' : 'لا توجد إجراءات ذكاء اصطناعي في هذه الحالة.') + '</div>';
-            return list.map(function (a) {
-              return '<div class="adm-crt-inner-card" style="display:grid;gap:0.65rem;align-content:space-between;">' +
-                '<div style="display:grid;gap:0.4rem;">' +
-                  '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;">' +
-                    '<strong style="font-size:0.9rem;line-height:1.4;">' + AW.esc(en ? a.title_en : a.title_ar) + '</strong>' +
-                    SH.statusPill(a.status, en) +
-                  '</div>' +
-                  '<div class="adm-crt-form-grid" style="gap:0.5rem;">' +
-                    '<div style="padding:0.55rem 0.7rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);background:var(--color-surface);font-size:0.76rem;"><div style="color:var(--color-text-muted);font-weight:700;">' + AW.esc(en ? 'Before (Current)' : 'قبل (الوضع الحالي)') + '</div><div>' + AW.esc(a.beforeVal) + '</div></div>' +
-                    '<div style="padding:0.55rem 0.7rem;border:1px solid var(--color-accent);border-radius:var(--radius-sm);background:var(--color-accent-subtle);font-size:0.76rem;"><div style="color:var(--color-primary);font-weight:700;">' + AW.esc(en ? 'After (Proposed)' : 'بعد (المقترح)') + '</div><div>' + AW.esc(a.afterVal) + '</div></div>' +
-                  '</div>' +
-                  '<div style="font-size:0.78rem;"><strong>' + AW.esc(en ? 'Verified Fact: ' : 'حقيقة موثقة: ') + '</strong>' + AW.esc(en ? a.fact_en : a.fact_ar) + '</div>' +
-                  '<div style="font-size:0.78rem;"><strong>' + AW.esc(en ? 'Forecast: ' : 'توقع تقديري: ') + '</strong>' + AW.esc(en ? a.forecast_en : a.forecast_ar) + '</div>' +
-                  '<div style="font-size:0.76rem;color:var(--color-warning);"><strong>' + AW.esc(en ? 'Risk & Reversal: ' : 'المخاطرة والتراجع: ') + '</strong>' + AW.esc((en ? a.risk_en : a.risk_ar) + ' • ' + (en ? 'Reversible in prototype' : 'قابل للتراجع في النموذج')) + '</div>' +
-                '</div>' +
-                '<div style="display:flex;gap:0.45rem;flex-wrap:wrap;padding-top:0.5rem;border-top:1px solid var(--color-border-subtle);">' +
-                  (a.status !== 'executed' && ((a.requiresApproval && perms.canApproveAiMaterial) || (!a.requiresApproval && perms.canExecuteAi))
-                    ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-ai-exec="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Approve & Execute' : 'اعتماد وتنفيذ') + '</button>' : '') +
-                  (a.status === 'pending_approval'
-                    ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ai-rej="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' : '') +
-                  (a.status === 'executed'
-                    ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ai-rb="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Rollback Action' : 'التراجع عن الإجراء') + '</button>' : '') +
-                '</div>' +
-              '</div>';
-            }).join('');
-          })() +
-        '</div>' +
+        '<h2 class="sls-card-title">' + AW.esc(en ? 'Bounded AI Actions & Approval Governance' : 'إجراءات الذكاء الاصطناعي المقيدة والاعتماد') + '</h2>' +
+        '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+          ? 'Not shown: no AI actions table and no route exist, so no action can be approved, executed or rolled back from here. Nothing on this screen is an action the database knows about.'
+          : 'غير معروض: لا يوجد جدول لإجراءات الذكاء الاصطناعي ولا مسار، فلا يمكن اعتماد إجراء أو تنفيذه أو التراجع عنه من هنا. لا شيء في هذه الشاشة إجراء تعرفه قاعدة البيانات.') + '</p>' +
       '</section>';
 
-    document.getElementById('ai-ask-btn').addEventListener('click', function () {
-      var box = document.getElementById('ai-ans-box');
-      box.style.display = 'block';
-      box.innerHTML =
-        '<div><strong>' + AW.esc(en ? '1. Verified Data: ' : '١. بيانات النظام الفعلية: ') + '</strong>' + AW.esc(en ? '2 unassigned hot/warm leads + 1 overdue 2h SLA lead (REQ-9003).' : 'طلبان غير موزعين + طلب متجاوز لمهلة ساعتين عمل (REQ-9003).') + '</div>' +
-        '<div><strong>' + AW.esc(en ? '2. Recommended Media Action: ' : '٢. إجراء الميديا باير المقترح: ') + '</strong>' + AW.esc(en ? 'Reallocate 25k EGP to Google Tourist Hajj Search & pause low-intent TikTok Economy hook.' : 'إعادة توجيه ٢٥ ألف ج.م لبحث جوجل (الحج السياحي) وإيقاف إعلان تيك توك منخفض الجودة.') + '</div>' +
-        '<div><strong>' + AW.esc(en ? '3. Expected Forecast (78% conf): ' : '٣. التوقع التقديري (ثقة ٧٨٪): ') + '</strong>' + AW.esc(en ? '+4 completed bookings over 30 days.' : '+٤ حجوزات مكتملة خلال ٣٠ يوماً.') + '</div>';
-    });
 
-    root.querySelectorAll('[data-ai-flt]').forEach(function (b) {
-      b.addEventListener('click', function () { aiStatusFilter = b.getAttribute('data-ai-flt'); renderAi(); });
-    });
-    root.querySelectorAll('[data-ai-rej]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        D.executeAiAction(b.getAttribute('data-ai-rej'), 'rejected');
-        SH.showToast(en ? 'AI action rejected & logged' : 'تم رفض إجراء الذكاء الاصطناعي وتوثيقه');
-        renderAi();
-      });
-    });
-    root.querySelectorAll('[data-ai-exec]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        D.executeAiAction(b.getAttribute('data-ai-exec'), 'executed');
-        SH.showToast(en ? 'Bounded AI action executed & audited' : 'تم تنفيذ إجراء الذكاء المقيد وتوثيقه');
-        renderAi();
-      });
-    });
-    root.querySelectorAll('[data-ai-rb]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        D.executeAiAction(b.getAttribute('data-ai-rb'), 'rolled_back');
-        SH.showToast(en ? 'Action rolled back & logged' : 'تم التراجع عن الإجراء وتوثيقه');
-        renderAi();
-      });
-    });
   }
 
   function renderReports() {

@@ -163,6 +163,30 @@ function createRefund({ reference, bookingId, paymentId, amountPiastres, reason,
   return getRefund(id);
 }
 
+/**
+ * A refund dispute is closed, never deleted: the row keeps who opened it and
+ * gains the resolution, the person who wrote it and when. Only a dispute that
+ * is still open can be resolved.
+ */
+function getDispute(id) {
+  if (!id) return null;
+  return db.prepare('SELECT * FROM refund_disputes WHERE id = ?').get(id) || null;
+}
+
+function resolveDispute(id, { resolution, resolvedByUserId = null }) {
+  db.prepare(`UPDATE refund_disputes SET status = 'resolved', resolution = ?,
+                 resolved_by_user_id = ?, resolved_at = ? WHERE id = ?`)
+    .run(String(resolution || '').slice(0, 1000), resolvedByUserId, nowIso(), id);
+  return getDispute(id);
+}
+
+function listDisputes({ status = null, limit = 200 } = {}) {
+  if (status) {
+    return db.prepare('SELECT * FROM refund_disputes WHERE status = ? ORDER BY opened_at DESC LIMIT ?').all(status, limit);
+  }
+  return db.prepare('SELECT * FROM refund_disputes ORDER BY opened_at DESC LIMIT ?').all(limit);
+}
+
 function getRefund(id) {
   return db.prepare('SELECT * FROM refunds WHERE id = ?').get(id) || null;
 }
@@ -354,6 +378,7 @@ module.exports = {
   createCorrection, getCorrection, listCorrections,
   postEntry, postGroup, listLedger, accountBalance,
   createRefund, getRefund, getRefundByPayment, listRefunds, decideRefund, markRefundPaid,
+  getDispute, resolveDispute, listDisputes,
   prepareSettlement, getSettlement, listSettlements, approveSettlement, executeSettlement,
   createExpense, getExpense, listExpenses, decideExpense,
   createApproval, decideApproval, listApprovals

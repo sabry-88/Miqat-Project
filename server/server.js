@@ -5590,6 +5590,44 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Resolving a financial dispute is the administrator's decision on money the
+  // accounts portal opened. The dispute is closed, never deleted: the row keeps
+  // who opened it and gains the resolution and the person who wrote it. The
+  // payments screen's own writer asked for the Super Admin, so the route holds
+  // that line too.
+  const paymentDisputeResolve = pathname.match(/^\/api\/admin\/payments\/disputes\/([^/]+)\/resolve$/);
+  if (paymentDisputeResolve && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    if (adminUser.role !== 'super_admin') {
+      return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin may resolve a financial dispute.' });
+    }
+    try { uiVisibilityRepo.requireCapability(adminUser, 'disputes.resolve'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const money = require('./repos/moneyRepo');
+    const disputeId = decodeURIComponent(paymentDisputeResolve[1]);
+    const before = money.getDispute(disputeId);
+    if (!before) return sendJson(res, 404, { success: false, error: 'DISPUTE_NOT_FOUND' });
+    if (before.status !== 'open') return sendJson(res, 409, { success: false, error: 'DISPUTE_ALREADY_RESOLVED' });
+    let body = {};
+    try { body = (await parseJsonBody(req)) || {}; } catch (_) { body = {}; }
+    const resolution = String(body.resolution || '').trim();
+    if (!resolution) return sendJson(res, 400, { success: false, error: 'DISPUTE_RESOLUTION_REQUIRED' });
+    try {
+      const row = money.resolveDispute(disputeId, { resolution, resolvedByUserId: adminUser.id });
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: adminUser.id, entityType: 'refund_dispute', entityId: disputeId,
+          action: 'refund_dispute_resolved',
+          description: 'Dispute on refund ' + before.refund_id + ' resolved: ' + resolution.slice(0, 200)
+        });
+      } catch (_) {}
+      return sendJson(res, 200, { success: true, data: row });
+    } catch (err) {
+      return sendJson(res, 409, { success: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/admin/profits/overview' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

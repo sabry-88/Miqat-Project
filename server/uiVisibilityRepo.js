@@ -260,6 +260,7 @@ const CAPABILITIES = {
   'users.reset_password': 'Reset an account\'s password',
   'payments.verify': 'Confirm or reject a reported payment',
   'payments.correct': 'Record a linked correction against a payment',
+  'disputes.resolve': 'Resolve a financial dispute',
   'contracts.cancel': 'Cancel a contract',
   'sales.customers.cancel': 'Cancel a customer from the sales workspace',
   'documents.approve': 'Approve a document a company uploaded',

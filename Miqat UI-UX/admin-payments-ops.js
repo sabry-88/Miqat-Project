@@ -69,6 +69,31 @@
     });
   }
 
+  // Refund disputes come from refund_disputes through the payments overview. The
+  // page used to close one by flipping the row in its own state; the route now
+  // writes the resolution, the person who wrote it and the time.
+  function disputesHtml(en) {
+    var AW = window.AdminWorkspace, SH = window.AdminPaymentsShell, D = window.AdminPaymentsData;
+    var list = (D && D.getState ? (D.getState().disputes || []) : []);
+    var viewer = AW.getUser ? AW.getUser() : null;
+    var mayResolve = Boolean(viewer) && viewer.role === 'super_admin';
+    var head = '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' +
+      AW.esc(en ? 'Refund Disputes' : 'النزاعات على المرتجعات') + '</h2>';
+    if (!list.length) {
+      return head + '<p class="sls-card-desc" style="margin:0;">' +
+        AW.esc(en ? 'No refund dispute is recorded.' : 'مفيش نزاع مسجل على أي مرتجع.') + '</p></section>';
+    }
+    return head + '<div class="adm-usr-2col">' + list.map(function (d) {
+      var open = d.status === 'open';
+      return '<div class="adm-usr-dir-card"><div class="adm-usr-kpi-top"><strong>' + AW.esc(d.refund_reference || d.refund_id || '') + '</strong>' + SH.statusPill(open ? 'open' : 'resolved', en) + '</div>' +
+        '<div style="font-size:0.82rem;">' + AW.esc(SH.formatMoney(d.amount, en)) + ' • ' + AW.esc(d.booking_id || '') + '</div>' +
+        '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Reason: ' : 'السبب: ') + (d.reason_en || d.reason_ar || '—')) + '</div>' +
+        ((d.resolution_ar || d.resolution_en) ? '<div style="font-size:0.78rem;">' + AW.esc((en ? 'Resolution: ' : 'القرار: ') + (en ? (d.resolution_en || d.resolution_ar) : d.resolution_ar)) + '</div>' : '') +
+        ((open && mayResolve) ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-res-dsp-dispute="' + AW.esc(d.id) + '">' + AW.esc(en ? 'Resolve Dispute' : 'إغلاق النزاع') + '</button>' : '') +
+        '</div>';
+    }).join('') + '</div></section>';
+  }
+
   function renderReconciliation() {
     var root = document.getElementById('pay-page-root');
     var AW = window.AdminWorkspace, SH = window.AdminPaymentsShell;
@@ -99,7 +124,8 @@
       hdr('المطابقة المالية ومركز النزاعات', 'Reconciliation & Disputes Center',
         'حالات المطابقة المسجلة: النوع، الفرق، الشركة، المسؤول، والحالة.',
         'The recorded reconciliation cases: kind, difference, company, owner and status.') +
-      '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Open Reconciliation Cases' : 'حالات المطابقة المفتوحة') + '</h2>' + body + '</section>';
+      '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Open Reconciliation Cases' : 'حالات المطابقة المفتوحة') + '</h2>' + body + '</section>' +
+      disputesHtml(en);
 
     root.querySelectorAll('[data-res-dsp]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -114,6 +140,43 @@
           .catch(function () {
             b.disabled = false;
             AW.showToast(en ? 'The case could not be closed.' : 'تعذّر إغلاق الحالة.');
+          });
+      });
+    });
+    root.querySelectorAll('[data-res-dsp-dispute]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        SH.openModal(en ? 'Resolve the financial dispute' : 'إغلاق النزاع المالي',
+          '<p class="sls-card-desc" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'The dispute is closed with what you write here, and the row keeps who opened it.' : 'النزاع بيتقفل بالمكتوب هنا، والسجل بيفضل فيه مين فتحه.') + '</p>' +
+          '<textarea id="dsp-res" class="adm-usr-textarea" placeholder="' + AW.esc(en ? 'How it was settled...' : 'إزاي اتحل النزاع...') + '"></textarea>',
+          '<button type="button" class="acc-btn acc-btn-secondary" id="dsp-x">' + AW.esc(en ? 'Cancel' : 'إلغاء') + '</button>' +
+          '<button type="button" class="acc-btn acc-btn-primary" id="dsp-ok">' + AW.esc(en ? 'Close Dispute' : 'إغلاق النزاع') + '</button>',
+          function (dlg) {
+            dlg.querySelector('#dsp-x').addEventListener('click', SH.closeModal);
+            dlg.querySelector('#dsp-ok').addEventListener('click', function () {
+              var okBtn = dlg.querySelector('#dsp-ok');
+              var text = dlg.querySelector('#dsp-res').value.trim();
+              if (!text) {
+                AW.showToast(en ? 'A resolution needs what settled it.' : 'لازم تكتب إزاي اتحل النزاع.');
+                return;
+              }
+              if (okBtn) okBtn.disabled = true;
+              window.AdminPaymentsData.resolveDispute(b.getAttribute('data-res-dsp-dispute'), text).then(function (res) {
+                if (res && res.ok) {
+                  SH.closeModal();
+                  AW.showToast(en ? 'Dispute closed and recorded.' : 'تم إغلاق النزاع وتوثيقه.');
+                  renderReconciliation();
+                  return;
+                }
+                if (okBtn) okBtn.disabled = false;
+                var code = (res && res.error) || '';
+                var msg = en ? 'The dispute was not closed.' : 'ماتقفلش النزاع.';
+                if (code === 'SUPER_ADMIN_REQUIRED') msg = en ? 'Closing a dispute is a Super Admin action.' : 'إغلاق النزاع من صلاحية المشرف العام.';
+                else if (code === 'DISPUTE_ALREADY_RESOLVED') msg = en ? 'This dispute is already closed.' : 'النزاع ده مقفول بالفعل.';
+                else if (code === 'DISPUTE_NOT_FOUND') msg = en ? 'The dispute is not in the database.' : 'النزاع مش موجود في قاعدة البيانات.';
+                else if (code === 'DISPUTE_RESOLUTION_REQUIRED') msg = en ? 'A resolution needs what settled it.' : 'لازم تكتب إزاي اتحل النزاع.';
+                AW.showToast(msg);
+              });
+            });
           });
       });
     });

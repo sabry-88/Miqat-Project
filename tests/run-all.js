@@ -9126,7 +9126,7 @@ area = '98 the Super Admin tier is real and only it ends sessions or approves ac
       'the approvals card draws no decision button a regular administrator would be refused on', 'approvals card gate');
     const srv98 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
     const gates98 = (srv98.match(/if \(adminUser\.role !== 'super_admin'\)|if \(approver\.role !== 'super_admin'\)/g) || []).length;
-    check(gates98 === 4, 'every Super Admin route carries the gate: end one session, end all sessions, decide an account, record a payment correction', gates98 + ' gates');
+    check(gates98 === 5, 'every Super Admin route carries the gate: end one session, end all sessions, decide an account, record a payment correction, resolve a dispute', gates98 + ' gates');
     const mig98 = path.join(ROOT, 'server/migrations/001-promote-super-admin.js');
     check(fs.existsSync(mig98), 'the promotion migration exists as its own file', 'migration');
     const migSrc98 = fs.readFileSync(mig98, 'utf8');
@@ -9824,6 +9824,73 @@ area = '113 the commission rule version dialog names its open window rule and pu
     check(pdata113.indexOf('function createRuleVersion') === -1, 'the page-state writer is deleted', 'local writer');
     const pserv113 = fs.readFileSync(path.join(ROOT, 'server/db.js'), 'utf8');
     check(pserv113.indexOf('FROM agreement_commission_rules') !== -1, 'the versions the page lists come from the rules table', 'source');
+  }
+
+  
+area = '114 a financial dispute is resolved through the admin route and the row keeps the resolution';
+  {
+    // resolveDispute flipped the dispute in the page's own state and nothing on
+    // the admin side called a route. The admin now has its own route: the dispute
+    // is closed with a written resolution, the person who wrote it and the time,
+    // and a second click cannot rewrite a decision already recorded.
+    const ref114 = 'run-all-114-' + Date.now();
+    let r114 = await call('POST', '/api/payments/initiate', { token: tok.client, body: { programId: 'umrah_economy', travelersCount: 1, paymentOption: 'full', idempotencyKey: ref114 } });
+    const pref114 = r114.j && r114.j.payment && r114.j.payment.reference;
+    r114 = await call('POST', '/api/payments/' + pref114 + '/process', { token: tok.client, body: { scenario: 'success' } });
+    check(r114.s === 200, 'a payment is paid for the dispute to sit on', 'HTTP ' + r114.s);
+    r114 = await call('POST', '/api/payments/' + pref114 + '/refund', { token: tok.admin, body: { reason: 'automated test refund for the dispute case' } });
+    check(r114.s === 200, 'a refund is recorded against it', 'HTTP ' + r114.s + ' ' + JSON.stringify(r114.j || {}).slice(0, 100));
+
+    const db114 = openDb();
+    const refund114 = one(db114, 'SELECT id FROM refunds ORDER BY created_at DESC LIMIT 1') || {};
+    db114.close();
+    const accountsLogin114 = await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } });
+    r114 = await call('POST', '/api/accounts/portal/refunds/' + encodeURIComponent(refund114.id || 'none') + '/disputes', { token: accountsLogin114.j && accountsLogin114.j.token, body: { reason: 'العميل بيقول المبلغ المرتجع ناقص' } });
+    check(r114.s === 201 && r114.j && r114.j.data && r114.j.data.id, 'the accounts portal opens a dispute on the refund', 'HTTP ' + r114.s + ' ' + JSON.stringify(r114.j || {}).slice(0, 120));
+    const dispute114 = (r114.j && r114.j.data) || {};
+    const disputeUrl114 = '/api/admin/payments/disputes/' + encodeURIComponent(dispute114.id || 'none') + '/resolve';
+
+    r114 = await call('POST', disputeUrl114, { body: { resolution: 'فحص' } });
+    check(r114.s === 401, 'resolving a dispute refuses an anonymous caller', 'HTTP ' + r114.s);
+    r114 = await call('POST', disputeUrl114, { token: tok.client, body: { resolution: 'فحص' } });
+    check(r114.s === 403, 'a customer cannot resolve a dispute', 'HTTP ' + r114.s);
+    const plainLogin114 = await call('POST', '/api/auth/login', { body: { identifier: '01200001912', password: PW } });
+    r114 = await call('POST', disputeUrl114, { token: plainLogin114.j && plainLogin114.j.token, body: { resolution: 'فحص' } });
+    check(r114.s === 403 && r114.j.error === 'SUPER_ADMIN_REQUIRED',
+      'a plain administrator is refused: closing a dispute is the Super Admin decision', 'HTTP ' + r114.s + ' ' + JSON.stringify(r114.j || {}).slice(0, 90));
+    r114 = await call('POST', '/api/admin/payments/disputes/rdis_missing_114/resolve', { token: tok.admin, body: { resolution: 'فحص' } });
+    check(r114.s === 404 && r114.j.error === 'DISPUTE_NOT_FOUND', 'an unknown dispute is a 404', 'HTTP ' + r114.s);
+    r114 = await call('POST', disputeUrl114, { token: tok.admin, body: {} });
+    check(r114.s === 400 && r114.j.error === 'DISPUTE_RESOLUTION_REQUIRED', 'a resolution with no words is refused', 'HTTP ' + r114.s);
+
+    r114 = await call('POST', disputeUrl114, { token: tok.admin, body: { resolution: 'اتحسب فرق العملة واترد للعميل' } });
+    check(r114.s === 200 && r114.j && r114.j.data && r114.j.data.status === 'resolved',
+      'the Super Admin closes the dispute', 'HTTP ' + r114.s + ' ' + JSON.stringify(r114.j || {}).slice(0, 120));
+    const db114b = openDb();
+    const row114 = one(db114b, 'SELECT status, resolution, resolved_by_user_id, resolved_at, opened_by_user_id FROM refund_disputes WHERE id = ?', dispute114.id) || {};
+    const act114 = one(db114b, "SELECT description FROM activity_events WHERE entity_id = ? AND action = 'refund_dispute_resolved' ORDER BY created_at DESC LIMIT 1", dispute114.id) || {};
+    db114b.close();
+    check(row114.status === 'resolved' && String(row114.resolution || '').indexOf('اتحسب') !== -1,
+      'the row holds the resolution that was written', JSON.stringify(row114).slice(0, 140));
+    check(Boolean(row114.resolved_by_user_id && row114.resolved_at), 'it holds who closed it and when', JSON.stringify(row114).slice(0, 120));
+    check(Boolean(row114.opened_by_user_id) && row114.opened_by_user_id !== row114.resolved_by_user_id,
+      'the row still names who opened it', String(row114.opened_by_user_id));
+    check(String(act114.description || '').indexOf('اتحسب') !== -1, 'the resolution is written to the activity log', String(act114.description));
+
+    r114 = await call('POST', disputeUrl114, { token: tok.admin, body: { resolution: 'محاولة تانية' } });
+    check(r114.s === 409 && r114.j.error === 'DISPUTE_ALREADY_RESOLVED', 'a closed dispute cannot be rewritten', 'HTTP ' + r114.s);
+
+    const ov114 = await call('GET', '/api/admin/payments/overview', { token: tok.admin });
+    const listed114 = (((ov114.j || {}).disputes) || []).filter(function (d) { return d.id === dispute114.id; })[0];
+    check(Boolean(listed114 && listed114.status === 'resolved'), 'the overview reports the dispute as resolved', JSON.stringify(listed114 || {}).slice(0, 120));
+
+    const pdata114 = fs.readFileSync(path.join(UI, 'admin-payments-data.js'), 'utf8');
+    check(pdata114.indexOf("'/api/admin/payments/disputes/' + encodeURIComponent(id) + '/resolve'") !== -1,
+      'the page posts to the dispute route', 'caller');
+    check(pdata114.indexOf("d.status = 'resolved'") === -1, 'the local status flip is gone', 'local writer');
+    const pops114 = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
+    check(pops114.indexOf('data-res-dsp-dispute') !== -1, 'the disputes centre carries the control', 'control');
+    check(pops114.indexOf('إغلاق النزاع من صلاحية المشرف العام') !== -1, 'the refusal is worded for the reader', 'refusal');
   }
 
   

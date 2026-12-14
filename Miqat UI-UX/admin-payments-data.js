@@ -468,16 +468,24 @@
 
 
 
-  function resolveDispute(id, isSuperAdmin) {
-    if (!isSuperAdmin) return { ok: false, error: 'SUPER_ADMIN_REQUIRED' };
-    var st = load();
-    var d = st.disputes.find(function (x) { return x.id === id; });
-    if (d) {
-      d.status = 'resolved';
-      addAudit(st, 'المشرف العام للنظام', 'Super Admin', 'إغلاق النزاع المالي ' + id, 'Resolved financial dispute ' + id, 'open', 'resolved', 'اعتماد المشرف العام', 'Super Admin approval');
-      save(st);
+  // Closing a dispute is a decision on money, so it goes through the admin route
+  // instead of flipping the row in this page's own state. The row the route
+  // returns is the row the table holds.
+  function resolveDispute(id, resolution) {
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) {
+      return Promise.resolve({ ok: false, error: 'NO_API' });
     }
-    return { ok: true };
+    return window.AdminWorkspace.apiFetch('/api/admin/payments/disputes/' + encodeURIComponent(id) + '/resolve', {
+      method: 'POST',
+      body: JSON.stringify({ resolution: resolution })
+    }).then(function (res) {
+      var row = res && res.data !== undefined ? res.data : res;
+      if (!row || row.status !== 'resolved') return { ok: false, error: 'DISPUTE_NOT_RESOLVED' };
+      syncFromBackend();
+      return { ok: true, id: row.id };
+    }).catch(function (err) {
+      return { ok: false, error: (err && err.message) || 'DISPUTE_NOT_RESOLVED' };
+    });
   }
 
   // ------------------------------------------------------------------------

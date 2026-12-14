@@ -532,6 +532,9 @@ CREATE TABLE requests (
   status             TEXT NOT NULL DEFAULT 'new'
                      CHECK (status IN ('new','assigned','contacted','qualified','opportunity',
                                        'booking_in_progress','booked','completed','lost','cancelled')),
+  -- The request's own due date: two calendar days after creation, and an admin may
+  -- edit it. It is not the first-response deadline and not the reassignment one.
+  due_at             TEXT,
   created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;

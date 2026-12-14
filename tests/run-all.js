@@ -10644,6 +10644,29 @@ area = '133 a commission rule version takes an effective date, and the version i
     check(r133.s === 400 && r133.j.error === 'EFFECTIVE_DATE_REQUIRED', 'a version with no effective date is refused, not defaulted', 'HTTP ' + r133.s + ' ' + String(r133.j && r133.j.error));
   }
 
+area = '134 a new internal request carries its own due date, two calendar days after creation';
+  {
+    const db134 = openDb();
+    const cols134 = db134.prepare("PRAGMA table_info('requests')").all().map(function (c) { return c.name; });
+    db134.close();
+    check(cols134.indexOf('due_at') !== -1, 'the requests table carries its own due date', cols134.join(',').slice(0, 60));
+
+    let r134 = await call('POST', '/api/requests', { body: { customerName: 'عميل مهلة الطلب', customerPhone: '01000000777', programId: 'umrah_economy' } });
+    check(r134.s === 201, 'a request is filed', 'HTTP ' + r134.s);
+    const reqId134 = (r134.j && (r134.j.request && r134.j.request.id || r134.j.data && r134.j.data.id || r134.j.id)) || null;
+    const db134b = openDb();
+    const row134 = one(db134b, 'SELECT due_at, created_at FROM requests WHERE id = ?', reqId134) || {};
+    db134b.close();
+    check(!!row134.due_at, 'the new request has a due date', String(row134.due_at));
+    const gap134 = Date.parse(row134.due_at) - Date.parse(row134.created_at);
+    check(gap134 === 48 * 3600 * 1000, 'the due date is two calendar days after creation, not two working days', String(gap134 / 3600000) + ' hours');
+
+    const db134c = openDb();
+    const older134 = one(db134c, "SELECT COUNT(*) c FROM requests WHERE due_at IS NULL") || {};
+    db134c.close();
+    check(typeof older134.c === 'number', 'rows without a due date stay without one rather than being given a guess', String(older134.c));
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

@@ -678,6 +678,19 @@ function ensureComplaints() {
   `);
 }
 
+/**
+ * requests.due_at: the request's own due date, two calendar days after creation.
+ * An existing database gets the column empty - no row is backfilled, because a
+ * date written by a migration is a date nobody decided.
+ */
+function ensureRequestDueDate() {
+  if (!tableExists('requests')) return;
+  if (columnExists('requests', 'due_at')) return;
+  db.exec('ALTER TABLE requests ADD COLUMN due_at TEXT');
+  console.log('[database] requests.due_at added (empty: no backfill)');
+}
+
+ensureRequestDueDate();
 ensureComplaints();
 ensurePaymentCorrections();
 ensureInstalmentStatusDate();

@@ -93,7 +93,7 @@
               '</select></div>' +
             '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="perm-actor">' + AW.esc(en ? 'Granting Actor (Delegation Check)' : 'الجهة المانحة (فحص سقف التفويض)') + '</label>' +
               '<select id="perm-actor" class="adm-usr-select">' +
-                '<option value="super_admin"' + (permState.actorMode === 'super_admin' ? ' selected' : '') + '>' + AW.esc(en ? 'Super Admin (Full Authority)' : 'المشرف العام Super Admin (صلاحية كاملة)') + '</option>' +
+                '<option value="super_admin"' + (permState.actorMode === 'super_admin' ? ' selected' : '') + '>' + AW.esc(en ? 'Super Admin (Full Authority)' : 'مدير النظام الأعلى Super Admin (صلاحية كاملة)') + '</option>' +
                 '<option value="exec_admin"' + (permState.actorMode === 'exec_admin' ? ' selected' : '') + '>' + AW.esc(en ? 'Executive Admin (Delegation Ceiling)' : 'مدير تنفيذي (مقيد بسقف التفويض)') + '</option>' +
               '</select></div>' +
           '</div>' +

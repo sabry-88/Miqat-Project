@@ -28,7 +28,7 @@
     var isSuper = !u || u.id === 'ADM-1' || role === 'super_admin' || role === 'admin';
     var isSalesAdmin = isSuper || role === 'sales_admin' || role === 'super_sales' || role === 'executive_admin';
     return {
-      roleLabelAr: isSuper ? 'المشرف العام / إدارة عليا' : (isSalesAdmin ? 'مشرف مبيعات (Sales Admin)' : 'مشاهد مقيد'),
+      roleLabelAr: isSuper ? 'مدير النظام الأعلى / إدارة عليا' : (isSalesAdmin ? 'مشرف مبيعات (Sales Admin)' : 'مشاهد مقيد'),
       roleLabelEn: isSuper ? 'Super Admin' : (isSalesAdmin ? 'Sales Admin / Super Sales' : 'Restricted Viewer'),
       canViewLeads: true,
       canAssignLeads: isSalesAdmin,

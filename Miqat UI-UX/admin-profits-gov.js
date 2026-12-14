@@ -412,8 +412,8 @@
     });
 
     root.innerHTML =
-      hdr('مركز المراجعة والاعتماد المالي (المشرف العام)', 'Financial Approval & Review Center',
-        'تجميع كافة التسويات والمصروفات والمرتجعات وأوامر الصرف المعلقة لاعتماد المشرف العام.',
+      hdr('مركز المراجعة والاعتماد المالي (مدير النظام الأعلى)', 'Financial Approval & Review Center',
+        'تجميع كافة التسويات والمصروفات والمرتجعات وأوامر الصرف المعلقة لاعتماد مدير النظام الأعلى.',
         'Consolidated Super Admin approval queue for settlements, expenses, refunds, and payouts.') +
       '<section class="sls-card"><div class="adm-usr-2col">' +
         (queue.length ? queue.map(function (q) {

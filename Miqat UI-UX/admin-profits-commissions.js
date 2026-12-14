@@ -139,7 +139,7 @@
 
     root.innerHTML =
       hdr('صفحة صرف العمولات والمكافآت المستقلة', 'Commission & Bonus Payouts Center',
-        'سجلات صرف منفصلة عن الرواتب الثابتة، مع إثبات الدفع وحساب المصدر واعتماد المشرف العام.',
+        'سجلات صرف منفصلة عن الرواتب الثابتة، مع إثبات الدفع وحساب المصدر واعتماد مدير النظام الأعلى.',
         'Dedicated payout ledger separate from fixed salaries, tracking method, source account, proof, and Super Admin approval.') +
       // A payout is recorded against the commissions it draws on, and a
       // commission can be paid in parts: what is left of each one is printed

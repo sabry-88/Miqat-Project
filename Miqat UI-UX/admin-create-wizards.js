@@ -267,12 +267,12 @@
       '</div>';
       if (s === 3) return '<div style="display:grid;gap:0.75rem;">' +
         '<div class="adm-crt-inner-card"><strong>' + AW.esc(en ? 'Super Admin Governance Rule:' : 'قاعدة الحوكمة الإلزامية:') + '</strong> ' +
-        AW.esc(en ? 'Only Super Admin creates Admin accounts and sets delegation ceilings.' : 'المشرف العام فقط ينشئ الحسابات الإدارية ويحدد سقف التفويض، ولا يمكن لأي مشرف منح صلاحية تتجاوز صلاحياته.') + '</div>' +
+        AW.esc(en ? 'Only Super Admin creates Admin accounts and sets delegation ceilings.' : 'مدير النظام الأعلى فقط ينشئ الحسابات الإدارية ويحدد سقف التفويض، ولا يمكن لأي مشرف منح صلاحية تتجاوز صلاحياته.') + '</div>' +
         '<div class="adm-crt-form-grid">' +
           fld('approval_limit', en ? 'Financial Approval Limit (EGP)' : 'حد الاعتماد المالي (ج.م)', st.approval_limit, 'number') +
           sel('delegation_ceiling', en ? 'Delegation Ceiling' : 'سقف التفويض', st.delegation_ceiling, [
             { v: 'department_only', l: en ? 'Assigned Departments Only' : 'الأقسام المعينة فقط' },
-            { v: 'organization', l: en ? 'Organization Wide (Requires Super Admin)' : 'على مستوى المنظومة (يتطلب اعتماد المشرف العام)' }
+            { v: 'organization', l: en ? 'Organization Wide (Requires Super Admin)' : 'على مستوى المنظومة (يتطلب اعتماد مدير النظام الأعلى)' }
           ]) +
         '</div>' +
       '</div>';
@@ -659,7 +659,7 @@
           return;
         }
         if ((wizState.data.init_pass || '').length < 6) {
-          wizState.err = en ? 'Super Admin must set an initial password (min 6 chars).' : 'يجب على المشرف العام إدخال كلمة المرور الأولية (٦ أحرف على الأقل).';
+          wizState.err = en ? 'Super Admin must set an initial password (min 6 chars).' : 'يجب على مدير النظام الأعلى إدخال كلمة المرور الأولية (٦ أحرف على الأقل).';
           renderWizard();
           return;
         }

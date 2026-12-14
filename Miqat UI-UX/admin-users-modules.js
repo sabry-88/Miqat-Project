@@ -22,7 +22,7 @@
   function userFailure(code, en) {
     var AR = {
       NOT_FOUND: 'لا يوجد حساب بهذا الرقم.',
-      SUPER_ADMIN_REQUIRED: 'هذا التغيير من صلاحية المشرف العام.',
+      SUPER_ADMIN_REQUIRED: 'هذا التغيير من صلاحية مدير النظام الأعلى.',
       NO_API: 'تعذّر الوصول إلى الخادم.',
       REQUEST_FAILED: 'رفض الخادم الطلب.',
       USER_NOT_FOUND: 'لا يوجد مستخدم بهذا الرقم.',
@@ -601,7 +601,7 @@
           return '<div class="adm-usr-dir-card">' +
             '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? p.name_en : p.name_ar) + '</strong>' + SH.statusPill(a.status, en) + '</div>' +
             '<div style="font-size:0.8rem;">' + AW.esc(SH.isSuperAdmin() ? (en ? r.name_en : r.name_ar) : subTypeLabel(a.sub_type, en)) + '</div>' +
-            '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(en ? ('2FA: ' + (a.mfa ? 'Enabled' : 'Disabled') + ' • ' + (a.sub_type === 'super_admin' ? 'Super Admin Authority' : 'Requires Super Admin for elevation')) : ('التحقق الثنائي: ' + (a.mfa ? 'مفعل' : 'غير مفعل') + ' • ' + (a.sub_type === 'super_admin' ? 'صلاحية المشرف العام' : 'الترقية تتطلب موافقة المشرف العام'))) + '</div>' +
+            '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(en ? ('2FA: ' + (a.mfa ? 'Enabled' : 'Disabled') + ' • ' + (a.sub_type === 'super_admin' ? 'Super Admin Authority' : 'Requires Super Admin for elevation')) : ('التحقق الثنائي: ' + (a.mfa ? 'مفعل' : 'غير مفعل') + ' • ' + (a.sub_type === 'super_admin' ? 'صلاحية مدير النظام الأعلى' : 'الترقية تتطلب موافقة مدير النظام الأعلى'))) + '</div>' +
             '<div class="adm-acc-row-actions"><a href="admin-user-profile.html?account=' + a.id + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Admin Profile' : 'ملف المسؤول') + '</a></div>' +
           '</div>';
         }).join('') +

@@ -65,7 +65,7 @@
 
     root.innerHTML =
       renderHeader('مركز الأدوار والصلاحيات وفصل المهام', 'Roles, Permissions & Segregation of Duties',
-        'معاينة أثر الصلاحيات قبل التنفيذ، حماية موافقة المشرف العام للتغييرات الحساسة، وكشف تعارض الواجبات.',
+        'معاينة أثر الصلاحيات قبل التنفيذ، حماية موافقة مدير النظام الأعلى للتغييرات الحساسة، وكشف تعارض الواجبات.',
         'Permission impact preview, Super Admin approval gate for sensitive changes, and SoD conflict detection.',
         '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="rol-change-btn">' + AW.esc(en ? 'Test Permission Change' : 'تعديل صلاحية / معاينة الأثر') + '</button>') +
       '<section class="sls-card" style="margin-bottom:1rem;">' +
@@ -92,7 +92,7 @@
             return '<div class="adm-usr-cat-card">' +
               '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? r.name_en : r.name_ar) + '</strong><span class="status-pill ' + (r.sensitive ? 'status-pill-amber' : 'status-pill-navy') + '">' + AW.formatNumber(count) + '</span></div>' +
               '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? ('Scope: ' + r.scope + ' • Modules: ' + modsTxt) : ('النطاق: ' + (scopeAr[r.scope] || r.scope) + ' • الوحدات: ' + modsTxt)) + '</div>' +
-              '<div style="font-size:0.75rem;">' + (r.sensitive ? AW.esc(en ? 'Requires Super Admin approval' : 'يتطلب موافقة المشرف العام') : AW.esc(en ? 'Standard workflow' : 'اعتماد تشغيلي قياسي')) + '</div>' +
+              '<div style="font-size:0.75rem;">' + (r.sensitive ? AW.esc(en ? 'Requires Super Admin approval' : 'يتطلب موافقة مدير النظام الأعلى') : AW.esc(en ? 'Standard workflow' : 'اعتماد تشغيلي قياسي')) + '</div>' +
             '</div>';
           }).join('') +
         '</div>' +
@@ -347,7 +347,7 @@
 
     if (!livePermReqs.loaded) {
       root.innerHTML = renderHeader('مركز الطلبات والاعتمادات', 'Requests & Approvals Center',
-        'لا يتم تنفيذ الطلبات الحساسة تلقائياً؛ تتطلب موافقة المشرف العام عند تصعيد الصلاحيات.',
+        'لا يتم تنفيذ الطلبات الحساسة تلقائياً؛ تتطلب موافقة مدير النظام الأعلى عند تصعيد الصلاحيات.',
         'Requests requiring approval never auto-execute; privilege escalations enforce Super Admin approval.') +
         '<section class="sls-card"><p class="acc-page-subtitle" style="margin:0;">' +
         AW.esc(en ? 'Reading the queue...' : 'جارٍ قراءة الطلبات...') + '</p></section>';
@@ -355,7 +355,7 @@
     }
     if (livePermReqs.failed) {
       root.innerHTML = renderHeader('مركز الطلبات والاعتمادات', 'Requests & Approvals Center',
-        'لا يتم تنفيذ الطلبات الحساسة تلقائياً؛ تتطلب موافقة المشرف العام عند تصعيد الصلاحيات.',
+        'لا يتم تنفيذ الطلبات الحساسة تلقائياً؛ تتطلب موافقة مدير النظام الأعلى عند تصعيد الصلاحيات.',
         'Requests requiring approval never auto-execute; privilege escalations enforce Super Admin approval.') +
         '<section class="sls-card"><p class="acc-page-subtitle" style="margin:0;">' +
         AW.esc(en ? 'The requests could not be read from the database. No request is shown in their place.'
@@ -366,7 +366,7 @@
     var statusLabel = { open: en ? 'Open' : 'مفتوح', approved: en ? 'Approved' : 'معتمد', rejected: en ? 'Rejected' : 'مرفوض' };
     root.innerHTML =
       renderHeader('مركز الطلبات والاعتمادات', 'Requests & Approvals Center',
-        'لا يتم تنفيذ الطلبات الحساسة تلقائياً؛ تتطلب موافقة المشرف العام عند تصعيد الصلاحيات.',
+        'لا يتم تنفيذ الطلبات الحساسة تلقائياً؛ تتطلب موافقة مدير النظام الأعلى عند تصعيد الصلاحيات.',
         'Requests requiring approval never auto-execute; privilege escalations enforce Super Admin approval.') +
       '<section class="sls-card"><div class="adm-usr-2col">' +
         (rows.length ? rows.map(function (r) {

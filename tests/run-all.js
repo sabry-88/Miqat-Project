@@ -9969,14 +9969,14 @@ area = '116 the Super Admin tier carries one name on the admin screens';
     // file may label the tier with anything else and the old phrase is gone.
     const wrongMap = [];
     const wrongPhrase = [];
-    for (const f of fs.readdirSync(UI).filter((x) => x.endsWith('.js'))) {
+    for (const f of fs.readdirSync(UI).filter((x) => /^admin-.*\.(js|html)$/.test(x))) {
       const src = fs.readFileSync(path.join(UI, f), 'utf8');
       const maps = src.match(/super_admin:\s*\{\s*ar:\s*'([^']*)'/g) || [];
       for (const m of maps) if (m.indexOf('مدير النظام الأعلى') === -1) wrongMap.push(f + ': ' + m.replace(/\s+/g, ' ').slice(0, 70));
-      if (src.indexOf('المشرف العام للنظام') !== -1) wrongPhrase.push(f);
+      if (src.indexOf('المشرف العام') !== -1) wrongPhrase.push(f);
     }
     check(wrongMap.length === 0, 'no admin screen labels the tier with another name', wrongMap.join(' | ').slice(0, 220));
-    check(wrongPhrase.length === 0, 'the old phrase for the tier is gone from every admin screen', wrongPhrase.join(', '));
+    check(wrongPhrase.length === 0, 'no admin screen calls the tier «المشرف العام», in a label or in prose', wrongPhrase.join(', '));
     const rolesSql = fs.readFileSync(path.join(ROOT, 'server/schema.sql'), 'utf8');
     check(rolesSql.indexOf("'مدير النظام الأعلى'") !== -1, 'the roles table names the tier the same way', 'schema');
     const usersMods = fs.readFileSync(path.join(UI, 'admin-users-modules.js'), 'utf8');

@@ -112,7 +112,7 @@
 
     root.innerHTML =
       hdr('تسويات وتحويلات الشركات', 'Company Settlements & Transfers',
-        'تتطلب جميع تسويات وتحويلات الشركات موافقة المشرف العام مع تتبع المبلغ المحول مقابل المؤكد من الشركة.',
+        'تتطلب جميع تسويات وتحويلات الشركات موافقة مدير النظام الأعلى مع تتبع المبلغ المحول مقابل المؤكد من الشركة.',
         'Requires Super Admin approval; tracks expected, Miqat-transferred, and company-confirmed amounts separately.') +
       '<section class="sls-card"><div class="adm-usr-table-wrap" tabindex="0" role="region" aria-label="Settlements Table"><table class="adm-usr-table">' +
         '<thead><tr><th>' + AW.esc(en ? 'Company / Customer' : 'الشركة / العميل') + '</th><th>' + AW.esc(en ? 'Expected / Transferred / Confirmed' : 'المستحق / المحول / المؤكد') + '</th><th>' + AW.esc(en ? 'Prepared / Reviewed' : 'الإعداد / المراجعة') + '</th><th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th><th>' + AW.esc(en ? 'Approval' : 'الاعتماد') + '</th></tr></thead><tbody>' +
@@ -124,7 +124,7 @@
             '<td data-label="' + AW.esc(en ? 'Amounts' : 'المبالغ') + '" style="white-space:nowrap;">' + AW.esc(SH.formatMoney(s.expected_amount, en)) + ' / <strong>' + AW.esc(SH.formatMoney(s.transferred_amount, en)) + '</strong> / ' + AW.esc(SH.formatMoney(s.company_confirmed_amount, en)) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Staff' : 'الموظفون') + '">' + AW.esc(joinParts([en ? s.miqat_emp_en : s.miqat_emp_ar, en ? s.company_rep_en : s.company_rep_ar]).replace(' • ', ' ↔ ')) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(s.status, en) + '</td>' +
-            '<td data-label="' + AW.esc(en ? 'Action' : 'الإجراء') + '">' + (s.db_status === 'prepared' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-set-app="' + s.id + '">' + AW.esc(en ? 'Super Admin Approve' : 'اعتماد المشرف العام') + '</button>' : '<a href="admin-profits-record.html?type=settlement&id=' + s.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Inspect' : 'عرض') + '</a>') + '</td></tr>';
+            '<td data-label="' + AW.esc(en ? 'Action' : 'الإجراء') + '">' + (s.db_status === 'prepared' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-set-app="' + s.id + '">' + AW.esc(en ? 'Super Admin Approve' : 'اعتماد مدير النظام الأعلى') + '</button>' : '<a href="admin-profits-record.html?type=settlement&id=' + s.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Inspect' : 'عرض') + '</a>') + '</td></tr>';
         }).join('') +
       '</tbody></table></div></section>';
 
@@ -149,7 +149,7 @@
 
     root.innerHTML =
       hdr('مركز المرتجعات والخسائر المالية', 'Refunds & Financial Losses Center',
-        'مراجعة الأدلة وتقييم المسؤولية دون إسناد تلقائي، مع اشتراط موافقة المشرف العام قبل أي صرف.',
+        'مراجعة الأدلة وتقييم المسؤولية دون إسناد تلقائي، مع اشتراط موافقة مدير النظام الأعلى قبل أي صرف.',
         'Evidence-backed responsibility assessment with mandatory Super Admin approval before payout.') +
       '<section class="sls-card"><div class="adm-usr-2col">' +
         st.refunds.map(function (r) {
@@ -327,7 +327,7 @@
   // page only translates it. Every one of these says the row did not change,
   // because that is what a refusal means.
   var DECISION_FAIL = {
-    SUPER_ADMIN_REQUIRED: { ar: 'الاعتماد من صلاحية المشرف العام فقط، ولم يتغيّر شيء.', en: 'Super Admin approval only. Nothing changed.' },
+    SUPER_ADMIN_REQUIRED: { ar: 'الاعتماد من صلاحية مدير النظام الأعلى فقط، ولم يتغيّر شيء.', en: 'Super Admin approval only. Nothing changed.' },
     NO_API: { ar: 'تعذّر الوصول إلى الخادم، ولم يتغيّر شيء.', en: 'The server was unreachable. Nothing changed.' },
     REQUEST_FAILED: { ar: 'لم يقبل الخادم الطلب، ولم يتغيّر شيء.', en: 'The server refused the request. Nothing changed.' },
     AUTH_REQUIRED: { ar: 'انتهت الجلسة، ولم يتغيّر شيء.', en: 'The session ended. Nothing changed.' },
@@ -365,7 +365,7 @@
 
     root.innerHTML =
       hdr('المصروفات التشغيلية', 'Operating Expenses',
-        'تتطلب جميع اعتمادات المصروفات موافقة المشرف العام حصراً دون أي استثناء أو حد أدنى.',
+        'تتطلب جميع اعتمادات المصروفات موافقة مدير النظام الأعلى حصراً دون أي استثناء أو حد أدنى.',
         'All operating expense approvals strictly require Super Admin approval with zero threshold bypasses.') +
       '<section class="sls-card"><div class="adm-usr-2col">' +
         st.expenses.map(function (ex) {
@@ -374,7 +374,7 @@
             '<div style="font-size:1.05rem;font-weight:800;">' + AW.esc(SH.formatMoney(ex.amount, en)) + '</div>' +
             '<div style="font-size:0.8rem;">' + AW.esc(en ? ex.reason_en : ex.reason_ar) + '</div>' +
             '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(joinParts([en ? ex.dept_en : ex.dept_ar, AW.formatDate(ex.date), ex.proof])) + '</div>' +
-            ((ex.db_status === 'pending_approval' || ex.db_status === 'draft') ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-exp-app="' + ex.id + '">' + AW.esc(en ? 'Super Admin Approve' : 'اعتماد المشرف العام') + '</button>' : '') +
+            ((ex.db_status === 'pending_approval' || ex.db_status === 'draft') ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-exp-app="' + ex.id + '">' + AW.esc(en ? 'Super Admin Approve' : 'اعتماد مدير النظام الأعلى') + '</button>' : '') +
           '</div>';
         }).join('') +
       '</div></section>';

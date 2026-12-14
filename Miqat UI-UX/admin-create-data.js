@@ -375,14 +375,14 @@
     if (!actorIsSuperAdmin && (mods.indexOf('users_gov') >= 0 || acts.indexOf('approve') >= 0)) {
       conflicts.push({
         severity: 'block',
-        ar: 'تجاوز سقف التفويض: لا يمكن لغير المشرف العام (Super Admin) منح صلاحيات الحوكمة أو الاعتماد.',
+        ar: 'تجاوز سقف التفويض: لا يمكن لغير مدير النظام الأعلى (Super Admin) منح صلاحيات الحوكمة أو الاعتماد.',
         en: 'Delegation ceiling exceeded: Only Super Admin may grant Governance or Approval permissions.'
       });
     }
     if (mods.indexOf('accounts') >= 0 && acts.indexOf('delete_archive') >= 0) {
       conflicts.push({
         severity: 'warn',
-        ar: 'تنبيه حوكمة: الجمع بين وحدة الحسابات وصلاحية الحذف/الأرشفة يتطلب موافقة استثنائية من المشرف العام.',
+        ar: 'تنبيه حوكمة: الجمع بين وحدة الحسابات وصلاحية الحذف/الأرشفة يتطلب موافقة استثنائية من مدير النظام الأعلى.',
         en: 'Governance warning: Combining Accounts module with Delete/Archive requires Super Admin exception.'
       });
     }

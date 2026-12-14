@@ -664,7 +664,7 @@
     root.innerHTML =
       '<div class="sls-card adm-usr-header">' +
         '<div><h1 class="acc-page-title">' + AW.esc(en ? 'Notifications, Tasks & Automation' : 'مركز الإشعارات والمهام والأتمتة') + '</h1>' +
-        '<p class="acc-page-subtitle">' + AW.esc(en ? 'The notices card and the follow-up tasks card are read from the database and written by real events. The prototype notification list and prototype follow-up cards below them still carry their own badges.' : 'بطاقة التنبيهات وبطاقة مهام المتابعة تُقرآن من قاعدة البيانات وتُكتبان بأحداث فعلية. قائمة الإشعارات ومهام المتابعة النموذجية أسفلهما ما زالت نماذج تحمل شاراتها التجريبية.') + '</p></div>' +
+        '<p class="acc-page-subtitle">' + AW.esc(en ? 'Every card on this view reads the database and writes through a route: the notices card, the follow-up tasks card, the shifts card and the marketing card.' : 'كل بطاقة في هذا العرض تُقرأ من قاعدة البيانات وتكتب عبر مسار: بطاقة التنبيهات، وبطاقة مهام المتابعة، وبطاقة الشيفتات، وبطاقة التسويق.') + '</p></div>' +
       '</div>' +
 
       /* The real notices, read from /api/admin/notifications. */
@@ -674,30 +674,12 @@
       '<div id="adm-followups-live"></div>' +
 
       /* Overdue instalments, from the payment schedule. */
-      '<div id="adm-instalments-live"></div>' +
-      '<div class="adm-crt-2col-split">' +
-        '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Notification Center (' + st.notifications.length + ')' : 'مركز الإشعارات (' + AW.formatNumber(st.notifications.length) + ')') + '' + '</h2>' +
-          st.notifications.map(function (n) {
-            return '<div class="adm-crt-inner-card" style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">' +
-              '<div><strong style="font-size:0.82rem;">' + AW.esc(en ? n.en : n.ar) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(AW.formatDateTime(n.ts)) + '</div></div>' +
-              '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" disabled title="' + AW.esc(en ? 'Prototype list. The live notices card above is the one that records a read.' : 'قائمة نموذجية. بطاقة التنبيهات المباشرة أعلاه هي التي تسجّل القراءة.') + '">' + AW.esc(en ? 'Mark Read (prototype)' : 'تحديد كمقروء (نموذج)') + '</button>' +
-            '</div>';
-          }).join('') +
-        '</section>' +
-        '<section class="sls-card" style="display:grid;gap:0.75rem;align-content:start;">' +
-          '<h2 class="sls-card-title">' + AW.esc(en ? 'Follow-Up Tasks (' + st.tasks.length + ')' : 'مهام المتابعة المجدولة (' + AW.formatNumber(st.tasks.length) + ')') + '' + '</h2>' +
-          st.tasks.map(function (t) {
-            return '<div class="adm-crt-inner-card" style="display:grid;gap:0.35rem;">' +
-              '<div style="display:flex;justify-content:space-between;"><strong>' + AW.esc(en ? t.title_en : t.title_ar) + '</strong>' + SH.statusPill(t.status === 'overdue' ? 'attention_needed' : 'active', en) + '</div>' +
-              '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc((en ? t.owner_en : t.owner_ar) + ' • ' + AW.formatDate(t.due)) + '</div>' +
-            '</div>';
-          }).join('') +
-        '</section>' +
-      '</div>';
+      '<div id="adm-instalments-live"></div>';
 
-    // The prototype list keeps its own badge and its buttons stay disabled: a
-    // read on this page is recorded by the live card above, not by page state.
+    // One notifications card on this page, and it is the live one above: the
+    // prototype list that used to sit beside it was built from the page's own
+    // state and drew disabled buttons, so it was a fake card next to a real one.
+    // It is gone, and the list and its count are the live card's.
     if (window.AdminNotifications && typeof window.AdminNotifications.mount === 'function') {
       window.AdminNotifications.mount(document.getElementById('adm-notif-wrap'));
     }

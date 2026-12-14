@@ -8815,6 +8815,31 @@ area = '91 the presses that had no control or threw after writing';
   }
 
   
+area = '92 the ops notification list is the live card, not a prototype list';
+  {
+    // The automation view carried the live notices card and, beside it, a prototype
+    // notification centre built from st.notifications with disabled buttons. One
+    // card per thing: the prototype list is deleted, and the list and its count are
+    // the live card's, read from /api/admin/notifications.
+    const ops92 = fs.readFileSync(path.join(UI, 'admin-requests-ops.js'), 'utf8');
+    check(ops92.indexOf('st.notifications') === -1, 'no block on the ops page reads st.notifications', 'st.notifications gone');
+    check(/AdminNotifications\.mount\(document\.getElementById\('adm-notif-wrap'\)\)/.test(ops92),
+      'the page mounts the live notifications card', 'live mount');
+    check(ops92.indexOf('Notification Center (') === -1 && ops92.indexOf('مركز الإشعارات (') === -1,
+      'the prototype count in the card title is gone', 'no prototype title');
+    check(ops92.indexOf('تحديد كمقروء (نموذج)') === -1 && ops92.indexOf('Mark Read (prototype)') === -1,
+      'the disabled prototype button is gone with its list', 'no prototype button');
+    const notif92 = fs.readFileSync(path.join(UI, 'admin-notifications.js'), 'utf8');
+    check(notif92.indexOf("'/api/admin/notifications'") !== -1, 'the live card reads the admin notifications route', 'GET route');
+    check(/\/api\/admin\/notifications\/' \+ encodeURIComponent\(readBtn\.getAttribute\('data-notif-read'\)\) \+ '\/read'/.test(notif92),
+      'the per-row read posts to the per-id route', 'per-id route');
+    check(notif92.indexOf("'/api/admin/notifications/read-all'") !== -1, 'mark-all posts to the read-all route', 'read-all route');
+    const srv92 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    check(/adminNotifReadMatch = pathname\.match\(\/\^\\\/api\\\/admin\\\/notifications\\\/\(\[\^\/\]\+\)\\\/read\$\/\)/.test(srv92),
+      'the per-id read route is registered on the server', 'server route');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

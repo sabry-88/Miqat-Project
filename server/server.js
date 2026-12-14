@@ -4505,6 +4505,10 @@ async function handleRequest(req, res) {
   if (pathname === '/api/admin/ui-visibility/hide' && req.method === 'POST') {
     const admin = requireAdminContext(req, res);
     if (!admin) return;
+    // An administrator who can edit another administrator's denials is editing
+    // that person's permissions, and no version of the tier rule allows it. The
+    // board is the Super Admin's to write.
+    if (admin.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin changes what an administrator may see or do.' });
     try {
       const body = await parseJsonBody(req);
       const data = uiVisibilityRepo.hideForUser(admin, body || {});
@@ -4517,6 +4521,7 @@ async function handleRequest(req, res) {
   if (pathname === '/api/admin/ui-visibility/show' && req.method === 'POST') {
     const admin = requireAdminContext(req, res);
     if (!admin) return;
+    if (admin.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin changes what an administrator may see or do.' });
     try {
       const body = await parseJsonBody(req);
       const data = uiVisibilityRepo.showForUser(admin, body || {});

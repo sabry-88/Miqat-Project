@@ -10833,6 +10833,33 @@ area = '141 the nine admin pages are hidden in the navigation for anyone but the
     check((navHtml141.match(/class="acc-nav-item/g) || []).length === 9, 'the sidebar carries nine admin links', String((navHtml141.match(/class="acc-nav-item/g) || []).length));
   }
 
+area = '142 only the Super Admin changes what an administrator may see or do';
+  {
+    const srv142 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    ['ui-visibility/hide', 'ui-visibility/show'].forEach(function (path142) {
+      const at142 = srv142.indexOf(path142);
+      const block142 = srv142.slice(at142, at142 + 700);
+      check(block142.indexOf("admin.role !== 'super_admin'") !== -1 && block142.indexOf('SUPER_ADMIN_REQUIRED') !== -1,
+        path142 + ' is the Super Admin to call', path142);
+    });
+
+    const regPhone142 = '0110003' + String(Date.now()).slice(-5);
+    let r142 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'Regular Admin Board', phone: regPhone142, governorate: 'cairo', role: 'admin', password: 'RegBoard@Test1', status: 'active' } });
+    check(r142.s === 200 || r142.s === 201, 'a regular administrator exists', 'HTTP ' + r142.s);
+    const login142 = await call('POST', '/api/auth/login', { body: { identifier: regPhone142, password: 'RegBoard@Test1' } });
+    const regTok142 = (login142.j && login142.j.token) || null;
+    const db142 = openDb();
+    const target142 = one(db142, "SELECT id FROM users WHERE role = 'admin' LIMIT 1") || {};
+    db142.close();
+
+    r142 = await call('POST', '/api/admin/ui-visibility/hide', { token: regTok142, body: { user_id: target142.id, kind: 'page', target: '/admin-profits-dashboard.html', reason: 'QA' } });
+    check(r142.s === 403 && r142.j.error === 'SUPER_ADMIN_REQUIRED', 'a regular administrator cannot deny anything to another administrator', 'HTTP ' + r142.s + ' ' + JSON.stringify(r142.j && r142.j.error));
+    r142 = await call('POST', '/api/admin/ui-visibility/show', { token: regTok142, body: { user_id: target142.id, kind: 'page', target: '/admin-profits-dashboard.html' } });
+    check(r142.s === 403, 'nor restore one', 'HTTP ' + r142.s);
+    r142 = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: target142.id, kind: 'page', target: '/admin-profits-dashboard.html', reason: 'QA sweep' } });
+    check(r142.s === 201 || r142.s === 200, 'the Super Admin can deny it', 'HTTP ' + r142.s + ' ' + JSON.stringify(r142.j && r142.j.error));
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

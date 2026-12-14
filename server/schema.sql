@@ -1903,3 +1903,60 @@ CREATE TABLE IF NOT EXISTS staff_task_timings (
   created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_task_timings_user ON staff_task_timings(user_id, finished_at);
+
+-- ============================================================================
+--  SECTION: COMPLAINTS
+--  A complaint is filed by a customer or a company, or recorded on their
+--  behalf by an administrator or a sales employee. The topic may be a booking,
+--  a company, an employee or unspecified, and the booking and payment links are
+--  optional. Only an administrator closes one, and the closure is where the
+--  fault decision against the company is recorded. The first response is due
+--  three calendar days after the complaint was filed; a breach counts against
+--  the desk, never against the company.
+-- ============================================================================
+CREATE TABLE complaints (
+  id                      TEXT PRIMARY KEY,
+  reference               TEXT NOT NULL UNIQUE,
+  submitter_kind          TEXT NOT NULL CHECK (submitter_kind IN ('customer','company')),
+  submitted_by_person_id  TEXT REFERENCES persons(id) ON DELETE SET NULL,
+  submitted_by_company_id TEXT REFERENCES companies(id) ON DELETE SET NULL,
+  recorded_by_user_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
+  on_behalf               INTEGER NOT NULL DEFAULT 0 CHECK (on_behalf IN (0,1)),
+  topic                   TEXT NOT NULL DEFAULT 'unspecified'
+                          CHECK (topic IN ('booking','company','employee','unspecified')),
+  category                TEXT NOT NULL
+                          CHECK (category IN ('service','payment','delay','conduct','other')),
+  details                 TEXT NOT NULL,
+  booking_id              TEXT REFERENCES bookings(id) ON DELETE SET NULL,
+  payment_id              TEXT REFERENCES payments(id) ON DELETE SET NULL,
+  subject_company_id      TEXT REFERENCES companies(id) ON DELETE SET NULL,
+  subject_employee_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  status                  TEXT NOT NULL DEFAULT 'new'
+                          CHECK (status IN ('new','under_review','resolved','rejected')),
+  first_response_due_at   TEXT NOT NULL,
+  first_response_at       TEXT,
+  company_at_fault        INTEGER CHECK (company_at_fault IS NULL OR company_at_fault IN (0,1)),
+  fault_recorded_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  fault_recorded_at       TEXT,
+  closed_by_user_id       TEXT REFERENCES users(id) ON DELETE SET NULL,
+  closed_at               TEXT,
+  created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX idx_complaints_status ON complaints(status, created_at);
+CREATE INDEX idx_complaints_company ON complaints(subject_company_id, status);
+CREATE INDEX idx_complaints_due ON complaints(first_response_due_at);
+
+CREATE TABLE complaint_history (
+  id             TEXT PRIMARY KEY,
+  complaint_id   TEXT NOT NULL REFERENCES complaints(id) ON DELETE CASCADE,
+  from_status    TEXT,
+  to_status      TEXT NOT NULL,
+  company_at_fault INTEGER,
+  actor_user_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  note           TEXT,
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX idx_complaint_history_complaint ON complaint_history(complaint_id, created_at);

@@ -5835,6 +5835,129 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Complaints. Eight rules were settled: two submitter kinds, four topics, four
+  // categories, four statuses with only an administrator closing one, optional
+  // booking and payment links, the fault decision recorded at closure, the fact
+  // that only a closed complaint decided against the company may ever feed a
+  // compliance score, and a first response due three calendar days after filing.
+  // Two points are still open and are not guessed here: how the responsible
+  // company is identified without a booking or payment link, and what counts as
+  // the first response.
+  if (pathname === '/api/admin/complaints' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    const complaints = require('./repos/complaintsRepo');
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const list = complaints.listComplaints({
+      status: url.searchParams.get('status') || null,
+      companyId: url.searchParams.get('company_id') || null
+    });
+    return sendJson(res, 200, { success: true, data: list, summary: complaints.summary(list) });
+  }
+
+  if (pathname === '/api/admin/complaints' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'complaints.record'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const complaints = require('./repos/complaintsRepo');
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    try {
+      const created = complaints.createComplaint({
+        submitterKind: b.submitter_kind || b.submitterKind || null,
+        submittedByPersonId: b.person_id || b.submitted_by_person_id || null,
+        submittedByCompanyId: b.company_id || b.submitted_by_company_id || null,
+        recordedByUserId: adminUser.id,
+        onBehalf: true,
+        topic: b.topic || 'unspecified',
+        category: b.category || null,
+        details: b.details || null,
+        bookingId: b.booking_id || null,
+        paymentId: b.payment_id || null,
+        subjectCompanyId: b.subject_company_id || null,
+        subjectEmployeeUserId: b.subject_employee_user_id || null,
+        note: b.note || null
+      });
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: adminUser.id, entityType: 'complaint', entityId: created.id,
+          action: 'complaint_recorded', description: created.reference + ' (' + created.category + ')'
+        });
+      } catch (_) {}
+      return sendJson(res, 201, { success: true, data: created });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.code || err.message });
+    }
+  }
+
+  const complaintStatusMatch = pathname.match(/^\/api\/admin\/complaints\/([^/]+)\/status$/);
+  if (complaintStatusMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'complaints.review'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const complaints = require('./repos/complaintsRepo');
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    const id = decodeURIComponent(complaintStatusMatch[1]);
+    try {
+      const moved = complaints.moveToUnderReview(id, { actorUserId: adminUser.id, note: b.note || null });
+      if (!moved) return sendJson(res, 404, { success: false, error: 'COMPLAINT_NOT_FOUND' });
+      return sendJson(res, 200, { success: true, data: moved });
+    } catch (err) {
+      return sendJson(res, 409, { success: false, error: err.code || err.message });
+    }
+  }
+
+  const complaintFirstResponseMatch = pathname.match(/^\/api\/admin\/complaints\/([^/]+)\/first-response$/);
+  if (complaintFirstResponseMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'complaints.review'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const complaints = require('./repos/complaintsRepo');
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    const id = decodeURIComponent(complaintFirstResponseMatch[1]);
+    try {
+      const answered = complaints.recordFirstResponse(id, { actorUserId: adminUser.id, note: b.note || null });
+      if (!answered) return sendJson(res, 404, { success: false, error: 'COMPLAINT_NOT_FOUND' });
+      return sendJson(res, 200, { success: true, data: answered });
+    } catch (err) {
+      return sendJson(res, 409, { success: false, error: err.code || err.message });
+    }
+  }
+
+  const complaintCloseMatch = pathname.match(/^\/api\/admin\/complaints\/([^/]+)\/close$/);
+  if (complaintCloseMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'complaints.close'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const complaints = require('./repos/complaintsRepo');
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    const id = decodeURIComponent(complaintCloseMatch[1]);
+    const fault = b.company_at_fault === true ? true : (b.company_at_fault === false ? false : null);
+    try {
+      const closed = complaints.closeComplaint(id, {
+        decision: b.decision || null, companyAtFault: fault, actorUserId: adminUser.id, note: b.note || null
+      });
+      if (!closed) return sendJson(res, 404, { success: false, error: 'COMPLAINT_NOT_FOUND' });
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: adminUser.id, entityType: 'complaint', entityId: id,
+          action: 'complaint_' + closed.status,
+          description: closed.reference + (fault === null ? '; no fault decision' : (fault ? '; company at fault' : '; company not at fault'))
+        });
+      } catch (_) {}
+      return sendJson(res, 200, { success: true, data: closed });
+    } catch (err) {
+      return sendJson(res, err.code === 'COMPLAINT_ALREADY_CLOSED' ? 409 : 400, { success: false, error: err.code || err.message });
+    }
+  }
+
   // A company application's decision was written on the page: the stage changed,
   // an audit line appeared, and on approval a company row was invented from the
   // local list. The application table has the status, the reviewer and the history

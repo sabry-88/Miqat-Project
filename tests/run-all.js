@@ -10343,6 +10343,63 @@ area = '126 a follow-up completion is recorded by the admin route, not on the pa
     check(r126.s === 404, 'an unknown follow-up is a 404', 'HTTP ' + r126.s);
   }
 
+area = '127 a complaint is filed, reviewed, answered and closed by an administrator, and the fault decision is written at closure';
+  {
+    const srv127 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    check(srv127.indexOf('/api/admin/complaints') !== -1, 'the complaint routes are there', 'routes');
+    const repo127 = fs.readFileSync(path.join(ROOT, 'server', 'repos', 'complaintsRepo.js'), 'utf8');
+    check(repo127.indexOf('FIRST_RESPONSE_DAYS = 3') !== -1, 'the first response is due three calendar days after filing', 'deadline');
+    check(repo127.indexOf("counts_against_company") !== -1 && repo127.indexOf("Number(row.company_at_fault) === 1") !== -1,
+      'only a closed complaint decided against the company is countable', 'rule 7');
+
+    const db127 = openDb();
+    const tables127 = ['complaints', 'complaint_history'].map(function (t) {
+      return one(db127, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", t);
+    });
+    const person127 = one(db127, 'SELECT id FROM persons LIMIT 1') || {};
+    db127.close();
+    check(!!tables127[0] && !!tables127[1], 'the complaint and history tables exist', JSON.stringify(tables127));
+
+    let r127 = await call('POST', '/api/admin/complaints', { body: { submitter_kind: 'customer', person_id: person127.id, category: 'delay', details: 'تأخر الرد على الطلب' } });
+    check(r127.s === 401, 'an anonymous caller cannot record a complaint', 'HTTP ' + r127.s);
+    r127 = await call('POST', '/api/admin/complaints', { token: tok.admin, body: { submitter_kind: 'customer', person_id: person127.id, category: 'nonsense', details: 'x' } });
+    check(r127.s === 400 && r127.j.error === 'INVALID_CATEGORY', 'a category the table cannot hold is refused', 'HTTP ' + r127.s);
+    r127 = await call('POST', '/api/admin/complaints', { token: tok.admin, body: { submitter_kind: 'customer', person_id: person127.id, category: 'delay' } });
+    check(r127.s === 400 && r127.j.error === 'DETAILS_REQUIRED', 'a complaint with no details is refused', 'HTTP ' + r127.s);
+    r127 = await call('POST', '/api/admin/complaints', { token: tok.admin, body: { submitter_kind: 'customer', person_id: person127.id, category: 'delay', details: 'تأخر الرد على الطلب', topic: 'unspecified' } });
+    check(r127.s === 201 && r127.j.success === true, 'the complaint is recorded on the customer behalf', 'HTTP ' + r127.s + ' ' + JSON.stringify(r127.j && r127.j.error));
+    const created127 = r127.j.data || {};
+    check(/^CMP-\d{8}-\d{3}$/.test(created127.reference || ''), 'the complaint carries its own reference', String(created127.reference));
+    check(created127.status === 'new' && Number(created127.on_behalf) === 1, 'it starts new and records that it was filed on behalf', created127.status + '/' + created127.on_behalf);
+    const due127 = Date.parse(created127.first_response_due_at) - Date.parse(created127.created_at);
+    check(Math.round(due127 / 3600000) === 72, 'the first response is due three calendar days later', String(due127 / 3600000) + ' hours');
+    check(created127.first_response_breached === false && created127.first_response_open === true, 'an unanswered complaint is open, not yet breached', String(created127.first_response_breached));
+
+    r127 = await call('POST', '/api/admin/complaints/' + created127.id + '/status', { token: tok.admin, body: { note: 'بدأت المراجعة' } });
+    check(r127.s === 200 && r127.j.data.status === 'under_review', 'opening it moves it to under review', 'HTTP ' + r127.s);
+    r127 = await call('POST', '/api/admin/complaints/' + created127.id + '/first-response', { token: tok.admin, body: { note: 'رد هاتفي' } });
+    check(r127.s === 200 && !!r127.j.data.first_response_at, 'the first response is recorded with its time', 'HTTP ' + r127.s);
+    r127 = await call('POST', '/api/admin/complaints/' + created127.id + '/first-response', { token: tok.admin, body: {} });
+    check(r127.s === 409 && r127.j.error === 'FIRST_RESPONSE_ALREADY_RECORDED', 'a second first response is refused', 'HTTP ' + r127.s);
+    r127 = await call('POST', '/api/admin/complaints/' + created127.id + '/close', { token: tok.admin, body: { decision: 'resolved', company_at_fault: true, note: 'الشركة قصّرت' } });
+    check(r127.s === 200 && r127.j.data.status === 'resolved', 'the administrator closes it', 'HTTP ' + r127.s);
+    check(Number(r127.j.data.company_at_fault) === 1 && !!r127.j.data.closed_by_user_id, 'the closure records the fault decision and who closed it', String(r127.j.data.company_at_fault));
+    check(r127.j.data.counts_against_company === true, 'a closed complaint decided against the company is the countable one', String(r127.j.data.counts_against_company));
+    r127 = await call('POST', '/api/admin/complaints/' + created127.id + '/close', { token: tok.admin, body: { decision: 'rejected' } });
+    check(r127.s === 409 && r127.j.error === 'COMPLAINT_ALREADY_CLOSED', 'a closed complaint cannot be closed twice', 'HTTP ' + r127.s);
+
+    r127 = await call('POST', '/api/admin/complaints', { token: tok.admin, body: { submitter_kind: 'customer', person_id: person127.id, category: 'service', details: 'استفسار عن الخدمة' } });
+    const second127 = r127.j.data || {};
+    r127 = await call('POST', '/api/admin/complaints/' + second127.id + '/close', { token: tok.admin, body: { decision: 'rejected' } });
+    check(r127.s === 200 && r127.j.data.company_at_fault === null && r127.j.data.counts_against_company === false,
+      'a closure with no fault decision counts against no company', 'HTTP ' + r127.s);
+    const db127b = openDb();
+    const hist127 = db127b.prepare('SELECT to_status FROM complaint_history WHERE complaint_id = ? ORDER BY created_at, rowid').all(created127.id).map(function (h) { return h.to_status; });
+    db127b.close();
+    check(hist127[0] === 'new' && hist127.indexOf('under_review') !== -1 && hist127[hist127.length - 1] === 'resolved',
+      'the history keeps every move it made', JSON.stringify(hist127));
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

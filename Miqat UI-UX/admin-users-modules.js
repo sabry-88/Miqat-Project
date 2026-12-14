@@ -277,6 +277,13 @@
               '<td data-label="' + AW.esc(en ? 'Actions' : 'إجراءات') + '"><div class="adm-acc-row-actions">' +
                 '<a href="admin-user-profile.html?account=' + r.acc.id + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open' : 'فتح') + '</a>' +
                 '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-quick-status="' + r.acc.id + '">' + AW.esc(en ? 'Status' : 'الحالة') + '</button>' +
+                // Creating accounts is an explicit grant the Super Admin sets on one
+                // administrator at a time. The control exists only where the grant
+                // can be given, and the server decides it either way.
+                (SH.isSuperAdmin() && r.acc.is_admin
+                  ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-creation-grant="' + r.acc.id + '" data-granted="' + (r.acc.can_create_accounts ? '1' : '0') + '">' +
+                    AW.esc((r.acc.can_create_accounts ? (en ? 'Creation: allowed' : 'إنشاء الحسابات: مسموح') : (en ? 'Creation: not granted' : 'إنشاء الحسابات: غير مسموح'))) + '</button>'
+                  : '') +
               '</div></td>' +
             '</tr>';
           }).join('') +
@@ -383,6 +390,29 @@
           });
         }
       );
+    });
+
+    // The creation grant: one press, one administrator, the Super Admin's alone.
+    root.querySelectorAll('[data-creation-grant]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-creation-grant');
+        var granted = b.getAttribute('data-granted') === '1';
+        b.disabled = true;
+        AW.apiFetch('/api/admin/users/' + encodeURIComponent(id) + '/creation-permission', {
+          method: 'POST',
+          body: JSON.stringify({ can_create: !granted })
+        }).then(function () {
+          AW.showToast(granted
+            ? (en ? 'The creation right is withdrawn.' : 'تم سحب صلاحية إنشاء الحسابات.')
+            : (en ? 'The creation right is granted.' : 'تم منح صلاحية إنشاء الحسابات.'));
+          return D.syncFromBackend();
+        }).then(function () {
+          renderDirectory();
+        }).catch(function (err) {
+          b.disabled = false;
+          AW.showToast((en ? 'Not changed: ' : 'لم تتغير: ') + ((err && err.message) || 'REQUEST_FAILED'));
+        });
+      });
     });
 
     root.querySelectorAll('[data-quick-status]').forEach(function (b) {

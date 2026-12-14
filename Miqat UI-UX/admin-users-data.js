@@ -374,7 +374,13 @@
           risk: u.status === 'suspended' ? 'high' : 'low',
           last_login: u.last_login_at || u.updated_at || u.created_at,
           created_at: (u.created_at || '').slice(0, 10),
-          attr_mode: u.role === 'accounts_employee' ? 'shared_desk_attribution' : 'individual'
+          attr_mode: u.role === 'accounts_employee' ? 'shared_desk_attribution' : 'individual',
+          // The creation grant Sabry set on this administrator. Only an
+          // administrator can carry it, and only the Super Admin can change it.
+          is_admin: u.role === 'admin',
+          // A 'super_admin' row is never grantable: the tier needs no flag, so the
+          // control is drawn for role admin only and the grant never appears there.
+          can_create_accounts: u.can_create_accounts === true
         });
       });
 

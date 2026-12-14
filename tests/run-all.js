@@ -11005,6 +11005,20 @@ area = '144 creating an account is an explicit grant, and a delegated creation l
     r144 = await call('POST', '/api/admin/users/' + encodeURIComponent(made144.id) + '/creation-permission', { token: tok.admin, body: { can_create: true } });
     check(r144.s === 400 && r144.j.error === 'CREATION_GRANT_IS_FOR_ADMINISTRATORS',
       'the grant is for administrators, not for the accounts they create', 'HTTP ' + r144.s + ' ' + JSON.stringify(r144.j || {}).slice(0, 90));
+
+    // The control lives on the users screen, which is one of the nine, and it is
+    // drawn only where the grant can be given. The server still decides.
+    const mods144 = fs.readFileSync(path.join(UI, 'admin-users-modules.js'), 'utf8');
+    check(mods144.indexOf('data-creation-grant') !== -1 && mods144.indexOf('SH.isSuperAdmin() && r.acc.is_admin') !== -1,
+      'the users screen offers the creation grant only to the Super Admin, on administrators', 'control');
+    check(mods144.indexOf("'/creation-permission'") !== -1 || mods144.indexOf('/creation-permission') !== -1,
+      'and the control posts to the grant route', 'control route');
+    const udata144 = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
+    check(udata144.indexOf('can_create_accounts: u.can_create_accounts === true') !== -1,
+      'the users read carries the grant so the control can show its state', 'read');
+    const srvLogin144 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    check(srvLogin144.indexOf('Do not "fix" this by blocking that') !== -1,
+      'the company-applicant exception is written down so it is not removed as a bug', 'exception note');
   }
 
   

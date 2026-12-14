@@ -530,7 +530,9 @@ async function handleRequest(req, res) {
       // An account waiting for approval is not usable yet: that is what pending
       // means, and a queue whose rows can sign in anyway decides nothing. The one
       // exception is a company applicant, whose own application page is the reason
-      // the login exists before anyone decides.
+      // the login exists before anyone decides. Do not "fix" this by blocking that
+      // login too: it would take away the applicant's only view of their own
+      // application while it waits.
       if (userStatus === 'suspended' || userStatus === 'disabled' || userStatus === 'blocked' || userStatus === 'rejected') {
         db.recordAuditLog({
           actorUserId: userRow.id,

@@ -19,6 +19,10 @@ const workforceRepo = require('./repos/workforceRepo');
 const whatsapp = require('./whatsapp');
 const mockPaymentService = require('./mockPaymentService');
 const companyPortal = require('./companyPortal');
+// The standard sets are rows a reviewer can read and edit, so they exist in every
+// database rather than only in a seeded one. Creating them changes no account: a
+// set is a list, and it is applied to a person by the Super Admin.
+try { require('./permissionsRepo').ensureStandardSets(); } catch (err) { console.log('[permissions] standard sets: ' + err.message); }
 const clientPortal = require('./clientPortal');
 const salesPortal = require('./salesPortal');
 const accountsPortal = require('./accountsPortal');
@@ -4404,7 +4408,19 @@ async function handleRequest(req, res) {
     if (!user) return;
     const id = decodeURIComponent(accSettlementMatch[1]);
     const action = accSettlementMatch[2] || 'approve';
-    try { uiVisibilityRepo.requireCapability(user, action === 'execute' ? 'settlements.execute' : 'settlements.approve'); }
+    // A step an employee may never take is refused on the role, before the capability:
+    // the same rule as the tier, one level down. Approving and executing a settlement
+    // are the administration's, whatever an account was granted.
+    if ((action === 'approve' || action === 'execute') && ['admin', 'super_admin'].indexOf(user.role) === -1) {
+      return sendJson(res, 403, { success: false, error: 'ADMIN_ONLY', code: 'ADMIN_ONLY', message: 'اعتماد التسوية أو تنفيذها قرار الإدارة.' });
+    }
+    // The employee's own steps are not the approval. Preparing, submitting, returning
+    // and annotating a settlement used to ask for the approval capability, which only
+    // mattered while a capability was allowed unless denied; now it would refuse the
+    // preparer their own work.
+    const settlementCapability = action === 'execute' ? 'settlements.execute'
+      : (action === 'approve' ? 'settlements.approve' : 'settlements.prepare');
+    try { uiVisibilityRepo.requireCapability(user, settlementCapability); }
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);

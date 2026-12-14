@@ -244,6 +244,7 @@ const CAPABILITIES = {
   'permissions.request.read': 'Read one permission request',
   'permissions.decide': 'Approve or reject a permission request',
   'permissions.revoke': 'Revoke a granted permission',
+  'settlements.prepare': 'Prepare, submit, return or annotate a settlement for the administration',
   'settlements.approve': 'Approve or return a company settlement',
   'settlements.execute': 'Execute a company settlement',
   'refunds.decide': 'Approve or reject a refund',
@@ -342,20 +343,44 @@ function denies(userId, capability, scope) {
  *
  * Sales first, then the accounts portal, then the admin console.
  */
-const ENFORCED_CAPABILITIES = new Set([
-  // sales, the smallest surface: what the sales routes actually check
-  'sales.permission_requests.create',
-  'sales.customers.cancel',
-  // the accounts portal: its own profile screens, and the money steps its desk runs
-  'accounts.profile.read',
-  'accounts.profile.write',
-  'accounts.profile.sessions',
-  'payments.verify',
-  'refunds.decide',
-  'refunds.transfer',
-  'payroll.run',
-  'payroll.approve'
+/**
+ * NEVER GRANTABLE.
+ *
+ * Sabry's matrix: these are the Super Admin's own decisions, and no grant can hand
+ * them out. The refusal is on the tier, before the grant check, so a granted
+ * administrator is refused with the tier rule rather than told they lack a
+ * permission. This is the one place the list lives, so a route that checks any of
+ * these is covered without repeating the gate.
+ */
+const SUPER_ADMIN_ONLY_CAPABILITIES = new Set([
+  // Sabry's matrix, exactly: the decisions he keeps for himself
+  'settings.assignment_rule',   // how requests are distributed
+  'settings.sla',               // the request deadline
+  'shifts.rules',               // shift windows
+  'shifts.exceptions.create',   // granting a shift exception
+  'shifts.exceptions.revoke',   // taking one back
+  'users.status',               // changing an account's status, one or in bulk
+  'imports.batches',            // bulk import
+  'instalments.mark_overdue',   // moving instalments to overdue
+  'payouts.create',             // recording a commission payout
+  // and the ones already his before the matrix
+  'accounts.approve',
+  'companies.applications.decide',
+  'disputes.resolve',
+  'payments.correct',
+  'sessions.revoke',
+  'permissions.decide',
+  'permissions.revoke'
 ]);
+
+const ENFORCED_CAPABILITIES = new Set(
+  Object.keys(CAPABILITIES).filter((c) =>
+    // Two capabilities are decided by the creation grant instead of by the store,
+    // because Sabry's rule for them is a separate flag the Super Admin sets per
+    // administrator. Enforcing them here as well would mean a granted
+    // administrator also needs a capability row, and the rule says the flag is it.
+    c !== 'users.create' && c !== 'companies.create')
+);
 
 /**
  * A capability is decided here, in this order: the Super Admin holds everything by
@@ -364,6 +389,22 @@ const ENFORCED_CAPABILITIES = new Set([
  */
 function requireCapability(user, capability, scope, what) {
   if (!user || !user.id) return true;
+  // The tier first, always: a capability no grant can hand out is refused with the
+  // tier rule, not with "you lack a permission inside this route".
+  if (user.role !== 'super_admin' && SUPER_ADMIN_ONLY_CAPABILITIES.has(capability)) {
+    recordActivity({
+      actorUserId: user.id,
+      entityType: 'capability',
+      entityId: capability + (scope ? ':' + scope : ''),
+      action: 'capability_tier_refused',
+      description: 'Super Admin only: ' + capability + (what ? ' (' + what + ')' : '')
+    });
+    const err = new Error('هذا القرار لمدير النظام الأعلى وحده.');
+    err.code = 'SUPER_ADMIN_REQUIRED';
+    err.status = 403;
+    err.capability = capability;
+    throw err;
+  }
   if (user.role !== 'super_admin' && ENFORCED_CAPABILITIES.has(capability)) {
     const granted = require('./permissionsRepo').hasGrant(user.id, capability, scope || null);
     if (!granted) {
@@ -401,5 +442,5 @@ function hiddenScopesFor(userId, capability) {
   ).all(userId, capability).map((r) => r.capability_scope).filter((s) => s && s !== '*');
 }
 
-module.exports = { ENFORCED_CAPABILITIES, visibilityFor, visibilityBoard, hideForUser, showForUser, deniedRoutesFor, isDenied,
+module.exports = { ENFORCED_CAPABILITIES, SUPER_ADMIN_ONLY_CAPABILITIES, visibilityFor, visibilityBoard, hideForUser, showForUser, deniedRoutesFor, isDenied,
   CAPABILITIES, isKnownCapability, requireCapability, denies, hiddenScopesFor };

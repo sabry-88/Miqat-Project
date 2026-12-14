@@ -11302,6 +11302,46 @@ area = '152 the accounts capabilities now need a grant too';
   }
 
   
+area = '153 the regular administrator holds exactly Sabry\'s eight, and never a reserved one';
+  {
+    // The matrix: eight grantable actions, and a reserved list no grant can touch.
+    let r153 = await call('GET', '/api/admin/permissions/sets', { token: tok.admin });
+    const adminSet153 = ((r153.j && r153.j.sets) || []).filter((x) => x.id === 'rgs_standard_admin')[0];
+    const expected153 = ['companies.create', 'complaints.close', 'complaints.record', 'complaints.review',
+      'contracts.upload', 'documents.upload', 'followups.complete', 'requests.assign'];
+    check(!!adminSet153 && JSON.stringify(adminSet153.capabilities.slice().sort()) === JSON.stringify(expected153),
+      'the regular-admin set carries exactly the eight and nothing else', JSON.stringify(adminSet153 && adminSet153.capabilities));
+    const salesSet153 = ((r153.j && r153.j.sets) || []).filter((x) => x.id === 'rgs_standard_sales_employee')[0];
+    check(!!salesSet153 && salesSet153.capabilities.indexOf('complaints.record') === -1,
+      'the sales set does not carry filing a complaint, which is the open question', JSON.stringify(salesSet153 && salesSet153.capabilities));
+
+    // A regular administrator with no grant is refused a grantable action, and the
+    // set is what lets them work it.
+    const reg153 = await call('POST', '/api/auth/login', { body: { identifier: '01200001912', password: PW } });
+    const regTok153 = reg153.j && reg153.j.token;
+    const db153 = openDb();
+    const req153 = one(db153, 'SELECT id FROM requests LIMIT 1') || {};
+    const emp153 = one(db153, "SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1") || {};
+    const regId153 = one(db153, "SELECT id FROM users WHERE phone = '01200001912'") || {};
+    db153.close();
+    let r153b = await call('POST', '/api/admin/requests/' + encodeURIComponent(req153.id) + '/assign', { token: regTok153, body: { employeeUserId: emp153.id } });
+    check(r153b.s === 403 && r153b.j.error === 'CAPABILITY_NOT_GRANTED', 'with no grant the regular administrator cannot move a request', 'HTTP ' + r153b.s + ' ' + JSON.stringify(r153b.j || {}).slice(0, 80));
+    r153b = await call('POST', '/api/admin/permissions/sets/rgs_standard_admin/apply', { token: tok.admin, body: { user_id: regId153.id } });
+    check(r153b.s === 200 && (r153b.j.grants || []).length === 8, 'the Super Admin applies the eight', 'HTTP ' + r153b.s + ' n=' + ((r153b.j.grants || []).length));
+    r153b = await call('POST', '/api/admin/requests/' + encodeURIComponent(req153.id) + '/assign', { token: regTok153, body: { employeeUserId: emp153.id } });
+    check(r153b.s === 200, 'and now it may move one', 'HTTP ' + r153b.s + ' ' + JSON.stringify(r153b.j || {}).slice(0, 80));
+
+    // A reserved capability is refused on the tier even when a grant row exists.
+    r153b = await call('POST', '/api/admin/permissions/grants', { token: tok.admin, body: { user_id: regId153.id, capability: 'settings.sla' } });
+    check(r153b.s === 201 || r153b.s === 200, 'the grant row can exist', 'HTTP ' + r153b.s);
+    r153b = await call('POST', '/api/admin/sla/settings', { token: regTok153, body: { hours: 24 } });
+    check(r153b.s === 403 && r153b.j.error === 'SUPER_ADMIN_REQUIRED',
+      'but the reserved decision stays the Super Admin\'s, whatever was granted', 'HTTP ' + r153b.s + ' ' + JSON.stringify(r153b.j || {}).slice(0, 80));
+    r153b = await call('POST', '/api/admin/permissions/grants/revoke', { token: tok.admin, body: { user_id: regId153.id, capability: 'settings.sla' } });
+    check(r153b.s === 200, 'the row is cleaned up', 'HTTP ' + r153b.s);
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

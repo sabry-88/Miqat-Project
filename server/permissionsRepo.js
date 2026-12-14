@@ -141,7 +141,7 @@ function applySetToUser({ userId, setId, actorUserId = null }) {
  * is not how a real person gets permissions. A real person gets them from the Super
  * Admin applying a set to that one account, and nothing else.
  */
-const DEMO_SETS = [
+const STANDARD_SETS = [
   {
     id: 'rgs_standard_sales_employee',
     role_id: 'sales_employee',
@@ -150,17 +150,37 @@ const DEMO_SETS = [
     capabilities: ['sales.permission_requests.create', 'sales.customers.cancel']
   },
   {
+    // Sabry's matrix, exactly these eight and nothing else. Two of them are
+    // cumulative with the creation grant: creating a partner company needs this
+    // capability and the separate creation flag, and the flag refuses first.
+    id: 'rgs_standard_admin',
+    role_id: 'admin',
+    title_ar: 'صلاحيات المدير الإداري',
+    title_en: 'Regular administrator standard',
+    capabilities: [
+      'requests.assign',        // reassign a request between staff
+      'followups.complete',     // close a follow-up
+      'complaints.record',      // file a complaint on a customer's or company's behalf
+      'complaints.review',      // open a complaint and record its first response
+      'complaints.close',       // close a complaint and record the company's fault
+      'documents.upload',       // upload a company document
+      'contracts.upload',       // upload a signed contract scan
+      'companies.create'        // create a partner company with its account
+    ]
+  },
+  {
     id: 'rgs_standard_accounts_employee',
     role_id: 'accounts_employee',
     title_ar: 'صلاحيات موظف الحسابات',
     title_en: 'Accounts employee standard',
     capabilities: ['accounts.profile.read', 'accounts.profile.write', 'accounts.profile.sessions',
-      'payments.verify', 'refunds.decide', 'refunds.transfer', 'payroll.run', 'payroll.approve']
+      'payments.verify', 'refunds.decide', 'refunds.transfer', 'payroll.run', 'payroll.approve',
+      'settlements.prepare', 'settlements.execute']
   }
 ];
 
 function ensureStandardSets() {
-  DEMO_SETS.forEach((set) => {
+  STANDARD_SETS.forEach((set) => {
     const row = db.prepare('SELECT id FROM role_grant_sets WHERE id = ?').get(set.id);
     if (!row) {
       db.prepare('INSERT INTO role_grant_sets (id, role_id, title_ar, title_en, updated_at) VALUES (?, ?, ?, ?, ?)')
@@ -169,13 +189,13 @@ function ensureStandardSets() {
       set.capabilities.forEach((c) => insert.run(newId('rgsi'), set.id, c));
     }
   });
-  return DEMO_SETS;
+  return STANDARD_SETS;
 }
 
 function seedDemoSets({ actorUserId = null } = {}) {
   ensureStandardSets();
   const applied = [];
-  DEMO_SETS.forEach((set) => {
+  STANDARD_SETS.forEach((set) => {
     const roleIds = set.role_id === 'sales_employee' ? ['sales_employee', 'sales_agent'] : ['accounts_employee', 'accountant'];
     const marks = roleIds.map(() => '?').join(',');
     const rows = db.prepare('SELECT id, role, is_demo FROM users WHERE role IN (' + marks + ')').all(...roleIds);
@@ -192,5 +212,5 @@ function seedDemoSets({ actorUserId = null } = {}) {
 module.exports = {
   listGrants, hasGrant, grant, revoke,
   listSets, getSet, createSet, updateSetItems, applySetToUser,
-  DEMO_SETS, ensureStandardSets, seedDemoSets
+  STANDARD_SETS, ensureStandardSets, seedDemoSets
 };

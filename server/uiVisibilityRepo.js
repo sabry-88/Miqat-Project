@@ -282,7 +282,8 @@ const CAPABILITIES = {
   'programs.create': 'Create a company program',
   'programs.approve': 'Approve a company program',
   'trips.reserve': 'Reserve seats on a trip',
-  'sales.reassign': 'Move a customer to another sales employee'
+  'sales.reassign': 'Move a customer to another sales employee',
+  'payouts.approve': 'Approve a commission payout against the employee commission'
 };
 
 function isKnownCapability(key) {

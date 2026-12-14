@@ -5254,6 +5254,45 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // A commission payout decision. The payout table holds draft, approved and
+  // paid, so the only decision it can record is the approval, and a second
+  // click is refused instead of rewriting a recorded decision. The amount is
+  // checked against what is left of the commission the payout draws from; the
+  // remaining balance is computed from the rows, never stored.
+  const profitsPayoutDecision = pathname.match(/^\/api\/admin\/profits\/payouts\/([^/]+)\/decision$/);
+  if (profitsPayoutDecision && req.method === 'POST') {
+    const approver = requireAdminContext(req, res);
+    if (!approver) return;
+    try { uiVisibilityRepo.requireCapability(approver, 'payouts.approve'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const commissionRepo = require('./repos/commissionRepo');
+    const payoutId = decodeURIComponent(profitsPayoutDecision[1]);
+    const before = commissionRepo.getPayout(payoutId);
+    if (!before) return sendJson(res, 404, { success: false, error: 'PAYOUT_NOT_FOUND' });
+    if (before.status !== 'draft') return sendJson(res, 409, { success: false, error: 'PAYOUT_ALREADY_DECIDED' });
+    const balance = commissionRepo.payoutBalance(before);
+    if (Number(before.total_piastres) > balance.remaining_piastres) {
+      return sendJson(res, 409, {
+        success: false, error: 'PAYOUT_EXCEEDS_COMMISSION',
+        remaining_piastres: balance.remaining_piastres, commission_piastres: balance.commission_piastres
+      });
+    }
+    try {
+      const approved = commissionRepo.approvePayout(payoutId, approver.id);
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: approver.id, entityType: 'commission_payout', entityId: payoutId,
+          action: 'payout_approved',
+          description: 'Payout approved: ' + before.total_piastres + ' piastres of ' + balance.commission_piastres
+        });
+      } catch (_) {}
+      const after = commissionRepo.payoutBalance(approved);
+      return sendJson(res, 200, { success: true, payout: approved, remaining_piastres: after.remaining_piastres });
+    } catch (err) {
+      return sendJson(res, 409, { success: false, error: err.message });
+    }
+  }
+
   // Suspending or reactivating a company account is the administrator's
   // decision, and the companies table allows four states: active, suspended,
   // restricted, inactive. The page used to flip a row in localStorage and say

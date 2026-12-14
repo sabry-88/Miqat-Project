@@ -123,6 +123,42 @@ function addPayoutItem({ payoutId, accrualId, amountPiastres }) {
   db.prepare('UPDATE commission_payouts SET total_piastres = total_piastres + ? WHERE id = ?').run(amountPiastres, payoutId);
 }
 
+function getPayout(id) {
+  return db.prepare('SELECT * FROM commission_payouts WHERE id = ?').get(id) || null;
+}
+
+/**
+ * The commission a payout draws from, and what is left of it. Nothing here is
+ * stored: the commission is the sum of the employee's accruals in the payout's
+ * own period, and what is already committed is the sum of the other approved or
+ * paid payouts over the same period. The remaining balance is the difference.
+ */
+function payoutBalance(payout) {
+  if (!payout) return null;
+  const commission = db.prepare(`
+    SELECT COALESCE(SUM(amount_piastres), 0) AS total
+    FROM sales_commission_accruals
+    WHERE sales_user_id = ? AND date(created_at) BETWEEN date(?) AND date(?)
+  `).get(payout.employee_user_id, payout.period_start, payout.period_end).total;
+  const committed = db.prepare(`
+    SELECT COALESCE(SUM(total_piastres), 0) AS total
+    FROM commission_payouts
+    WHERE employee_user_id = ? AND id <> ? AND status IN ('approved','paid')
+      AND period_start = ? AND period_end = ?
+  `).get(payout.employee_user_id, payout.id, payout.period_start, payout.period_end).total;
+  return { commission_piastres: commission, committed_piastres: committed,
+           remaining_piastres: Math.max(0, commission - committed) };
+}
+
+// One decision on a draft payout. The table has no rejected state, so the only
+// decision it can hold is the approval; a second call is refused by the route.
+function approvePayout(id, approverUserId) {
+  db.prepare(`
+    UPDATE commission_payouts SET status = 'approved', approved_by_user_id = ? WHERE id = ? AND status = 'draft'
+  `).run(approverUserId, id);
+  return getPayout(id);
+}
+
 function listPayouts(employeeUserId = null) {
   if (employeeUserId) return db.prepare('SELECT * FROM commission_payouts WHERE employee_user_id = ? ORDER BY created_at DESC').all(employeeUserId);
   return db.prepare('SELECT * FROM commission_payouts ORDER BY created_at DESC').all();
@@ -168,6 +204,9 @@ function listPayroll({ userId = null, year = null, month = null } = {}) {
 }
 
 module.exports = {
+  getPayout,
+  payoutBalance,
+  approvePayout,
   addTerm, getTermForEmployeeAt, listTerms,
   createAccrual, getAccrual, getAccrualForBooking, listAccruals, refreshAccrual, setAccrualStatus,
   createPayout, addPayoutItem, listPayouts,

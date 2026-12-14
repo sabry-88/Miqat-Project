@@ -7428,18 +7428,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check((refusedPage.root.lastBound['[data-exp-app]'] || []).length === 1,
       'a refused approval leaves the row where it was');
 
-    // A payout has a table but no route that approves one. The screen says so
-    // in one line rather than offering a button that only changes the screen.
+    // A payout has a table and a route that records the approval, so the screen
+    // offers the decision on a draft row and sends nothing until it is used.
     const payoutOverview = {
       refunds: [], settlements: [], expenses: [],
       payouts: [{ id: 'pay_live_1', status: 'draft', total: 900, employee_ar: 'سارة', employee_en: 'Sara', period_start: '2026-11-01', period_end: '2026-11-30', created_at: '2026-12-01T09:00:00.000Z' }]
     };
     const payoutsPage = openProfitsPage('admin-profits-payouts.html', commSrc, payoutOverview);
     await sleep(20);
-    check(payoutsPage.html().indexOf('data-pay-app') === -1,
-      'the payouts screen offers no approve control that has no route behind it');
-    check(payoutsPage.html().indexOf('اعتماد الصرف غير متاح في هذه النسخة') !== -1,
-      'the payouts screen says approval is not in this build, in one line');
+    check(payoutsPage.html().indexOf('data-approve-payout') !== -1,
+      'the payouts screen offers the decision on a draft row, and it has a route behind it');
+    check(payoutsPage.html().indexOf('غير متاح في هذه النسخة') === -1,
+      'the payouts screen no longer says approval is missing');
     check(payoutsPage.posts.length === 0, 'the payouts screen sends nothing', JSON.stringify(payoutsPage.posts));
     check(!/\d{4}-\d{2}-\d{2}/.test(payoutsPage.html()),
       'the payout period is printed as a date, not the raw value the table stores',
@@ -8095,6 +8095,86 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const th79 = (css79.match(/\.adm-acc-page \.adm-acc-table th \{[^}]*\}/g) || []).join('\n');
     check(th79.indexOf('white-space: normal') !== -1 && th79.indexOf('nowrap') === -1,
       'a table header wraps inside its column instead of running past the edge', th79.slice(0, 90));
+  }
+
+  area = '80 a commission payout decision is a row';
+  {
+    // The payouts screen printed the not-available line because nothing approved
+    // a payout. The payout table holds draft, approved and paid, so the decision
+    // that can be recorded is the approval, and the amount is checked against
+    // what is left of the commission it draws from.
+    const stamp80 = Date.now();
+    const setup80 = openDb();
+    const admin80 = one(setup80, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const sales80 = one(setup80, 'SELECT id, user_id FROM sales_employees LIMIT 1') || {};
+    const salesUser80 = sales80.user_id || (one(setup80, "SELECT id FROM users WHERE role = 'sales_employee' LIMIT 1") || {}).id;
+    const booking80 = one(setup80, 'SELECT id FROM bookings LIMIT 1') || {};
+    // One accrual inside the payout period: the commission the payout draws from.
+    setup80.prepare("INSERT INTO sales_commission_accruals (id, booking_id, sales_user_id, amount_piastres, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'approved', ?, ?)")
+      .run('acc80_' + stamp80, booking80.id, salesUser80, 50000, '2026-03-02T09:00:00.000Z', '2026-03-02T09:00:00.000Z');
+    setup80.prepare("INSERT INTO commission_payouts (id, employee_user_id, period_start, period_end, total_piastres, status, created_at) VALUES (?, ?, '2026-03-01', '2026-03-31', 30000, 'draft', ?)")
+      .run('cpo80_' + stamp80, salesUser80, '2026-03-05T09:00:00.000Z');
+    setup80.prepare("INSERT INTO commission_payouts (id, employee_user_id, period_start, period_end, total_piastres, status, created_at) VALUES (?, ?, '2026-03-01', '2026-03-31', 90000, 'draft', ?)")
+      .run('cpo80_big_' + stamp80, salesUser80, '2026-03-06T09:00:00.000Z');
+    setup80.close();
+
+    let d80 = await call('POST', '/api/admin/profits/payouts/cpo80_' + stamp80 + '/decision', { body: { approved: true } });
+    check(d80.s === 401, 'the payout decision refuses an anonymous caller', 'HTTP ' + d80.s);
+    d80 = await call('POST', '/api/admin/profits/payouts/cpo80_' + stamp80 + '/decision', { token: tok.sales, body: { approved: true } });
+    check(d80.s === 401 || d80.s === 403, 'the payout decision refuses a sales employee', 'HTTP ' + d80.s);
+    d80 = await call('POST', '/api/admin/profits/payouts/cpo80_missing/decision', { token: tok.admin, body: { approved: true } });
+    check(d80.s === 404 && d80.j.error === 'PAYOUT_NOT_FOUND', 'an unknown payout is a 404 by name', 'HTTP ' + d80.s + ' ' + JSON.stringify(d80.j).slice(0, 60));
+    d80 = await call('POST', '/api/admin/profits/payouts/cpo80_big_' + stamp80 + '/decision', { token: tok.admin, body: { approved: true } });
+    check(d80.s === 409 && d80.j.error === 'PAYOUT_EXCEEDS_COMMISSION',
+      'a payout larger than the commission is refused by name', 'HTTP ' + d80.s + ' ' + JSON.stringify(d80.j).slice(0, 90));
+    check(d80.j.remaining_piastres === 50000, 'the refusal names the remaining commission', JSON.stringify(d80.j).slice(0, 90));
+    d80 = await call('POST', '/api/admin/profits/payouts/cpo80_' + stamp80 + '/decision', { token: tok.admin, body: { approved: true } });
+    check(d80.s === 200 && d80.j.success === true, 'the admin approves a draft payout', 'HTTP ' + d80.s + ' ' + JSON.stringify(d80.j).slice(0, 80));
+    const db80 = openDb();
+    const approvedRow = one(db80, 'SELECT status, approved_by_user_id FROM commission_payouts WHERE id = ?', 'cpo80_' + stamp80) || {};
+    const act80 = one(db80, "SELECT action FROM activity_events WHERE entity_id = ? AND action = 'payout_approved' ORDER BY created_at DESC LIMIT 1", 'cpo80_' + stamp80) || {};
+    db80.close();
+    check(approvedRow.status === 'approved' && approvedRow.approved_by_user_id === admin80.id,
+      'the database keeps the approval and who made it', JSON.stringify(approvedRow));
+    check(Boolean(act80.action), 'the approval leaves an activity row naming who decided', JSON.stringify(act80).slice(0, 90));
+    d80 = await call('POST', '/api/admin/profits/payouts/cpo80_' + stamp80 + '/decision', { token: tok.admin, body: { approved: true } });
+    check(d80.s === 409 && d80.j.error === 'PAYOUT_ALREADY_DECIDED',
+      'a second decision on the same payout is refused', 'HTTP ' + d80.s + ' ' + JSON.stringify(d80.j).slice(0, 60));
+
+    const read80 = await call('GET', '/api/admin/profits/overview', { token: tok.admin });
+    const row80 = ((read80.j && read80.j.payouts) || []).filter(function (x) { return x.id === 'cpo80_' + stamp80; })[0] || {};
+    check(row80.commission === 500, 'the read carries the commission the payout draws from', JSON.stringify({ commission: row80.commission, committed: row80.committed }));
+
+    const hide80 = openDb();
+    hide80.prepare('INSERT INTO hidden_ui_items (id, user_id, kind, target, capability, capability_scope, hidden_at) VALUES (?,?,?,?,?,?,?)')
+      .run('hui80_' + stamp80, admin80.id, 'element', '[data-approve-payout]', 'payouts.approve', '*', new Date().toISOString());
+    hide80.close();
+    d80 = await call('POST', '/api/admin/profits/payouts/cpo80_big_' + stamp80 + '/decision', { token: tok.admin, body: { approved: true } });
+    check(d80.s === 403 && d80.j.error === 'CAPABILITY_HIDDEN',
+      'a hidden capability refuses the payout decision on the route', 'HTTP ' + d80.s + ' ' + JSON.stringify(d80.j).slice(0, 70));
+
+    // Every row this case made goes away again.
+    const clean80 = openDb();
+    clean80.prepare("DELETE FROM hidden_ui_items WHERE user_id = ? AND capability = 'payouts.approve'").run(admin80.id);
+    clean80.prepare("DELETE FROM activity_events WHERE entity_type = 'commission_payout' AND entity_id IN (?,?)")
+      .run('cpo80_' + stamp80, 'cpo80_big_' + stamp80);
+    clean80.prepare('DELETE FROM commission_payouts WHERE id IN (?,?)').run('cpo80_' + stamp80, 'cpo80_big_' + stamp80);
+    clean80.prepare('DELETE FROM sales_commission_accruals WHERE id = ?').run('acc80_' + stamp80);
+    clean80.close();
+
+    const comm80 = fs.readFileSync(path.join(UI, 'admin-profits-commissions.js'), 'utf8');
+    check(comm80.indexOf('غير متاح في هذه النسخة') === -1, 'the payout row no longer says approving is unavailable');
+    check(/data-approve-payout/.test(comm80) && /D\.approvePayout\(/.test(comm80),
+      'the payout row offers the decision and posts it');
+    const data80 = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
+    const fn80 = (data80.match(/function approvePayout[\s\S]*?\n  \}/) || [''])[0];
+    check(fn80.indexOf('/decision') !== -1 && fn80.indexOf('syncFromBackend') !== -1,
+      'the payout decision posts to its route and re-reads', fn80.slice(0, 90));
+    check(/remaining: Math\.max\(0, num\(p\.commission\) - num\(p\.committed\)/.test(data80),
+      'the remaining balance is computed from the commission and what is committed, never stored');
+    const server80 = fs.readFileSync(path.join(ROOT, 'server/db.js'), 'utf8');
+    check(/commission_piastres/.test(server80) && /committed_piastres/.test(server80),
+      'the payouts read computes the commission and the committed total');
   }
 
   const readmeForTotal = path.join(ROOT, 'README.md');

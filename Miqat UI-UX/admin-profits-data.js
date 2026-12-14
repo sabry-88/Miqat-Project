@@ -189,13 +189,14 @@
       .then(syncFromBackend).then(function (r) { return decided(r, null); }, function (e) { return decided(null, e); });
   }
 
-  // A commission payout has a table (commission_payouts: draft, approved,
-  // paid) but no route that approves one: what a payout is, and whether
-  // approving it also pays it, is the product owner's decision and not
-  // something this page may invent. The screen says so in one line instead of
-  // offering a button that would only change the screen.
-  function approvePayout() {
-    return Promise.resolve({ ok: false, error: 'PAYOUT_APPROVAL_NOT_BUILT' });
+  // A payout approval is the administrator's decision on a draft row, recorded
+  // through the profits payout route. Approving does not pay: the row moves to
+  // approved and the commission's remaining balance is read back from the rows.
+  function approvePayout(id) {
+    if (!id) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    return apiPost('/api/admin/profits/payouts/' + encodeURIComponent(id) + '/decision', { approved: true })
+      .then(syncFromBackend)
+      .then(function (r) { return decided(r, null); }, function (e) { return decided(null, e); });
   }
 
   function resolveReconciliation(id, note) {
@@ -499,12 +500,17 @@
         type: 'sales_commission',
         ref_id: txt(p.id),
         amount: num(p.total),
-        remaining: p.status === 'paid' ? 0 : num(p.total),
+        // The remaining commission balance is computed from the commission the
+        // payout draws from minus what is committed to it, never a stored
+        // figure: a draft has not taken its amount out yet, an approved or paid
+        // one has.
+        remaining: Math.max(0, num(p.commission) - num(p.committed) - (p.status === 'draft' ? 0 : num(p.total))),
+        commission: num(p.commission),
         method: null,
         account_id: null,
         prepared_by: null,
         approved_by: null,
-        status: p.status === 'paid' ? 'paid' : 'awaiting_approval',
+        status: p.status === 'paid' ? 'paid' : (p.status === 'approved' ? 'approved' : 'awaiting_approval'),
         db_status: txt(p.status),
         date: d(p.paid_at || p.created_at),
         period_start: p.period_start || null,

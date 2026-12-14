@@ -3983,10 +3983,21 @@ function getAdminProfitsOverview() {
     ORDER BY a.created_at DESC
   `).all();
 
+  // The commission a payout draws from is the employee's accruals over the
+  // payout's own period, and what is already committed is the other approved or
+  // paid payouts over the same period. Both are computed here; no balance is
+  // stored anywhere, so it cannot drift from the rows that make it.
   const payouts = db.prepare(`
     SELECT cp.id, cp.employee_user_id, cp.period_start, cp.period_end, cp.total_piastres,
-           cp.status, cp.paid_at, cp.created_at,
-           e.name_ar AS employee_ar, e.name_en AS employee_en
+           cp.status, cp.paid_at, cp.created_at, cp.approved_by_user_id,
+           e.name_ar AS employee_ar, e.name_en AS employee_en,
+           (SELECT COALESCE(SUM(a.amount_piastres), 0) FROM sales_commission_accruals a
+             WHERE a.sales_user_id = cp.employee_user_id
+               AND date(a.created_at) BETWEEN date(cp.period_start) AND date(cp.period_end)) AS commission_piastres,
+           (SELECT COALESCE(SUM(p2.total_piastres), 0) FROM commission_payouts p2
+             WHERE p2.employee_user_id = cp.employee_user_id AND p2.id <> cp.id
+               AND p2.status IN ('approved','paid')
+               AND p2.period_start = cp.period_start AND p2.period_end = cp.period_end) AS committed_piastres
     FROM commission_payouts cp
     LEFT JOIN sales_employees e ON e.user_id = cp.employee_user_id
     ORDER BY cp.created_at DESC
@@ -4089,7 +4100,7 @@ function getAdminProfitsOverview() {
     revenues: pounds(revenues, ['amount_piastres']),
     contracts: pounds(contracts, ['signed_value_piastres', 'miqat_commission_piastres', 'collected_piastres', 'refunded_piastres']),
     commissions: pounds(commissions, ['amount_piastres', 'miqat_commission_piastres', 'booking_value_piastres']),
-    payouts: pounds(payouts, ['total_piastres']),
+    payouts: pounds(payouts, ['total_piastres', 'commission_piastres', 'committed_piastres']),
     accounts_staff: pounds(accountsStaff, ['salary_piastres', 'bonus_piastres', 'deductions_piastres', 'net_piastres']),
     settlements: pounds(settlements, ['customer_paid_piastres', 'miqat_commission_piastres', 'amount_piastres']),
     refunds: pounds(refunds, ['amount_piastres']),

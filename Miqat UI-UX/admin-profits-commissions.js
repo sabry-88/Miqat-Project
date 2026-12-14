@@ -138,17 +138,42 @@
             // date field: a raw 2026-11-01 belongs in the database, not on a screen.
             '<td data-label="' + AW.esc(en ? 'Proof' : 'الإثبات') + '">' + AW.esc((p.period_start ? AW.formatDate(p.period_start) + ' → ' + AW.formatDate(p.period_end) : '—') + ' • ' + AW.formatDate(p.date)) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(p.status, en) + '</td>' +
-            // A commission payout row is real (commission_payouts: draft,
-            // approved, paid) but no route approves one. What a payout is, and
-            // whether approving it also pays it, is the product owner's call,
-            // so the row says that in one line instead of offering a button
-            // that would only change the screen.
-            '<td data-label="' + AW.esc(en ? 'Action' : 'إجراء') + '">' + (p.status === 'awaiting_approval' ? '<span style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(en ? 'Approving a payout is not available in this build.' : 'اعتماد الصرف غير متاح في هذه النسخة.') + '</span>' : '<a href="admin-profits-record.html?type=payout&id=' + p.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Details' : 'التفاصيل') + '</a>') + '</td></tr>';
+            // A draft payout is the administrator's decision to make, and the
+            // decision is recorded on the row: approving does not pay it, it
+            // moves the row to approved and takes its amount out of the
+            // commission's remaining balance.
+            '<td data-label="' + AW.esc(en ? 'Action' : 'إجراء') + '">' + (p.db_status === 'draft'
+              ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-approve-payout="' + AW.esc(p.id) + '">' + AW.esc(en ? 'Approve payout' : 'اعتماد الصرف') + '</button>'
+              : '<a href="admin-profits-record.html?type=payout&id=' + p.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Details' : 'التفاصيل') + '</a>') + '</td></tr>';
         }).join('') +
       '</tbody></table></div></section>';
 
-    // No approve handler: there is no route behind it, and a handler that only
-    // rewrote the row is the defect this page is being cleaned of.
+    // The decision goes to the route that owns it. A refusal leaves the row
+    // where it was and says why, so a click can never look like an approval
+    // that did not happen.
+    root.querySelectorAll('[data-approve-payout]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        b.disabled = true;
+        D.approvePayout(b.getAttribute('data-approve-payout')).then(function (res) {
+          b.disabled = false;
+          if (!res || !res.ok) {
+            var code = (res && res.error) || 'REQUEST_FAILED';
+            var msg = {
+              PAYOUT_ALREADY_DECIDED: en ? 'this payout was already decided.' : 'هذا الصرف تم اعتماده بالفعل.',
+              PAYOUT_EXCEEDS_COMMISSION: en ? 'the amount is more than what is left of the commission.' : 'المبلغ أكبر من المتبقي من العمولة.',
+              PAYOUT_NOT_FOUND: en ? 'no payout with that id.' : 'لا يوجد صرف بهذا الرقم.',
+              SUPER_ADMIN_REQUIRED: en ? 'a sensitive decision needs the Super Admin.' : 'هذا القرار الحساس يتطلب مدير النظام الأعلى.',
+              NO_API: en ? 'the server was unreachable.' : 'تعذّر الوصول إلى الخادم.',
+              REQUEST_FAILED: en ? 'the server refused the request.' : 'رفض الخادم الطلب.'
+            }[code] || ((en ? 'refused (' : 'رُفض الطلب (') + code + ')');
+            AW.showToast((en ? 'Not approved: ' : 'لم يُعتمد الصرف: ') + msg);
+            return;
+          }
+          AW.showToast(en ? 'Payout approved; the remaining balance is updated.' : 'تم اعتماد الصرف وتحديث المتبقي من العمولة.');
+          renderPayouts();
+        });
+      });
+    });
   }
 
   function dispatch() {

@@ -328,14 +328,10 @@
     return app;
   }
 
-  function approveContract(ctrId) {
-    var ctr = state.contracts.find(function (c) { return c.id === ctrId; });
-    if (!ctr) return null;
-    var prev = ctr.status;
-    ctr.status = 'active';
-    addAudit(ctr.id, 'اعتماد العقد ' + ctr.id, 'Approved contract ' + ctr.id, prev, 'active', '');
-    return ctr;
-  }
+  // The contract row and the agreement row are the same database row, and the
+  // register's approve button posts to the agreement route itself. The local
+  // status-flip that used to stand in for it is gone: it changed the page and
+  // logged an audit line while the row stayed a draft.
 
   // approveAgreement set the status and published flag on the page's own list and
   // logged it as done. The approve route was already there and nothing called it.
@@ -600,14 +596,13 @@
     createCompany: createCompany,
     toggleCompanyStatus: toggleCompanyStatus,
     actOnApplication: actOnApplication,
-    approveContract: approveContract,
     approveAgreement: approveAgreement,
     createProgram: createProgram,
     approveProgram: approveProgram,
     reserveTripSeats: reserveTripSeats,
-    getPublishedAccountsAgreements: function () {
-      return state.agreements.filter(function (a) { return a.status === 'approved' && a.published_to_accounts; });
-    },
+    // Nothing published a rule as 'approved': the agreements table holds draft and
+    // active, and the register reads active. The filter that looked for 'approved'
+    // could never match a row, so it is gone with its caller.
     addAudit: addAudit,
     resetAll: resetAll
   };

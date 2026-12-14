@@ -9603,6 +9603,78 @@ area = '109 a company is created and suspended through the routes the page posts
   }
 
   
+area = '110 an agreement is approved through the route the contract register posts to';
+  {
+    // Rows ١٣ and ١٤ of the plan were filed as "route exists, no caller". The
+    // register's approve button does post to the agreement route, and the local
+    // status-flip that used to sit behind it is gone. This presses the route.
+    const phone110 = '01200001910';
+    let r110 = await call('POST', '/api/admin/companies', { token: tok.admin, body: { name_ar: 'شركة فحص ١١٠', phone: phone110, password: PW } });
+    check(r110.s === 201 && r110.j && r110.j.agreement && r110.j.agreement.id, 'creating a company creates its agreement', 'HTTP ' + r110.s);
+    const agr110 = (r110.j && r110.j.agreement) || {};
+    // Creating a company activates its agreement on the spot, signed at creation,
+    // so the approve control never has a draft to act on in this system. That is
+    // a product rule nobody has stated: whether a new company's agreement should
+    // wait for the Super Admin. The route is tested against a draft inserted the
+    // way an imported agreement would arrive.
+    check(agr110.status === 'active' && agr110.signed_at, 'a company created through the route starts with an active agreement', JSON.stringify({ status: agr110.status, signed: Boolean(agr110.signed_at) }));
+    const db110 = openDb();
+    const today110 = new Date().toISOString().slice(0, 10);
+    // A draft on the same scope and window as the active agreement: approving it
+    // would break the one-active-agreement rule the database enforces.
+    db110.prepare("INSERT INTO agreements (id, company_id, scope, title, contract_number, status, effective_from, created_at, updated_at) VALUES ('agr_overlap110', ?, 'company', 'اتفاقية مسودة ١١٠', 'MQ-CTR-110', 'draft', ?, ?, ?)")
+      .run(agr110.company_id || null, today110, new Date().toISOString(), new Date().toISOString());
+    const program110 = one(db110, 'SELECT id FROM programs LIMIT 1') || {};
+    // A draft on a scope with no active agreement: this one can be approved.
+    db110.prepare("INSERT INTO agreements (id, company_id, scope, program_id, title, contract_number, status, effective_from, created_at, updated_at) VALUES ('agr_press110', ?, 'program', ?, 'اتفاقية برنامج ١١٠', 'MQ-CTR-110-B', 'draft', ?, ?, ?)")
+      .run(agr110.company_id || null, program110.id || null, today110, new Date().toISOString(), new Date().toISOString());
+    const draft110 = one(db110, "SELECT status FROM agreements WHERE id = 'agr_press110'") || {};
+    db110.close();
+    check(draft110.status === 'draft', 'the draft row is in the table', String(draft110.status));
+    agr110.id = 'agr_press110';
+
+    r110 = await call('POST', '/api/admin/companies/agreements/agr_overlap110/approve', { token: tok.admin });
+    check(r110.s === 409 && r110.j.error === 'AGREEMENT_OVERLAP',
+      'approving over an agreement already in force answers with a code, not a database sentence', 'HTTP ' + r110.s + ' ' + JSON.stringify(r110.j || {}).slice(0, 90));
+
+    r110 = await call('POST', '/api/admin/companies/agreements/' + encodeURIComponent(agr110.id) + '/approve', {});
+    check(r110.s === 401, 'approving an agreement refuses an anonymous caller', 'HTTP ' + r110.s);
+    r110 = await call('POST', '/api/admin/companies/agreements/' + encodeURIComponent(agr110.id) + '/approve', { token: tok.client });
+    check(r110.s === 403, 'a customer cannot approve an agreement', 'HTTP ' + r110.s);
+    r110 = await call('POST', '/api/admin/companies/agreements/agr_missing_110/approve', { token: tok.admin });
+    check(r110.s === 404, 'an unknown agreement is a 404', 'HTTP ' + r110.s);
+
+    r110 = await call('POST', '/api/admin/companies/agreements/' + encodeURIComponent(agr110.id) + '/approve', { token: tok.admin });
+    check(r110.s === 200, 'the administrator approves the agreement', 'HTTP ' + r110.s + ' ' + JSON.stringify(r110.j || {}).slice(0, 100));
+    const db110b = openDb();
+    const active110 = one(db110b, 'SELECT status FROM agreements WHERE id = ?', agr110.id) || {};
+    const hist110 = one(db110b, "SELECT action, from_status, to_status FROM agreement_history WHERE agreement_id = ? ORDER BY created_at DESC LIMIT 1", agr110.id) || {};
+    db110b.close();
+    check(active110.status === 'active', 'the agreement is active in the table', String(active110.status));
+    check(hist110.action === 'activated' && hist110.from_status === 'draft' && hist110.to_status === 'active',
+      'the change is written to the agreement history', JSON.stringify(hist110));
+
+    r110 = await call('POST', '/api/admin/companies/agreements/' + encodeURIComponent(agr110.id) + '/approve', { token: tok.admin });
+    check(r110.s === 200, 'approving an already active agreement is not an error', 'HTTP ' + r110.s);
+    const db110c = openDb();
+    const still110 = one(db110c, 'SELECT status FROM agreements WHERE id = ?', agr110.id) || {};
+    db110c.close();
+    check(still110.status === 'active', 'it stays active', String(still110.status));
+
+    const mods110 = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
+    check(mods110.indexOf("'/api/admin/companies/agreements/' + encodeURIComponent(id) + '/approve'") !== -1,
+      'the register button posts to the agreement approve route', 'caller');
+    check(mods110.indexOf("data-approve-agr") !== -1, 'the register carries the control in both tabs', 'control');
+    const data110 = fs.readFileSync(path.join(UI, 'admin-companies-data.js'), 'utf8');
+    check(data110.indexOf("ctr.status = 'active'") === -1, 'the local status-flip is gone', 'leftover');
+    check(data110.indexOf('getPublishedAccountsAgreements') === -1, 'the filter for a status the table cannot hold is gone', 'leftover');
+    // The approve handler called SH.showToast, which the shell never had, so both
+    // the success and the refusal were silent.
+    check(mods110.indexOf('SH.showToast') === -1, 'the register reports through the toast helper that exists', 'silent handler');
+    check(mods110.indexOf('AGREEMENT_OVERLAP') !== -1, 'the refusal names the overlap rule in the reader language', 'message map');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

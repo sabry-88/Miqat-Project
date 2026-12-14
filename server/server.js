@@ -4976,7 +4976,14 @@ const server = http.createServer(async (req, res) => {
       });
       return sendJson(res, 200, { success: true, data: approved });
     } catch (err) {
-      return sendJson(res, 409, { success: false, error: err.message });
+      // Two active agreements may not share a scope and window; the database
+      // enforces that itself. Its sentence is a SQLite message, so the route
+      // answers with a code the page can put into the reader's language.
+      const raw = String((err && err.message) || '');
+      if (raw.indexOf('overlapping active agreement') !== -1) {
+        return sendJson(res, 409, { success: false, error: 'AGREEMENT_OVERLAP', message: 'توجد اتفاقية سارية لنفس النطاق في نفس الفترة' });
+      }
+      return sendJson(res, 409, { success: false, error: raw });
     }
   }
 

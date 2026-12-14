@@ -706,6 +706,17 @@
   }
 
   /* -------------------- PHASES 6 & 7: CONTRACTS & FINANCIAL AGREEMENTS -------------------- */
+  // The approve route answers with a code, never with the database's sentence:
+  // two active agreements may not share a scope and window, and an Arabic screen
+  // must not print SQLite's English message.
+  function agreementFailure(code, en) {
+    if (code === 'AGREEMENT_OVERLAP') return en ? 'an agreement for the same scope is already in force for that period' : 'توجد اتفاقية سارية لنفس النطاق في نفس الفترة';
+    if (code === 'ONLY_A_DRAFT_AGREEMENT_CAN_BE_APPROVED') return en ? 'only a draft agreement can be approved' : 'الاعتماد متاح لاتفاقية مسودة فقط';
+    if (code === 'NOT_FOUND') return en ? 'the agreement no longer exists' : 'الاتفاقية غير موجودة';
+    if (code === 'CAPABILITY_HIDDEN') return en ? 'your role cannot approve agreements' : 'دورك لا يملك اعتماد الاتفاقيات';
+    return en ? 'the agreement was not approved' : 'تعذّر اعتماد الاتفاقية';
+  }
+
   function renderContractsAgreements(root) {
     var en = AW.isEn();
     var st = D.getState();
@@ -775,7 +786,7 @@
         b.disabled = true;
         AW.apiFetch('/api/admin/companies/agreements/' + encodeURIComponent(id) + '/approve', { method: 'POST' })
           .then(function () {
-            SH.showToast(en ? 'Agreement approved and in force' : 'تم اعتماد الاتفاقية وسريانها');
+            AW.showToast(en ? 'Agreement approved and in force' : 'تم اعتماد الاتفاقية وسريانها');
             return D.syncFromBackend();
           })
           .then(function () {
@@ -786,7 +797,7 @@
           })
           .catch(function (err) {
             b.disabled = false;
-            SH.showToast((en ? 'Not approved: ' : 'لم يُعتمد: ') + (err && err.message ? err.message : ''));
+            AW.showToast((en ? 'Not approved: ' : 'لم يُعتمد: ') + agreementFailure(err && err.message, en));
           });
       });
     });

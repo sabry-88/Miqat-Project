@@ -8629,6 +8629,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'a created invitation is pending and one open invitation per phone', 'repo invariants');
   }
 
+  area = '88 the ops view draws no row the database did not give it';
+  {
+    // The approvals queue and the sessions table on the create-account ops view
+    // were prototype rows with buttons that wrote nothing. No route lists pending
+    // approval rows, decides one, lists a session with its device, or revokes one,
+    // so both blocks name what is missing instead of drawing the rows.
+    const ops88 = fs.readFileSync(path.join(UI, 'admin-create-ops.js'), 'utf8');
+    check(ops88.indexOf('st.approvals') === -1, 'the approvals queue no longer paints the page state', 'no st.approvals');
+    check(ops88.indexOf('st.sessions') === -1, 'the sessions table no longer paints the page state', 'no st.sessions');
+    check(ops88.indexOf('data-apr-ok') === -1 && ops88.indexOf('data-apr-rej') === -1,
+      'the approve and reject buttons that wrote nothing are gone', 'no apr buttons');
+    check(ops88.indexOf('data-ses-rev') === -1, 'the remote-logout button that wrote nothing is gone', 'no session revoke');
+    check(/ops-approvals-badge/.test(ops88) && /create-account\/pending/.test(ops88),
+      'the approvals block shows the live pending count from the database', 'pending badge');
+    check(/no route lists a session with its device/.test(ops88) || /لا يوجد مسار يسرد الجلسة/.test(ops88),
+      'the sessions block names what is missing in one line', 'sessions badge');
+    check(/The row list and the approve\/reject route are not built/.test(ops88) || /مسار الاعتماد أو الرفض غير مبنيين/.test(ops88),
+      'the approvals badge names what is missing in one line', 'approvals badge text');
+    check(ops88.indexOf('197.54.12.88') === -1 && ops88.indexOf('عمر السعدني') === -1,
+      'no prototype person or address survives in this view', 'no prototype rows');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

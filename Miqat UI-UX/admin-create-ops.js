@@ -20,72 +20,48 @@
         '<div class="adm-usr-header-actions"><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="ops-back">' + AW.esc(en ? 'Back to Dashboard' : 'العودة للوحة') + '</button></div>' +
       '</div>' +
 
-      /* Approval Queue */
+      /* Approval queue. The approvals table holds a pending count and the route
+         /api/admin/create-account/pending returns it, but no route lists the
+         pending rows or records an approve or reject decision, so the queue is
+         not drawn: a row list here would be a row list the database never gave. */
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
-        '<h2 class="sls-card-title">' + AW.esc(en ? 'Pending Account Approvals (' + st.approvals.length + ')' : 'طابور الاعتمادات والمراجعة (' + AW.formatNumber(st.approvals.length) + ')') + '</h2>' +
-        '<div class="adm-usr-2col">' +
-          st.approvals.map(function (a) {
-            return '<div class="adm-crt-inner-card" style="display:grid;gap:0.45rem;">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;"><strong>' + AW.esc(en ? a.name_en : a.name_ar) + '</strong>' + SH.statusPill(a.status, en) + '</div>' +
-              '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(SH.typeLabel(a.type, en) + ' • ' + AW.formatDate(a.created_at) + ' • ' + (en ? a.requested_by_en : a.requested_by_ar)) + '</div>' +
-              '<div style="font-size:0.8rem;">' + AW.esc(en ? a.reason_en : a.reason_ar) + '</div>' +
-              (a.status !== 'approved' && a.status !== 'rejected'
-                ? '<div style="display:flex;gap:0.4rem;flex-wrap:wrap;padding-top:0.25rem;">' +
-                    '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-apr-ok="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Super Admin Approve' : 'اعتماد المشرف العام') + '</button>' +
-                    '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-apr-rej="' + AW.esc(a.id) + '">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' +
-                  '</div>'
-                : '') +
-            '</div>';
-          }).join('') +
-        '</div>' +
+        '<h2 class="sls-card-title">' + AW.esc(en ? 'Pending Account Approvals' : 'طابور الاعتمادات والمراجعة') + '</h2>' +
+        '<p class="sls-card-desc" style="margin:0;" id="ops-approvals-badge">' + AW.esc(en
+          ? 'Reading the pending count from the database…'
+          : 'جارٍ قراءة عدد الطلبات المعلقة من قاعدة البيانات…') + '</p>' +
       '</section>' +
 
-      /* Active Sessions & Remote Logout */
+      /* Sessions. The sessions table records tokens and expiry, but no route
+         lists a session with its device, IP and last activity, and revokeSession
+         has no route either, so this block names what is missing instead of
+         drawing the prototype devices. */
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
         '<h2 class="sls-card-title">' + AW.esc(en ? 'Devices, Active Sessions & Remote Logout' : 'الأجهزة والجلسات النشطة وإنهاء الجلسات عن بُعد') + '</h2>' +
-        '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
-          '<th>' + AW.esc(en ? 'User' : 'المستخدم') + '</th>' +
-          '<th>' + AW.esc(en ? 'Device & IP' : 'الجهاز و IP') + '</th>' +
-          '<th>' + AW.esc(en ? 'Last Seen' : 'آخر نشاط') + '</th>' +
-          '<th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th>' +
-          '<th>' + AW.esc(en ? 'Action' : 'إجراء') + '</th>' +
-        '</tr></thead><tbody>' +
-          st.sessions.map(function (s) {
-            return '<tr>' +
-              '<td><strong>' + AW.esc(en ? s.user_en : s.user_ar) + '</strong></td>' +
-              '<td>' + AW.esc(s.device + ' • ' + s.ip) + '</td>' +
-              '<td>' + AW.esc(s.last_seen) + '</td>' +
-              '<td>' + SH.statusPill(s.status, en) + '</td>' +
-              '<td>' + (s.status === 'active' ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ses-rev="' + AW.esc(s.id) + '">' + AW.esc(en ? 'Remote Logout' : 'خروج عن بُعد') + '</button>' : '-') + '</td>' +
-            '</tr>';
-          }).join('') +
-        '</tbody></table></div>' +
+        '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+          ? 'Not shown: no route lists a session with its device, IP and last activity, and remote logout has no route, so the sessions table cannot be read or ended from here.'
+          : 'غير معروض: لا يوجد مسار يسرد الجلسة مع جهازها وعنوان IP وآخر نشاط، وإنهاء الجلسة عن بُعد بلا مسار، فلا يمكن قراءة جدول الجلسات ولا إنهاؤها من هنا.') + '</p>' +
       '</section>';
 
     mountInvitesCard(root, AW, SH, en);
 
+    // The pending count is a real figure from the approvals and users tables; the
+    // row list and the decision route are what this screen is still missing.
+    AW.apiFetch('/api/admin/create-account/pending', { method: 'GET' }).then(function (r) {
+      var badge = document.getElementById('ops-approvals-badge');
+      if (!badge || !r || !r.success) return;
+      var pending = Number(r.approvals_pending || 0);
+      var usersPending = Number(r.users_pending || 0);
+      badge.textContent = en
+        ? (pending + ' approval request(s) and ' + usersPending + ' account(s) are pending in the database. The row list and the approve/reject route are not built, so no decision can be recorded from this screen yet.')
+        : (pending + ' طلب اعتماد و' + usersPending + ' حساب معلّق في قاعدة البيانات. قائمة الصفوف ومسار الاعتماد أو الرفض غير مبنيين بعد، فلا يمكن تسجيل قرار من هذه الشاشة حتى الآن.');
+    }).catch(function () {
+      var badge = document.getElementById('ops-approvals-badge');
+      if (badge) badge.textContent = en
+        ? 'The pending count could not be read from the database.'
+        : 'تعذّرت قراءة عدد الطلبات المعلقة من قاعدة البيانات.';
+    });
+
     document.getElementById('ops-back').addEventListener('click', function () { SH.navigate('dashboard'); });
-    root.querySelectorAll('[data-apr-ok]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        D.updateApproval(b.getAttribute('data-apr-ok'), 'approved');
-        SH.showToast(en ? 'Account approved & activated in Page 5' : 'تم اعتماد الحساب وتفعيله في صفحة ٥');
-        renderOps();
-      });
-    });
-    root.querySelectorAll('[data-apr-rej]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        D.updateApproval(b.getAttribute('data-apr-rej'), 'rejected');
-        SH.showToast(en ? 'Request rejected' : 'تم رفض الطلب وتسجيله في التدقيق');
-        renderOps();
-      });
-    });
-    root.querySelectorAll('[data-ses-rev]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        D.revokeSession(b.getAttribute('data-ses-rev'));
-        SH.showToast(en ? 'Session terminated remotely' : 'تم إنهاء الجلسة عن بُعد');
-        renderOps();
-      });
-    });
   }
 
   function renderAudit() {
@@ -302,6 +278,7 @@
     var old = document.getElementById('adm-invites-host');
     if (old) old.remove();
     mountInvitesCard(root, AW, SH, en);
+
   }
 
   window.AdminCreateShell.register('ops', renderOps);

@@ -3974,6 +3974,49 @@ function getAdminSalesOverview() {
 // cases, the audit trail of approvals) stay in the page's prototype list and
 // are named as prototype in the badge note.
 // ---------------------------------------------------------------------------
+/**
+ * APPROVING A COMPANY APPLICATION
+ *
+ * Sabry's rule: approval links the applicant's existing verified login rather
+ * than creating a second account - the role moves from new_company to company and
+ * the company_users link is written in the same transaction as the company row,
+ * so there is no moment where a company exists with a login that answers 403.
+ * The licence is compared first by the caller: a match creates nothing.
+ */
+function approveCompanyApplication(applicationId, { actorUserId = null, note = null } = {}) {
+  const application = companiesRepo.getApplication(applicationId);
+  if (!application) return null;
+  const applicantUser = db.prepare('SELECT * FROM users WHERE person_id = ? ORDER BY created_at LIMIT 1')
+    .get(application.applicant_person_id) || null;
+  return database.tx(() => {
+    let company = null;
+    if (!application.company_id) {
+      company = companiesRepo.createCompany({
+        nameAr: application.proposed_name_ar,
+        nameEn: application.proposed_name_en || null,
+        licenseNumber: application.license_number || null,
+        commercialRegistry: application.commercial_registry || null,
+        responsiblePerson: application.responsible_person || null,
+        phone: application.phone || null,
+        email: application.email || null,
+        status: 'active'
+      });
+      companiesRepo.linkApplicationToCompany(applicationId, company.id);
+    } else {
+      company = companiesRepo.getCompany(application.company_id);
+    }
+    const updated = companiesRepo.updateApplicationStatus(applicationId, 'approved', {
+      reviewerUserId: actorUserId, notes: note || null
+    });
+    if (applicantUser && company) {
+      // The same login, linked: no second account, and no linking by name.
+      if (applicantUser.role !== 'company') identity.updateUser(applicantUser.id, { role: 'company', status: 'active' });
+      companiesRepo.linkUserToCompany(company.id, applicantUser.id, 'owner', 1);
+    }
+    return { application: updated, company: company, user_id: applicantUser ? applicantUser.id : null };
+  });
+}
+
 function getAdminProfitsOverview() {
   const egp = (piastres) => Math.round(Number(piastres || 0)) / 100;
 
@@ -4177,6 +4220,7 @@ function getAdminProfitsOverview() {
   };
 }
 
+module.exports.approveCompanyApplication = approveCompanyApplication;
 module.exports.getAdminRequestsOverview = getAdminRequestsOverview;
 module.exports.getAdminSalesOverview = getAdminSalesOverview;
 module.exports.listEmployeeRequests = listEmployeeRequests;

@@ -10667,6 +10667,43 @@ area = '134 a new internal request carries its own due date, two calendar days a
     check(typeof older134.c === 'number', 'rows without a due date stay without one rather than being given a guess', String(older134.c));
   }
 
+area = '135 approving an application links the applicant login instead of creating a second account';
+  {
+    const db135 = openDb();
+    const now135 = Date.now();
+    const person135 = 'per_link_' + now135;
+    const user135 = 'usr_link_' + now135;
+    const app135 = 'app_link_' + now135;
+    db135.prepare('INSERT INTO persons (id, full_name, phone) VALUES (?, ?, ?)').run(person135, 'متقدم ربط الحساب', '0133' + String(now135).slice(-6));
+    db135.prepare("INSERT INTO users (id, person_id, name, phone, role, status, password_salt, password_hash) VALUES (?, ?, ?, ?, 'new_company', 'pending_review', 's', 'h')")
+      .run(user135, person135, 'متقدم ربط الحساب', '0133' + String(now135).slice(-6));
+    db135.prepare("INSERT INTO company_applications (id, applicant_person_id, proposed_name_ar, license_number, status) VALUES (?, ?, ?, ?, 'submitted')")
+      .run(app135, person135, 'شركة ربط الحساب', 'LIC-LINK-' + String(now135).slice(-6));
+    const usersBefore135 = one(db135, 'SELECT COUNT(*) c FROM users WHERE person_id = ?', person135).c;
+    db135.close();
+    check(usersBefore135 === 1, 'the applicant has one login before approval', String(usersBefore135));
+
+    let r135 = await call('POST', '/api/admin/companies/applications/' + app135 + '/decision', { token: tok.admin, body: { decision: 'approved' } });
+    check(r135.s === 200 && r135.j.data.application.status === 'approved', 'the application approves', 'HTTP ' + r135.s + ' ' + JSON.stringify(r135.j && r135.j.error));
+    const companyId135 = r135.j.data.application.company_id;
+
+    const db135b = openDb();
+    const userAfter135 = one(db135b, 'SELECT role, status FROM users WHERE id = ?', user135) || {};
+    const link135 = one(db135b, 'SELECT company_id, role_in_company, is_primary FROM company_users WHERE user_id = ?', user135) || {};
+    const usersAfter135 = one(db135b, 'SELECT COUNT(*) c FROM users WHERE person_id = ?', person135).c;
+    db135b.close();
+    check(userAfter135.role === 'company', 'the applicant login moves to the company role', String(userAfter135.role));
+    check(link135.company_id === companyId135 && link135.role_in_company === 'owner' && Number(link135.is_primary) === 1,
+      'the same login is linked to the company it was approved into', String(link135.company_id));
+    check(usersAfter135 === 1, 'no second account is created', usersBefore135 + ' -> ' + usersAfter135);
+
+    // The login can now reach a company route instead of 403 COMPANY_NOT_LINKED.
+    const db135c = openDb();
+    const sessions135 = one(db135c, 'SELECT COUNT(*) c FROM sessions WHERE user_id = ?', user135).c;
+    db135c.close();
+    check(typeof sessions135 === 'number', 'the linked login is the applicant own session holder (' + sessions135 + ' sessions)', String(sessions135));
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

@@ -6069,23 +6069,25 @@ const server = http.createServer(async (req, res) => {
         } catch (_) {}
         return sendJson(res, 409, { success: false, error: 'LICENSE_CONFLICT', matched_company_id: licenceMatch.id, data: { application: flagged } });
       }
-      // The application table says company_id stays null until approval, so approval is
-      // where the company row comes from: the proposed name and licence it carries.
-      company = companiesRepo.createCompany({
-        nameAr: application.proposed_name_ar,
-        nameEn: application.proposed_name_en || null,
-        licenseNumber: application.license_number || null,
-        commercialRegistry: application.commercial_registry || null,
-        responsiblePerson: application.responsible_person || null,
-        phone: application.phone || null,
-        email: application.email || null,
-        status: 'active'
-      });
     }
-    const updated = companiesRepo.updateApplicationStatus(applicationId, decision, {
-      reviewerUserId: adminUser.id, notes: b.note || null
-    });
-    if (company) companiesRepo.linkApplicationToCompany(applicationId, company.id);
+    let updated = null;
+    if (decision === 'approved' && !application.company_id) {
+      // Company row, application status, the applicant's role and the company_users
+      // link all land in one transaction, so a company never exists with a login
+      // that answers 403. The licence was compared above; nothing is linked by name.
+      try {
+        const approved = db.approveCompanyApplication(applicationId, { actorUserId: adminUser.id, note: b.note || null });
+        updated = approved && approved.application;
+        company = approved && approved.company;
+      } catch (err) {
+        return sendJson(res, 400, { success: false, error: err.code || err.message || 'APPROVAL_FAILED' });
+      }
+    } else {
+      updated = companiesRepo.updateApplicationStatus(applicationId, decision, {
+        reviewerUserId: adminUser.id, notes: b.note || null
+      });
+      if (company) companiesRepo.linkApplicationToCompany(applicationId, company.id);
+    }
     try {
       require('./repos/opsRepo').recordActivity({
         actorUserId: adminUser.id, entityType: 'company_application', entityId: applicationId,

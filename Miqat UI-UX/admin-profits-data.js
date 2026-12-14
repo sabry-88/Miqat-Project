@@ -698,7 +698,12 @@
     if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return false;
     try {
       var data = await window.AdminWorkspace.apiFetch('/api/admin/profits/overview', { method: 'GET' });
-      if (!data || !data.success) return false;
+      if (!data || !data.success) {
+        window.ADMIN_PROFITS_LIVE = 'failed';
+        try { if (window.AdminWorkspace && window.AdminWorkspace.refresh) window.AdminWorkspace.refresh(); } catch (_) {}
+        return false;
+      }
+      window.ADMIN_PROFITS_LIVE = 'ok';
       var st = load();
       var mapped = mapProfits(data);
       Object.keys(mapped).forEach(function (k) { st[k] = mapped[k]; });
@@ -707,7 +712,11 @@
       if (window.AdminWorkspace.refresh) window.AdminWorkspace.refresh();
       return true;
     } catch (err) {
-      console.warn('[AdminProfitsData] syncFromBackend fallback:', err && err.message);
+      // A refused read is not an empty page: the shell draws the failure line
+      // and no figure at all.
+      window.ADMIN_PROFITS_LIVE = 'failed';
+      try { if (window.AdminWorkspace && window.AdminWorkspace.refresh) window.AdminWorkspace.refresh(); } catch (_) {}
+      console.warn('[AdminProfitsData] syncFromBackend failed:', err && err.message);
       return false;
     }
   }

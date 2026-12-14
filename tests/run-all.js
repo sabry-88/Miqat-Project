@@ -7536,6 +7536,95 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(shipped.length === 0, 'the reports page ships no figure in its own markup before the read', shipped.join(', '));
   }
 
+  area = '73 a profits page paints nothing until the read answers';
+  {
+    // The profits pages used to draw their prototype state at once and keep it
+    // when the read failed: a refused overview left prototype names, amounts and
+    // invoice numbers on the screen. The gate is in the shell every profits page
+    // mounts through, so these cases run the real shell and the real data module.
+    const vm = require('vm');
+    const shellSrc = fs.readFileSync(path.join(UI, 'admin-profits-shell.js'), 'utf8');
+    const dataSrc = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
+
+    function openProfits(page, script, answer) {
+      let html = '';
+      const refreshFns = [];
+      const listeners = {};
+      const root = {
+        get innerHTML() { return html; },
+        set innerHTML(v) { html = String(v); },
+        querySelectorAll() { return []; },
+        querySelector() { return null; },
+        addEventListener() {}
+      };
+      const stubEl = () => ({ innerHTML: '', textContent: '', style: {}, classList: { add() {}, remove() {} },
+        addEventListener() {}, appendChild() {}, setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [], querySelector: () => null });
+      const doc = {
+        readyState: 'complete',
+        body: { getAttribute: () => page },
+        documentElement: { dir: 'rtl', lang: 'ar' },
+        getElementById: (id) => (id === 'prf-page-root' ? root : stubEl()),
+        createElement: stubEl,
+        addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+        querySelector: () => null,
+        querySelectorAll: () => []
+      };
+      const store = {};
+      const sandbox = {
+        console: { log() {}, warn() {}, error() {} },
+        localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
+        sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+        document: doc, Date, JSON, Math, Promise, Object, Array, String, Number, RegExp, Intl,
+        encodeURIComponent, setTimeout: (f) => { try { f(); } catch (e) {} return 0; }, clearTimeout() {}
+      };
+      sandbox.window = sandbox;
+      sandbox.AdminWorkspace = {
+        isEn: () => false,
+        esc: (x) => (x === null || x === undefined ? '' : String(x)),
+        formatDate: () => '—', formatMonth: () => '—', formatDateTime: () => '—', formatNumber: (x) => String(x),
+        showToast() {},
+        init: () => Promise.resolve(),
+        onRefresh(fn) { refreshFns.push(fn); },
+        refresh() { refreshFns.forEach((fn) => { try { fn(); } catch (e) {} }); },
+        apiFetch(url, o) {
+          if (o && o.method === 'POST') return Promise.reject(new Error('NO_WRITE'));
+          return answer ? Promise.resolve(answer) : Promise.reject(new Error('REFUSED'));
+        }
+      };
+      vm.createContext(sandbox);
+      vm.runInContext(dataSrc, sandbox, { filename: 'admin-profits-data.js' });
+      vm.runInContext(shellSrc, sandbox, { filename: 'admin-profits-shell.js' });
+      vm.runInContext(script, sandbox, { filename: page + '.js' });
+      (listeners.DOMContentLoaded || []).forEach((fn) => { try { fn(); } catch (e) {} });
+      return root;
+    }
+
+    const refundScript = fs.readFileSync(path.join(UI, 'admin-profits-ops.js'), 'utf8');
+    const payoutScript = fs.readFileSync(path.join(UI, 'admin-profits-commissions.js'), 'utf8');
+
+    const refused = openProfits('admin-profits-refunds.html', refundScript, null);
+    await sleep(30);
+    check(refused.innerHTML.indexOf('تعذّرت قراءة البيانات') !== -1,
+      'a refused profits read says so on the page', refused.innerHTML.slice(0, 120));
+    check(refused.innerHTML.indexOf('<tr') === -1 && refused.innerHTML.indexOf('REF-70') === -1,
+      'a refused profits read paints no row and no prototype reference', refused.innerHTML.slice(0, 160));
+
+    const answered = openProfits('admin-profits-refunds.html', refundScript, {
+      success: true, generated_at: '2026-12-14T00:00:00.000Z',
+      refunds: [{ id: 'ref_73', reference: 'MQT-REF-73', status: 'requested', amount: 1500, booking_id: 'b73',
+        customer_name: 'عميل', reason: 'سبب مسجل', refund_type: 'full', created_at: '2026-12-12T09:00:00.000Z' }],
+      settlements: [], expenses: [], payouts: []
+    });
+    await sleep(30);
+    check(answered.innerHTML.indexOf('سبب مسجل') !== -1 && answered.innerHTML.indexOf('تعذّرت قراءة البيانات') === -1,
+      'an answered read draws the row it returned', answered.innerHTML.slice(0, 160));
+
+    const payoutsRefused = openProfits('admin-profits-payouts.html', payoutScript, null);
+    await sleep(30);
+    check(payoutsRefused.innerHTML.indexOf('تعذّرت قراءة البيانات') !== -1 && payoutsRefused.innerHTML.indexOf('<tr') === -1,
+      'the payouts page is gated the same way', payoutsRefused.innerHTML.slice(0, 160));
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

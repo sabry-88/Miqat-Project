@@ -210,6 +210,26 @@
             '</section>';
           return;
         }
+        // The live-only gate. Nothing on a profits page may be painted until a
+        // read has answered: the page used to draw its prototype state at once
+        // and keep it when the read failed, so a refused API left prototype
+        // names, amounts and invoice numbers on the screen. Now the first paint
+        // is the unmeasured state, the answer draws the page, and a failure says
+        // so in one line.
+        var live = window.ADMIN_PROFITS_LIVE || 'unknown';
+        if (live !== 'ok') {
+          var enLive = AW.isEn();
+          if (root) {
+            root.innerHTML =
+              '<section class="sls-card"><p class="acc-page-subtitle" style="margin:0;">' +
+                AW.esc(live === 'failed'
+                  ? (enLive ? 'The data could not be read from the database. No figure is shown in its place.'
+                            : 'تعذّرت قراءة البيانات من قاعدة البيانات. لا يُعرض أي رقم بدلاً منها.')
+                  : (enLive ? 'Reading the data…' : 'جارٍ قراءة البيانات…')) +
+              '</p></section>';
+          }
+          return;
+        }
         if (typeof renderFn === 'function') renderFn();
       }
       AW.onRefresh(draw);

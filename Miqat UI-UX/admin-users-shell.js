@@ -243,8 +243,25 @@
       if (cl) cl.addEventListener('click', closeDrawer);
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDrawer(); });
 
+      // One gate for every page in this module: the people and permission
+      // screens read from the database or say they could not. A page never
+      // paints prototype rows in the place of a read that did not answer.
       function draw() {
         renderHybridNav(routeHref);
+        var live = window.ADMIN_USERS_LIVE || 'unknown';
+        if (live !== 'ok') {
+          var root = document.getElementById('usr-page-root');
+          if (root) {
+            var en = window.AdminWorkspace.isEn();
+            root.innerHTML = '<section class="sls-card"><p class="acc-page-subtitle" style="margin:0;">' +
+              (live === 'failed'
+                ? (en ? 'The data could not be read from the database. No figure is shown in its place.'
+                      : 'تعذّرت قراءة البيانات من قاعدة البيانات. لا يُعرض أي رقم بدلاً منها.')
+                : (en ? 'Reading the data…' : 'جارٍ قراءة البيانات…')) +
+            '</p></section>';
+          }
+          return;
+        }
         if (typeof renderFn === 'function') renderFn();
       }
       AW.onRefresh(draw);

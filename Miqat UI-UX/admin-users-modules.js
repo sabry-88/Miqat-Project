@@ -572,6 +572,9 @@
           body: JSON.stringify({ reason: '' })
         }).then(function () {
           AW.showToast(en ? 'Delegation revoked.' : 'تم سحب التفويض.');
+          // Read the list again so the row shows its new state instead of keeping
+          // a revoke button on a delegation that is already revoked.
+          liveDel.loaded = false;
           renderCompaniesReps();
         }).catch(function (err) {
           b.disabled = false;

@@ -201,8 +201,15 @@
     var line = document.createElement('p');
     line.id = 'miqat-trip-change-notice';
     line.style.cssText = 'margin:0.75rem 0;padding:0.6rem 0.8rem;border:1px solid var(--color-border);border-radius:8px;font-size:0.8rem;color:var(--color-text-muted);background:var(--color-surface);';
-    line.textContent = 'هذه الصفحة تقرأ سجلات حقيقية من قاعدة البيانات. الأزرار غير المتصلة بعد معطّلة: اعتماد الدفعة، تسجيل دفعة إضافية، إرسال الرسائل، وتغيير حالة الطلب. ' +
-      'This page reads real records. The actions not yet connected are disabled: approve a payment, record an additional payment, messaging, and changing the request status.';
+    // The page speaks one language. This banner used to print an English
+    // sentence under the Arabic one on an Arabic screen.
+    line.textContent = (function () {
+      var l = 'ar';
+      try { l = localStorage.getItem('miqat_lang') === 'en' ? 'en' : 'ar'; } catch (e) { l = 'ar'; }
+      return l === 'en'
+        ? 'This page reads real records from the database. The actions not connected yet are disabled: approve a payment, record an additional payment, messaging, and changing the request status.'
+        : 'هذه الصفحة تقرأ سجلات حقيقية من قاعدة البيانات. الأزرار غير المتصلة بعد معطّلة: اعتماد الدفعة، تسجيل دفعة إضافية، إرسال الرسائل، وتغيير حالة الطلب.';
+    })();
     host.insertBefore(line, host.firstChild);
 
     // The actions with no route behind them, by the id the page gives each one.

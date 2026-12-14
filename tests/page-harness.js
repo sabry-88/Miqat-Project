@@ -20,6 +20,9 @@ const path = require('path');
 const vm = require('vm');
 
 const FIGURE = /[٠-٩0-9][٠-٩0-9،,.\u066B\u066C]*/;
+const ARABIC = /[؀-ۿ]/;
+// Three English words in a row: a sentence, not a name or a code.
+const ENGLISH_SENTENCE = /[A-Za-z]{3,}[^A-Za-z\u0600-\u06FF]{1,3}[A-Za-z]{3,}[^A-Za-z\u0600-\u06FF]{1,3}[A-Za-z]{3,}/;
 
 function makeElement(tag, owner) {
   const el = {
@@ -111,6 +114,13 @@ function makeDocument(html) {
     }
   };
   doc.body = makeElement('body', doc);
+  // The pages are Arabic by default, and several controllers read the language
+  // off the document element. Without this the harness runs them as an English
+  // page and an English string looks like a defect of the page.
+  doc.documentElement.dir = 'rtl';
+  doc.documentElement.lang = 'ar';
+  doc.documentElement.setAttribute('dir', 'rtl');
+  doc.documentElement.setAttribute('lang', 'ar');
   // every id the page's markup carries exists, so a controller that paints a
   // real element paints this one
   const ids = html.match(/id="([^"]+)"/g) || [];
@@ -255,6 +265,7 @@ function runPage(options) {
   // carries colspan="13" and no figure, and one cell is not a data row.
   const figures = [];
   const rows = [];
+  const english = [];
   Object.keys(doc.registry).forEach((id) => {
     doc.registry[id].writes.forEach((text) => {
       const clean = String(text).replace(/\s+/g, ' ').trim();
@@ -266,9 +277,16 @@ function runPage(options) {
       // the scripts measured
       const shipped = plain && html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').indexOf(plain) !== -1;
       if (plain && !shipped && FIGURE.test(plain)) figures.push(id + ': ' + plain.slice(0, 90));
+      // The pages speak the reader's language. A run of English words written
+      // into the page with no Arabic beside it is a developer-facing string that
+      // reached the screen; a name or a code is one word and does not match.
+      const i18nKey = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/.test(plain);
+      if (plain && !shipped && !i18nKey && !ARABIC.test(plain) && ENGLISH_SENTENCE.test(plain)) {
+        english.push(id + ': ' + plain.slice(0, 100));
+      }
     });
   });
-  return { figures, rows, errors, written: Object.keys(doc.registry).filter((id) => doc.registry[id].writes.length).length };
+  return { figures, rows, errors, english, written: Object.keys(doc.registry).filter((id) => doc.registry[id].writes.length).length };
 }
 
 /**

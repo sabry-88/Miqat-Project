@@ -119,6 +119,13 @@
         ? (lang === 'ar' ? 'تعذّرت قراءة البيانات، ولم يُعرض شيء بدلاً منها.' : 'The data could not be read. Nothing was shown in its place.')
         : (lang === 'ar' ? 'طلب التغيير غير موجود.' : 'This change request does not exist.'));
     if (host.firstChild) host.insertBefore(line, host.firstChild); else host.appendChild(line);
+    // Nothing of a record the database does not have stays on the screen: no
+    // header, no tabs, no contact panel, no notes box. The first version stopped
+    // the throw and left the page's shipped record standing underneath.
+    const kids = host.children ? Array.prototype.slice.call(host.children) : [];
+    kids.forEach(function (child) {
+      if (child && child.id !== 'trip-change-no-record') child.style.display = 'none';
+    });
   }
 
   function loadRequest() {

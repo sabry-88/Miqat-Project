@@ -7510,7 +7510,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       ran += 1;
       let out;
       try { out = runPage({ page, scripts }); } catch (e) { out = { figures: [], rows: [], errors: ['harness: ' + e.message] }; }
-      const bad = (out.figures || []).concat(out.rows || []).concat(out.errors || []);
+      // A figure nothing measured, a table row nothing returned, an error, or a
+      // developer-facing English sentence on a page that speaks Arabic.
+      const bad = (out.figures || []).concat(out.rows || []).concat(out.errors || []).concat(out.english || []);
       if (bad.length) findings.push(page + ': ' + bad.slice(0, 2).join(' | ').slice(0, 140));
     }
     check(ran >= 26, 'every accounts page with a data script is run, not read', 'ran ' + ran);

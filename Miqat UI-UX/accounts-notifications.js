@@ -211,6 +211,10 @@
     });
   }
 
+  function notifLang() {
+    try { return localStorage.getItem('miqat_lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; }
+  }
+
   function renderOverview() {
     var notifs = Data.getNotifications(false);
     var tasks = Data.getTasks();
@@ -244,7 +248,7 @@
     // panel says so; the prototype notifications it used to draw here named real
     // looking references and dates nothing had measured.
     if (liveCounts !== 'ok') {
-      ovNotifEl.innerHTML = '<p class="ntf-muted-text">' + esc(document.documentElement.dir === 'rtl'
+      ovNotifEl.innerHTML = '<p class="ntf-muted-text">' + esc(notifLang() === 'ar'
         ? 'تعذّرت قراءة سجل الإشعارات من قاعدة البيانات.'
         : 'The notification log could not be read from the database.') + '</p>';
     } else
@@ -328,7 +332,7 @@
     var listEl = document.getElementById('ntf-notifications-list');
     var emptyEl = document.getElementById('ntf-notifications-empty');
     if ((window.__miqatNotifCounts || 'unknown') !== 'ok') {
-      listEl.innerHTML = '<p class="ntf-muted-text">' + esc(document.documentElement.dir === 'rtl'
+      listEl.innerHTML = '<p class="ntf-muted-text">' + esc(notifLang() === 'ar'
         ? 'تعذّرت قراءة سجل الإشعارات من قاعدة البيانات.'
         : 'The notification log could not be read from the database.') + '</p>';
       if (emptyEl) emptyEl.hidden = true;

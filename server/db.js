@@ -2789,12 +2789,17 @@ function adminUpdateUserStatus(targetUserId, newStatus, reason = '', adminUser) 
 function adminUpdateUserRole(targetUserId, newRole, reason = '', adminUser) {
   const roleRec = getRoleRecord(newRole);
   if (!roleRec) throw new Error('INVALID_ROLE');
+  const target = getUserById(targetUserId);
+  if (!target) throw new Error('USER_NOT_FOUND');
+  // The Super Admin tier is designated by a named migration that promotes one
+  // account by id and records it, not from a screen. A route that hands the tier
+  // out would make it ordinary, and an administrator could promote themselves
+  // through it.
+  if (newRole === 'super_admin' && target.role !== 'super_admin') throw new Error('SUPER_ADMIN_ASSIGNMENT_RESTRICTED');
   // Compared against the actor's own role, not the literal 'admin': a Super Admin
   // changing their own role would otherwise demote the only account that can end
   // a session or approve an account.
   if (targetUserId === adminUser.id && newRole !== adminUser.role) throw new Error('CANNOT_DEMOTE_SELF');
-  const target = getUserById(targetUserId);
-  if (!target) throw new Error('USER_NOT_FOUND');
   identity.updateUser(targetUserId, { role: newRole });
   recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId,
                    action: 'ADMIN_USER_ROLE_CHANGED', details: { prevRole: target.role, newRole, reason } });

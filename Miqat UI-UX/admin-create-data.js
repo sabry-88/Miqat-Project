@@ -364,123 +364,9 @@
     try { localStorage.setItem('miqat_adm_usr_state_v1', JSON.stringify(uSt)); } catch (e) {}
   }
 
-  function submitAccountCreation(payload) {
-    var st = load();
-    var now = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    var today = now.slice(0, 10);
-    var accId = 'ACC-' + payload.type.slice(0, 3).toUpperCase() + '-' + String(Math.floor(100 + Math.random() * 900));
-    var perId = 'PER-' + String(Math.floor(100 + Math.random() * 900));
-
-    // Sync into Page 5 (AdminUsersData) cleanly without duplicates
-    if (window.AdminUsersData && window.AdminUsersData.getState) {
-      var uSt = window.AdminUsersData.getState();
-      uSt.persons.unshift({
-        id: perId,
-        name_ar: payload.name_ar,
-        name_en: payload.name_en || payload.name_ar,
-        phone: payload.phone || '',
-        email: payload.email || '',
-        city_ar: payload.city_ar || 'القاهرة',
-        city_en: payload.city_en || 'Cairo',
-        lifecycle: payload.requiresApproval ? 'pending' : 'active',
-        duplicate_flag: false,
-        joined_at: today,
-        notes_ar: payload.notes || 'تم إنشاؤه عبر مساحة عمل إنشاء الحساب (صفحة ٨).',
-        notes_en: payload.notes || 'Created via Page 8 Add Account workspace.'
-      });
-
-      var p5Cat = payload.type === 'company' ? 'company_rep' : payload.type;
-      uSt.accounts.unshift({
-        id: accId,
-        person_id: perId,
-        username: payload.username || accId.toLowerCase(),
-        category: p5Cat,
-        sub_type: payload.sub_type || payload.type,
-        role_id: payload.role_id || 'ROL-SLS-AGENT',
-        status: payload.requiresApproval ? 'pending_activation' : 'active',
-        department_id: payload.department_id || 'DEP-SLS',
-        secondary_departments: [],
-        company_id: payload.company_id || null,
-        branch_ids: [],
-        access_level: payload.sensitivity === 'high' ? 'high' : 'standard',
-        mfa: !!payload.mfa,
-        risk: payload.sensitivity === 'high' ? 'medium' : 'low',
-        last_login: null,
-        created_at: today,
-        attr_mode: 'individual'
-      });
-
-      if (payload.type === 'company' && payload.companyObj) {
-        uSt.companies.unshift(payload.companyObj);
-      }
-      savePage5State(uSt);
-    }
-
-    if (payload.requiresApproval) {
-      st.approvals.unshift({
-        id: 'APR-' + Date.now().toString().slice(-4),
-        account_id: accId,
-        name_ar: payload.name_ar,
-        name_en: payload.name_en || payload.name_ar,
-        type: payload.type,
-        sensitivity: payload.sensitivity || 'standard',
-        status: 'under_review',
-        requested_by_ar: 'عبدالرحمن المنصور',
-        requested_by_en: 'Abdulrahman Al-Mansour',
-        created_at: today,
-        reason_ar: payload.approvalReasonAr || 'مراجعة واعتماد إنشاء حساب جديد',
-        reason_en: payload.approvalReasonEn || 'New account creation review & approval'
-      });
-    }
-
-    if (payload.sendInvite) {
-      st.invitations.unshift({
-        id: 'INV-' + Date.now().toString().slice(-4),
-        account_id: accId,
-        name_ar: payload.name_ar,
-        name_en: payload.name_en || payload.name_ar,
-        type: payload.type,
-        channel: payload.inviteChannel || 'email_whatsapp',
-        status: 'sent_expiring',
-        expires_at: '2026-12-05 23:59',
-        mfa_required: !!payload.mfa,
-        contact_verified: false
-      });
-    }
-
-    if (payload.draftId) {
-      st.drafts = st.drafts.filter(function (d) { return d.id !== payload.draftId; });
-    }
-
-    // Never store plaintext password in audit log
-    st.audit.unshift({
-      id: 'AUD-' + Date.now().toString().slice(-4),
-      ts: now,
-      actor_ar: 'عبدالرحمن المنصور',
-      actor_en: 'Abdulrahman Al-Mansour',
-      account_ar: payload.name_ar,
-      account_en: payload.name_en || payload.name_ar,
-      type: payload.type,
-      action_ar: 'إنشاء حساب جديد (مع تعيين كلمة مرور أولية آمنة)',
-      action_en: 'Created new account (manual initial password set securely)',
-      reason_ar: payload.requiresApproval ? 'بانتظار الاعتماد والتفعيل' : 'مفعّل مباشرة',
-      reason_en: payload.requiresApproval ? 'Pending approval & activation' : 'Activated immediately',
-      prev_val: '-',
-      new_val: payload.requiresApproval ? 'pending_activation' : 'active',
-      result: 'success'
-    });
-
-    save(st);
-    return {
-      accountId: accId,
-      name_ar: payload.name_ar,
-      name_en: payload.name_en || payload.name_ar,
-      type: payload.type,
-      status: payload.requiresApproval ? 'pending_activation' : 'active',
-      approvalStatus: payload.requiresApproval ? 'under_review' : 'auto_approved',
-      inviteStatus: payload.sendInvite ? 'sent_expiring' : 'manual_activation'
-    };
-  }
+  // The wizard submits through POST /api/admin/users and POST /api/admin/companies
+  // itself (admin-create-wizards.js), so the local writer that invented an account
+  // id and pushed rows into the users page's local list has no caller.
 
   function detectPermissionConflicts(permConfig, actorIsSuperAdmin) {
     var conflicts = [];
@@ -599,7 +485,6 @@
     computeDashboard: computeDashboard,
     saveDraft: saveDraft,
     deleteDraft: deleteDraft,
-    submitAccountCreation: submitAccountCreation,
     detectPermissionConflicts: detectPermissionConflicts,
     updateApproval: updateApproval,
     updateInvitation: updateInvitation,

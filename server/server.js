@@ -5368,6 +5368,9 @@ const server = http.createServer(async (req, res) => {
       const user = db.adminUpdateUserRole(decodeURIComponent(admUserRoleMatch[1]), body.role, body.reason || '', adminUser);
       return sendJson(res, 200, { success: true, user: buildSafeUserPayload(user) });
     } catch (err) {
+      if (err.message === 'SUPER_ADMIN_ASSIGNMENT_RESTRICTED') {
+        return sendJson(res, 403, { success: false, error: err.message, message: 'تعيين مدير النظام الأعلى يتم بقرار موثّق، لا من شاشة تغيير الصلاحية' });
+      }
       return sendJson(res, err.message === 'USER_NOT_FOUND' ? 404 : 400, { success: false, error: err.message });
     }
   }

@@ -138,6 +138,7 @@
                   NO_API: en ? 'the server was unreachable.' : 'تعذّر الوصول إلى الخادم.',
                   INVALID_ROLE: en ? 'unknown role.' : 'الدور غير معروف.',
                   CANNOT_DEMOTE_SELF: en ? 'you cannot change your own role.' : 'لا يمكنك تغيير دورك أنت.',
+                  SUPER_ADMIN_ASSIGNMENT_RESTRICTED: en ? 'the Super Admin tier is designated by a recorded decision, not from this screen.' : 'تعيين مدير النظام الأعلى يتم بقرار موثّق، لا من هذه الشاشة.',
                   USER_NOT_FOUND: en ? 'no user with that id.' : 'لا يوجد مستخدم بهذا الرقم.',
                   NOT_FOUND: en ? 'no record with that id.' : 'لا يوجد سجل بهذا الرقم.',
                   REQUEST_FAILED: en ? 'the server refused the request.' : 'رفض الخادم الطلب.'

@@ -9675,6 +9675,51 @@ area = '110 an agreement is approved through the route the contract register pos
   }
 
   
+area = '111 the role dialog changes a role through the route and cannot hand out the Super Admin tier';
+  {
+    const phone111 = '01200001911';
+    let r111 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'موظف فحص ١١١', phone: phone111, role: 'customer', password: PW, status: 'active' } });
+    check(r111.s === 201 && r111.j.user && r111.j.user.id, 'an account is created for the role change', 'HTTP ' + r111.s + ' ' + JSON.stringify(r111.j || {}).slice(0, 100));
+    const uid111 = (r111.j && r111.j.user && r111.j.user.id) || 'usr_missing_111';
+
+    r111 = await call('PATCH', '/api/admin/users/' + encodeURIComponent(uid111) + '/role', { body: { role: 'sales_admin' } });
+    check(r111.s === 401, 'changing a role refuses an anonymous caller', 'HTTP ' + r111.s);
+    r111 = await call('PATCH', '/api/admin/users/' + encodeURIComponent(uid111) + '/role', { token: tok.client, body: { role: 'sales_admin' } });
+    check(r111.s === 403, 'a customer cannot change a role', 'HTTP ' + r111.s);
+    r111 = await call('PATCH', '/api/admin/users/' + encodeURIComponent(uid111) + '/role', { token: tok.admin, body: { role: 'not_a_role' } });
+    check(r111.s === 400 && r111.j.error === 'INVALID_ROLE', 'an unknown role is refused', 'HTTP ' + r111.s);
+
+    r111 = await call('PATCH', '/api/admin/users/' + encodeURIComponent(uid111) + '/role', { token: tok.admin, body: { role: 'sales_admin', reason: 'فحص تغيير الصلاحية' } });
+    check(r111.s === 200, 'the administrator changes the role', 'HTTP ' + r111.s + ' ' + JSON.stringify(r111.j || {}).slice(0, 100));
+    const db111 = openDb();
+    const role111 = one(db111, 'SELECT role FROM users WHERE id = ?', uid111) || {};
+    const audit111 = one(db111, "SELECT action, after_json, reason FROM audit_log WHERE entity_id = ? AND action = 'ADMIN_USER_ROLE_CHANGED' ORDER BY created_at DESC LIMIT 1", uid111) || {};
+    db111.close();
+    check(role111.role === 'sales_admin', 'the role lands on the user row', String(role111.role));
+    check(String(audit111.reason || '').indexOf('sales_admin') !== -1, 'the change is audited with the new role', JSON.stringify(audit111).slice(0, 140));
+
+    r111 = await call('PATCH', '/api/admin/users/' + encodeURIComponent(uid111) + '/role', { token: tok.admin, body: { role: 'super_admin' } });
+    check(r111.s === 403 && r111.j.error === 'SUPER_ADMIN_ASSIGNMENT_RESTRICTED',
+      'the Super Admin tier cannot be handed out from the role route', 'HTTP ' + r111.s + ' ' + JSON.stringify(r111.j || {}).slice(0, 80));
+    const db111b = openDb();
+    const still111 = one(db111b, 'SELECT role FROM users WHERE id = ?', uid111) || {};
+    db111b.close();
+    check(still111.role === 'sales_admin', 'the refused promotion changed nothing', String(still111.role));
+
+    const gov111 = fs.readFileSync(path.join(UI, 'admin-users-gov-modules.js'), 'utf8');
+    const data111 = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
+    check(data111.indexOf("'/api/admin/users/' + encodeURIComponent(accountId) + '/role'") !== -1,
+      'the dialog posts the role to the users role route', 'caller');
+    check(gov111.indexOf('SUPER_ADMIN_ASSIGNMENT_RESTRICTED') !== -1, 'the refusal is worded for the reader', 'message map');
+    const create111 = fs.readFileSync(path.join(UI, 'admin-create-data.js'), 'utf8');
+    check(create111.indexOf('function submitAccountCreation') === -1,
+      'the local account writer with no caller is gone', 'leftover');
+    const wiz111 = fs.readFileSync(path.join(UI, 'admin-create-wizards.js'), 'utf8');
+    check(wiz111.indexOf("'/api/admin/users'") !== -1 && wiz111.indexOf("'/api/admin/companies'") !== -1,
+      'the create-account wizard creates through the two real routes', 'caller');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

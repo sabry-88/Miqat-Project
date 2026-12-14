@@ -89,10 +89,6 @@
     breakGlassLogs: [
       { id: 'BG-01', actor_ar: 'عبدالرحمن المنصور', actor_en: 'Abdulrahman Al-Mansour', target_id: 'ACC-REP-04', reason_ar: 'فحص طارئ لسجلات حجز متنازع عليه أثناء تعليق الحساب', reason_en: 'Emergency inspection of disputed booking during account suspension', duration_min: 30, status: 'completed', created_at: '2026-11-26T16:00:00.000Z' }
     ],
-    duplicates: [
-      { id: 'DUP-01', confidence: 'confirmed', person_a: 'PER-007', person_b: 'PER-007', note_ar: 'تم ربط حساب العميل (ACC-CUS-01) وحساب الممثل (ACC-REP-01) تحت نفس الهوية PER-007 مع إبقاء كل حساب مستقلاً.', note_en: 'Customer account (ACC-CUS-01) and Rep account (ACC-REP-01) linked under PER-007 while keeping accounts independent.', status: 'resolved' },
-      { id: 'DUP-02', confidence: 'possible', person_a: 'PER-008', person_b: 'PER-012', note_ar: 'تشابه جزئي في رقم الهاتف أو المدينة يتطلب مراجعة إدارية قبل الربط.', note_en: 'Partial phone/city match requires admin review before linking.', status: 'pending' }
-    ],
     requests: [
       { id: 'REQ-U01', type: 'account_activation', target_id: 'ACC-PEND-01', requester_ar: 'أحمد صبري', requester_en: 'Ahmed Sabry', requires_super_admin: false, status: 'pending', reason_ar: 'تفعيل حساب موظف مبيعات جديد بعد اجتياز التدريب.', reason_en: 'Activate new sales employee account after onboarding.', created_at: '2026-11-29T10:00:00.000Z' },
       { id: 'REQ-U02', type: 'permission_escalation', target_id: 'ACC-ADM-02', requester_ar: 'نجلاء السبيعي', requester_en: 'Najla Al-Subaie', requires_super_admin: true, status: 'pending', reason_ar: 'طلب صلاحية مؤقتة لإدارة السياسات الأمنية لمدة ٧ أيام.', reason_en: 'Temporary 7-day security policy management permission.', created_at: '2026-11-30T15:00:00.000Z' },
@@ -360,16 +356,6 @@
       .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
-  function resolveDuplicate(dupId, action) {
-    var st = load();
-    var d = st.duplicates.find(function (x) { return x.id === dupId; });
-    if (!d) return { ok: false };
-    d.status = action;
-    addAudit(st, 'مدير النظام', 'System Owner', 'معالجة حالة ازدواجية ' + dupId + ': ' + action, 'Resolved duplicate ' + dupId + ': ' + action, dupId, 'success', 'معتمد', 'Approved');
-    save(st);
-    return { ok: true };
-  }
-
   async function syncFromBackend() {
     // The people screens paint a refusal line instead of tables when this read
     // has not succeeded. 'ok' is the only value that lets a table stand.
@@ -558,6 +544,5 @@
     runBulkImport: runBulkImport,
     saveAdminLayout: saveAdminLayout,
     completeTask: completeTask,
-    resolveDuplicate: resolveDuplicate,
   };
 })();

@@ -9501,6 +9501,29 @@ area = '106 a delegation is revoked on the server, once, and audited';
   }
 
   
+area = '107 the duplicate-record prototype is deleted, not wired';
+  {
+    // Row ٣٧ of the plan: resolveDuplicate had no caller and worked on a seeded
+    // duplicates array that no page rendered. Duplicates are not modelled in the
+    // database, so the seeded rows and the function are gone rather than given a
+    // route to nothing.
+    const data107 = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
+    check(data107.indexOf('resolveDuplicate') === -1, 'the duplicate resolver is deleted', 'resolver');
+    check(!/^\s*duplicates: \[/m.test(data107), 'the seeded duplicate rows are deleted', 'seeded rows');
+    const uiFiles107 = fs.readdirSync(UI).filter(function (f) { return f.endsWith('.js'); });
+    const readers = uiFiles107.filter(function (f) {
+      const src = fs.readFileSync(path.join(UI, f), 'utf8');
+      return src.indexOf('st.duplicates') !== -1 || src.indexOf('getDuplicates') !== -1;
+    });
+    check(readers.length === 0, 'no page reads a duplicate list', readers.join(','));
+    const schema107 = fs.readFileSync(path.join(ROOT, 'server/schema.sql'), 'utf8');
+    check(!/CREATE TABLE [a-z_]*duplicate/i.test(schema107), 'no duplicate table exists to wire it to', 'schema');
+    const srv107 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    check(srv107.indexOf('resolveDuplicate') === -1 && !/duplicates\/.*\/resolve/.test(srv107),
+      'no resolve route was invented', 'no route');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

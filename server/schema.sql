@@ -850,6 +850,9 @@ CREATE TABLE payment_schedule (
   paid_piastres    INTEGER NOT NULL DEFAULT 0 CHECK (paid_piastres >= 0),
   status           TEXT NOT NULL DEFAULT 'due'
                    CHECK (status IN ('due','partially_paid','paid','overdue','waived','cancelled')),
+  -- When the status last moved, so «متأخر» carries the date it became true
+  -- instead of only the state. Written by moneyRepo.markOverdueInstalments.
+  status_changed_at TEXT,
   created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE (payment_plan_id, sequence),
   CHECK (paid_piastres <= amount_piastres)

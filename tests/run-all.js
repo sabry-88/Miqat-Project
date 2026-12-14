@@ -10023,6 +10023,65 @@ area = '117 a refund that was transferred draws its transfer, and a refund with 
   }
 
   
+area = '118 the overdue instalment state has a writer, a date and a named route';
+  {
+    // payment_schedule allowed 'overdue' and nothing wrote it, so the state had no
+    // author. moneyRepo.markOverdueInstalments moves the past-due unsettled rows,
+    // records when it moved them, and the route reports what it touched.
+    const srv118 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    check(srv118.indexOf("'/api/admin/payments/instalments/mark-overdue'") !== -1, 'the writer has its own route', 'route');
+    const repo118 = fs.readFileSync(path.join(ROOT, 'server/repos/moneyRepo.js'), 'utf8');
+    check(repo118.indexOf('function markOverdueInstalments') !== -1 && repo118.indexOf("SET status = 'overdue', status_changed_at = ?") !== -1,
+      'the writer is a named function that stamps the date it moved the row', 'writer');
+    check(repo118.indexOf('markOverdueInstalments') !== -1 && srv118.indexOf('markOverdueInstalments({})') !== -1,
+      'the route calls it explicitly rather than a read rewriting a status', 'caller');
+
+    // A past-due instalment, seeded directly so the case does not depend on a
+    // booking flow: one due yesterday and unpaid, one due tomorrow.
+    const db118 = openDb();
+    const plan118 = one(db118, 'SELECT id FROM payment_plans LIMIT 1');
+    const booking118 = one(db118, "SELECT id FROM bookings LIMIT 1");
+    let planId118 = plan118 && plan118.id;
+    if (!planId118 && booking118) {
+      planId118 = 'pp_118';
+      db118.prepare("INSERT INTO payment_plans (id, booking_id, kind, installments, created_at) VALUES (?, ?, 'full', 1, ?)").run(planId118, booking118.id, new Date().toISOString());
+    }
+    check(Boolean(planId118), 'a payment plan exists to hang the instalments on', String(planId118));
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    db118.prepare("INSERT OR REPLACE INTO payment_schedule (id, payment_plan_id, sequence, kind, due_date, amount_piastres, paid_piastres, status) VALUES ('sch_118_past', ?, 91, 'installment', ?, 50000, 0, 'due')").run(planId118, yesterday);
+    db118.prepare("INSERT OR REPLACE INTO payment_schedule (id, payment_plan_id, sequence, kind, due_date, amount_piastres, paid_piastres, status) VALUES ('sch_118_future', ?, 92, 'installment', ?, 50000, 0, 'due')").run(planId118, tomorrow);
+    const before118 = one(db118, 'SELECT status, status_changed_at FROM payment_schedule WHERE id = ?', 'sch_118_past') || {};
+    db118.close();
+    check(before118.status === 'due' && (before118.status_changed_at === null || before118.status_changed_at === undefined),
+      'the past-due instalment starts due with no date', JSON.stringify(before118));
+
+    let r118 = await call('POST', '/api/admin/payments/instalments/mark-overdue', { body: {} });
+    check(r118.s === 401, 'marking instalments overdue refuses an anonymous caller', 'HTTP ' + r118.s);
+    r118 = await call('POST', '/api/admin/payments/instalments/mark-overdue', { token: tok.client, body: {} });
+    check(r118.s === 403, 'a customer cannot mark instalments overdue', 'HTTP ' + r118.s);
+    r118 = await call('POST', '/api/admin/payments/instalments/mark-overdue', { token: tok.admin, body: {} });
+    check(r118.s === 200 && r118.j.moved >= 1, 'the administrator runs the step and it reports what it moved', 'HTTP ' + r118.s + ' ' + JSON.stringify(r118.j || {}).slice(0, 120));
+    const moved118 = (r118.j.rows || []).filter(function (x) { return x.id === 'sch_118_past'; })[0] || null;
+    check(Boolean(moved118) && Boolean(moved118.status_changed_at), 'the moved row carries the date it moved', JSON.stringify(moved118 || {}).slice(0, 140));
+
+    const db118b = openDb();
+    const after118 = one(db118b, 'SELECT status, status_changed_at FROM payment_schedule WHERE id = ?', 'sch_118_past') || {};
+    const future118 = one(db118b, 'SELECT status FROM payment_schedule WHERE id = ?', 'sch_118_future') || {};
+    db118b.close();
+    check(after118.status === 'overdue' && Boolean(after118.status_changed_at),
+      'SQL: the past-due row is overdue with its transition date stored', JSON.stringify(after118));
+    check(future118.status === 'due', 'SQL: a row that is not past due is left alone', JSON.stringify(future118));
+
+    r118 = await call('POST', '/api/admin/payments/instalments/mark-overdue', { token: tok.admin, body: {} });
+    const db118c = openDb();
+    const again118 = one(db118c, 'SELECT status_changed_at FROM payment_schedule WHERE id = ?', 'sch_118_past') || {};
+    db118c.close();
+    check(r118.s === 200 && again118.status_changed_at === after118.status_changed_at,
+      'running it again moves nothing and keeps the date it first moved', String(again118.status_changed_at));
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

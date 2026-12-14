@@ -95,6 +95,37 @@ function listCorrections({ paymentId = null, limit = 200 } = {}) {
   return db.prepare('SELECT * FROM payment_corrections ORDER BY created_at DESC LIMIT ?').all(limit);
 }
 
+/**
+ * The writer for the «متأخر» state. An instalment is overdue when its due date
+ * has passed and it is not settled. Named and explicit: it is called from its own
+ * route, never rewritten silently inside a read, and every row it moves gets the
+ * date the move happened. It reports the rows it moved, so a caller can say what
+ * changed instead of guessing.
+ */
+function markOverdueInstalments({ asOf = null } = {}) {
+  const stamp = asOf || nowIso();
+  const today = String(stamp).slice(0, 10);
+  const due = db.prepare(`
+    SELECT id, due_date, amount_piastres, paid_piastres
+      FROM payment_schedule
+     WHERE due_date IS NOT NULL AND due_date < ?
+       AND status IN ('due','partially_paid')
+       AND paid_piastres < amount_piastres
+     ORDER BY due_date
+  `).all(today);
+  const moved = [];
+  const run = db.prepare("UPDATE payment_schedule SET status = 'overdue', status_changed_at = ? WHERE id = ?");
+  for (const row of due) {
+    run.run(stamp, row.id);
+    moved.push({ id: row.id, due_date: row.due_date, amount_piastres: row.amount_piastres, paid_piastres: row.paid_piastres, status_changed_at: stamp });
+  }
+  return { moved: moved.length, rows: moved, as_of: today };
+}
+
+function listOverdueInstalments(limit = 200) {
+  return db.prepare("SELECT * FROM payment_schedule WHERE status = 'overdue' ORDER BY due_date LIMIT ?").all(limit);
+}
+
 function allocate({ paymentId, scheduleId, amountPiastres }) {
   const existing = db.prepare('SELECT id FROM payment_allocations WHERE payment_id = ? AND schedule_id = ?')
     .get(paymentId, scheduleId);
@@ -390,6 +421,7 @@ module.exports = {
   listReconciliationCases,
   createPayment, getPaymentByReference, getPaymentById, getPaymentByIdempotencyKey, listPayments, updatePayment,
   allocate,
+  markOverdueInstalments, listOverdueInstalments,
   createCorrection, getCorrection, listCorrections,
   postEntry, postGroup, listLedger, accountBalance,
   createRefund, getRefund, getRefundByPayment, listRefunds, decideRefund, markRefundPaid, recordRefundTransfer,

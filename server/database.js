@@ -104,6 +104,19 @@ function ensurePaymentCorrections() {
   `);
 }
 
+/**
+ * payment_schedule.status_changed_at: the date an instalment moved to «متأخر».
+ * The state existed in the table's status list with nothing writing it and no
+ * record of when it was written; an older database gets the column on load.
+ */
+function ensureInstalmentStatusDate() {
+  if (!tableExists('payment_schedule')) return;
+  if (!columnExists('payment_schedule', 'status_changed_at')) {
+    db.exec('ALTER TABLE payment_schedule ADD COLUMN status_changed_at TEXT;');
+    console.log('[database] payment_schedule.status_changed_at added');
+  }
+}
+
 function ensureColumns() {
   // is_demo: which rows the installer planted. A row is demo only when the code
   // that wrote it said so - the seeding functions set the flag on the rows they
@@ -612,6 +625,7 @@ function ensureSettlementStates() {
 
 ensureColumns();
 ensurePaymentCorrections();
+ensureInstalmentStatusDate();
 ensureRefundWorkflow();
 ensureDocumentReview();
 ensureShiftRules();
@@ -1176,7 +1190,7 @@ function tableCount() {
 
 module.exports = {
   db, DB_PATH, DATA_DIR, SCHEMA_PATH, columnExists, ensureColumns, ensureRefundWorkflow, ensurePaymentCorrections,
-  ensureDocumentReview, ensureShiftRules, ensureAccountsOpsTables, ensureGovernanceTables, ensureActivitySampleTable,
+  ensureInstalmentStatusDate, ensureDocumentReview, ensureShiftRules, ensureAccountsOpsTables, ensureGovernanceTables, ensureActivitySampleTable,
   applySchema, isInitialised, tableExists, nowIso, newId, tx, tableCount, archive, inspect,
   accrualUniqueOnPayoutItems, payoutItemUniqueColumns, ensureImportAndInvitationTables
 };

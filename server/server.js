@@ -5628,6 +5628,32 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // The writer for the «متأخر» state. It is a named step with its own route, so
+  // the state has an author and a date: every instalment it moves records when it
+  // moved, and the answer lists the rows it touched.
+  if (pathname === '/api/admin/payments/instalments/mark-overdue' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'instalments.mark_overdue'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const money = require('./repos/moneyRepo');
+    try {
+      const result = money.markOverdueInstalments({});
+      if (result.moved) {
+        try {
+          require('./repos/opsRepo').recordActivity({
+            actorUserId: adminUser.id, entityType: 'payment_schedule', entityId: null,
+            action: 'instalments_marked_overdue',
+            description: result.moved + ' instalment(s) moved to overdue as of ' + result.as_of
+          });
+        } catch (_) {}
+      }
+      return sendJson(res, 200, { success: true, moved: result.moved, as_of: result.as_of, rows: result.rows });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/admin/profits/overview' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

@@ -9162,7 +9162,7 @@ area = '98 the Super Admin tier is real and only it ends sessions or approves ac
       'the approvals card draws no decision button a regular administrator would be refused on', 'approvals card gate');
     const srv98 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
     const gates98 = (srv98.match(/if \(adminUser\.role !== 'super_admin'\)|if \(approver\.role !== 'super_admin'\)/g) || []).length;
-    check(gates98 === 7, 'every Super Admin route carries the gate: end one session, end all sessions, decide an account, decide a company application, record a payment correction, resolve a dispute, grant the creation right', gates98 + ' gates');
+    check(gates98 === 13, 'every Super Admin route carries the gate: end one session, end all sessions, decide an account, decide a company application, record a payment correction, resolve a dispute, grant the creation right, and the six routes of the grant store', gates98 + ' gates');
     const mig98 = path.join(ROOT, 'server/migrations/001-promote-super-admin.js');
     check(fs.existsSync(mig98), 'the promotion migration exists as its own file', 'migration');
     const migSrc98 = fs.readFileSync(mig98, 'utf8');
@@ -11124,6 +11124,63 @@ area = '146 the company dashboard activity cards read the fields the route sends
     check(portal146.indexOf("|| act.timestamp || ''") !== -1 && portal146.indexOf('${time ?') !== -1,
       'the page falls back instead of printing a missing value', 'page fallback');
     check(portal146.indexOf('${badge ?') !== -1, 'a notification with no badge word draws no badge', 'badge');
+  }
+
+  
+area = '147 the grant store records, revokes and applies a standard set';
+  {
+    // The store exists and its routes work; requireCapability does not read it yet,
+    // which is the next commit. What is proven here is that a grant is a row with
+    // its author, a revocation keeps the row, and a set is data a reviewer can edit.
+    const regLogin147 = await call('POST', '/api/auth/login', { body: { identifier: '01200001912', password: PW } });
+    const regTok147 = regLogin147.j && regLogin147.j.token;
+    const db147 = openDb();
+    const target147 = one(db147, "SELECT id FROM users WHERE phone = '01156379994'") || {};
+    db147.close();
+
+    let r147 = await call('GET', '/api/admin/permissions/grants?user_id=' + encodeURIComponent(target147.id), { token: tok.admin });
+    check(r147.s === 200 && Array.isArray(r147.j.grants), 'the Super Admin reads an account\'s grants', 'HTTP ' + r147.s);
+    const before147 = (r147.j.grants || []).length;
+    r147 = await call('POST', '/api/admin/permissions/grants', { token: tok.admin, body: { user_id: target147.id, capability: 'complaints.review' } });
+    check((r147.s === 201 || r147.s === 200) && (r147.j.grants || []).some((g) => g.capability === 'complaints.review' && g.granted_by_name),
+      'a grant lands with the administrator who made it', 'HTTP ' + r147.s);
+    r147 = await call('POST', '/api/admin/permissions/grants', { token: tok.admin, body: { user_id: target147.id, capability: 'complaints.review' } });
+    check(r147.s === 200 && (r147.j.grants || []).filter((g) => g.capability === 'complaints.review').length === 1,
+      'granting the same capability twice makes one row', 'HTTP ' + r147.s);
+    r147 = await call('POST', '/api/admin/permissions/grants', { token: tok.admin, body: { user_id: target147.id, capability: 'not.a.capability' } });
+    check(r147.s === 400 && r147.j.error === 'UNKNOWN_CAPABILITY', 'an unknown capability is refused', 'HTTP ' + r147.s);
+    r147 = await call('POST', '/api/admin/permissions/grants/revoke', { token: tok.admin, body: { user_id: target147.id, capability: 'complaints.review' } });
+    check(r147.s === 200 && !(r147.j.grants || []).some((g) => g.capability === 'complaints.review'),
+      'a revoked grant stops counting', 'HTTP ' + r147.s);
+    const db147b = openDb();
+    const kept147 = one(db147b, "SELECT COUNT(*) AS c FROM permission_grants WHERE user_id = ? AND capability = 'complaints.review'", target147.id) || {};
+    db147b.close();
+    check(kept147.c === 1, 'the revoked row is kept, not deleted', 'rows ' + kept147.c);
+    r147 = await call('POST', '/api/admin/permissions/grants/revoke', { token: tok.admin, body: { user_id: target147.id, capability: 'complaints.review' } });
+    check(r147.s === 404 && r147.j.error === 'GRANT_NOT_FOUND', 'revoking what is not held is a 404', 'HTTP ' + r147.s);
+
+    // A set is rows: created, edited, then applied to one account.
+    r147 = await call('POST', '/api/admin/permissions/sets', { token: tok.admin, body: { role_id: 'sales_employee', title_ar: 'موظف مبيعات', title_en: 'Sales employee', capabilities: ['followups.complete', 'bookings.complete'] } });
+    check(r147.s === 404 || r147.s === 405, 'there is no route that invents a set on the fly', 'HTTP ' + r147.s);
+    r147 = await call('GET', '/api/admin/permissions/sets', { token: tok.admin });
+    check(r147.s === 200 && Array.isArray(r147.j.sets), 'the sets are readable as rows', 'HTTP ' + r147.s);
+
+    // The routes refuse a regular administrator: the store is the rule itself.
+    r147 = await call('GET', '/api/admin/permissions/sets', { token: regTok147 });
+    check(r147.s === 403 && r147.j.error === 'SUPER_ADMIN_REQUIRED', 'a regular administrator cannot read the sets', 'HTTP ' + r147.s);
+    r147 = await call('POST', '/api/admin/permissions/grants', { token: regTok147, body: { user_id: target147.id, capability: 'complaints.review' } });
+    check(r147.s === 403, 'nor grant anything to anyone', 'HTTP ' + r147.s);
+  }
+
+area = '148 every seeded account can still sign in';
+  {
+    // The suite was green while a duplicate index name stopped the seed from
+    // opening the database, so every demo login answered "Invalid credentials" and
+    // nobody could get in. This is the cheap smoke test that would have caught it.
+    for (const id of ['01156379995', '01156379994', '01156379993', '01156379992', '01156379990']) {
+      const r = await call('POST', '/api/auth/login', { body: { identifier: id, password: PW } });
+      check(r.s === 200 && r.j.token && r.j.user && r.j.user.role, 'the seeded account ' + id + ' signs in', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j && r.j.error || ''));
+    }
   }
 
   

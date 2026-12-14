@@ -5356,6 +5356,100 @@ async function handleRequest(req, res) {
   // A bulk status change is the same decision as the single-account one, applied to
   // a list: every account goes through adminUpdateUserStatus, so each row gets its
   // own audit entry, and the batch leaves one summary entry behind.
+  // ==================== THE GRANT STORE ====================
+  // Reading and changing grants is the Super Admin's alone: the store is what his
+  // rule is made of, so handing it out would make the rule ordinary. Nothing here
+  // grants anything at creation, and applying a set is one account at a time.
+  if (pathname === '/api/admin/permissions/sets' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED' });
+    return sendJson(res, 200, { success: true, sets: require('./permissionsRepo').listSets() });
+  }
+
+  const setItemsMatch = pathname.match(/^\/api\/admin\/permissions\/sets\/([^/]+)\/items$/);
+  if (setItemsMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED' });
+    const perms = require('./permissionsRepo');
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    try {
+      const out = perms.updateSetItems({ setId: decodeURIComponent(setItemsMatch[1]), capabilities: b.capabilities || [], actorUserId: adminUser.id });
+      db.recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: null,
+        action: 'PERMISSION_SET_EDITED', details: { set_id: out.set.id, capabilities: out.set.capabilities } });
+      return sendJson(res, 200, { success: true, set: out.set });
+    } catch (err) {
+      return sendJson(res, err.code === 'SET_NOT_FOUND' ? 404 : 400, { success: false, error: err.code || err.message });
+    }
+  }
+
+  const applySetMatch = pathname.match(/^\/api\/admin\/permissions\/sets\/([^/]+)\/apply$/);
+  if (applySetMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED' });
+    const perms = require('./permissionsRepo');
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    if (!b.user_id) return sendJson(res, 400, { success: false, error: 'USER_REQUIRED' });
+    try {
+      const out = perms.applySetToUser({ userId: b.user_id, setId: decodeURIComponent(applySetMatch[1]), actorUserId: adminUser.id });
+      db.recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: b.user_id,
+        action: 'PERMISSION_SET_APPLIED', details: { set_id: out.set_id, granted: out.granted } });
+      return sendJson(res, 200, { success: true, result: out, grants: perms.listGrants(b.user_id) });
+    } catch (err) {
+      return sendJson(res, err.code === 'SET_NOT_FOUND' ? 404 : 400, { success: false, error: err.code || err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/permissions/grants' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED' });
+    const userId = searchParams.get('user_id');
+    if (!userId) return sendJson(res, 400, { success: false, error: 'USER_REQUIRED' });
+    return sendJson(res, 200, { success: true, grants: require('./permissionsRepo').listGrants(userId) });
+  }
+
+  if (pathname === '/api/admin/permissions/grants' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED' });
+    const perms = require('./permissionsRepo');
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    if (!b.user_id || !b.capability) return sendJson(res, 400, { success: false, error: 'USER_AND_CAPABILITY_REQUIRED' });
+    if (!uiVisibilityRepo.isKnownCapability(b.capability)) return sendJson(res, 400, { success: false, error: 'UNKNOWN_CAPABILITY' });
+    try {
+      const out = perms.grant({ userId: b.user_id, capability: b.capability, scope: b.scope || null, grantedByUserId: adminUser.id });
+      db.recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: b.user_id,
+        action: 'PERMISSION_GRANTED', details: { capability: b.capability, scope: b.scope || null, already: out.already } });
+      return sendJson(res, out.already ? 200 : 201, { success: true, grants: perms.listGrants(b.user_id) });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.code || err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/permissions/grants/revoke' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED' });
+    const perms = require('./permissionsRepo');
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    if (!b.user_id || !b.capability) return sendJson(res, 400, { success: false, error: 'USER_AND_CAPABILITY_REQUIRED' });
+    try {
+      perms.revoke({ userId: b.user_id, capability: b.capability, scope: b.scope || null, revokedByUserId: adminUser.id });
+      db.recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: b.user_id,
+        action: 'PERMISSION_REVOKED', details: { capability: b.capability } });
+      return sendJson(res, 200, { success: true, grants: perms.listGrants(b.user_id) });
+    } catch (err) {
+      return sendJson(res, err.code === 'GRANT_NOT_FOUND' ? 404 : 400, { success: false, error: err.code || err.message });
+    }
+  }
+
   // The creation grant. Only the Super Admin sets it, on one administrator at a
   // time, and it is a separate thing from approving an account: approving one
   // makes it usable, it never hands it the right to create others.

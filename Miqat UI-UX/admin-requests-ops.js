@@ -267,7 +267,26 @@
     });
   }
 
+  // The sales desk, read from /api/admin/workforce: the same route the live
+  // workforce card uses, so every workforce number on this page is the route's.
+  var liveDeskOps = { loaded: false, loading: false, rows: null };
+  function loadDeskOps(then) {
+    var AW = window.AdminWorkspace;
+    if (!AW || !AW.apiFetch || liveDeskOps.loading) return;
+    liveDeskOps.loading = true;
+    AW.apiFetch('/api/admin/workforce', { method: 'GET' }).then(function (r) {
+      liveDeskOps.rows = (r && r.data && Array.isArray(r.data.employees)) ? r.data.employees : [];
+    }).catch(function () { liveDeskOps.rows = null; }).then(function () {
+      liveDeskOps.loaded = true;
+      liveDeskOps.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderDistribution() {
+    if (!liveDeskOps.loaded && !liveDeskOps.loading) {
+      loadDeskOps(function () { if (document.getElementById('req-page-root')) window.AdminRequestsShell.dispatch(); });
+    }
     var root = document.getElementById('req-page-root');
     var AW = window.AdminWorkspace, D = window.AdminRequestsData, SH = window.AdminRequestsShell;
     if (!root || !AW || !D || !SH) return;
@@ -342,22 +361,28 @@
         '<h2 class="sls-card-title">' + AW.esc(en ? 'Sales Workforce Availability & Capacity' : 'حالة فريق المبيعات والسعة التشغيلية') + '' + '</h2>' +
         '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
           '<th>' + AW.esc(en ? 'Employee' : 'الموظف') + '</th>' +
-          '<th>' + AW.esc(en ? 'Availability' : 'الحالة') + '</th>' +
-          '<th>' + AW.esc(en ? 'Workload' : 'الحمل الحالي') + '</th>' +
-          '<th>' + AW.esc(en ? 'Contact / Conv' : 'التواصل / التحويل') + '</th>' +
-          '<th>' + AW.esc(en ? 'Programs & Languages' : 'التخصص واللغات') + '</th>' +
-          '<th>' + AW.esc(en ? 'Last Heartbeat' : 'آخر نبضة نشاط') + '</th>' +
+          '<th>' + AW.esc(en ? 'Online' : 'متصل') + '</th>' +
+          '<th>' + AW.esc(en ? 'Open requests' : 'طلبات مفتوحة') + '</th>' +
+          '<th>' + AW.esc(en ? 'Overdue clocks' : 'ساعات متأخرة') + '</th>' +
+          '<th>' + AW.esc(en ? 'Calls today' : 'مكالمات اليوم') + '</th>' +
+          '<th>' + AW.esc(en ? 'Conv %' : 'التحويل') + '</th>' +
         '</tr></thead><tbody>' +
-          st.workforce.map(function (w) {
-            return '<tr>' +
-              '<td><strong>' + AW.esc(en ? w.name_en : w.name_ar) + '</strong><div style="font-size:0.72rem;color:var(--color-text-muted);">' + AW.esc(en ? w.team_en : w.team_ar) + '</div></td>' +
-              '<td>' + SH.statusPill(w.status, en) + '</td>' +
-              '<td style="font-variant-numeric:tabular-nums;">' + AW.formatNumber(w.active) + ' / ' + AW.formatNumber(w.capacity) + (w.overdue ? ' (' + AW.formatNumber(w.overdue) + (en ? ' overdue)' : ' متأخر)') : '') + '</td>' +
-              '<td style="font-variant-numeric:tabular-nums;">' + AW.formatNumber(w.contactedRate) + '% / ' + AW.formatNumber(w.convRate) + '%</td>' +
-              '<td>' + AW.esc(w.programs.join(', ') + ' • [' + w.langs.join(', ') + ']') + '</td>' +
-              '<td style="font-variant-numeric:tabular-nums;">' + AW.esc(AW.formatDateTime(w.lastHeartbeat)) + '</td>' +
-            '</tr>';
-          }).join('') +
+          (!liveDeskOps.loaded
+            ? '<tr><td colspan="6">' + AW.esc(en ? 'Reading the sales desk…' : 'جارٍ قراءة مكتب المبيعات…') + '</td></tr>'
+            : (liveDeskOps.rows === null
+              ? '<tr><td colspan="6">' + AW.esc(en ? 'The sales desk could not be read from the database.' : 'تعذّرت قراءة مكتب المبيعات من قاعدة البيانات.') + '</td></tr>'
+              : ((liveDeskOps.rows || []).length
+                ? liveDeskOps.rows.map(function (w) {
+                    return '<tr>' +
+                      '<td><strong>' + AW.esc(en ? (w.name_en || w.name_ar) : (w.name_ar || w.name_en)) + '</strong></td>' +
+                      '<td>' + AW.esc(w.is_online ? (en ? 'Online' : 'متصل') : (en ? 'Offline' : 'غير متصل')) + '</td>' +
+                      '<td style="font-variant-numeric:tabular-nums;">' + AW.esc(w.open_assignments == null ? '—' : String(w.open_assignments)) + '</td>' +
+                      '<td style="font-variant-numeric:tabular-nums;">' + AW.esc(w.clocks_overdue == null ? '—' : String(w.clocks_overdue)) + '</td>' +
+                      '<td style="font-variant-numeric:tabular-nums;">' + AW.esc(w.calls_today == null ? '—' : String(w.calls_today)) + '</td>' +
+                      '<td style="font-variant-numeric:tabular-nums;">' + AW.esc(w.conversion_percent == null ? '—' : w.conversion_percent + '%') + '</td>' +
+                    '</tr>';
+                  }).join('')
+                : '<tr><td colspan="6">' + AW.esc(en ? 'No sales employee on the desk yet.' : 'لا يوجد موظفو مبيعات بعد.') + '</td></tr>'))) +
         '</tbody></table></div>' +
       '</section>' +
 
@@ -687,7 +712,25 @@
     renderLiveInstalments(document.getElementById('adm-instalments-live'), AW, SH, en);
   }
 
+  // The audit trail, read from /api/admin/audit-center.
+  var liveAudit = { loaded: false, loading: false, rows: null };
+  function loadAudit(then) {
+    var AW = window.AdminWorkspace;
+    if (!AW || !AW.apiFetch || liveAudit.loading) return;
+    liveAudit.loading = true;
+    AW.apiFetch('/api/admin/audit-center?limit=100', { method: 'GET' }).then(function (r) {
+      liveAudit.rows = (r && Array.isArray(r.rows)) ? r.rows : [];
+    }).catch(function () { liveAudit.rows = null; }).then(function () {
+      liveAudit.loaded = true;
+      liveAudit.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderIntegrations() {
+    if (!liveAudit.loaded && !liveAudit.loading) {
+      loadAudit(function () { if (document.getElementById('req-page-root')) window.AdminRequestsShell.dispatch(); });
+    }
     var root = document.getElementById('req-page-root');
     var AW = window.AdminWorkspace, D = window.AdminRequestsData, SH = window.AdminRequestsShell;
     if (!root || !AW || !D || !SH) return;
@@ -699,22 +742,19 @@
         '<p class="acc-page-subtitle">' + AW.esc(en ? 'Honest integration readiness status, historical CSV/XLSX import reconciliation, and full audit trail.' : 'حالة ربط المنصات بوضوح وشفافية، استيراد ومطابقة البيانات التاريخية، وسجل التدقيق الأمني.') + '</p></div>' +
       '</div>' +
 
+      /* Integrations. No table records a connector and no route reports one, so
+         this block names what is missing instead of listing prototype platforms
+         with a readiness state nothing measured. */
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
-        '<h2 class="sls-card-title">' + AW.esc(en ? 'Platform Integrations Status' : 'حالة تكامل المنصات والقنوات') + '' + '</h2>' +
-        '<div class="adm-usr-2col">' +
-          st.integrations.map(function (i) {
-            return '<div class="adm-crt-inner-card" style="display:grid;gap:0.35rem;">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;"><strong>' + AW.esc(en ? i.name_en : i.name_ar) + '</strong>' + SH.statusPill(i.state, en) + '</div>' +
-              '<div style="font-size:0.78rem;color:var(--color-text-muted);">' + AW.esc(en ? i.detail_en : i.detail_ar) + '</div>' +
-            '</div>';
-          }).join('') +
-        '</div>' +
+        '<h2 class="sls-card-title">' + AW.esc(en ? 'Platform Integrations Status' : 'حالة تكامل المنصات والقنوات') + '</h2>' +
+        '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+          ? 'Not shown: no integrations table and no route exist, and no connector is configured in this build, so no platform can report a readiness state here. The import batches below are the one historical path that is real.'
+          : 'غير معروض: لا يوجد جدول تكاملات ولا مسار، ولا يوجد أي ربط مُهيَّأ في هذا الإصدار، فلا يمكن لمنصة أن تُبلغ عن حالة جهوزية هنا. دفعات الاستيراد أدناه هي المسار التاريخي الوحيد الحقيقي.') + '</p>' +
       '</section>' +
 
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">' +
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Historical Data Import & Reconciliation' : 'استيراد ومطابقة البيانات التاريخية (Q10)') + '' + '</h2>' +
-          '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="int-sim-imp">' + AW.esc(en ? 'Simulate Historical Reconciliation' : 'محاكاة مطابقة ملف تاريخي') + '</button>' +
         '</div>' +
         '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
           '<th>' + AW.esc(en ? 'Timestamp' : 'الوقت') + '</th>' +
@@ -723,28 +763,22 @@
           '<th>' + AW.esc(en ? 'Action' : 'الإجراء') + '</th>' +
           '<th>' + AW.esc(en ? 'Reason' : 'السبب') + '</th>' +
         '</tr></thead><tbody>' +
-          st.audit.map(function (a) {
-            return '<tr><td>' + AW.esc(AW.formatDateTime(a.ts)) + '</td><td>' + AW.esc(en ? a.actor_en : a.actor_ar) + '</td><td><strong>' + AW.esc(a.target) + '</strong></td><td>' + AW.esc(en ? a.action_en : a.action_ar) + '</td><td>' + AW.esc(en ? a.reason_en : a.reason_ar) + '</td></tr>';
-          }).join('') +
+          (!liveAudit.loaded
+            ? '<tr><td colspan="5">' + AW.esc(en ? 'Reading the audit trail…' : 'جارٍ قراءة سجل التدقيق…') + '</td></tr>'
+            : (liveAudit.rows === null
+              ? '<tr><td colspan="5">' + AW.esc(en ? 'The audit trail could not be read from the database.' : 'تعذّرت قراءة سجل التدقيق من قاعدة البيانات.') + '</td></tr>'
+              : ((liveAudit.rows || []).length
+                ? liveAudit.rows.map(function (a) {
+                    return '<tr><td>' + AW.esc(a.created_at ? AW.formatDateTime(a.created_at) : '—') + '</td>' +
+                      '<td>' + AW.esc(a.actor_name || '—') + '</td>' +
+                      '<td><strong>' + AW.esc((a.entity_type || '—') + (a.entity_id ? ' • ' + a.entity_id : '')) + '</strong></td>' +
+                      '<td>' + AW.esc(a.action || '—') + '</td>' +
+                      '<td>' + AW.esc(a.reason || '—') + '</td></tr>';
+                  }).join('')
+                : '<tr><td colspan="5">' + AW.esc(en ? 'The audit trail is empty.' : 'سجل التدقيق فارغ.') + '</td></tr>'))) +
         '</tbody></table></div>' +
       '</section>';
 
-    document.getElementById('int-sim-imp').addEventListener('click', function () {
-      st.audit.unshift({
-        id: 'AUD-' + Date.now().toString().slice(-4),
-        ts: new Date().toISOString().slice(0, 16).replace('T', ' '),
-        actor_ar: 'مدير النظام', actor_en: 'System Admin',
-        target: 'HIST-2026-Q3',
-        action_ar: 'فحص جودة ومطابقة ٢٤٠ سجلاً تاريخياً (كشف ١٢ مكرر)',
-        action_en: 'Validated & reconciled 240 historical records (12 duplicates flagged)',
-        prev: 'raw', next: 'reconciled',
-        reason_ar: 'توحيد الهويات ومنع الكتابة فوق السجلات القائمة',
-        reason_en: 'Identity matching without silent overwrite'
-      });
-      D.saveState(st);
-      SH.showToast(en ? 'Historical import reconciliation simulated & audited' : 'تمت محاكاة مطابقة البيانات التاريخية وتسجيلها');
-      renderIntegrations();
-    });
   }
 
   window.AdminRequestsShell.register('distribution', renderDistribution);

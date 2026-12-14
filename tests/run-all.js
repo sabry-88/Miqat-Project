@@ -8866,6 +8866,51 @@ area = '93 the AI panels say what they cannot do instead of inventing it';
   }
 
   
+area = '94 the workforce numbers come from the workforce route';
+  {
+    // st.workforce fed the owner filter, the reports SLA table and two desk tables.
+    // GET /api/admin/workforce already existed and the live workforce card already
+    // read it, so this was wiring, not a table.
+    const files94 = ['admin-requests-dashboard.js', 'admin-requests-leads.js', 'admin-requests-ops.js', 'admin-requests-ai-reports.js'];
+    const hits94 = files94.filter((f) => fs.readFileSync(path.join(UI, f), 'utf8').indexOf('st.workforce') !== -1);
+    check(hits94.length === 0, 'no admin screen reads the prototype workforce array', hits94.join(','));
+    const wired94 = files94.filter((f) => fs.readFileSync(path.join(UI, f), 'utf8').indexOf("'/api/admin/workforce'") !== -1);
+    check(wired94.length === 4, 'all four screens read the workforce route', wired94.join(','));
+    const leads94 = fs.readFileSync(path.join(UI, 'admin-requests-leads.js'), 'utf8');
+    check(/The sales desk could not be read from the database/.test(leads94) || /تعذّرت قراءة مكتب المبيعات/.test(leads94),
+      'the desk table refuses when the read fails', 'refusal line');
+    const ops94 = fs.readFileSync(path.join(UI, 'admin-requests-ops.js'), 'utf8');
+    check(ops94.indexOf('Programs & Languages') === -1 && ops94.indexOf('Last Heartbeat') === -1,
+      'the invented desk columns are gone from the distribution table', 'no invented columns');
+    const dash94 = fs.readFileSync(path.join(UI, 'admin-requests-dashboard.js'), 'utf8');
+    check(dash94.indexOf('availCount') === -1 && dash94.indexOf('awayOffCount') === -1,
+      'the unused prototype availability counters are deleted', 'counters gone');
+    const srv94 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    check(/pathname === '\/api\/admin\/workforce' && req.method === 'GET'/.test(srv94), 'the workforce route is registered', 'route');
+  }
+
+  
+area = '95 integrations are badged and the audit trail is the real one';
+  {
+    // No integrations table and no route exist, so the readiness list is badged.
+    // The audit table beside it now reads /api/admin/audit-center, and the button
+    // that invented an audit row is gone with its handler.
+    const ops95 = fs.readFileSync(path.join(UI, 'admin-requests-ops.js'), 'utf8');
+    check(ops95.indexOf('st.integrations') === -1, 'no integration list is built from page state', 'st.integrations gone');
+    check(/no integrations table and no route exist/.test(ops95) || /لا يوجد جدول تكاملات ولا مسار/.test(ops95),
+      'the integrations block names what is missing in one line', 'integrations badge');
+    check(ops95.indexOf('int-sim-imp') === -1 && ops95.indexOf('Simulate Historical Reconciliation') === -1,
+      'the button that invented an audit row is gone with its handler', 'simulate button gone');
+    check(ops95.indexOf('st.audit') === -1, 'the audit table no longer reads the page array', 'st.audit gone');
+    check(ops95.indexOf("'/api/admin/audit-center?limit=100'") !== -1,
+      'the audit table reads the audit centre route', 'audit route');
+    check(/The audit trail could not be read from the database/.test(ops95) || /تعذّرت قراءة سجل التدقيق/.test(ops95),
+      'the audit table refuses when the read fails', 'audit refusal');
+    const srv95 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    check(/pathname === '\/api\/admin\/audit-center' && req.method === 'GET'/.test(srv95), 'the audit centre route is registered', 'route');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

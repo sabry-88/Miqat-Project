@@ -20,6 +20,23 @@
   }
   var dashFilters = loadDashFilters();
 
+  // The sales desk, read from /api/admin/workforce: the same route the live
+  // workforce card uses. The owner filter lists the employees that route returns,
+  // so a name in the filter is a person the database knows about.
+  var liveWorkforce = { loaded: false, loading: false, rows: null };
+  function loadWorkforce(then) {
+    var AW = window.AdminWorkspace;
+    if (!AW || !AW.apiFetch || liveWorkforce.loading) return;
+    liveWorkforce.loading = true;
+    AW.apiFetch('/api/admin/workforce', { method: 'GET' }).then(function (r) {
+      liveWorkforce.rows = (r && r.data && Array.isArray(r.data.employees)) ? r.data.employees : [];
+    }).catch(function () { liveWorkforce.rows = null; }).then(function () {
+      liveWorkforce.loaded = true;
+      liveWorkforce.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function render() {
     var root = document.getElementById('req-page-root');
     var AW = window.AdminWorkspace, D = window.AdminRequestsData, SH = window.AdminRequestsShell;
@@ -41,9 +58,6 @@
     var bookedCount = leads.filter(function (l) { return l.status === 'booked' || l.status === 'completed'; }).length;
     var completedCount = leads.filter(function (l) { return l.status === 'completed'; }).length;
 
-    var availCount = st.workforce.filter(function (w) { return w.status === 'available'; }).length;
-    var busyCount = st.workforce.filter(function (w) { return w.status === 'busy'; }).length;
-    var awayOffCount = st.workforce.filter(function (w) { return w.status === 'away' || w.status === 'offline'; }).length;
 
 
     var kpis = [
@@ -137,7 +151,7 @@
             D.SOURCES.map(function (s) { return '<option value="' + s.id + '"' + (dashFilters.source === s.id ? ' selected' : '') + '>' + AW.esc(en ? s.en : s.ar) + '</option>'; }).join('') +
           '</select></div>' +
           '<div class="adm-crt-field"><label class="adm-usr-kpi-label" for="rf-owner">' + AW.esc(en ? 'Sales Employee' : 'موظف المبيعات') + '</label><select id="rf-owner" class="adm-usr-select"><option value="all">' + AW.esc(en ? 'All Employees' : 'كل الموظفين') + '</option><option value="unassigned"' + (dashFilters.owner === 'unassigned' ? ' selected' : '') + '>' + AW.esc(en ? 'Unassigned' : 'غير موزع') + '</option>' +
-            st.workforce.map(function (w) { return '<option value="' + w.id + '"' + (dashFilters.owner === w.id ? ' selected' : '') + '>' + AW.esc(en ? w.name_en : w.name_ar) + '</option>'; }).join('') +
+            (liveWorkforce.rows || []).map(function (w) { return '<option value="' + AW.esc(w.user_id) + '"' + (dashFilters.owner === w.user_id ? ' selected' : '') + '>' + AW.esc(en ? (w.name_en || w.name_ar) : (w.name_ar || w.name_en)) + '</option>'; }).join('') +
           '</select></div>' +
         '</div>' +
       '</section>' +
@@ -239,6 +253,9 @@
     }
     if (window.AdminNotifications && typeof window.AdminNotifications.mount === 'function') {
       window.AdminNotifications.mount(document.getElementById('adm-notif-wrap-dash'));
+    }
+    if (!liveWorkforce.loaded && !liveWorkforce.loading) {
+      loadWorkforce(function () { if (document.getElementById('req-page-root')) window.AdminRequestsShell.dispatch(); });
     }
   }
 

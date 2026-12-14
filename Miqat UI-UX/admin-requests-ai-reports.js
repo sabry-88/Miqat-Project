@@ -87,6 +87,22 @@
 
   }
 
+  // The sales desk, read from /api/admin/workforce: the same route the live
+  // workforce card and the dashboard filter use.
+  var liveDesk = { loaded: false, loading: false, rows: null };
+  function loadDesk(then) {
+    var AW = window.AdminWorkspace;
+    if (!AW || !AW.apiFetch || liveDesk.loading) return;
+    liveDesk.loading = true;
+    AW.apiFetch('/api/admin/workforce', { method: 'GET' }).then(function (res) {
+      liveDesk.rows = (res && res.data && Array.isArray(res.data.employees)) ? res.data.employees : [];
+    }).catch(function () { liveDesk.rows = null; }).then(function () {
+      liveDesk.loaded = true;
+      liveDesk.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderReports() {
     var root = document.getElementById('req-page-root');
     var AW = window.AdminWorkspace, D = window.AdminRequestsData, SH = window.AdminRequestsShell;
@@ -122,17 +138,32 @@
           (repType === 'campaigns'
             ? '<th>' + AW.esc(en ? 'Campaign' : 'الحملة') + '</th><th>' + AW.esc(en ? 'Spend' : 'الإنفاق') + '</th><th>' + AW.esc(en ? 'Leads' : 'الطلبات') + '</th><th>' + AW.esc(en ? 'Completed' : 'المكتمل') + '</th><th>' + AW.esc(en ? 'Verified Revenue' : 'العائد الموثق') + '</th>'
             : (repType === 'sla'
-              ? '<th>' + AW.esc(en ? 'Employee' : 'الموظف') + '</th><th>' + AW.esc(en ? 'Active' : 'النشط') + '</th><th>' + AW.esc(en ? 'Overdue' : 'المتأخر') + '</th><th>' + AW.esc(en ? 'Contact %' : 'نسبة التواصل') + '</th><th>' + AW.esc(en ? 'Conv %' : 'نسبة التحويل') + '</th>'
+              ? '<th>' + AW.esc(en ? 'Employee' : 'الموظف') + '</th><th>' + AW.esc(en ? 'Open requests' : 'طلبات مفتوحة') + '</th><th>' + AW.esc(en ? 'Overdue clocks' : 'ساعات متأخرة') + '</th><th>' + AW.esc(en ? 'Calls today' : 'مكالمات اليوم') + '</th><th>' + AW.esc(en ? 'Conversion %' : 'نسبة التحويل') + '</th>'
               : '<th>' + AW.esc(en ? 'Lead' : 'العميل') + '</th><th>' + AW.esc(en ? 'Source' : 'المصدر') + '</th><th>' + AW.esc(en ? 'Program' : 'البرنامج') + '</th><th>' + AW.esc(en ? 'Stage' : 'المرحلة') + '</th><th>' + AW.esc(en ? 'Potential' : 'القيمة') + '</th>')) +
         '</tr></thead><tbody>' +
           (repType === 'campaigns'
             ? st.campaigns.map(function (c) { return '<tr><td><strong>' + AW.esc(en ? c.name_en : c.name_ar) + '</strong></td><td>' + AW.esc(SH.formatMoney(c.budget.spent, en)) + '</td><td>' + AW.formatNumber(c.leads) + '</td><td>' + AW.formatNumber(c.completedBookings) + '</td><td>' + AW.esc(SH.formatMoney(c.verifiedRevenue, en)) + '</td></tr>'; }).join('')
             : (repType === 'sla'
-              ? st.workforce.map(function (w) { return '<tr><td><strong>' + AW.esc(en ? w.name_en : w.name_ar) + '</strong></td><td>' + AW.formatNumber(w.active) + '</td><td>' + AW.formatNumber(w.overdue) + '</td><td>' + AW.formatNumber(w.contactedRate) + '%</td><td>' + AW.formatNumber(w.convRate) + '%</td></tr>'; }).join('')
+              ? ((liveDesk.rows === null && liveDesk.loaded)
+                ? '<tr><td colspan="5">' + AW.esc(en ? 'The sales desk could not be read from the database.' : 'تعذّرت قراءة مكتب المبيعات من قاعدة البيانات.') + '</td></tr>'
+                : (!liveDesk.loaded
+                  ? '<tr><td colspan="5">' + AW.esc(en ? 'Reading the sales desk…' : 'جارٍ قراءة مكتب المبيعات…') + '</td></tr>'
+                  : ((liveDesk.rows || []).length
+                    ? liveDesk.rows.map(function (w) {
+                        return '<tr><td><strong>' + AW.esc(en ? (w.name_en || w.name_ar) : (w.name_ar || w.name_en)) + '</strong></td>' +
+                          '<td>' + AW.esc(w.open_assignments == null ? '—' : String(w.open_assignments)) + '</td>' +
+                          '<td>' + AW.esc(w.clocks_overdue == null ? '—' : String(w.clocks_overdue)) + '</td>' +
+                          '<td>' + AW.esc(w.calls_today == null ? '—' : String(w.calls_today)) + '</td>' +
+                          '<td>' + AW.esc(w.conversion_percent == null ? '—' : w.conversion_percent + '%') + '</td></tr>';
+                      }).join('')
+                    : '<tr><td colspan="5">' + AW.esc(en ? 'No sales employee on the desk yet.' : 'لا يوجد موظفو مبيعات بعد.') + '</td></tr>')))
               : st.leads.map(function (l) { return '<tr><td><strong>' + AW.esc(en ? l.name_en : l.name_ar) + '</strong></td><td>' + AW.esc(D.getSourceLabel(l.source, en)) + '</td><td>' + AW.esc(en ? l.program_en : l.program_ar) + '</td><td>' + SH.statusPill(l.status, en) + '</td><td>' + AW.esc(l.potential_value == null ? '—' : SH.formatMoney(l.potential_value, en)) + '</td></tr>'; }).join(''))) +
         '</tbody></table></div>' +
       '</section>';
 
+    if (repType === 'sla' && !liveDesk.loaded && !liveDesk.loading) {
+      loadDesk(function () { renderReports(); });
+    }
     document.getElementById('rep-kind').addEventListener('change', function (e) { repType = e.target.value; renderReports(); });
     document.getElementById('rep-print').addEventListener('click', function () { window.print(); });
     var csvBtn = document.getElementById('rep-csv');

@@ -20,7 +20,24 @@
     return e ? (en ? e.name_en : e.name_ar) : id;
   }
 
+  // The sales desk, read from /api/admin/workforce: the same route the live
+  // workforce card uses, so every workforce number on this page is the route's.
+  var liveDeskLeads = { loaded: false, loading: false, rows: null };
+  function loadDeskLeads(then) {
+    var AW = window.AdminWorkspace;
+    if (!AW || !AW.apiFetch || liveDeskLeads.loading) return;
+    liveDeskLeads.loading = true;
+    AW.apiFetch('/api/admin/workforce', { method: 'GET' }).then(function (r) {
+      liveDeskLeads.rows = (r && r.data && Array.isArray(r.data.employees)) ? r.data.employees : [];
+    }).catch(function () { liveDeskLeads.rows = null; }).then(function () {
+      liveDeskLeads.loaded = true;
+      liveDeskLeads.loading = false;
+      if (typeof then === 'function') then();
+    });
+  }
+
   function renderLeads() {
+    ensureDeskLeads();
     var root = document.getElementById('req-page-root');
     var AW = window.AdminWorkspace, D = window.AdminRequestsData, SH = window.AdminRequestsShell;
     if (!root || !AW || !D || !SH) return;
@@ -312,13 +329,22 @@
           '<h2 class="sls-card-title">' + AW.esc(en ? 'Employee Follow-Up & Conversion Analytics' : 'أداء متابعة الموظفين وتحليلات التحويل') + '' + '</h2>' +
           '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
             '<th>' + AW.esc(en ? 'Owner' : 'المسؤول') + '</th>' +
-            '<th>' + AW.esc(en ? 'Active / Overdue' : 'النشط / المتأخر') + '</th>' +
-            '<th>' + AW.esc(en ? 'Contact %' : 'التواصل') + '</th>' +
+            '<th>' + AW.esc(en ? 'Open / Overdue clocks' : 'مفتوح / ساعات متأخرة') + '</th>' +
+            '<th>' + AW.esc(en ? 'Calls today' : 'مكالمات اليوم') + '</th>' +
             '<th>' + AW.esc(en ? 'Conv %' : 'التحويل') + '</th>' +
           '</tr></thead><tbody>' +
-            st.workforce.map(function (w) {
-              return '<tr><td><strong>' + AW.esc(en ? w.name_en : w.name_ar) + '</strong></td><td>' + AW.formatNumber(w.active) + ' / ' + AW.formatNumber(w.overdue) + '</td><td>' + AW.formatNumber(w.contactedRate) + '%</td><td><strong>' + AW.formatNumber(w.convRate) + '%</strong></td></tr>';
-            }).join('') +
+            (!liveDeskLeads.loaded
+              ? '<tr><td colspan="4">' + AW.esc(en ? 'Reading the sales desk…' : 'جارٍ قراءة مكتب المبيعات…') + '</td></tr>'
+              : (liveDeskLeads.rows === null
+                ? '<tr><td colspan="4">' + AW.esc(en ? 'The sales desk could not be read from the database.' : 'تعذّرت قراءة مكتب المبيعات من قاعدة البيانات.') + '</td></tr>'
+                : ((liveDeskLeads.rows || []).length
+                  ? liveDeskLeads.rows.map(function (w) {
+                      return '<tr><td><strong>' + AW.esc(en ? (w.name_en || w.name_ar) : (w.name_ar || w.name_en)) + '</strong></td>' +
+                        '<td>' + AW.esc((w.open_assignments == null ? '—' : String(w.open_assignments)) + ' / ' + (w.clocks_overdue == null ? '—' : String(w.clocks_overdue))) + '</td>' +
+                        '<td>' + AW.esc(w.calls_today == null ? '—' : String(w.calls_today)) + '</td>' +
+                        '<td><strong>' + AW.esc(w.conversion_percent == null ? '—' : w.conversion_percent + '%') + '</strong></td></tr>';
+                    }).join('')
+                  : '<tr><td colspan="4">' + AW.esc(en ? 'No sales employee on the desk yet.' : 'لا يوجد موظفو مبيعات بعد.') + '</td></tr>'))) +
           '</tbody></table></div>' +
         '</section>' +
       '</div>' +
@@ -345,6 +371,13 @@
     root.querySelectorAll('[data-crm-go-leads]').forEach(function (b) {
       b.addEventListener('click', function () { SH.navigate('leads'); });
     });
+  }
+
+  // Kick the desk read once and redraw when it answers.
+  function ensureDeskLeads() {
+    if (!liveDeskLeads.loaded && !liveDeskLeads.loading) {
+      loadDeskLeads(function () { if (document.getElementById('req-page-root')) window.AdminRequestsShell.dispatch(); });
+    }
   }
 
   window.AdminRequestsShell.register('leads', renderLeads);

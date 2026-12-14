@@ -78,6 +78,9 @@
               '<option value="all"' + (appStage === 'all' ? ' selected' : '') + '>' + (en ? 'All Stages' : 'كل المراحل') + '</option>' +
               '<option value="pending_decision"' + (appStage === 'pending_decision' ? ' selected' : '') + '>' + (en ? 'Pending Decision' : 'بانتظار القرار') + '</option>' +
               '<option value="waiting_docs"' + (appStage === 'waiting_docs' ? ' selected' : '') + '>' + (en ? 'Waiting Docs' : 'بانتظار المستندات') + '</option>' +
+              // Its own filter line, so a flagged licence can be found rather than
+              // sitting inside the ordinary pending decision.
+              '<option value="license_review"' + (appStage === 'license_review' ? ' selected' : '') + '>' + (en ? 'License Review' : 'مراجعة ترخيص') + '</option>' +
               '<option value="approved"' + (appStage === 'approved' ? ' selected' : '') + '>' + (en ? 'Approved' : 'معتمد') + '</option>' +
               '<option value="rejected"' + (appStage === 'rejected' ? ' selected' : '') + '>' + (en ? 'Rejected' : 'مرفوض') + '</option>' +
             '</select></div>' +

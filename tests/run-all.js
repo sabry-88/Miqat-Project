@@ -10773,6 +10773,15 @@ area = '138 a licence review is its own state, never an ordinary pending review'
     check(schema138.indexOf("'license_review'") !== -1, 'the table accepts it', 'schema');
   }
 
+area = '139 a licence review appears in the queue with its own line, not inside the pending decision';
+  {
+    const srv139 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    check(srv139.indexOf("'submitted','license_review'") !== -1, 'the admin queue reads licence reviews at all', 'query');
+    check(srv139.indexOf('مراجعة ترخيص: الترخيص مطابق') !== -1, 'the queue names a licence review as one', 'reason');
+    const mod139 = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
+    check(mod139.indexOf('value="license_review"') !== -1, 'the applications page can filter to it on its own', 'filter');
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

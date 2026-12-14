@@ -10848,7 +10848,12 @@ area = '141 the nine admin pages are hidden in the navigation for anyone but the
     // The navigation itself offers exactly nine of them.
     const navHtml141 = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.html'), 'utf8');
     const navLinks141 = (navHtml141.match(/class="acc-nav-item[^"]*"[^>]*>|<a href="admin-[a-z-]+\.html" class="acc-nav-item/g) || []);
-    check((navHtml141.match(/class="acc-nav-item/g) || []).length === 9, 'the sidebar carries nine admin links', String((navHtml141.match(/class="acc-nav-item/g) || []).length));
+    // The sidebar carries the nine plus the complaints desk, which is not one of
+    // them: a link that is not exclusive does not belong in the count.
+    const navAll141 = (navHtml141.match(/class="acc-nav-item/g) || []).length;
+    const navExclusive141 = (navHtml141.match(/class="acc-nav-item/g) || []).length - (navHtml141.indexOf('admin-complaints.html') !== -1 ? 1 : 0);
+    check(navExclusive141 === 9 && navAll141 === 10,
+      'the sidebar carries the nine exclusive links and the complaints desk beside them', navExclusive141 + ' exclusive of ' + navAll141);
   }
 
 area = '142 only the Super Admin changes what an administrator may see or do';
@@ -10876,6 +10881,68 @@ area = '142 only the Super Admin changes what an administrator may see or do';
     check(r142.s === 403, 'nor restore one', 'HTTP ' + r142.s);
     r142 = await call('POST', '/api/admin/ui-visibility/hide', { token: tok.admin, body: { user_id: target142.id, kind: 'page', target: '/admin-profits-dashboard.html', reason: 'QA sweep' } });
     check(r142.s === 201 || r142.s === 200, 'the Super Admin can deny it', 'HTTP ' + r142.s + ' ' + JSON.stringify(r142.j && r142.j.error));
+  }
+
+  
+area = '143 the complaints desk reads the table and moves a complaint through its routes';
+  {
+    // The complaints tables and routes were built from the eight settled rules and
+    // no screen read them. This page is the desk: every figure comes from the
+    // route, every action posts to a route, and the two unsettled points are named
+    // on the screen instead of being decided by a page.
+    const cmpPage143 = fs.readFileSync(path.join(UI, 'admin-complaints.html'), 'utf8');
+    const cmpJs143 = fs.readFileSync(path.join(UI, 'admin-complaints.js'), 'utf8');
+    check(cmpPage143.indexOf('id="cmp-page-root"') !== -1 && cmpPage143.indexOf('./admin-complaints.js') !== -1,
+      'the page draws its own root and loads the desk', 'page');
+    check(cmpJs143.indexOf("'/api/admin/complaints'") !== -1 && cmpJs143.indexOf('/status') !== -1 &&
+      cmpJs143.indexOf('/first-response') !== -1 && cmpJs143.indexOf('/close') !== -1,
+      'the desk reads the list and posts to all four complaint routes', 'routes');
+    check(cmpJs143.indexOf('CCASE') === -1 && cmpJs143.indexOf('DEFAULT_CASES') === -1,
+      'no prototype complaint row survives on the page', 'demo data');
+    check(cmpJs143.indexOf('first_response_breached') !== -1 && cmpJs143.indexOf('against_company') !== -1,
+      'the breach and the count against a company are read from the route, not recomputed', 'computed facts');
+    check(cmpJs143.indexOf('ما يُحتسب') === -1 && cmpJs143.indexOf('اللي بيتحسب «رد أول» لسه غير محسوم') !== -1,
+      'the screen says what counts as a first response is unsettled', 'open point 1');
+    check(cmpJs143.indexOf('شركة مسؤولة لحد ما حد يسجّلها') !== -1,
+      'the screen says a complaint without a link carries no responsible company', 'open point 2');
+    // The desk is not one of the nine: a regular administrator opens it.
+    const srv143 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    const list143 = srv143.slice(srv143.indexOf('const SUPER_ADMIN_ONLY_PAGES'), srv143.indexOf('];', srv143.indexOf('const SUPER_ADMIN_ONLY_PAGES')));
+    check(list143.indexOf('admin-complaints.html') === -1, 'the complaints desk is not behind the Super Admin tier', 'tier');
+    const cc143 = fs.readFileSync(path.join(UI, 'admin-control-center.html'), 'utf8');
+    check(cc143.indexOf('admin-complaints.html') !== -1, 'the sidebar offers it beside the nine', 'nav');
+
+    // The route the page reads answers with the facts the page prints.
+    let r143 = await call('POST', '/api/admin/complaints', { token: tok.admin, body: {
+      submitter_kind: 'customer', person_id: null, topic: 'booking', category: 'delay',
+      details: 'تأخير في تسكين الفندق لمجموعة من ٤ أفراد'
+    } });
+    check(r143.s === 400 && r143.j.error === 'SUBMITTER_REQUIRED', 'a complaint with no submitter is refused', 'HTTP ' + r143.s + ' ' + JSON.stringify(r143.j || {}).slice(0, 90));
+    const db143 = openDb();
+    const cust143 = one(db143, "SELECT u.id, p.id AS person_id FROM users u JOIN persons p ON p.id = u.person_id WHERE u.role = 'customer' LIMIT 1") || {};
+    db143.close();
+    r143 = await call('POST', '/api/admin/complaints', { token: tok.admin, body: {
+      submitter_kind: 'customer', person_id: cust143.person_id, topic: 'booking', category: 'delay',
+      details: 'تأخير في تسكين الفندق لمجموعة من ٤ أفراد'
+    } });
+    check(r143.s === 201 && r143.j.data && r143.j.data.reference, 'the desk records a complaint on the customer behalf', 'HTTP ' + r143.s + ' ' + JSON.stringify(r143.j || {}).slice(0, 120));
+    const made143 = (r143.j && r143.j.data) || {};
+    check(made143.status === 'new' && made143.first_response_due_at, 'it lands new with a first-response deadline', JSON.stringify({ s: made143.status, due: made143.first_response_due_at }));
+    r143 = await call('GET', '/api/admin/complaints', { token: tok.admin });
+    const row143 = ((r143.j && r143.j.data) || []).filter((x) => x.id === made143.id)[0] || {};
+    check(r143.s === 200 && row143.reference === made143.reference && row143.first_response_open === true,
+      'the list the page reads carries the row and its open first response', 'HTTP ' + r143.s);
+    check(r143.j && r143.j.summary && r143.j.summary.total >= 1, 'the summary the page prints counts it', JSON.stringify(r143.j && r143.j.summary));
+    r143 = await call('POST', '/api/admin/complaints/' + encodeURIComponent(made143.id) + '/status', { token: tok.admin, body: {} });
+    check(r143.s === 200 && r143.j.data.status === 'under_review', 'opening it moves it to under review', 'HTTP ' + r143.s);
+    r143 = await call('POST', '/api/admin/complaints/' + encodeURIComponent(made143.id) + '/first-response', { token: tok.admin, body: {} });
+    check(r143.s === 200 && r143.j.data.first_response_at, 'the first response is recorded as a time', 'HTTP ' + r143.s);
+    r143 = await call('POST', '/api/admin/complaints/' + encodeURIComponent(made143.id) + '/close', { token: tok.admin, body: { decision: 'resolved' } });
+    check(r143.s === 200 && r143.j.data.status === 'resolved' && r143.j.data.company_at_fault === null,
+      'closing without a company records no fault decision', 'HTTP ' + r143.s + ' ' + JSON.stringify(r143.j && r143.j.data && { st: r143.j.data.status, f: r143.j.data.company_at_fault }));
+    check(r143.j.data.counts_against_company === false, 'and it counts against no company', String(r143.j.data.counts_against_company));
+    r143 = await call('POST', '/api/admin/complaints/' + encodeURIComponent(made143.id) + '/close', { token: tok.admin, body: { decision: 'rejected' } });
+    check(r143.s === 409, 'a closed complaint cannot be closed twice', 'HTTP ' + r143.s);
   }
 
   

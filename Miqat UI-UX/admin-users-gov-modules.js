@@ -79,7 +79,7 @@
                     '<p class="sls-card-desc" style="margin:0.4rem 0 0;">' + AW.esc((en ? c.note_en : c.note_ar) || (en ? 'These two permissions may not be held by one account.' : 'الصلاحيتان دول ما ينفعش يكونوا في حساب واحد.')) + '</p>' +
                   '</div>';
                 }).join('')
-              : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No segregation-of-duties rule is on record.' : 'مفيش قواعد فصل مهام مسجلة.') + '</p>')
+              : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No segregation-of-duties rule is on record.' : 'لا توجد قواعد فصل مهام مسجلة.') + '</p>')
             : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the rules...' : 'بيقرا القواعد...') + '</p>') +
         '</div>' +
       '</section>' +
@@ -195,7 +195,7 @@
         '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="sec-bg-btn">' + AW.esc(en ? 'Break-Glass Emergency Access' : 'تفعيل الوصول الطارئ') + '</button>') +
       '<section class="sls-card" style="margin-bottom:0.9rem;">' +
         '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? ('Active Sessions (' + st.sessions.length + ')') : ('الجلسات النشطة (' + AW.formatNumber(st.sessions.length) + ')')) + '</h2>' +
-        '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + AW.esc(en ? 'Read from the sessions table: the account, the device and the address of each live session. Ending a session from here needs a server route that does not exist yet, so this list is read-only.' : 'مقروءة من جدول sessions: الحساب والجهاز وعنوان كل جلسة حية. إنهاء جلسة من هنا محتاج مسار في الخادم لسه مش موجود، فالقائمة للعرض فقط.') + '</p>' +
+        '<p class="sls-card-desc" style="margin:0 0 0.6rem;">' + AW.esc(en ? 'Read from the sessions table: the account, the device and the address of each live session. Ending a session from here needs a server route that does not exist yet, so this list is read-only.' : 'مقروءة من جدول sessions: الحساب والجهاز وعنوان كل جلسة حية. إنهاء جلسة من هنا يحتاج مسارًا في الخادم لم يُبنَ بعد، فالقائمة للعرض فقط.') + '</p>' +
         (st.sessions.length
           ? '<div class="adm-usr-3col">' + st.sessions.map(function (s) {
               return '<div class="adm-usr-dir-card">' +
@@ -215,11 +215,11 @@
                   '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? rv.title_en : rv.title_ar) + '</strong>' + SH.statusPill(rv.status, en) + '</div>' +
                   '<div style="font-size:0.76rem;color:var(--color-text-muted);margin-top:0.25rem;">' + AW.esc((rv.owner_name || '—') +
                     ' • ' + (en ? 'items: ' : 'عناصر: ') + AW.formatNumber(rv.item_count) +
-                    ' • ' + (rv.progress_pct === null ? (en ? 'no decisions yet' : 'مفيش قرارات لسه') : AW.formatNumber(rv.progress_pct) + '%') +
+                    ' • ' + (rv.progress_pct === null ? (en ? 'no decisions yet' : 'لا قرارات بعد') : AW.formatNumber(rv.progress_pct) + '%') +
                     (rv.due_at ? ' • ' + AW.formatDateTime(rv.due_at) : '')) + '</div>' +
                 '</div>';
               }).join('')
-            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(liveSec.loaded ? (en ? 'No access review campaign has been created yet.' : 'مفيش حملة مراجعة صلاحيات اتسجلت لسه.') : (en ? 'Reading the campaigns...' : 'بيقرا الحملات...')) + '</p>') +
+            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(liveSec.loaded ? (en ? 'No access review campaign has been created yet.' : 'لم تُسجَّل حملة مراجعة صلاحيات بعد.') : (en ? 'Reading the campaigns...' : 'جارٍ قراءة الحملات...')) + '</p>') +
         '</section>' +
         '<section class="sls-card">' +
           '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Break-Glass & Security Incidents' : 'سجل الوصول الطارئ والحوادث الأمنية') + '</h2>' +
@@ -231,7 +231,7 @@
                   '<div style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(AW.formatDateTime(bg.granted_at) + (bg.expires_at ? ' • ' + (en ? 'expires ' : 'ينتهي ') + AW.formatDateTime(bg.expires_at) : '')) + '</div>' +
                 '</div>';
               }).join('')
-            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(liveSec.loaded ? (en ? 'No break-glass entry has been logged.' : 'مفيش سجل وصول طارئ اتسجل.') : (en ? 'Reading the log...' : 'بيقرا السجل...')) + '</p>') +
+            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(liveSec.loaded ? (en ? 'No break-glass entry has been logged.' : 'لم يُسجَّل وصول طارئ بعد.') : (en ? 'Reading the log...' : 'جارٍ قراءة السجل...')) + '</p>') +
         '</section>' +
       '</div>';
 
@@ -467,7 +467,7 @@
                     '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc((t.assignee_name || '—') + (t.due_at ? ' • ' + AW.formatDateTime(t.due_at) : '')) + '</div>' +
                   '</div>';
                 }).join('')
-              : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No open administration task.' : 'مفيش مهام إدارة مفتوحة.') + '</p>')
+              : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No open administration task.' : 'لا توجد مهام إدارة مفتوحة.') + '</p>')
             : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the tasks...' : 'بيقرا المهام...') + '</p>') +
         '</section>' +
       '</div>';

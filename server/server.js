@@ -5289,6 +5289,94 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Creating a company program, approving it, and reserving seats on a trip are
+  // three decisions the profits pages used to make in localStorage.
+  if (pathname === '/api/admin/programs' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'programs.create'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const catalog = require('./repos/catalogRepo');
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    const companyId = b.company_id || b.companyId || null;
+    if (!companyId) return sendJson(res, 400, { success: false, error: 'COMPANY_REQUIRED' });
+    if (!b.title_ar && !b.titleAr) return sendJson(res, 400, { success: false, error: 'TITLE_REQUIRED' });
+    const category = String(b.category || 'umrah');
+    if (['umrah', 'hajj'].indexOf(category) === -1) return sendJson(res, 400, { success: false, error: 'INVALID_CATEGORY' });
+    try {
+      const created = catalog.createProgram({
+        companyId,
+        category,
+        tier: b.tier || 'standard',
+        titleAr: b.title_ar || b.titleAr,
+        titleEn: b.title_en || b.titleEn || null,
+        descriptionAr: b.description_ar || null,
+        durationDays: b.duration_days != null ? Number(b.duration_days) : null,
+        hotelTier: b.hotel_tier || null,
+        transport: b.transport || null,
+        status: 'draft'
+      });
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: adminUser.id, entityType: 'program', entityId: created.id,
+          action: 'program_created', description: 'Program created: ' + created.title_ar
+        });
+      } catch (_) {}
+      return sendJson(res, 201, { success: true, data: created });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
+  const programApproveMatch = pathname.match(/^\/api\/admin\/programs\/([^/]+)\/approve$/);
+  if (programApproveMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'programs.approve'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const catalog = require('./repos/catalogRepo');
+    const programId = decodeURIComponent(programApproveMatch[1]);
+    const result = catalog.setProgramStatus(programId, 'active', { actorUserId: adminUser.id });
+    if (result.error === 'PROGRAM_NOT_FOUND') return sendJson(res, 404, { success: false, error: result.error });
+    if (result.error === 'STATUS_UNCHANGED') return sendJson(res, 409, { success: false, error: result.error });
+    if (result.error === 'PROGRAM_NOT_AWAITING_APPROVAL') return sendJson(res, 409, { success: false, error: result.error });
+    if (result.error) return sendJson(res, 400, { success: false, error: result.error });
+    try {
+      require('./repos/opsRepo').recordActivity({
+        actorUserId: adminUser.id, entityType: 'program', entityId: programId,
+        action: 'program_approved', description: 'Program approved: ' + result.program.title_ar
+      });
+    } catch (_) {}
+    return sendJson(res, 200, { success: true, data: result.program });
+  }
+
+  const tripReserveMatch = pathname.match(/^\/api\/admin\/trips\/([^/]+)\/reserve$/);
+  if (tripReserveMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'trips.reserve'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const catalog = require('./repos/catalogRepo');
+    const tripId = decodeURIComponent(tripReserveMatch[1]);
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    const result = catalog.reserveTripSeats(tripId, b.seats);
+    if (result.error === 'TRIP_NOT_FOUND') return sendJson(res, 404, { success: false, error: result.error });
+    if (result.error === 'OVERSELLING_PREVENTED') {
+      return sendJson(res, 409, { success: false, error: result.error, available: result.available, capacity: result.capacity, reserved: result.reserved });
+    }
+    if (result.error) return sendJson(res, 400, { success: false, error: result.error });
+    try {
+      require('./repos/opsRepo').recordActivity({
+        actorUserId: adminUser.id, entityType: 'trip', entityId: tripId,
+        action: 'trip_seats_reserved',
+        description: result.seats_added + ' seats; ' + result.trip.seats_reserved + '/' + result.trip.capacity
+      });
+    } catch (_) {}
+    return sendJson(res, 200, { success: true, data: result.trip, seats_added: result.seats_added });
+  }
+
   if (pathname === '/api/admin/companies/overview' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

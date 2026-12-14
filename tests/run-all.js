@@ -7743,6 +7743,75 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the admin creates a company and the database holds it', 'HTTP ' + cc.s + ' ' + JSON.stringify(newCo));
   }
 
+  area = '75 programs and trip seats are rows, not page state';
+  {
+    // createProgram invented an id, a hotel, a flight and a 65,000 price;
+    // approveProgram changed a status string; reserveTripSeats counted seats
+    // against a capacity the page kept. All three have routes now.
+    const db75 = openDb();
+    const company75 = one(db75, 'SELECT id FROM companies ORDER BY created_at LIMIT 1') || {};
+    db75.close();
+    check(Boolean(company75.id), 'SQL: a company exists to hang a program on');
+
+    let p75 = await call('POST', '/api/admin/programs', { body: { company_id: company75.id, title_ar: 'برنامج ٧٥' } });
+    check(p75.s === 401, 'the program route refuses an anonymous caller', 'HTTP ' + p75.s);
+    p75 = await call('POST', '/api/admin/programs', { token: tok.sales, body: { company_id: company75.id, title_ar: 'برنامج ٧٥' } });
+    check(p75.s === 403, 'the program route refuses a sales employee', 'HTTP ' + p75.s);
+    p75 = await call('POST', '/api/admin/programs', { token: tok.admin, body: { title_ar: 'برنامج بلا شركة' } });
+    check(p75.s === 400 && p75.j.error === 'COMPANY_REQUIRED', 'a program without a company is refused', 'HTTP ' + p75.s + ' ' + p75.j.error);
+    p75 = await call('POST', '/api/admin/programs', { token: tok.admin, body: { company_id: company75.id, title_ar: 'برنامج اختبار ٧٥' } });
+    const programId = p75.j && p75.j.data ? p75.j.data.id : null;
+    const db75b = openDb();
+    const programRow = programId ? one(db75b, 'SELECT id, status, title_ar FROM programs WHERE id = ?', programId) : null;
+    db75b.close();
+    check(p75.s === 201 && programRow && programRow.status === 'draft',
+      'the admin creates a program and the database holds it as a draft', 'HTTP ' + p75.s + ' ' + JSON.stringify(programRow));
+
+    let a75 = await call('POST', '/api/admin/programs/' + (programId || 'none') + '/approve', { token: tok.sales });
+    check(a75.s === 403, 'the approval route refuses a sales employee', 'HTTP ' + a75.s);
+    a75 = await call('POST', '/api/admin/programs/prog_not_75/approve', { token: tok.admin });
+    check(a75.s === 404, 'the approval route refuses a program that is not there', 'HTTP ' + a75.s);
+    a75 = await call('POST', '/api/admin/programs/' + programId + '/approve', { token: tok.admin });
+    const db75c = openDb();
+    const approvedRow = one(db75c, 'SELECT status FROM programs WHERE id = ?', programId) || {};
+    const progAct = one(db75c, "SELECT action FROM activity_events WHERE entity_type = 'program' AND entity_id = ? ORDER BY created_at DESC LIMIT 1", programId) || {};
+    db75c.close();
+    check(a75.s === 200 && approvedRow.status === 'active' && progAct.action === 'program_approved',
+      'approving a draft program makes it active and records who did it', 'HTTP ' + a75.s + ' ' + JSON.stringify(approvedRow) + ' ' + JSON.stringify(progAct));
+    a75 = await call('POST', '/api/admin/programs/' + programId + '/approve', { token: tok.admin });
+    check(a75.s === 409 && a75.j.error === 'PROGRAM_NOT_AWAITING_APPROVAL',
+      'a program that is already active is not approved twice', 'HTTP ' + a75.s + ' ' + a75.j.error);
+
+    // a trip with a known capacity, and the oversell it must refuse
+    const db75d = openDb();
+    const tripId = 'trp_case75';
+    db75d.prepare("INSERT OR REPLACE INTO trips (id, program_id, code, departure_date, return_date, capacity, seats_reserved, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .run(tripId, programId, 'TRP-75', '2027-01-10', '2027-01-20', 10, 0, 'open', new Date().toISOString(), new Date().toISOString());
+    db75d.close();
+    let t75 = await call('POST', '/api/admin/trips/' + tripId + '/reserve', { token: tok.admin, body: { seats: 5 } });
+    const db75e = openDb();
+    const afterSeats = one(db75e, 'SELECT seats_reserved, status FROM trips WHERE id = ?', tripId) || {};
+    db75e.close();
+    check(t75.s === 200 && afterSeats.seats_reserved === 5, 'reserving five of ten seats writes five', 'HTTP ' + t75.s + ' ' + JSON.stringify(afterSeats));
+    t75 = await call('POST', '/api/admin/trips/' + tripId + '/reserve', { token: tok.admin, body: { seats: 6 } });
+    const db75f = openDb();
+    const stillFive = one(db75f, 'SELECT seats_reserved FROM trips WHERE id = ?', tripId) || {};
+    db75f.close();
+    check(t75.s === 409 && t75.j.error === 'OVERSELLING_PREVENTED' && t75.j.available === 5 && stillFive.seats_reserved === 5,
+      'six more seats on a trip with five left is refused and nothing moves', 'HTTP ' + t75.s + ' ' + JSON.stringify(t75.j) + ' ' + JSON.stringify(stillFive));
+    t75 = await call('POST', '/api/admin/trips/' + tripId + '/reserve', { token: tok.admin, body: { seats: 5 } });
+    const db75g = openDb();
+    const full = one(db75g, 'SELECT seats_reserved, status FROM trips WHERE id = ?', tripId) || {};
+    const tripAct = one(db75g, "SELECT action FROM activity_events WHERE entity_type = 'trip' AND entity_id = ? ORDER BY created_at DESC LIMIT 1", tripId) || {};
+    db75g.close();
+    check(t75.s === 200 && full.seats_reserved === 10 && full.status === 'full' && tripAct.action === 'trip_seats_reserved',
+      'the last five seats fill the trip and it reads full', 'HTTP ' + t75.s + ' ' + JSON.stringify(full) + ' ' + JSON.stringify(tripAct));
+    t75 = await call('POST', '/api/admin/trips/' + tripId + '/reserve', { token: tok.admin, body: { seats: 1 } });
+    check(t75.s === 409 && t75.j.error === 'OVERSELLING_PREVENTED', 'a full trip takes no more seats', 'HTTP ' + t75.s + ' ' + t75.j.error);
+    t75 = await call('POST', '/api/admin/trips/' + tripId + '/reserve', { token: tok.admin, body: { seats: 0 } });
+    check(t75.s === 400 && t75.j.error === 'INVALID_SEATS', 'a seat count of zero is refused', 'HTTP ' + t75.s + ' ' + t75.j.error);
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

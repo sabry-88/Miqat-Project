@@ -72,6 +72,45 @@ function createTrip({ id = null, programId, code = null, departureDate, returnDa
   return getTrip(tid);
 }
 
+/**
+ * Approve a program: draft -> active, and nothing else.
+ *
+ * The page used to set the row's status in localStorage and say the program was
+ * approved. The rule belongs here: a program that is not a draft is not waiting
+ * for approval, and the caller is told so rather than overwriting it.
+ */
+function setProgramStatus(id, status, { actorUserId = null } = {}) {
+  const row = getProgram(id);
+  if (!row) return { error: 'PROGRAM_NOT_FOUND' };
+  if (['draft', 'active', 'archived'].indexOf(status) === -1) return { error: 'INVALID_STATUS' };
+  // Approving is only ever draft -> active. A program already active, archived
+  // or anything else is not waiting for approval, and saying so is more use than
+  // "unchanged".
+  if (status === 'active' && row.status !== 'draft') return { error: 'PROGRAM_NOT_AWAITING_APPROVAL', program: row };
+  if (row.status === status) return { error: 'STATUS_UNCHANGED', program: row };
+  db.prepare('UPDATE programs SET status = ?, updated_at = ? WHERE id = ?').run(status, nowIso(), id);
+  return { program: getProgram(id) };
+}
+
+/**
+ * Reserve seats on a trip. The trips table already forbids seats_reserved >
+ * capacity, so an oversell is refused by the database as well as by this check;
+ * the check is what turns it into an answer the page can read.
+ */
+function reserveTripSeats(tripId, seats) {
+  const n = Number(seats);
+  if (!Number.isInteger(n) || n <= 0) return { error: 'INVALID_SEATS' };
+  const trip = getTrip(tripId);
+  if (!trip) return { error: 'TRIP_NOT_FOUND' };
+  if (trip.capacity === null || trip.capacity === undefined) return { error: 'TRIP_HAS_NO_CAPACITY' };
+  const available = trip.capacity - trip.seats_reserved;
+  if (n > available) return { error: 'OVERSELLING_PREVENTED', available, capacity: trip.capacity, reserved: trip.seats_reserved };
+  const next = trip.seats_reserved + n;
+  const status = next >= trip.capacity ? 'full' : trip.status;
+  db.prepare('UPDATE trips SET seats_reserved = ?, status = ?, updated_at = ? WHERE id = ?').run(next, status, nowIso(), tripId);
+  return { trip: getTrip(tripId), seats_added: n };
+}
+
 function getTrip(id) {
   if (!id) return null;
   return db.prepare('SELECT * FROM trips WHERE id = ?').get(id) || null;
@@ -134,7 +173,7 @@ function getCurrentPricing(programId, onDate = null) {
 }
 
 module.exports = {
-  createProgram, getProgram, listPrograms, updateProgram,
-  createTrip, getTrip, listTrips,
+  createProgram, getProgram, listPrograms, updateProgram, setProgramStatus,
+  createTrip, getTrip, listTrips, reserveTripSeats,
   createOffer, getOffer, getActiveOfferForTrip, listOffers, changeOfferPrice, getCurrentPricing
 };

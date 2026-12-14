@@ -289,6 +289,15 @@
       COMPANY_NOT_FOUND: 'لا توجد شركة بهذا الرقم.',
       INVALID_STATUS: 'حالة غير معروفة.',
       STATUS_UNCHANGED: 'الحالة الحالية هي نفسها المطلوبة.',
+      PROGRAM_NOT_FOUND: 'لا يوجد برنامج بهذا الرقم.',
+      PROGRAM_NOT_AWAITING_APPROVAL: 'هذا البرنامج ليس في مرحلة تنتظر الاعتماد.',
+      TRIP_NOT_FOUND: 'لا توجد رحلة بهذا الرقم.',
+      TRIP_HAS_NO_CAPACITY: 'هذه الرحلة بلا سعة مسجلة، فلا يمكن حجز مقاعد عليها.',
+      OVERSELLING_PREVENTED: 'المقاعد المتبقية لا تكفي.',
+      INVALID_SEATS: 'عدد المقاعد غير صحيح.',
+      COMPANY_REQUIRED: 'اختر الشركة أولاً.',
+      TITLE_REQUIRED: 'اسم البرنامج مطلوب.',
+      INVALID_CATEGORY: 'نوع البرنامج غير معروف.',
       NO_API: 'تعذّر الوصول إلى الخادم.',
       REQUEST_FAILED: 'رفض الخادم الطلب.'
     };
@@ -301,6 +310,15 @@
       COMPANY_NOT_FOUND: 'no company with that id.',
       INVALID_STATUS: 'unknown status.',
       STATUS_UNCHANGED: 'the company is already in that state.',
+      PROGRAM_NOT_FOUND: 'no program with that id.',
+      PROGRAM_NOT_AWAITING_APPROVAL: 'that program is not waiting for approval.',
+      TRIP_NOT_FOUND: 'no trip with that id.',
+      TRIP_HAS_NO_CAPACITY: 'that trip has no recorded capacity.',
+      OVERSELLING_PREVENTED: 'not enough seats left.',
+      INVALID_SEATS: 'the seat count is not valid.',
+      COMPANY_REQUIRED: 'choose the company first.',
+      TITLE_REQUIRED: 'the program title is required.',
+      INVALID_CATEGORY: 'unknown program category.',
       NO_API: 'the server was unreachable.',
       REQUEST_FAILED: 'the server refused the request.'
     };
@@ -822,16 +840,27 @@
       '</dialog>';
 
     root.querySelectorAll('[data-prg-tab]').forEach(function (b) { b.addEventListener('click', function () { ui.prgTab = b.getAttribute('data-prg-tab'); renderProgramsTrips(root); }); });
-    root.querySelectorAll('[data-app-prg]').forEach(function (b) { b.addEventListener('click', function () { D.approveProgram(b.getAttribute('data-app-prg')); AW.showToast(en ? 'Program approved.' : 'تم اعتماد البرنامج.'); renderProgramsTrips(root); }); });
+    root.querySelectorAll('[data-app-prg]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.disabled) return;
+        b.disabled = true;
+        D.approveProgram(b.getAttribute('data-app-prg')).then(function (res) {
+          if (res && res.ok) AW.showToast(en ? 'Program approved.' : 'تم اعتماد البرنامج.');
+          else AW.showToast((en ? 'Not approved: ' : 'لم يُعتمد: ') + companyFailure(res && res.error, en));
+          renderProgramsTrips(root);
+        });
+      });
+    });
     root.querySelectorAll('[data-res-trip]').forEach(function (b) {
       b.addEventListener('click', function () {
-        var res = D.reserveTripSeats(b.getAttribute('data-res-trip'), 5);
-        if (res.error === 'OVERSELLING_PREVENTED') {
-          AW.showToast((en ? 'Overselling prevented! Available seats: ' : 'تم منع الحجز الزائد! المقاعد المتاحة: ') + res.available);
-        } else {
-          AW.showToast(en ? '5 seats reserved.' : 'تم حجز ٥ مقاعد.');
+        if (b.disabled) return;
+        b.disabled = true;
+        D.reserveTripSeats(b.getAttribute('data-res-trip'), 5).then(function (res) {
+          if (res && res.ok) AW.showToast(en ? '5 seats reserved.' : 'تم حجز ٥ مقاعد.');
+          else if (res && res.error === 'OVERSELLING_PREVENTED') AW.showToast(en ? 'Overselling prevented: not enough seats left.' : 'تم منع الحجز الزائد: المقاعد المتبقية لا تكفي.');
+          else AW.showToast((en ? 'Not reserved: ' : 'لم تُحجز المقاعد: ') + companyFailure(res && res.error, en));
           renderProgramsTrips(root);
-        }
+        });
       });
     });
 
@@ -844,12 +873,16 @@
       D.createProgram({
         title: document.getElementById('new-prg-title').value,
         company_id: document.getElementById('new-prg-cmp').value,
-        hotel: document.getElementById('new-prg-hotel').value,
-        price: document.getElementById('new-prg-price').value
+        hotel: document.getElementById('new-prg-hotel').value
+      }).then(function (res) {
+        if (!res || !res.ok) {
+          AW.showToast((en ? 'Not created: ' : 'لم يُنشأ: ') + companyFailure(res && res.error, en));
+          return;
+        }
+        dlg.close();
+        AW.showToast(en ? 'Program created.' : 'تم إنشاء البرنامج بنجاح.');
+        renderProgramsTrips(root);
       });
-      dlg.close();
-      AW.showToast(en ? 'Program created.' : 'تم إنشاء البرنامج بنجاح.');
-      renderProgramsTrips(root);
     });
   }
 

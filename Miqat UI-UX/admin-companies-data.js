@@ -347,49 +347,33 @@
     return agr;
   }
 
+  // A program and its trips are database rows. These three wrote rows here:
+  // a program id counted from the local list, a default hotel, a direct flight
+  // and a 65,000 price nobody entered; an approval that only changed a status
+  // string; and seats counted against a capacity field the page kept itself.
   function createProgram(input) {
-    var prg = {
-      id: 'PRG-' + String(10 + state.programs.length),
-      company_id: input.company_id || state.companies[0].id,
-      taxonomy: input.taxonomy || 'umrah',
-      version: 'v1.0',
-      title_ar: input.title || 'برنامج جديد',
-      title_en: input.title || 'New Program',
-      hotel_ar: input.hotel || 'فندق مكة المكرمة',
-      hotel_en: input.hotel || 'Makkah Hotel',
-      transport_ar: 'طيران مباشر',
-      transport_en: 'Direct Flight',
-      base_price: Number(input.price) || 65000,
-      status: 'pending_approval',
-      approval_status: 'pending_approval',
-      cancellation_ar: 'وفق السياسة القياسية',
-      cancellation_en: 'Per standard policy'
-    };
-    state.programs.unshift(prg);
-    addAudit(prg.id, 'إنشاء برنامج جديد: ' + prg.title_ar, 'Created new program: ' + prg.title_en, 'none', 'pending_approval', '');
-    return prg;
+    return companiesPost('/api/admin/programs', {
+      company_id: input.company_id || null,
+      category: input.taxonomy === 'hajj' ? 'hajj' : 'umrah',
+      title_ar: input.title || null,
+      hotel_tier: input.hotel || null
+    }).then(function () { return syncFromBackend(); })
+      .then(function () { return { ok: true }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   function approveProgram(prgId) {
-    var prg = state.programs.find(function (p) { return p.id === prgId; });
-    if (!prg) return null;
-    prg.status = 'active';
-    prg.approval_status = 'approved';
-    addAudit(prg.id, 'اعتماد البرنامج ' + prg.id, 'Approved program ' + prg.id, 'pending_approval', 'active', '');
-    return prg;
+    return companiesPost('/api/admin/programs/' + encodeURIComponent(prgId) + '/approve', {})
+      .then(function () { return syncFromBackend(); })
+      .then(function () { return { ok: true }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   function reserveTripSeats(tripId, seats) {
-    var trp = state.trips.find(function (t) { return t.id === tripId; });
-    if (!trp) return { error: 'NOT_FOUND' };
-    var avail = trp.total_capacity - trp.reserved_seats - trp.pending_seats;
-    if (seats > avail) {
-      return { error: 'OVERSELLING_PREVENTED', available: avail };
-    }
-    trp.reserved_seats += seats;
-    if (trp.reserved_seats >= trp.total_capacity) trp.status = 'full';
-    addAudit(trp.id, 'حجز ' + seats + ' مقاعد في الرحلة ' + trp.id, 'Reserved ' + seats + ' seats on trip ' + trp.id, '', String(trp.reserved_seats), '');
-    return { trip: trp };
+    return companiesPost('/api/admin/trips/' + encodeURIComponent(tripId) + '/reserve', { seats: Number(seats) })
+      .then(function () { return syncFromBackend(); })
+      .then(function () { return { ok: true }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   function resetAll() {

@@ -2685,8 +2685,11 @@ function adminCreateUserTx({ name, nameEn = null, phone, email = null, governora
       name: String(name).trim(), nameEn: nameEn ? String(nameEn).trim() : null,
       governorate: governorate || 'cairo'
     });
+    // The admin typed this account's first password, so the account must change
+    // it: the users table carries the flag and it was never set on create.
+    identity.updateUser(res.user.id, { must_change_password: 1 });
     recordAuditLog({ actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId: res.user.id,
-                     action: 'ADMIN_USER_CREATED', details: { role, phone: cleanPhone } });
+                     action: 'ADMIN_USER_CREATED', details: { role, phone: cleanPhone, must_change_password: true } });
     return getUserById(res.user.id);
   }
 
@@ -2699,6 +2702,10 @@ function adminCreateUserTx({ name, nameEn = null, phone, email = null, governora
     phone: cleanPhone, email: cleanEmail, governorate: governorate || 'cairo', role, salt, hash,
     status: effectiveStatus
   });
+
+  // The admin typed this account's first password, so it must be changed on the
+  // first sign-in. The column exists and nothing set it on create.
+  identity.updateUser(row.id, { must_change_password: 1 });
 
   if (role === 'company' || role === 'partner_company') {
     const made = createCompanyWithContract({

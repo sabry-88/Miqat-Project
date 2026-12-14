@@ -7,6 +7,52 @@
   'use strict';
 
   // A percentage with no value behind it is a dash, never a zero.
+  // A people screen whose read failed says so in one line. It does not paint
+  // a table of prototype rows in its place.
+  function salesGate(root, en) {
+    var live = window.ADMIN_SALES_LIVE || 'unknown';
+    if (live === 'ok') return false;
+    if (root) {
+      root.innerHTML = '<section class="sls-card"><p class="acc-page-subtitle" style="margin:0;">' +
+        (live === 'failed'
+          ? (en ? 'The data could not be read from the database. No figure is shown in its place.'
+                : 'تعذّرت قراءة البيانات من قاعدة البيانات. لا يُعرض أي رقم بدلاً منها.')
+          : (en ? 'Reading the data…' : 'جارٍ قراءة البيانات…')) +
+      '</p></section>';
+    }
+    return true;
+  }
+
+  // What a refused people write says. The server's code is the truth.
+  function salesFailure(code, en) {
+    var AR = {
+      NO_API: 'تعذّر الوصول إلى الخادم.',
+      REQUEST_FAILED: 'رفض الخادم الطلب.',
+      NOT_FOUND: 'لا يوجد سجل بهذا الرقم.',
+      INVALID_PHONE: 'رقم الهاتف غير صحيح.',
+      PHONE_EXISTS: 'رقم الهاتف مسجل لحساب آخر.',
+      EMAIL_EXISTS: 'البريد الإلكتروني مسجل لحساب آخر.',
+      INVALID_ROLE: 'الدور غير معروف.',
+      WEAK_PASSWORD: 'كلمة المرور لا تحقق الحد الأدنى المطلوب.',
+      NO_USER_FOR_EMPLOYEE: 'لا يوجد حساب مستخدم مرتبط بهذا الموظف.',
+      USER_NOT_FOUND: 'لا يوجد مستخدم بهذا الرقم.'
+    };
+    var EN = {
+      NO_API: 'the server was unreachable.',
+      REQUEST_FAILED: 'the server refused the request.',
+      NOT_FOUND: 'no record with that id.',
+      INVALID_PHONE: 'the phone number is not valid.',
+      PHONE_EXISTS: 'that phone number already belongs to an account.',
+      EMAIL_EXISTS: 'that email already belongs to an account.',
+      INVALID_ROLE: 'unknown role.',
+      WEAK_PASSWORD: 'the password does not meet the minimum policy.',
+      NO_USER_FOR_EMPLOYEE: 'this employee has no user account linked.',
+      USER_NOT_FOUND: 'no user with that id.'
+    };
+    var map = en ? EN : AR;
+    return map[code] || ((en ? 'refused (' : 'رُفض الطلب (') + (code || 'REQUEST_FAILED') + ')');
+  }
+
   function pctCell(v) {
     if (v === null || v === undefined || v === '') return '\u2014';
     return window.AdminWorkspace.formatNumber(v) + '%';
@@ -177,6 +223,7 @@
   /* -------------------- 2. EMPLOYEE MANAGEMENT -------------------- */
   function renderEmployeesPage(root) {
     var en = AW.isEn();
+    if (salesGate(root, en)) return;
     var emps = D.getEmployees();
     var teams = D.getTeams();
     var filtered = emps.filter(function (e) {
@@ -249,16 +296,11 @@
       var ab = document.getElementById('emp-add-btn');
       var cf = document.getElementById('emp-create-form');
       if (ab && cf) ab.addEventListener('click', function () { cf.style.display = cf.style.display === 'none' ? 'flex' : 'none'; });
+      // This form carried no phone and no first password, and the users route
+      // needs both. It now sends the admin to the wizard that asks for them.
       if (cf) cf.addEventListener('submit', function (ev) {
         ev.preventDefault();
-        D.createEmployee({
-          name: document.getElementById('new-emp-name').value,
-          username: document.getElementById('new-emp-user').value,
-          teamId: document.getElementById('new-emp-team').value,
-          target: document.getElementById('new-emp-target').value
-        });
-        AW.showToast(en ? 'Independent Sales account created.' : 'تم إنشاء حساب المبيعات المستقل بنجاح.');
-        renderEmployeesPage(root);
+        window.location.href = 'admin-sales-onboarding.html';
       });
     } else if (localState.empTab === 'teams') {
       body.innerHTML = '<div class="adm-sls-3col">' + teams.map(function (t) {
@@ -282,7 +324,7 @@
           btn.disabled = true;
           D.toggleAccountLock(btn.getAttribute('data-lock-emp')).then(function (res) {
             if (res && res.ok) AW.showToast(en ? 'Account security state updated.' : 'تم تحديث حالة أمان الحساب.');
-            else AW.showToast((en ? 'Not changed: ' : 'لم تتغير الحالة: ') + (res && res.error ? res.error : 'REQUEST_FAILED'));
+            else AW.showToast((en ? 'Not changed: ' : 'لم تتغير الحالة: ') + salesFailure(res && res.error, en));
             renderEmployeesPage(root);
           });
         });
@@ -299,15 +341,13 @@
         permKeys.map(function (p) { return '<th>' + AW.esc(en ? p.en : p.ar) + '</th>'; }).join('') + '</tr></thead><tbody>' +
         emps.map(function (e) {
           return '<tr><td>' + AW.esc(en ? e.name_en : e.name_ar) + '</td>' + permKeys.map(function (p) {
-            return '<td><input type="checkbox" data-perm-emp="' + e.id + '" data-perm-key="' + p.k + '"' + (e.permissions[p.k] ? ' checked' : '') + '></td>';
+            return '<td><input type="checkbox" disabled data-perm-emp="' + e.id + '" data-perm-key="' + p.k + '"' + (e.permissions[p.k] ? ' checked' : '') + '></td>';
           }).join('') + '</tr>';
-        }).join('') + '</tbody></table></div>';
-      body.querySelectorAll('[data-perm-emp]').forEach(function (chk) {
-        chk.addEventListener('change', function () {
-          D.updatePermission(chk.getAttribute('data-perm-emp'), chk.getAttribute('data-perm-key'), chk.checked);
-          AW.showToast(en ? 'Permission updated & logged.' : 'تم تحديث الصلاحية وتوثيقها.');
-        });
-      });
+        }).join('') + '</tbody></table></div>' +
+        '<p class="acc-page-subtitle" style="margin:0.6rem 0 0;">' +
+          (en ? 'Per-employee permissions are not stored: the schema keeps permissions on the role, not on the employee, so these toggles are read-only.'
+                : 'صلاحيات الموظف الفردية غير محفوظة: قاعدة البيانات تخزّن الصلاحيات على الدور لا على الموظف، ولذلك هذه المفاتيح للعرض فقط.') +
+        '</p>';
     } else {
       body.innerHTML = '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>' + (en ? 'Employee' : 'الموظف') + '</th><th>' + (en ? 'Shift' : 'الوردية') + '</th><th>' + (en ? 'Check-in' : 'الحضور') + '</th><th>' + (en ? 'Worked / Break' : 'العمل / الاستراحة') + '</th><th>' + (en ? 'Commitment' : 'الالتزام') + '</th></tr></thead><tbody>' +
         emps.map(function (e) {
@@ -872,7 +912,7 @@
   function renderOnboardingPage(root) {
     var en = AW.isEn();
     var step = localState.wizStep || 1;
-    var wiz = localState.wizData || { name: '', phone: '', address: '', title: 'أخصائي مبيعات', grade: 'G2', teamId: 'TEAM-DIGITAL', shift: '09:00 – 17:00', username: '', target: 400000, permTemplate: 'standard', docsReady: true, trainingReady: true };
+    var wiz = localState.wizData || { name: '', phone: '', address: '', title: 'أخصائي مبيعات', grade: 'G2', teamId: 'TEAM-DIGITAL', shift: '09:00 – 17:00', username: '', password: '', target: 400000, permTemplate: 'standard', docsReady: true, trainingReady: true };
     localState.wizData = wiz;
     var teams = D.getTeams();
 
@@ -891,6 +931,9 @@
         '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-name">' + (en ? 'Full Name *' : 'الاسم الكامل *') + '</label><input id="wiz-name" type="text" class="adm-nl-input" value="' + AW.esc(wiz.name) + '" placeholder="' + (en ? 'e.g. Tarek Hassan' : 'مثال: طارق حسن') + '"></div>' +
         '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-phone">' + (en ? 'Phone Number *' : 'رقم الهاتف *') + '</label><input id="wiz-phone" type="text" class="adm-nl-input" value="' + AW.esc(wiz.phone) + '" placeholder="010..."></div>' +
         '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-addr">' + (en ? 'Address' : 'العنوان') + '</label><input id="wiz-addr" type="text" class="adm-nl-input" value="' + AW.esc(wiz.address) + '"></div>' +
+        // The account the route creates needs a first password. Asking the admin
+        // for it invents no rule, and the account is created with must-change on.
+        '<div class="adm-acc-form-row"><label class="adm-acc-label" for="wiz-password">' + (en ? 'First password *' : 'كلمة المرور الأولى *') + '</label><input id="wiz-password" type="text" class="adm-nl-input" value="' + AW.esc(wiz.password) + '"></div>' +
       '</div>';
     } else if (step === 2) {
       stepBody = '<div class="adm-acc-form-grid">' +
@@ -950,6 +993,7 @@
       var g = function (id) { var el = document.getElementById(id); return el ? el.value : null; };
       if (g('wiz-name') !== null) wiz.name = g('wiz-name');
       if (g('wiz-phone') !== null) wiz.phone = g('wiz-phone');
+      if (g('wiz-password') !== null) wiz.password = g('wiz-password');
       if (g('wiz-addr') !== null) wiz.address = g('wiz-addr');
       if (g('wiz-title') !== null) wiz.title = g('wiz-title');
       if (g('wiz-team') !== null) wiz.teamId = g('wiz-team');
@@ -977,9 +1021,17 @@
     var actBtn = document.getElementById('wiz-activate');
     if (actBtn) actBtn.addEventListener('click', function () {
       if (!wiz.name.trim()) { AW.showToast(en ? 'Employee name is required.' : 'اسم الموظف مطلوب قبل التفعيل.'); return; }
-      var created = D.createEmployee({ name: wiz.name, phone: wiz.phone, title: wiz.title, teamId: wiz.teamId, username: wiz.username || ('sls_' + Date.now()), target: wiz.target });
-      AW.showToast(en ? 'Sales employee activated.' : 'تم تفعيل حساب موظف المبيعات بنجاح.');
-      window.location.href = 'admin-sales-employee-360.html?id=' + encodeURIComponent(created.id);
+      if (!wiz.password.trim()) { AW.showToast(en ? 'The first password is required.' : 'كلمة المرور الأولى مطلوبة.'); return; }
+      actBtn.disabled = true;
+      D.createEmployee({ name: wiz.name, phone: wiz.phone, title: wiz.title, teamId: wiz.teamId, username: wiz.username || ('sls_' + Date.now()), password: wiz.password, target: wiz.target }).then(function (res) {
+        actBtn.disabled = false;
+        if (!res || !res.ok) {
+          AW.showToast((en ? 'Not created: ' : 'لم يُنشأ الحساب: ') + salesFailure(res && res.error, en));
+          return;
+        }
+        AW.showToast(en ? 'Sales employee activated.' : 'تم تفعيل حساب موظف المبيعات بنجاح.');
+        window.location.href = 'admin-sales-employee-360.html?id=' + encodeURIComponent(res.user_id || ''); 
+      });
     });
   }
 

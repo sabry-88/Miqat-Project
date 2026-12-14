@@ -275,30 +275,31 @@
     return { ok: true, account: newAcc };
   }
 
+  // submitPermissionChange edited the local role and wrote an audit row saying a
+  // Super Admin had approved it; a sensitive role queued a request with an id
+  // counted off the local list. The role now goes through the users role route.
   function submitPermissionChange(accountId, newRoleId, reason, isSuperAdmin) {
     var st = load();
     var acc = st.accounts.find(function (a) { return a.id === accountId; });
     var role = getRole(st, newRoleId);
-    if (!acc || !role) return { ok: false, error: 'NOT_FOUND' };
-    if (role.sensitive && !isSuperAdmin) {
-      var reqId = 'REQ-U' + String(st.requests.length + 10);
-      st.requests.unshift({
-        id: reqId, type: 'permission_escalation', target_id: accountId,
-        requester_ar: 'مدير إداري', requester_en: 'Department Admin',
-        requires_super_admin: true, status: 'pending',
-        proposed_role_id: newRoleId,
-        reason_ar: reason || 'طلب تعديل صلاحية حساسة', reason_en: reason || 'Sensitive permission change request',
-        created_at: new Date().toISOString()
-      });
-      addAudit(st, 'مدير إداري', 'Department Admin', 'رفع طلب اعتماد Super Admin لتعديل صلاحية ' + accountId, 'Submitted Super Admin approval request for ' + accountId, reqId, 'pending', 'بانتظار Super Admin', 'Awaiting Super Admin');
-      save(st);
-      return { ok: true, queuedForSuperAdmin: true, requestId: reqId };
-    }
+    if (!acc || !role) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    if (role.sensitive && !isSuperAdmin) return Promise.resolve({ ok: false, error: 'SUPER_ADMIN_REQUIRED' });
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
     var oldRole = acc.role_id;
-    acc.role_id = newRoleId;
-    addAudit(st, 'مدير النظام الأعلى', 'Super Admin', 'تعديل الدور من ' + oldRole + ' إلى ' + newRoleId + (reason ? ' — ' + reason : ''), 'Updated role from ' + oldRole + ' to ' + newRoleId, accountId, 'success', 'معتمد (Super Admin)', 'Approved (Super Admin)');
-    save(st);
-    return { ok: true, queuedForSuperAdmin: false, account: acc };
+    return window.AdminWorkspace.apiFetch('/api/admin/users/' + encodeURIComponent(accountId) + '/role', {
+      method: 'PATCH',
+      body: JSON.stringify({ role: newRoleId, reason: reason || '' })
+    }).then(function () {
+      return syncFromBackend();
+    }).then(function () {
+      var after = load();
+      addAudit(after, 'مدير النظام', 'System Owner', 'تعديل الدور من ' + oldRole + ' إلى ' + newRoleId + (reason ? ' — ' + reason : ''), 'Updated role from ' + oldRole + ' to ' + newRoleId + (reason ? ' — ' + reason : ''), accountId, 'success', 'معتمد', 'Approved');
+      save(after);
+      var row = after.accounts.find(function (a) { return a.id === accountId; });
+      return { ok: true, account: row || acc };
+    }).then(null, function (err) {
+      return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' };
+    });
   }
 
   function decideRequest(reqId, decision, note, isSuperAdmin) {
@@ -418,10 +419,13 @@
   }
 
   async function syncFromBackend() {
-    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return false;
+    // The people screens paint a refusal line instead of tables when this read
+    // has not succeeded. 'ok' is the only value that lets a table stand.
+    window.ADMIN_USERS_LIVE = 'loading';
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) { window.ADMIN_USERS_LIVE = 'failed'; return false; }
     try {
       var data = await window.AdminWorkspace.apiFetch('/api/admin/users', { method: 'GET' });
-      if (!data || !data.success || !Array.isArray(data.users)) return false;
+      if (!data || !data.success || !Array.isArray(data.users)) { window.ADMIN_USERS_LIVE = 'failed'; return false; }
 
       var roleMap = {
         admin: 'ROL-SUPER',
@@ -574,8 +578,10 @@
         auditLogs: true
       };
       save(st);
+      window.ADMIN_USERS_LIVE = 'ok';
       return true;
     } catch (err) {
+      window.ADMIN_USERS_LIVE = 'failed';
       console.warn('[AdminUsersData] syncFromBackend fallback:', err && err.message);
       return false;
     }

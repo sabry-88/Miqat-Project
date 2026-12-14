@@ -7948,6 +7948,87 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the lock posts to the user behind the sales row, not to the sales row id', lockFn.slice(0, 90));
   }
 
+  area = '78 the people stage asks the server';
+  {
+    // createEmployee invented the row, its id, a 01000000000 phone and a
+    // @miqat.local address. submitPermissionChange edited the role locally and
+    // logged a Super Admin approval for it. updatePermission toggled a
+    // per-employee flag the schema has no column for. The people screens
+    // painted prototype tables whatever the read did.
+    const stamp78 = String(Date.now()).slice(-7);
+    const phone78 = '010' + stamp78;
+    let c78 = await call('POST', '/api/admin/users', { body: { name: 'موظف حالة ٧٨', phone: phone78, role: 'sales_employee', password: 'Miqat#2026x' } });
+    check(c78.s === 401, 'the users route refuses an anonymous caller', 'HTTP ' + c78.s);
+    c78 = await call('POST', '/api/admin/users', { token: tok.sales, body: { name: 'موظف حالة ٧٨', phone: phone78, role: 'sales_employee', password: 'Miqat#2026x' } });
+    check(c78.s === 403 || c78.s === 401, 'the users route refuses a sales employee', 'HTTP ' + c78.s);
+    c78 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'موظف حالة ٧٨', phone: phone78, role: 'sales_employee' } });
+    check(c78.s === 400, 'the users route refuses an account with no first password', 'HTTP ' + c78.s + ' ' + JSON.stringify(c78.j).slice(0, 70));
+    c78 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'موظف حالة ٧٨', phone: phone78, role: 'sales_employee', password: 'Miqat#2026x' } });
+    const made78 = (c78.j && c78.j.user) || {};
+    check((c78.s === 200 || c78.s === 201) && Boolean(made78.id), 'the admin creates a sales account with a first password', 'HTTP ' + c78.s + ' ' + JSON.stringify(c78.j).slice(0, 90));
+    const db78 = openDb();
+    const row78 = one(db78, 'SELECT must_change_password, role, status FROM users WHERE id = ?', made78.id) || {};
+    db78.close();
+    check(Number(row78.must_change_password) === 1,
+      'a new account is created asking for a password change', JSON.stringify(row78));
+    check(row78.role === 'sales_employee' && row78.status === 'active',
+      'the created account holds the role and the active state asked for', JSON.stringify(row78));
+    const dup78 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'مكرر', phone: phone78, role: 'sales_employee', password: 'Miqat#2026x' } });
+    check((dup78.s === 400 || dup78.s === 409) && dup78.j.error === 'PHONE_EXISTS',
+      'a phone already on an account is refused by name', 'HTTP ' + dup78.s + ' ' + JSON.stringify(dup78.j).slice(0, 60));
+
+    // The role change goes through the route that already existed.
+    let r78 = await call('PATCH', '/api/admin/users/' + made78.id + '/role', { token: tok.admin, body: { role: 'accounts_employee', reason: 'case 78' } });
+    const db78b = openDb();
+    const roleAfter = one(db78b, 'SELECT role FROM users WHERE id = ?', made78.id) || {};
+    db78b.close();
+    check(r78.s === 200 && roleAfter.role === 'accounts_employee', 'the admin changes the role and the database keeps it', 'HTTP ' + r78.s + ' ' + JSON.stringify(roleAfter));
+    r78 = await call('PATCH', '/api/admin/users/' + made78.id + '/role', { token: tok.admin, body: { role: 'not_a_role_78' } });
+    check(r78.s === 400 && r78.j.error === 'INVALID_ROLE', 'an unknown role is refused by name', 'HTTP ' + r78.s + ' ' + JSON.stringify(r78.j).slice(0, 60));
+    r78 = await call('PATCH', '/api/admin/users/usr_not_78/role', { token: tok.admin, body: { role: 'accounts_employee' } });
+    check(r78.s === 404, 'an id that is not there is refused by the role route', 'HTTP ' + r78.s);
+
+    // Clean up the account this case made so the database keeps no test rows.
+    const clean78 = openDb();
+    const person78 = one(clean78, 'SELECT person_id FROM users WHERE id = ?', made78.id) || {};
+    clean78.prepare('DELETE FROM users WHERE id = ?').run(made78.id);
+    if (person78.person_id) clean78.prepare('DELETE FROM persons WHERE id = ?').run(person78.person_id);
+    clean78.close();
+
+    // The page modules ask before they write.
+    const salesData78 = fs.readFileSync(path.join(UI, 'admin-sales-data.js'), 'utf8');
+    const createFn78 = (salesData78.match(/function createEmployee[\s\S]*?\n  \}/) || [''])[0];
+    check(createFn78.indexOf("'/api/admin/users'") !== -1 && createFn78.indexOf('POST') !== -1,
+      'the create employee form posts to the users route', createFn78.slice(0, 80));
+    check(createFn78.indexOf('01000000000') === -1 && createFn78.indexOf('@miqat.local') === -1,
+      'the create employee form invents no phone and no address', createFn78.slice(0, 80));
+    check(createFn78.indexOf('syncFromBackend') !== -1, 'the created employee is read back from the database', createFn78.slice(0, 80));
+    const permFn78 = (salesData78.match(/function updatePermission[\s\S]*?\n  \}/) || [''])[0];
+    check(permFn78.indexOf('PER_EMPLOYEE_PERMISSIONS_NOT_STORED') !== -1 && permFn78.indexOf('emp.permissions[') === -1,
+      'the per-employee permission toggle writes nothing and says why', permFn78.slice(0, 90));
+    const usersData78 = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
+    const submitFn78 = (usersData78.match(/function submitPermissionChange[\s\S]*?\n  \}/) || [''])[0];
+    check(submitFn78.indexOf('/role') !== -1 && submitFn78.indexOf('apiFetch') !== -1,
+      'the permission change goes through the users role route', submitFn78.slice(0, 90));
+    check(submitFn78.indexOf("REQ-U") === -1, 'the permission change invents no request id', submitFn78.slice(0, 90));
+    check(submitFn78.indexOf('syncFromBackend') !== -1, 'the changed role is read back from the database', submitFn78.slice(0, 90));
+
+    const salesModules78 = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
+    check(/if \(salesGate\(root, en\)\) return;/.test(salesModules78),
+      'the sales people screen checks the gate before it renders');
+    check(salesModules78.indexOf('صلاحيات الموظف الفردية غير محفوظة') !== -1,
+      'the permissions tab says in one line that per-employee permissions are not stored');
+    check(salesModules78.indexOf('disabled data-perm-emp') !== -1,
+      'the permission toggles are read-only');
+    const usersDash78 = fs.readFileSync(path.join(UI, 'admin-users-dashboard.js'), 'utf8');
+    check(/ADMIN_USERS_LIVE/.test(usersDash78) && /تعذّرت قراءة البيانات/.test(usersDash78),
+      'the users screen paints a refusal line instead of the prototype lists');
+    check(/window\.ADMIN_SALES_LIVE = 'ok'/.test(salesData78) && /window\.ADMIN_SALES_LIVE = 'failed'/.test(salesData78),
+      'the sales read records whether it answered');
+    check(/window\.ADMIN_USERS_LIVE = 'ok'/.test(usersData78) && /window\.ADMIN_USERS_LIVE = 'failed'/.test(usersData78),
+      'the users read records whether it answered');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

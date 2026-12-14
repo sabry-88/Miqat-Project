@@ -37,6 +37,18 @@
   function render() {
     var root = document.getElementById('usr-page-root');
     if (!root || !window.AdminWorkspace || !window.AdminUsersData || !window.AdminUsersShell) return;
+    // The people screen reads from the database or says it could not. It never
+    // paints the prototype lists in the database's place.
+    var liveUsers = window.ADMIN_USERS_LIVE || 'unknown';
+    if (liveUsers !== 'ok') {
+      root.innerHTML = '<section class="sls-card"><p class="acc-page-subtitle" style="margin:0;">' +
+        (liveUsers === 'failed'
+          ? (window.AdminWorkspace.isEn() ? 'The data could not be read from the database. No figure is shown in its place.'
+              : 'تعذّرت قراءة البيانات من قاعدة البيانات. لا يُعرض أي رقم بدلاً منها.')
+          : (window.AdminWorkspace.isEn() ? 'Reading the data…' : 'جارٍ قراءة البيانات…')) +
+      '</p></section>';
+      return;
+    }
     if (!liveQueue.loaded && !liveQueue.loading) {
       loadQueue(function () { if (window.location.pathname.indexOf('admin-users-dashboard') !== -1) render(); });
     }

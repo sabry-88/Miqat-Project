@@ -103,10 +103,25 @@
           dlg.querySelector('#pc-role').addEventListener('change', updImpact);
           dlg.querySelector('#pc-x').addEventListener('click', SH.closeModal);
           dlg.querySelector('#pc-go').addEventListener('click', function () {
-            var res = D.submitPermissionChange(dlg.querySelector('#pc-acc').value, dlg.querySelector('#pc-role').value, dlg.querySelector('#pc-rsn').value.trim(), dlg.querySelector('#pc-sa').checked);
-            SH.closeModal();
-            AW.showToast(res.queuedForSuperAdmin ? (en ? 'Queued for Super Admin approval.' : 'تم رفع الطلب لاعتماد Super Admin.') : (en ? 'Permission updated.' : 'تم تحديث الصلاحية.'));
-            renderRoles();
+            D.submitPermissionChange(dlg.querySelector('#pc-acc').value, dlg.querySelector('#pc-role').value, dlg.querySelector('#pc-rsn').value.trim(), dlg.querySelector('#pc-sa').checked).then(function (res) {
+              SH.closeModal();
+              if (res && res.ok) {
+                AW.showToast(en ? 'Role updated.' : 'تم تحديث الدور.');
+              } else {
+                var code = (res && res.error) || 'REQUEST_FAILED';
+                var msg = {
+                  SUPER_ADMIN_REQUIRED: en ? 'a sensitive role needs the Super Admin.' : 'الصلاحية الحساسة تتطلب مدير النظام الأعلى.',
+                  NO_API: en ? 'the server was unreachable.' : 'تعذّر الوصول إلى الخادم.',
+                  INVALID_ROLE: en ? 'unknown role.' : 'الدور غير معروف.',
+                  CANNOT_DEMOTE_SELF: en ? 'you cannot change your own role.' : 'لا يمكنك تغيير دورك أنت.',
+                  USER_NOT_FOUND: en ? 'no user with that id.' : 'لا يوجد مستخدم بهذا الرقم.',
+                  NOT_FOUND: en ? 'no record with that id.' : 'لا يوجد سجل بهذا الرقم.',
+                  REQUEST_FAILED: en ? 'the server refused the request.' : 'رفض الخادم الطلب.'
+                }[code] || ((en ? 'refused (' : 'رُفض الطلب (') + code + ')');
+                AW.showToast((en ? 'Not changed: ' : 'لم يتغير الدور: ') + msg);
+              }
+              renderRoles();
+            });
           });
         }
       );

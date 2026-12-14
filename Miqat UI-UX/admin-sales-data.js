@@ -372,72 +372,36 @@
       .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
+  // The permissions table used to toggle a per-employee flag on the local row
+  // and log it as done. The schema stores permissions per role
+  // (roles.permissions_json), not per employee, so there is nothing to write.
   function updatePermission(empId, permKey, val) {
-    var emp = getEmployee(empId);
-    if (!emp) return null;
-    emp.permissions[permKey] = !!val;
-    addAudit(emp.id, 'تحديث صلاحية ' + permKey + ' إلى ' + val, 'Updated permission ' + permKey + ' to ' + val, '');
-    return emp;
+    return { ok: false, error: 'PER_EMPLOYEE_PERMISSIONS_NOT_STORED' };
   }
 
+  // createEmployee invented an employee row, an id from the local list, a
+  // username@miqat.local address and an account status, and said the employee
+  // was activated. The account now comes from the users route, with the first
+  // password the admin types and must-change set on the account.
   function createEmployee(input) {
-    var id = 'EMP-SLS-' + String(state.employees.length + 1).padStart(2, '0');
-    var emp = {
-      id: id,
-      name_ar: input.name || 'موظف مبيعات جديد',
-      name_en: input.name || 'New Sales Employee',
-      title_ar: input.title || 'أخصائي مبيعات',
-      title_en: input.title || 'Sales Specialist',
-      grade: 'G2',
-      team_id: input.teamId || 'TEAM-DIGITAL',
-      manager_ar: 'مدير إدارة المبيعات',
-      manager_en: 'Sales Director',
-      status: 'active',
-      employment_status: 'active',
-      is_new: true,
-      phone: input.phone || '01000000000',
-      email: (input.username || id.toLowerCase()) + '@miqat.local',
-      username: input.username || id.toLowerCase(),
-      account_status: 'active',
-      mfa_enabled: false,
-      shift_window: '09:00 – 17:00',
-      checkin_time: '09:00',
-      worked_min: 60,
-      break_min: 0,
-      attendance_pct: 100,
-      assigned_customers: 0,
-      calls_count: 0,
-      call_duration_min: 0,
-      followups_done: 0,
-      followups_pending: 0,
-      bookings: 0,
-      contracts: 0,
-      conversion_pct: 0,
-      sales_volume: 0,
-      monthly_target: Number(input.target) || 350000,
-      target_pct: 0,
-      commission_earned: 0,
-      productivity_score: 80,
-      quality_score: 85,
-      alerts_count: 0,
-      last_activity_iso: new Date().toISOString(),
-      last_action_ar: 'تم إنشاء الحساب وتفعيله',
-      last_action_en: 'Account created and activated',
-      education_ar: '--',
-      education_en: '--',
-      skills: ['CRM', 'Sales'],
-      permissions: { customer_pii: true, export_reports: false, edit_deals: true, sensitive_finance: false, bulk_reassign: false },
-      docs: [{ name_ar: 'ملف التعيين المبدئي', name_en: 'Initial Onboarding File', expires: '2027-11-30', status: 'valid' }],
-      warnings: 0,
-      eval_score: 82,
-      dev_plan_ar: 'برنامج التأهيل الأساسي',
-      dev_plan_en: 'Core onboarding track',
-      notes_ar: 'تمت الإضافة من إدارة المبيعات.',
-      notes_en: 'Added via Sales Management.'
-    };
-    state.employees.push(emp);
-    addAudit(emp.id, 'إنشاء موظف مبيعات جديد: ' + emp.name_ar, 'Created new Sales employee: ' + emp.name_en, '');
-    return emp;
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
+    return window.AdminWorkspace.apiFetch('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: input.name || null,
+        phone: input.phone || null,
+        role: 'sales_employee',
+        password: input.password || null,
+        governorate: 'cairo',
+        must_change_password: true
+      })
+    }).then(function (res) {
+      return window.AdminSalesData.syncFromBackend().then(function () {
+        return { ok: true, user_id: (res && res.user && res.user.id) || null };
+      });
+    }).then(null, function (err) {
+      return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' };
+    });
   }
 
   function resetAll() {
@@ -917,10 +881,13 @@
   }
 
   async function syncFromBackend() {
-    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return false;
+    // The people screens paint a refusal line instead of tables when this read
+    // has not succeeded. 'ok' is the only value that lets a table stand.
+    window.ADMIN_SALES_LIVE = 'loading';
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) { window.ADMIN_SALES_LIVE = 'failed'; return false; }
     try {
       var api = await window.AdminWorkspace.apiFetch('/api/admin/sales/overview', { method: 'GET' });
-      if (!api || !api.success) return false;
+      if (!api || !api.success) { window.ADMIN_SALES_LIVE = 'failed'; return false; }
 
       var employees = (api.employees || []).map(function (e) { return mapEmployee(e, api); });
       var st = window.AdminSalesData.getState();
@@ -954,9 +921,11 @@
       crm.calls = (api.calls || []).map(mapCall);
       saveCrm();
 
+      window.ADMIN_SALES_LIVE = 'ok';
       if (window.AdminWorkspace.refresh) window.AdminWorkspace.refresh();
       return true;
     } catch (err) {
+      window.ADMIN_SALES_LIVE = 'failed';
       console.warn('[AdminSalesData] syncFromBackend fallback:', err && err.message);
       return false;
     }

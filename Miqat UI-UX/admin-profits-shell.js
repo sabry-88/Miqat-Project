@@ -127,6 +127,9 @@
       low: { ar: 'منخفض', en: 'Low', cls: 'status-pill-navy' },
       returned: { ar: 'مرتجع للمراجعة', en: 'Returned', cls: 'status-pill-amber' },
       rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'status-pill-slate' },
+      // A rule version that an newer one replaced was never refused: it ran its
+      // window and ended the day before the next version started.
+      superseded: { ar: 'مستبدلة', en: 'Superseded', cls: 'status-pill-slate' },
       // the contract's own states (one contract per booking, scan or e-signature)
       draft: { ar: 'مسودة', en: 'Draft', cls: 'status-pill-slate' },
       sent: { ar: 'مُرسل للعميل', en: 'Sent', cls: 'status-pill-blue' },

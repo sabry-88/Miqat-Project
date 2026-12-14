@@ -57,7 +57,7 @@
         '<div class="adm-usr-2col">' +
           st.ruleVersions.map(function (rv) {
             return '<div class="adm-usr-feed-item">' +
-              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? rv.name_en : rv.name_ar) + '</strong>' + SH.statusPill(rv.status === 'active' ? 'approved' : 'rejected', en) + '</div>' +
+              '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? rv.name_en : rv.name_ar) + '</strong>' + SH.statusPill(rv.status === 'active' ? 'approved' : 'superseded', en) + '</div>' +
               '<div style="font-size:0.8rem;color:var(--color-text-muted);">' + AW.esc((en ? rv.scope_en : rv.scope_ar) + ' • ' + (rv.miqat_pct == null ? '—' : rv.miqat_pct + '%') + ' / ' + (rv.sales_pct == null ? '—' : rv.sales_pct + '%')) + '</div>' +
               '<div style="font-size:0.75rem;">' + AW.esc((en ? 'Effective: ' : 'تاريخ السريان: ') + AW.formatDate(rv.effective_from)) + '</div>' +
             '</div>';

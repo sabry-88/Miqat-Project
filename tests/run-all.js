@@ -9865,6 +9865,12 @@ area = '113 the commission rule version dialog publishes a version through the a
     // is the one honest limit: an agreement with no rule at all is a first rule.
     check(comm113.indexOf('الاتفاقية اللي هتتنسخ') === -1, 'the badge naming the two missing fields is gone', 'badge gone');
     check(comm113.indexOf('قاعدة أولى') !== -1, 'the remaining note says a first rule is not a version', 'limit note');
+    // A version an newer one replaced ended its window; it was never refused.
+    const shell113 = fs.readFileSync(path.join(UI, 'admin-profits-shell.js'), 'utf8');
+    check(shell113.indexOf('superseded:') !== -1 && shell113.indexOf('مستبدلة') !== -1,
+      'a replaced rule version has its own word, not the refusal pill', 'superseded pill');
+    check(comm113.indexOf("rv.status === 'active' ? 'approved' : 'superseded'") !== -1,
+      'the version card reads the pill from the window, not from a refusal', 'card pill');
     const pdata113 = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
     check(pdata113.indexOf('function createRuleVersion') === -1, 'the page-state writer is deleted', 'local writer');
     check(pdata113.indexOf('agreement_id: r.agreement_id') !== -1,

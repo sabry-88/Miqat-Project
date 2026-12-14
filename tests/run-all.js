@@ -10478,6 +10478,30 @@ area = '129 the company upload route needs a company behind the account, and the
       'the refusal leaves the contract state exactly as it was', 'HTTP ' + r129.s);
   }
 
+area = '130 the operations queue draws a task the dialog just created';
+  {
+    // The dialog created the row and the queue kept saying it was empty: the
+    // refresh sat after steps that can throw, so a successful write could end
+    // before the screen was told about it. The queue now reads itself back from
+    // the route it wrote to, inside a finally that runs either way.
+    const dash130 = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
+    check(dash130.indexOf("opsBack") !== -1, 'the dialog reads the queue back from the operations route', 'readback');
+    check(dash130.indexOf("state.liveOps = opsBack.operations") !== -1, 'the read-back is what the queue draws from', 'assignment');
+    const hStart130 = dash130.indexOf("newForm.addEventListener('submit'");
+    const handler130 = dash130.slice(hStart130, hStart130 + 3000);
+    check(handler130.indexOf('finally') !== -1, 'the refresh runs whatever happened to the toast or the dialog', 'finally');
+    check(handler130.indexOf("'/api/accounts/operations'") !== -1, 'the handler still posts to the route', 'post');
+    check(dash130.indexOf('live ? renderLiveOpsTable') !== -1, 'the queue draws the database rows when it has them', 'render');
+
+    let r130 = await call('POST', '/api/accounts/operations', { token: tok.admin, body: { kind: 'trip_change', title_ar: 'مهمة تعديل رحلة للطابور', amount_piastres: 100000, status: 'pending' } });
+    check(r130.s === 201, 'a task is created', 'HTTP ' + r130.s);
+    const made130 = (r130.j && r130.j.operation) || {};
+    r130 = await call('GET', '/api/accounts/operations?limit=200', { token: tok.admin });
+    const listed130 = ((r130.j && r130.j.operations) || []).filter(function (o) { return o.id === made130.id; })[0] || {};
+    check(listed130.id === made130.id && listed130.kind === 'trip_change' && listed130.status === 'pending',
+      'the queue read returns the created row with its kind and status', JSON.stringify({ kind: listed130.kind, status: listed130.status }));
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

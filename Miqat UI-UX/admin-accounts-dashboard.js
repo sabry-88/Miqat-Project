@@ -1814,13 +1814,13 @@
             ? new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString() : null
         };
         if (submitBtn) submitBtn.disabled = true;
+        var created = false;
         try {
           var made = await AW.apiFetch('/api/accounts/operations', { method: 'POST', body: JSON.stringify(payload) });
-          if (made && made.success) {
-            AW.showToast(en ? 'Task created and assigned.' : 'تم إنشاء المهمة وإسنادها.');
-            newDlg.close();
-            await loadLiveSummary();
-            renderAll();
+          created = !!(made && made.success);
+          if (created) {
+            try { AW.showToast(en ? 'Task created and assigned.' : 'تم إنشاء المهمة وإسنادها.'); } catch (_) {}
+            try { newDlg.close(); } catch (_) {}
           } else {
             AW.showToast((en ? 'The task was not created: ' : 'لم تُنشأ المهمة: ') + ((made && made.error) || 'REQUEST_FAILED'));
           }
@@ -1828,6 +1828,16 @@
           AW.showToast((en ? 'The task was not created: ' : 'لم تُنشأ المهمة: ') + ((err && err.message) || 'REQUEST_FAILED'));
         } finally {
           if (submitBtn) submitBtn.disabled = false;
+          // The queue is read back from the route whatever happened above: a task
+          // that was created must appear, and a queue that hides a successful write
+          // makes the person who created it believe it did not work.
+          if (created) {
+            try {
+              var opsBack = await AW.apiFetch('/api/accounts/operations?limit=200', { method: 'GET' });
+              if (opsBack && opsBack.success && Array.isArray(opsBack.operations)) state.liveOps = opsBack.operations;
+            } catch (_) {}
+            try { renderAll(); } catch (_) {}
+          }
         }
       });
     }

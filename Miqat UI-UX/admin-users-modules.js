@@ -554,10 +554,13 @@
                   return '<div class="adm-usr-feed-item">' +
                     '<div class="adm-usr-kpi-top"><strong>' + AW.esc((d.delegator_name || '—') + ' → ' + (d.delegate_name || '—')) + '</strong>' + SH.statusPill(d.status, en) + '</div>' +
                     '<div style="font-size:0.78rem;color:var(--color-text-muted);margin:0.3rem 0;">' + AW.esc((d.scope || '—') + (d.expires_at ? ' • ' + AW.formatDateTime(d.expires_at) : '')) + '</div>' +
+                    (d.status === 'active'
+                      ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-rev-del="' + AW.esc(d.id) + '">' + AW.esc(en ? 'Revoke' : 'سحب التفويض') + '</button>'
+                      : '') +
                   '</div>';
                 }).join('')
-              : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No delegation is on record.' : 'مفيش تفويضات مسجلة.') + '</p>')
-            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the delegations...' : 'بيقرا التفويضات...') + '</p>') +
+              : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'No delegation is on record.' : 'لا يوجد تفويض مسجل.') + '</p>')
+            : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'Reading the delegations...' : 'جارٍ قراءة التفويضات...') + '</p>') +
         '</div>' +
       '</section>';
 

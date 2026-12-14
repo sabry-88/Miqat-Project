@@ -284,6 +284,13 @@
                   ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-creation-grant="' + r.acc.id + '" data-granted="' + (r.acc.can_create_accounts ? '1' : '0') + '">' +
                     AW.esc((r.acc.can_create_accounts ? (en ? 'Creation: allowed' : 'إنشاء الحسابات: مسموح') : (en ? 'Creation: not granted' : 'إنشاء الحسابات: غير مسموح'))) + '</button>'
                   : '') +
+                // The standard set, applied to this one account in one press. The
+                // sets are rows the Super Admin can read and edit; nothing here
+                // grants anything automatically.
+                (SH.isSuperAdmin() && ['admin', 'sales_employee', 'accounts_employee'].indexOf(r.acc.role_id === 'ROL-SUPER' ? 'admin' : (r.acc.category === 'sales_employee' ? 'sales_employee' : (r.acc.category === 'accounts_employee' ? 'accounts_employee' : ''))) !== -1
+                  ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-apply-set="' + r.acc.id + '" data-apply-role="' + AW.esc(r.acc.category || 'admin') + '">' +
+                    AW.esc(en ? 'Permission set' : 'مجموعة الصلاحيات') + '</button>'
+                  : '') +
               '</div></td>' +
             '</tr>';
           }).join('') +
@@ -390,6 +397,53 @@
           });
         }
       );
+    });
+
+    // Applying a standard set: one account, one press, the set's own rows.
+    root.querySelectorAll('[data-apply-set]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var userId = b.getAttribute('data-apply-set');
+        var role = b.getAttribute('data-apply-role') || '';
+        AW.apiFetch('/api/admin/permissions/sets', { method: 'GET' }).then(function (res) {
+          var sets = ((res && res.sets) || []).filter(function (set) {
+            // A 'super_admin' row carries no set of its own: the tier holds
+            // everything, so only role admin and the two staff roles get one.
+            return set.role_id === role || (role === 'admin' && set.role_id === 'admin');
+          });
+          if (!sets.length) {
+            AW.showToast(en ? 'No standard set exists for this role yet.' : 'لا توجد مجموعة صلاحيات قياسية لهذا الدور بعد.');
+            return;
+          }
+          SH.openModal(en ? 'Apply a standard set' : 'تطبيق مجموعة صلاحيات',
+            '<p class="sls-card-desc">' + AW.esc(en
+              ? 'One account, one press. The set is the list of capabilities this person will hold, and every grant names the set it came from.'
+              : 'حساب واحد بضغطة واحدة. المجموعة هي قائمة الصلاحيات التي سيحملها هذا الشخص، وكل منح بيسجل المجموعة اللي جاء منها.') + '</p>' +
+            '<select id="apply-set-id" class="adm-usr-select" style="width:100%;">' +
+              sets.map(function (set) {
+                return '<option value="' + AW.esc(set.id) + '">' + AW.esc((en ? set.title_en : set.title_ar) + ' — ' + set.capabilities.length) + '</option>';
+              }).join('') +
+            '</select>',
+            '<button type="button" class="acc-btn acc-btn-secondary" id="apply-set-x">' + AW.esc(en ? 'Cancel' : 'إلغاء') + '</button>' +
+            '<button type="button" class="acc-btn acc-btn-primary" id="apply-set-go">' + AW.esc(en ? 'Apply' : 'تطبيق') + '</button>',
+            function (dlg) {
+              dlg.querySelector('#apply-set-x').addEventListener('click', SH.closeModal);
+              dlg.querySelector('#apply-set-go').addEventListener('click', function () {
+                var setId = dlg.querySelector('#apply-set-id').value;
+                AW.apiFetch('/api/admin/permissions/sets/' + encodeURIComponent(setId) + '/apply', {
+                  method: 'POST', body: JSON.stringify({ user_id: userId })
+                }).then(function (out) {
+                  var n = ((out && out.result && out.result.granted) || []).length;
+                  AW.showToast(en ? ('Granted ' + n + ' capabilities.') : ('تم منح ' + n + ' صلاحية.'));
+                  SH.closeModal();
+                }).catch(function (err) {
+                  AW.showToast((en ? 'Not applied: ' : 'لم تُطبّق: ') + ((err && err.message) || 'REQUEST_FAILED'));
+                });
+              });
+            });
+        }).catch(function (err) {
+          AW.showToast((en ? 'Could not read the sets: ' : 'تعذّر قراءة المجموعات: ') + ((err && err.message) || 'REQUEST_FAILED'));
+        });
+      });
     });
 
     // The creation grant: one press, one administrator, the Super Admin's alone.

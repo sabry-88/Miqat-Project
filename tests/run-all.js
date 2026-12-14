@@ -10447,6 +10447,37 @@ area = '128 the four new accounts-task kinds are kinds of their own, and the cre
     });
   }
 
+area = '129 the company upload route needs a company behind the account, and the contract fields stay read-only';
+  {
+    const srv129 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    const up129 = srv129.slice(srv129.indexOf("pathname === '/api/company/upload'"));
+    const upBlock129 = up129.slice(0, up129.indexOf('try {'));
+    check(upBlock129.indexOf('companyIdForUser') !== -1, 'the upload route resolves the company behind the account', 'link');
+    check(upBlock129.indexOf('COMPANY_NOT_LINKED') !== -1, 'an account with no company is refused by name', 'refusal');
+    check(upBlock129.indexOf("role !== 'company'") !== -1, 'the role check is still there', 'role');
+
+    let r129 = await call('POST', '/api/company/upload', { body: { image: 'data:image/png;base64,AAAA' } });
+    check(r129.s === 401, 'an anonymous caller cannot upload', 'HTTP ' + r129.s);
+    r129 = await call('POST', '/api/company/upload', { token: tok.admin, body: { image: 'data:image/png;base64,AAAA' } });
+    check(r129.s === 403, 'an administrator account is not a company account', 'HTTP ' + r129.s);
+
+    const profStart129 = srv129.indexOf("pathname === '/api/company/profile' && req.method === 'PUT'");
+    const profBlock129 = srv129.slice(profStart129, profStart129 + 3000);
+    ['contract_status', 'contract_signed_at', 'contract_start', 'contract_end'].forEach(function (k) {
+      check(profBlock129.indexOf("'" + k + "'") !== -1, k + ' is named as protected', k);
+    });
+    check(profBlock129.indexOf('Protected field') !== -1, 'the route refuses a protected field by name', 'refusal');
+    const profBefore129 = await call('GET', '/api/company/profile', { token: tok['old company'] });
+    const statusBefore129 = JSON.stringify((profBefore129.j && profBefore129.j.company && profBefore129.j.company.contract) || null);
+    r129 = await call('PUT', '/api/company/profile', { token: tok['old company'], body: { contract_status: 'active' } });
+    check(r129.s === 400, 'a company cannot set its own contract status', 'HTTP ' + r129.s);
+    r129 = await call('PUT', '/api/company/profile', { token: tok['old company'], body: { contract_signed_at: new Date().toISOString() } });
+    const profAfter129 = await call('GET', '/api/company/profile', { token: tok['old company'] });
+    const statusAfter129 = JSON.stringify((profAfter129.j && profAfter129.j.company && profAfter129.j.company.contract) || null);
+    check(r129.s === 400 && statusAfter129 === statusBefore129,
+      'the refusal leaves the contract state exactly as it was', 'HTTP ' + r129.s);
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

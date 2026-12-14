@@ -1443,6 +1443,11 @@ const server = http.createServer(async (req, res) => {
     if (sessionUser.role !== 'company' && sessionUser.role !== 'partner_company') {
       return sendJson(res, 403, { success: false, error: 'Partner company authorization required' });
     }
+    // Every other company route answers COMPANY_NOT_LINKED for an account with no
+    // company behind it. This one took the role and stopped, so an account with no
+    // company link could still write an image into the shared uploads directory.
+    const uploadCompanyId = companyPortal.companyIdForUser(sessionUser);
+    if (!uploadCompanyId) return sendJson(res, 403, { success: false, error: 'COMPANY_NOT_LINKED' });
 
     try {
       const body = await parseJsonBody(req);

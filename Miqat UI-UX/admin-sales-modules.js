@@ -35,7 +35,11 @@
       INVALID_ROLE: 'الدور غير معروف.',
       WEAK_PASSWORD: 'كلمة المرور لا تحقق الحد الأدنى المطلوب.',
       NO_USER_FOR_EMPLOYEE: 'لا يوجد حساب مستخدم مرتبط بهذا الموظف.',
-      USER_NOT_FOUND: 'لا يوجد مستخدم بهذا الرقم.'
+      USER_NOT_FOUND: 'لا يوجد مستخدم بهذا الرقم.',
+      CUSTOMER_NOT_FOUND: 'لا يوجد عميل بهذا الرقم.',
+      EMPLOYEE_NOT_FOUND: 'لا يوجد موظف مبيعات بهذا الرقم.',
+      EMPLOYEE_REQUIRED: 'اختر الموظف الذي ينتقل إليه العميل.',
+      ALREADY_OWNED: 'العميل مسجل بالفعل على هذا الموظف.'
     };
     var EN = {
       NO_API: 'the server was unreachable.',
@@ -47,7 +51,11 @@
       INVALID_ROLE: 'unknown role.',
       WEAK_PASSWORD: 'the password does not meet the minimum policy.',
       NO_USER_FOR_EMPLOYEE: 'this employee has no user account linked.',
-      USER_NOT_FOUND: 'no user with that id.'
+      USER_NOT_FOUND: 'no user with that id.',
+      CUSTOMER_NOT_FOUND: 'no customer with that id.',
+      EMPLOYEE_NOT_FOUND: 'no sales employee with that id.',
+      EMPLOYEE_REQUIRED: 'pick the employee the customer moves to.',
+      ALREADY_OWNED: 'that employee already owns this customer.'
     };
     var map = en ? EN : AR;
     return map[code] || ((en ? 'refused (' : 'رُفض الطلب (') + (code || 'REQUEST_FAILED') + ')');
@@ -901,9 +909,16 @@
     if (ras && selectedCust) {
       ras.addEventListener('change', function () {
         if (!ras.value) return;
-        D.reassignCustomer(selectedCust.id, ras.value, en ? 'Admin reassignment from Customers workspace' : 'إعادة إسناد إدارية مع حفظ سجل الموظف السابق');
-        AW.showToast(en ? 'Customer reassigned; prior employee history preserved.' : 'تمت إعادة الإسناد مع حفظ مساهمة الموظف السابق.');
-        renderCustomersPage(root);
+        ras.disabled = true;
+        D.reassignCustomer(selectedCust.id, ras.value, en ? 'Admin reassignment from Customers workspace' : 'إعادة إسناد إدارية مع حفظ سجل الموظف السابق').then(function (res) {
+          ras.disabled = false;
+          if (!res || !res.ok) {
+            AW.showToast((en ? 'Not moved: ' : 'لم يُنقل العميل: ') + salesFailure(res && res.error, en));
+            return;
+          }
+          AW.showToast(en ? 'Customer moved; prior employee history preserved.' : 'تم نقل العميل مع حفظ سجل الموظف السابق.');
+          renderCustomersPage(root);
+        });
       });
     }
   }

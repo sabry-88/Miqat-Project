@@ -1114,6 +1114,44 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
     return { id: fupId, customerId: cleanCust, dueAt: cleanDue, priority: priority || 'normal', purpose: purpose || '', status };
   }
 
+
+  // One customer moves from one employee to another. The owner column is the
+  // truth; the history row and the activity row name who moved it and to whom.
+  function reassignCustomer({ customerId, toEmployeeId, reason, adminUser }) {
+    const cleanId = String(customerId || '').trim();
+    const cleanTo = String(toEmployeeId || '').trim();
+    if (!cleanId) throw new Error('CUSTOMER_NOT_FOUND');
+    if (!cleanTo) throw new Error('EMPLOYEE_REQUIRED');
+    const cust = db.prepare('SELECT * FROM sales_customers WHERE id = ?').get(cleanId);
+    if (!cust) throw new Error('CUSTOMER_NOT_FOUND');
+    const target = db.prepare('SELECT id, name_ar, name_en, status FROM sales_employees WHERE id = ?').get(cleanTo);
+    if (!target) throw new Error('EMPLOYEE_NOT_FOUND');
+    const fromId = cust.owner_employee_id;
+    if (fromId === cleanTo) throw new Error('ALREADY_OWNED');
+    const from = db.prepare('SELECT name_ar, name_en FROM sales_employees WHERE id = ?').get(fromId) || { name_ar: fromId, name_en: fromId };
+    const actorAr = (adminUser && (adminUser.name || adminUser.name_ar)) || 'مدير النظام';
+    const actorEn = (adminUser && (adminUser.name_en || adminUser.name)) || 'System admin';
+    const now = new Date().toISOString();
+    const why = String(reason || '').trim();
+    db.prepare('UPDATE sales_customers SET owner_employee_id = ?, updated_at = ? WHERE id = ?').run(cleanTo, now, cleanId);
+    db.prepare(`
+      INSERT INTO sales_customer_history (id, customer_id, employee_id, event_type, prev_status, new_status, reason, note, created_at)
+      VALUES (?, ?, ?, 'reassigned', ?, ?, ?, ?, ?)
+    `).run(`HST-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`, cleanId, cleanTo,
+      fromId, cleanTo, why || null,
+      `نُقل بواسطة ${actorAr}: من ${from.name_ar} إلى ${target.name_ar} / Moved by ${actorEn}: ${from.name_en} to ${target.name_en}`, now);
+    db.prepare(`
+      INSERT INTO sales_activity_log (id, employee_id, action_type, source, desc_ar, desc_en, ref_id, is_demo, created_at)
+      VALUES (?, ?, 'customer_reassigned', 'admin', ?, ?, ?, 0, ?)
+    `).run(`ACT-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`, cleanTo,
+      `نُقل إليه العميل ${cust.name_ar} من ${from.name_ar} بواسطة ${actorAr}`,
+      `Customer ${cust.name_en} moved to this employee from ${from.name_en} by ${actorEn}`,
+      cleanId, now);
+    return { customer: db.prepare('SELECT * FROM sales_customers WHERE id = ?').get(cleanId),
+             from: { id: fromId, name_ar: from.name_ar, name_en: from.name_en },
+             to: { id: cleanTo, name_ar: target.name_ar, name_en: target.name_en } };
+  }
+
   function processOverdueFollowup(employeeId, followupId, delayReason) {
     const cleanReason = String(delayReason || '').trim();
     if (!cleanReason) throw new Error('DELAY_REASON_REQUIRED');
@@ -3574,6 +3612,7 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
     bulkFollowups,
     saveFilter,
     deleteSavedFilter,
+    reassignCustomer,
     getCompaniesAndPrograms,
     smartSearchPrograms,
     getProgramById,

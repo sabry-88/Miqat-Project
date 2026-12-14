@@ -5638,6 +5638,30 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // One customer moves to another sales employee. The sweep that moves overdue
+  // requests is a different job and is not reused for a single move.
+  const salesReassignMatch = pathname.match(/^\/api\/admin\/sales\/customers\/([^/]+)\/reassign$/);
+  if (salesReassignMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'sales.reassign'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    try {
+      const body = await parseJsonBody(req);
+      const result = db.salesRepo.reassignCustomer({
+        customerId: decodeURIComponent(salesReassignMatch[1]),
+        toEmployeeId: body.to_employee_id || body.toEmployeeId,
+        reason: body.reason || '',
+        adminUser
+      });
+      return sendJson(res, 200, { success: true, customer: result.customer, from: result.from, to: result.to });
+    } catch (err) {
+      const code = err.message || 'REASSIGN_FAILED';
+      const status = code === 'CUSTOMER_NOT_FOUND' || code === 'EMPLOYEE_NOT_FOUND' ? 404 : 400;
+      return sendJson(res, status, { success: false, error: code });
+    }
+  }
+
   if (pathname === '/api/admin/requests/assignment-pool' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

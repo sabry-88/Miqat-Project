@@ -8029,6 +8029,74 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the users read records whether it answered');
   }
 
+  area = '79 one customer moves to another employee';
+  {
+    // reassignCustomer moved the customer on the page's own list and wrote an
+    // audit line; nothing was sent, and the overdue-request sweep was the only
+    // thing on the server that moved a row between employees.
+    const db79 = openDb();
+    const cust79 = one(db79, "SELECT id, owner_employee_id FROM sales_customers WHERE is_demo = 0 ORDER BY created_at DESC LIMIT 1")
+      || one(db79, 'SELECT id, owner_employee_id FROM sales_customers ORDER BY created_at DESC LIMIT 1') || {};
+    const other79 = one(db79, 'SELECT id FROM sales_employees WHERE id <> ? LIMIT 1', cust79.owner_employee_id) || {};
+    db79.close();
+    check(Boolean(cust79.id && other79.id), 'SQL: a customer and a second employee exist');
+
+    let m79 = await call('POST', '/api/admin/sales/customers/' + cust79.id + '/reassign', { body: { to_employee_id: other79.id } });
+    check(m79.s === 401, 'the reassign route refuses an anonymous caller', 'HTTP ' + m79.s);
+    m79 = await call('POST', '/api/admin/sales/customers/' + cust79.id + '/reassign', { token: tok.sales, body: { to_employee_id: other79.id } });
+    check(m79.s === 401 || m79.s === 403, 'the reassign route refuses a sales employee', 'HTTP ' + m79.s);
+    m79 = await call('POST', '/api/admin/sales/customers/cus_not_79/reassign', { token: tok.admin, body: { to_employee_id: other79.id } });
+    check(m79.s === 404 && m79.j.error === 'CUSTOMER_NOT_FOUND', 'an unknown customer is a 404 by name', 'HTTP ' + m79.s + ' ' + JSON.stringify(m79.j).slice(0, 60));
+    m79 = await call('POST', '/api/admin/sales/customers/' + cust79.id + '/reassign', { token: tok.admin, body: { to_employee_id: 'emp_not_79' } });
+    check(m79.s === 404 && m79.j.error === 'EMPLOYEE_NOT_FOUND', 'an unknown employee is a 404 by name', 'HTTP ' + m79.s + ' ' + JSON.stringify(m79.j).slice(0, 60));
+    m79 = await call('POST', '/api/admin/sales/customers/' + cust79.id + '/reassign', { token: tok.admin, body: { to_employee_id: cust79.owner_employee_id } });
+    check(m79.s === 400 && m79.j.error === 'ALREADY_OWNED', 'moving a customer to the employee who owns it is refused', 'HTTP ' + m79.s + ' ' + JSON.stringify(m79.j).slice(0, 60));
+    m79 = await call('POST', '/api/admin/sales/customers/' + cust79.id + '/reassign', { token: tok.admin, body: { to_employee_id: other79.id, reason: 'case 79' } });
+    check(m79.s === 200 && m79.j.success === true, 'the admin moves the customer', 'HTTP ' + m79.s + ' ' + JSON.stringify(m79.j).slice(0, 80));
+    const db79b = openDb();
+    const moved = one(db79b, 'SELECT owner_employee_id FROM sales_customers WHERE id = ?', cust79.id) || {};
+    const hist = one(db79b, "SELECT event_type, prev_status, new_status, note FROM sales_customer_history WHERE customer_id = ? AND event_type = 'reassigned' ORDER BY created_at DESC LIMIT 1", cust79.id) || {};
+    const act = one(db79b, "SELECT desc_ar, desc_en, employee_id FROM sales_activity_log WHERE ref_id = ? AND action_type = 'customer_reassigned' ORDER BY created_at DESC LIMIT 1", cust79.id) || {};
+    db79b.close();
+    check(moved.owner_employee_id === other79.id, 'the database keeps the new owner', JSON.stringify(moved));
+    check(hist.prev_status === cust79.owner_employee_id && hist.new_status === other79.id,
+      'the history row names the employee it left and the one it went to', JSON.stringify(hist).slice(0, 120));
+    check(/نُقل بواسطة/.test(String(hist.note || '')) && /Moved by/.test(String(hist.note || '')),
+      'the history row names who moved it', String(hist.note || '').slice(0, 90));
+    check(Boolean(act.desc_ar) && act.employee_id === other79.id,
+      'the activity row lands on the employee who received the customer', JSON.stringify(act).slice(0, 120));
+
+    const hide79 = openDb();
+    const admin79 = one(hide79, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    hide79.prepare('INSERT INTO hidden_ui_items (id, user_id, kind, target, capability, capability_scope, hidden_at) VALUES (?,?,?,?,?,?,?)')
+      .run('hui79_' + Date.now(), admin79.id, 'element', '[data-reassign]', 'sales.reassign', '*', new Date().toISOString());
+    hide79.close();
+    m79 = await call('POST', '/api/admin/sales/customers/' + cust79.id + '/reassign', { token: tok.admin, body: { to_employee_id: cust79.owner_employee_id } });
+    check(m79.s === 403 && m79.j.error === 'CAPABILITY_HIDDEN',
+      'a hidden capability refuses the move on the route', 'HTTP ' + m79.s + ' ' + JSON.stringify(m79.j).slice(0, 70));
+    const unhide79 = openDb();
+    unhide79.prepare("DELETE FROM hidden_ui_items WHERE user_id = ? AND capability = 'sales.reassign'").run(admin79.id);
+    // put the customer back where it was so the seed stays as it was
+    unhide79.prepare('UPDATE sales_customers SET owner_employee_id = ? WHERE id = ?').run(cust79.owner_employee_id, cust79.id);
+    unhide79.prepare("DELETE FROM sales_activity_log WHERE ref_id = ? AND action_type = 'customer_reassigned'").run(cust79.id);
+    unhide79.prepare("DELETE FROM sales_customer_history WHERE customer_id = ? AND event_type = 'reassigned'").run(cust79.id);
+    unhide79.close();
+
+    const data79 = fs.readFileSync(path.join(UI, 'admin-sales-data.js'), 'utf8');
+    const fn79 = (data79.match(/function reassignCustomer[\s\S]*?\n  \}/) || [''])[0];
+    check(fn79.indexOf('/reassign') !== -1 && fn79.indexOf('apiFetch') !== -1,
+      'the page posts the single move to its own route', fn79.slice(0, 90));
+    check(fn79.indexOf('syncFromBackend') !== -1, 'the moved customer is read back from the database', fn79.slice(0, 90));
+    const mods79 = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
+    check(/D\.reassignCustomer\([\s\S]{0,400}?\.then\(/.test(mods79),
+      'the customers screen waits for the move before it says it happened');
+
+    const css79 = fs.readFileSync(path.join(UI, 'admin-pages.css'), 'utf8');
+    const th79 = (css79.match(/\.adm-acc-page \.adm-acc-table th \{[^}]*\}/g) || []).join('\n');
+    check(th79.indexOf('white-space: normal') !== -1 && th79.indexOf('nowrap') === -1,
+      'a table header wraps inside its column instead of running past the edge', th79.slice(0, 90));
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

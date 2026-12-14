@@ -686,27 +686,23 @@
     return events.sort(function (a, b) { return new Date(b.time) - new Date(a.time); });
   }
 
+  // reassignCustomer moved the customer on the local list and wrote an audit
+  // line, and the server never heard of it. It now posts the single move to the
+  // sales CRM route and re-reads.
   function reassignCustomer(customerId, toEmpId, reason) {
-    var cust = crm.customers.find(function (c) { return c.id === customerId; });
-    if (!cust || !toEmpId) return null;
-    var prev = cust.employee_id;
-    cust.employee_id = toEmpId;
-    cust.assignment_history = cust.assignment_history || [];
-    cust.assignment_history.push({
-      from_id: prev,
-      to_id: toEmpId,
-      at: new Date().toISOString(),
-      reason_ar: reason || 'إعادة إسناد إدارية مع حفظ سجل الموظف السابق',
-      reason_en: reason || 'Admin reassignment preserving prior employee history'
+    if (!customerId || !toEmpId) return Promise.resolve({ ok: false, error: 'EMPLOYEE_REQUIRED' });
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
+    return window.AdminWorkspace.apiFetch('/api/admin/sales/customers/' + encodeURIComponent(customerId) + '/reassign', {
+      method: 'POST',
+      body: JSON.stringify({ to_employee_id: toEmpId, reason: reason || '' })
+    }).then(function (res) {
+      return window.AdminSalesData.syncFromBackend().then(function () {
+        var cust = (crm.customers || []).filter(function (c) { return c.id === customerId; })[0] || null;
+        return { ok: true, customer: cust, from: res && res.from, to: res && res.to };
+      });
+    }).then(null, function (err) {
+      return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' };
     });
-    saveCrm();
-    window.AdminSalesData.addAudit(
-      cust.id,
-      'إعادة إسناد العميل ' + cust.name_ar + ' من ' + prev + ' إلى ' + toEmpId,
-      'Reassigned customer ' + cust.name_en + ' from ' + prev + ' to ' + toEmpId,
-      reason
-    );
-    return cust;
   }
 
   function updateFollowupStatus(fuId, newStatus, outcomeText) {

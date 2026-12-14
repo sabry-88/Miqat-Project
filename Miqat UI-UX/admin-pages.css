@@ -1952,7 +1952,11 @@ html:has(.adm-cc-page) {
   background-color: var(--color-surface-secondary);
   color: var(--color-text-muted);
   font-weight: 700;
-  white-space: nowrap;
+  /* A header that does not fit runs past the column edge and reads as a broken
+     table, so a long header wraps inside its own column instead. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
 .adm-acc-page .adm-acc-table tbody tr:hover {

@@ -281,7 +281,8 @@ const CAPABILITIES = {
   'companies.status': 'Suspend, restrict or reactivate a partner company',
   'programs.create': 'Create a company program',
   'programs.approve': 'Approve a company program',
-  'trips.reserve': 'Reserve seats on a trip'
+  'trips.reserve': 'Reserve seats on a trip',
+  'sales.reassign': 'Move a customer to another sales employee'
 };
 
 function isKnownCapability(key) {

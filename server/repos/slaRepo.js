@@ -174,7 +174,13 @@ function listForRequest(requestId) {
     return Object.assign({}, r, {
       minutes_remaining: remaining,
       is_overdue: overdue ? 1 : 0,
-      late_by_minutes: overdue ? workingMinutesBetween(Date.parse(r.due_at), now) : 0
+      // How late a request is, is elapsed clock time, not working minutes. The
+      // deadline itself is two hours of the team's day, but once it has passed the
+      // delay keeps running through the night and the weekend: a request that
+      // slipped on Friday evening reads its real delay on Saturday instead of
+      // zero until Sunday morning. The countdown to a deadline still counts
+      // working minutes, because that is the time the team has to act.
+      late_by_minutes: overdue ? Math.max(0, Math.round((now - Date.parse(r.due_at)) / 60000)) : 0
     });
   });
 }

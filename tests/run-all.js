@@ -10142,6 +10142,40 @@ area = '120 the ledger card lists the instalments and runs the overdue step from
   }
 
   
+area = '121 lateness is elapsed clock time, not working minutes';
+  {
+    // Sabry chose elapsed time for a deadline that has passed: a request that
+    // slipped on Friday evening reads its real delay on Saturday instead of zero
+    // until Sunday. The countdown to a deadline stays working minutes.
+    const repo121 = fs.readFileSync(path.join(ROOT, 'server/repos/slaRepo.js'), 'utf8');
+    check(/late_by_minutes: overdue \? Math\.max\(0, Math\.round/.test(repo121),
+      'the lateness reading is elapsed clock minutes', 'reader');
+    check(repo121.indexOf('const remaining = running ? workingMinutesBetween(now, Date.parse(r.due_at)) : 0;') !== -1,
+      'the countdown to a deadline still counts working minutes', 'countdown');
+    check(repo121.indexOf('workingMinutesBetween') !== -1,
+      'the working-minutes helper is still used by the countdown and the board, so it is not deleted', 'helper kept');
+
+    let r121 = await call('POST', '/api/requests', { body: { customerName: 'QA Lateness', customerPhone: '01000000077', programId: 'umrah_economy' } });
+    check(r121.s === 201, 'a request is filed for the lateness reading', 'HTTP ' + r121.s);
+    const reqId121 = (r121.j && (r121.j.request && r121.j.request.id || r121.j.data && r121.j.data.id || r121.j.id)) || null;
+    check(Boolean(reqId121), 'the request has an id', JSON.stringify(r121.j || {}).slice(0, 120));
+    const db121 = openDb();
+    const sla121 = one(db121, 'SELECT id, rule, due_at FROM request_sla WHERE request_id = ? ORDER BY created_at LIMIT 1', reqId121) || {};
+    check(Boolean(sla121.id), 'the request carries an SLA clock', JSON.stringify(sla121).slice(0, 120));
+    const dueMs = Date.now() - 3 * 24 * 60 * 60 * 1000;
+    db121.prepare("UPDATE request_sla SET status = 'running', due_at = ? WHERE id = ?").run(new Date(dueMs).toISOString(), sla121.id);
+    db121.close();
+
+    r121 = await call('GET', '/api/admin/requests/' + encodeURIComponent(reqId121) + '/sla', { token: tok.admin });
+    const clock121 = ((r121.j && r121.j.data) || []).filter(function (x) { return x.id === sla121.id; })[0] || {};
+    const elapsed121 = Math.round((Date.now() - dueMs) / 60000);
+    check(clock121.is_overdue === 1, 'the clock reads overdue', JSON.stringify(clock121).slice(0, 120));
+    check(Math.abs(Number(clock121.late_by_minutes) - elapsed121) <= 5,
+      'the lateness is the elapsed clock minutes (' + elapsed121 + '), not a smaller working-minutes figure', String(clock121.late_by_minutes));
+    check(Number(clock121.late_by_minutes) > 4000, 'three days late reads as three days late, not a working day of it', String(clock121.late_by_minutes));
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

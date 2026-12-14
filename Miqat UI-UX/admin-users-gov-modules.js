@@ -312,28 +312,76 @@
   /* --------------------------------------------------------------------------
      PHASE 8: REQUESTS, REPORTS & BULK IMPORT / TASKS
      -------------------------------------------------------------------------- */
+  // The requests card listed the prototype requests, so its Approve buttons
+  // carried ids the server has never heard of. It now reads the queue the
+  // permission requests route serves, and a refused read says so in one line.
+  var livePermReqs = { loaded: false, loading: false, failed: false, rows: [] };
+  function loadPermReqs(then) {
+    if (livePermReqs.loading) return;
+    livePermReqs.loading = true;
+    window.AdminWorkspace.apiFetch('/api/admin/permission-requests?status=all&limit=50', { method: 'GET' })
+      .then(function (r) {
+        var data = (r && r.success && r.data) ? r.data : null;
+        livePermReqs.rows = (data && Array.isArray(data.rows)) ? data.rows : [];
+        livePermReqs.failed = !data;
+      })
+      .catch(function () { livePermReqs.rows = []; livePermReqs.failed = true; })
+      .then(function () {
+        livePermReqs.loaded = true;
+        livePermReqs.loading = false;
+        if (typeof then === 'function') then();
+      });
+  }
+
   function renderRequests() {
+    if (!livePermReqs.loaded && !livePermReqs.loading) {
+      loadPermReqs(function () {
+        if (window.location.pathname.indexOf('admin-users-requests') !== -1) renderRequests();
+      });
+    }
     var root = document.getElementById('usr-page-root');
     var AW = window.AdminWorkspace, D = window.AdminUsersData, SH = window.AdminUsersShell;
-    var en = AW.isEn(), st = D.getState();
+    var en = AW.isEn();
+    var rows = livePermReqs.rows;
 
-    var typeAr = { account_activation: 'تفعيل حساب', permission_escalation: 'ترقية صلاحية حساسة', delegation_renewal: 'تجديد تفويض' };
+    if (!livePermReqs.loaded) {
+      root.innerHTML = renderHeader('مركز الطلبات والاعتمادات', 'Requests & Approvals Center',
+        'لا يتم تنفيذ الطلبات الحساسة تلقائياً؛ تتطلب موافقة المشرف العام عند تصعيد الصلاحيات.',
+        'Requests requiring approval never auto-execute; privilege escalations enforce Super Admin approval.') +
+        '<section class="sls-card"><p class="acc-page-subtitle" style="margin:0;">' +
+        AW.esc(en ? 'Reading the queue...' : 'جارٍ قراءة الطلبات...') + '</p></section>';
+      return;
+    }
+    if (livePermReqs.failed) {
+      root.innerHTML = renderHeader('مركز الطلبات والاعتمادات', 'Requests & Approvals Center',
+        'لا يتم تنفيذ الطلبات الحساسة تلقائياً؛ تتطلب موافقة المشرف العام عند تصعيد الصلاحيات.',
+        'Requests requiring approval never auto-execute; privilege escalations enforce Super Admin approval.') +
+        '<section class="sls-card"><p class="acc-page-subtitle" style="margin:0;">' +
+        AW.esc(en ? 'The requests could not be read from the database. No request is shown in their place.'
+                  : 'تعذّرت قراءة الطلبات من قاعدة البيانات. لا يُعرض أي طلب بدلاً منها.') + '</p></section>';
+      return;
+    }
+
+    var statusLabel = { open: en ? 'Open' : 'مفتوح', approved: en ? 'Approved' : 'معتمد', rejected: en ? 'Rejected' : 'مرفوض' };
     root.innerHTML =
       renderHeader('مركز الطلبات والاعتمادات', 'Requests & Approvals Center',
         'لا يتم تنفيذ الطلبات الحساسة تلقائياً؛ تتطلب موافقة المشرف العام عند تصعيد الصلاحيات.',
         'Requests requiring approval never auto-execute; privilege escalations enforce Super Admin approval.') +
       '<section class="sls-card"><div class="adm-usr-2col">' +
-        st.requests.map(function (r) {
+        (rows.length ? rows.map(function (r) {
+          var who = en ? (r.sales_name_en || r.requester_name || r.user_id) : (r.sales_name_ar || r.requester_name || r.user_id);
+          var perm = en ? (r.permission_label_en || r.permission_key) : (r.permission_label_ar || r.permission_key);
           return '<div class="adm-usr-feed-item">' +
-            '<div class="adm-usr-kpi-top"><strong>' + AW.esc(en ? (r.id + ' • ' + r.type) : (typeAr[r.type] || r.type)) + '</strong>' + SH.statusPill(r.status, en) + '</div>' +
-            '<div style="font-size:0.83rem;margin:0.3rem 0;">' + AW.esc(en ? r.reason_en : r.reason_ar) + '</div>' +
-            '<div style="font-size:0.75rem;color:var(--color-text-muted);margin-bottom:0.45rem;">' + AW.esc((en ? r.requester_en : r.requester_ar) + ' → ' + r.target_id + (r.requires_super_admin ? (en ? ' • Super Admin Required' : ' • يتطلب موافقة المشرف العام') : '')) + '</div>' +
-            (r.status === 'pending' ? '<div class="adm-acc-row-actions">' +
-              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-req="' + r.id + '" data-dec="approved">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
-              '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-req="' + r.id + '" data-dec="rejected">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' +
+            '<div class="adm-usr-feed-top">' + SH.statusPill(r.status, en) + '<span>' + AW.esc(who) + '</span></div>' +
+            '<strong>' + AW.esc(perm) + '</strong>' +
+            '<p class="adm-acc-kpi-sub" style="margin:0.35rem 0;">' + AW.esc(r.reason || '') + '</p>' +
+            '<p class="adm-acc-kpi-sub" style="margin:0;">' + AW.esc(r.reference || '') + ' • ' + AW.esc(AW.formatDate(r.created_at)) + '</p>' +
+            (r.status === 'open' ? '<div class="adm-acc-row-actions" style="margin-top:0.35rem;">' +
+              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-req="' + AW.esc(r.id) + '" data-dec="approved">' + AW.esc(en ? 'Approve' : 'اعتماد') + '</button>' +
+              '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-req="' + AW.esc(r.id) + '" data-dec="rejected">' + AW.esc(en ? 'Reject' : 'رفض') + '</button>' +
             '</div>' : '') +
           '</div>';
-        }).join('') +
+        }).join('') : '<p class="adm-acc-kpi-sub">' + AW.esc(en ? 'No permission request is waiting.' : 'لا توجد طلبات صلاحيات مفتوحة.') + '</p>') +
       '</div></section>';
 
     root.querySelectorAll('[data-req]').forEach(function (b) {
@@ -346,6 +394,7 @@
             return;
           }
           AW.showToast(en ? 'Decision saved.' : 'تم حفظ القرار.');
+          livePermReqs.loaded = false;
           renderRequests();
         });
       });

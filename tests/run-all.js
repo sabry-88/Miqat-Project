@@ -8367,6 +8367,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(/userFailureText/.test(gov), 'a refusal on those screens is printed in the reader\'s language');
     const salesMods = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
     check(/D\.actOnRequest\([\s\S]{0,300}?\.then\(/.test(salesMods), 'the employee request buttons wait for the decision');
+    // The requests card listed prototype rows, so its buttons carried ids the
+    // server had never heard of. It reads the queue the route serves now.
+    check(/\/api\/admin\/permission-requests\?status=all/.test(gov), 'the requests card reads the permission requests queue');
+    check(/livePermReqs\.failed[\s\S]{0,700}?تعذّرت قراءة الطلبات/.test(gov),
+      'a refused read of the queue paints one line instead of the prototype list');
+    check(/livePermReqs\.rows/.test(gov) && /r\.reference/.test(gov),
+      'the card renders the rows the route returns, with their own reference');
   }
 
   const readmeForTotal = path.join(ROOT, 'README.md');

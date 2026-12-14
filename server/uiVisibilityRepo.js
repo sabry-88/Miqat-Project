@@ -345,7 +345,16 @@ function denies(userId, capability, scope) {
 const ENFORCED_CAPABILITIES = new Set([
   // sales, the smallest surface: what the sales routes actually check
   'sales.permission_requests.create',
-  'sales.customers.cancel'
+  'sales.customers.cancel',
+  // the accounts portal: its own profile screens, and the money steps its desk runs
+  'accounts.profile.read',
+  'accounts.profile.write',
+  'accounts.profile.sessions',
+  'payments.verify',
+  'refunds.decide',
+  'refunds.transfer',
+  'payroll.run',
+  'payroll.approve'
 ]);
 
 /**

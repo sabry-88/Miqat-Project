@@ -11280,6 +11280,28 @@ area = '151 the sales capabilities need a grant, and a fresh sales account holds
   }
 
   
+area = '152 the accounts capabilities now need a grant too';
+  {
+    const db152 = openDb();
+    const demo152 = one(db152, "SELECT phone FROM users WHERE role = 'accounts_employee' AND is_demo = 1 LIMIT 1") || {};
+    db152.close();
+    const demoLogin152 = await call('POST', '/api/auth/login', { body: { identifier: demo152.phone, password: PW } });
+    let r152 = await call('GET', '/api/accounts/profile', { token: demoLogin152.j && demoLogin152.j.token });
+    check(demoLogin152.s === 200 && r152.s !== 403, 'the granted accounts employee reads its own profile', 'HTTP ' + r152.s);
+
+    const freshPhone152 = '0124' + String(Date.now()).slice(-7);
+    r152 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'موظف حسابات بلا صلاحيات', phone: freshPhone152, role: 'accounts_employee', password: PW, governorate: 'cairo' } });
+    check(r152.s === 201, 'the Super Admin creates an accounts employee', 'HTTP ' + r152.s);
+    const fresh152 = await call('POST', '/api/auth/login', { body: { identifier: freshPhone152, password: PW } });
+    r152 = await call('GET', '/api/accounts/profile', { token: fresh152.j && fresh152.j.token });
+    check(r152.s === 403 && r152.j.error === 'CAPABILITY_NOT_GRANTED', 'it holds nothing, so it is refused', 'HTTP ' + r152.s + ' ' + JSON.stringify(r152.j || {}).slice(0, 80));
+    r152 = await call('POST', '/api/admin/permissions/sets/rgs_standard_accounts_employee/apply', { token: tok.admin, body: { user_id: fresh152.j.user.id } });
+    check(r152.s === 200 && (r152.j.grants || []).length >= 8, 'the Super Admin applies the accounts set', 'HTTP ' + r152.s + ' n=' + ((r152.j.grants || []).length));
+    r152 = await call('GET', '/api/accounts/profile', { token: fresh152.j && fresh152.j.token });
+    check(r152.s !== 403, 'and now it reads its own profile', 'HTTP ' + r152.s);
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

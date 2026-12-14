@@ -3478,7 +3478,7 @@ function getAdminPaymentsOverview() {
   });
 
   const installments = db.prepare(`
-    SELECT sch.id, sch.due_date, sch.kind, sch.amount_piastres, sch.paid_piastres, sch.status,
+    SELECT sch.id, sch.due_date, sch.kind, sch.amount_piastres, sch.paid_piastres, sch.status, sch.status_changed_at,
            b.id AS booking_id, b.reference AS booking_reference, pr.full_name AS customer_ar,
            pr.full_name AS customer_en
     FROM payment_schedule sch

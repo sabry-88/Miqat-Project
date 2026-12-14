@@ -12,6 +12,43 @@
     return '<div class="sls-card adm-usr-header"><div><h1 class="acc-page-title">' + AW.esc(en ? enT : ar) + '</h1><p class="acc-page-subtitle">' + AW.esc(en ? sEn : sAr) + '</p></div><div class="adm-usr-header-actions">' + (act || '') + '</div></div>';
   }
 
+  // The instalments the schedule table holds: due date, amount, status and the
+  // date the status changed, plus the one button that runs the named overdue step.
+  // Nothing is totalled or filtered here: the card shows rows, not arithmetic.
+  function instalmentsHtml(en, st) {
+    var AW = window.AdminWorkspace, SH = window.AdminPaymentsShell;
+    var list = st.installments || [];
+    var head = '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' +
+      AW.esc(en ? 'Payment Schedule & Overdue Step' : 'جدول الأقساط وخطوة التأخير') + '</h2>' +
+      '<div class="adm-acc-row-actions" style="margin-bottom:0.75rem;">' +
+        '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="ins-overdue-btn">' +
+          AW.esc(en ? 'Run the overdue step' : 'تشغيل خطوة التأخير') + '</button>' +
+        '<span class="sls-card-desc" id="ins-overdue-note">' +
+          AW.esc(en ? 'Moves every unpaid instalment whose due date has passed to «overdue» and records the date it moved.'
+                     : 'بينقل كل قسط غير مدفوع فات معاده إلى «متأخر» وبيسجل تاريخ النقل.') + '</span>' +
+      '</div>';
+    if (!list.length) {
+      return head + '<p class="sls-card-desc" style="margin:0;">' +
+        AW.esc(en ? 'No instalment is unpaid in the schedule.' : 'مفيش قسط غير مدفوع في الجدول.') + '</p></section>';
+    }
+    return head +
+      '<div class="adm-usr-table-wrap" tabindex="0"><table class="adm-usr-table"><thead><tr>' +
+        '<th>' + AW.esc(en ? 'Due date' : 'تاريخ الاستحقاق') + '</th>' +
+        '<th>' + AW.esc(en ? 'Amount' : 'المبلغ') + '</th>' +
+        '<th>' + AW.esc(en ? 'Paid' : 'المدفوع') + '</th>' +
+        '<th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th>' +
+        '<th>' + AW.esc(en ? 'Status since' : 'الحالة من') + '</th>' +
+      '</tr></thead><tbody>' +
+      list.map(function (i) {
+        return '<tr><td data-label="' + AW.esc(en ? 'Due date' : 'تاريخ الاستحقاق') + '">' + AW.esc(i.due_date || '—') + '</td>' +
+          '<td data-label="' + AW.esc(en ? 'Amount' : 'المبلغ') + '">' + AW.esc(SH.formatMoney(i.total, en)) + '</td>' +
+          '<td data-label="' + AW.esc(en ? 'Paid' : 'المدفوع') + '">' + AW.esc(SH.formatMoney(i.paid, en)) + '</td>' +
+          '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(i.status, en) + '</td>' +
+          '<td data-label="' + AW.esc(en ? 'Status since' : 'الحالة من') + '">' + AW.esc(i.status_changed_at ? AW.formatDateTime(i.status_changed_at) : '—') + '</td></tr>';
+      }).join('') +
+      '</tbody></table></div></section>';
+  }
+
   function renderLedger() {
     var root = document.getElementById('pay-page-root');
     var AW = window.AdminWorkspace, D = window.AdminPaymentsData, SH = window.AdminPaymentsShell;
@@ -41,7 +78,31 @@
             '<td data-label="' + AW.esc(en ? 'Status' : 'الحالة') + '">' + SH.statusPill(t.status, en) + '</td>' +
             '<td data-label="' + AW.esc(en ? 'Receipt' : 'السند') + '"><a href="admin-payments-transaction.html?id=' + AW.esc(t.type === 'correction' && t.corrected_from ? t.corrected_from : t.id) + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Inspect' : 'عرض') + '</a></td></tr>';
         }).join('') +
-      '</tbody></table></div></section>';
+      '</tbody></table></div></section>' +
+      instalmentsHtml(en, st);
+
+    var insBtn = document.getElementById('ins-overdue-btn');
+    if (insBtn) {
+      insBtn.addEventListener('click', function () {
+        var note = document.getElementById('ins-overdue-note');
+        insBtn.disabled = true;
+        D.markOverdueInstalments().then(function (res) {
+          insBtn.disabled = false;
+          if (res && res.ok) {
+            var msg = en ? ('Moved ' + res.moved + ' instalment(s) to overdue.') : ('اتنقل ' + AW.formatNumber(res.moved) + ' قسط إلى «متأخر».');
+            if (note) note.textContent = msg;
+            AW.showToast(msg);
+            renderLedger();
+            return;
+          }
+          var code = (res && res.error) || '';
+          var fail = en ? 'The overdue step did not run.' : 'خطوة التأخير ماشتغلتش.';
+          if (code === 'CAPABILITY_HIDDEN') fail = en ? 'This step is not available to this account.' : 'الخطوة دي مش متاحة للحساب ده.';
+          if (note) note.textContent = fail;
+          AW.showToast(fail);
+        });
+      });
+    }
 
     document.getElementById('led-q').addEventListener('input', function (e) { ledQ = e.target.value; renderLedger(); });
     document.getElementById('led-dir').addEventListener('change', function (e) { ledDir = e.target.value; renderLedger(); });

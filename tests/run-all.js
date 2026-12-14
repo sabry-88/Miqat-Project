@@ -10102,6 +10102,45 @@ area = '119 the duplicate-merge badge names what is settled and what is still op
   }
 
   
+area = '120 the ledger card lists the instalments and runs the overdue step from a button';
+  {
+    // B2 gave the «متأخر» state a writer and a route; this gives it a control, so
+    // the step is something a person presses rather than only a route that exists.
+    const ledger120 = fs.readFileSync(path.join(UI, 'admin-payments-ledger.js'), 'utf8');
+    check(ledger120.indexOf('function instalmentsHtml') !== -1 && ledger120.indexOf('id="ins-overdue-btn"') !== -1,
+      'the ledger draws the instalments card with its button', 'card');
+    check(ledger120.indexOf('i.status_changed_at') !== -1 && ledger120.indexOf('SH.statusPill(i.status, en)') !== -1,
+      'the card prints the due date, the status and the date the status changed', 'columns');
+    check(ledger120.indexOf('D.markOverdueInstalments()') !== -1, 'the button calls the step through the page state', 'caller');
+    const pdata120 = fs.readFileSync(path.join(UI, 'admin-payments-data.js'), 'utf8');
+    check(pdata120.indexOf("'/api/admin/payments/instalments/mark-overdue'") !== -1 && pdata120.indexOf('markOverdueInstalments: markOverdueInstalments') !== -1,
+      'the page state posts the named route and reports the count it moved', 'route');
+    check(ledger120.indexOf('CAPABILITY_HIDDEN') !== -1, 'a refused step says so instead of reporting zero moved', 'refusal');
+    const shell120 = fs.readFileSync(path.join(UI, 'admin-payments-shell.js'), 'utf8');
+    check(shell120.indexOf("overdue: { ar: 'متأخر'") !== -1, 'the overdue state has its own pill rather than a raw key', 'pill');
+
+    const ref120 = 'run-all-120-' + Date.now();
+    let r120 = await call('POST', '/api/payments/initiate', { token: tok.client, body: { programId: 'umrah_economy', travelersCount: 2, paymentOption: 'deposit_30', idempotencyKey: ref120 } });
+    check(r120.s === 201, 'a payment with a schedule is created for the card', 'HTTP ' + r120.s);
+    const db120 = openDb();
+    const row120 = one(db120, 'SELECT id, payment_plan_id FROM payment_schedule ORDER BY created_at DESC LIMIT 1') || {};
+    const past120 = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+    db120.prepare("INSERT OR REPLACE INTO payment_schedule (id, payment_plan_id, sequence, kind, due_date, amount_piastres, paid_piastres, status) VALUES ('sch_120', ?, 601, 'installment', ?, 60000, 0, 'due')").run(row120.payment_plan_id, past120);
+    db120.close();
+    r120 = await call('GET', '/api/admin/payments/overview', { token: tok.admin });
+    const listed120 = (((r120.j || {}).installments) || []).filter(function (x) { return x.id === 'sch_120'; })[0] || {};
+    check(listed120.status === 'due' && 'status_changed_at' in listed120,
+      'the overview carries the instalment status and the date it changed', JSON.stringify(listed120).slice(0, 140));
+    r120 = await call('POST', '/api/admin/payments/instalments/mark-overdue', { token: tok.admin, body: {} });
+    check(r120.s === 200 && (r120.j.rows || []).some(function (x) { return x.id === 'sch_120'; }),
+      'the button route moves that instalment', 'HTTP ' + r120.s);
+    r120 = await call('GET', '/api/admin/payments/overview', { token: tok.admin });
+    const after120 = (((r120.j || {}).installments) || []).filter(function (x) { return x.id === 'sch_120'; })[0] || {};
+    check(after120.status === 'overdue' && Boolean(after120.status_changed_at),
+      'the card would draw it as overdue with its date', JSON.stringify(after120).slice(0, 140));
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

@@ -468,6 +468,22 @@
 
 
 
+  // The named overdue step, called from the ledger's instalments card. It is the
+  // only writer for the «متأخر» state; the answer says how many rows it moved.
+  function markOverdueInstalments() {
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) {
+      return Promise.resolve({ ok: false, error: 'NO_API' });
+    }
+    return window.AdminWorkspace.apiFetch('/api/admin/payments/instalments/mark-overdue', {
+      method: 'POST', body: JSON.stringify({})
+    }).then(function (res) {
+      syncFromBackend();
+      return { ok: true, moved: Number(res && res.moved) || 0, as_of: res && res.as_of };
+    }).catch(function (err) {
+      return { ok: false, error: (err && err.message) || 'OVERDUE_STEP_FAILED' };
+    });
+  }
+
   // Closing a dispute is a decision on money, so it goes through the admin route
   // instead of flipping the row in this page's own state. The row the route
   // returns is the row the table holds.
@@ -721,7 +737,8 @@
           customer_ar: i.customer_ar, customer_en: i.customer_en || i.customer_ar,
           total: egpFromPiastres(i.amount_piastres), paid: egpFromPiastres(i.paid_piastres),
           remaining: egpFromPiastres(i.amount_piastres - i.paid_piastres),
-          due_date: i.due_date, status: i.status
+          due_date: i.due_date, status: i.status,
+          status_changed_at: i.status_changed_at || null
         };
       });
       st.commissions = (data.commissions || []).map(function (c) {
@@ -787,7 +804,8 @@
     getDashboardPrefs: getDashboardPrefs,
     saveDashboardPrefs: saveDashboardPrefs,
     createCorrection: createCorrection,
-    resolveDispute: resolveDispute
+    resolveDispute: resolveDispute,
+    markOverdueInstalments: markOverdueInstalments
   };
 
   // Read the database as soon as the page is ready; the shell redraws on refresh.

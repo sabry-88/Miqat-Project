@@ -10267,12 +10267,51 @@ area = '123 a company application decision is recorded on the application row';
       'a rejection records the status and creates no company', 'HTTP ' + r123.s);
   }
 
+area = '124 the profits expenses list is the database, and its approve control decides a real row';
+  {
+    // The expenses card drew a prototype list, so the only ids its approve button
+    // could post were prototype ids: the route answered 404 and the toast said so.
+    const data124 = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
+    check(data124.indexOf('expenses: (data.expenses || []).map(') !== -1, 'the page state takes its expenses from the overview', 'map');
+    check(data124.indexOf("status: e.status,") !== -1 && data124.indexOf("db_status: e.status") !== -1,
+      'each row keeps the status the database gave it', 'status');
+    const shell124 = fs.readFileSync(path.join(UI, 'admin-profits-shell.js'), 'utf8');
+    check(shell124.indexOf('pending_approval:') !== -1 && shell124.indexOf("draft: { ar: 'مسودة'") !== -1,
+      'the pill map names the statuses an expense row can hold', 'pills');
+
+    const db124 = openDb();
+    const exp124 = 'exp_press124_' + Date.now();
+    db124.prepare("INSERT INTO expenses (id, category, description, amount_piastres, spent_on, status) VALUES (?, ?, ?, ?, ?, 'pending_approval')")
+      .run(exp124, 'travel', 'مصروف اختبار الاعتماد', 125000, new Date().toISOString().slice(0, 10));
+    db124.close();
+    let r124 = await call('GET', '/api/admin/profits/overview', { token: tok.admin });
+    check(r124.s === 200 && r124.j.success === true, 'the overview the page reads answers', 'HTTP ' + r124.s);
+    const row124 = ((r124.j.expenses) || []).filter(function (e) { return e.id === exp124; })[0] || {};
+    check(!!row124.id, 'the overview carries the expense row the page lists', String(row124.id));
+    check(Number(row124.amount) === 1250, 'the row reaches the page in pounds, not piastres', String(row124.amount));
+    check(row124.status === 'pending_approval', 'the row keeps the status the database holds', String(row124.status));
+    r124 = await call('POST', '/api/admin/profits/expenses/' + exp124 + '/decision', { body: { approved: true } });
+    check(r124.s === 401, 'an anonymous caller cannot decide an expense', 'HTTP ' + r124.s);
+    r124 = await call('POST', '/api/admin/profits/expenses/' + exp124 + '/decision', { token: tok.admin, body: { approved: true } });
+    check(r124.s === 200 && r124.j.data && r124.j.data.status === 'approved', 'the decision writes the row', 'HTTP ' + r124.s + ' ' + JSON.stringify(r124.j && r124.j.error));
+    const db124b = openDb();
+    const after124 = one(db124b, 'SELECT status, approved_by_user_id, approved_at FROM expenses WHERE id = ?', exp124) || {};
+    db124b.close();
+    check(after124.status === 'approved' && !!after124.approved_by_user_id && !!after124.approved_at,
+      'the row records who approved it and when', after124.status + ' / ' + after124.approved_by_user_id);
+    r124 = await call('POST', '/api/admin/profits/expenses/' + exp124 + '/decision', { token: tok.admin, body: { approved: true } });
+    check(r124.s === 409 && r124.j.error === 'EXPENSE_ALREADY_DECIDED', 'a decided expense cannot be decided again', 'HTTP ' + r124.s);
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
-    const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];
-    const expected = results.length + 1;
+    const readmeText = fs.readFileSync(readmeForTotal, 'utf8');
+    const stated = (readmeText.match(/TOTAL:\s*(\d+) cases/) || [])[1];
+    const statedPass = (readmeText.match(/TOTAL:\s*\d+ cases,\s*(\d+) PASS/) || [])[1];
+    const expected = results.length + 2;
     check(stated === String(expected), 'the README states the number this suite reports', 'README says ' + stated + ', the suite reports ' + expected + ' - update the README line');
+    check(stated === statedPass, 'the README case count and its pass count agree', 'README says ' + stated + ' cases and ' + statedPass + ' PASS');
   }
 }
 

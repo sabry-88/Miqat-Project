@@ -134,7 +134,7 @@
       bonuses: bonuses,
       cashLiquidity: cashLiquidity,
       netProfit: netProfit,
-      pendingApprovals: st.expenses.filter(function (e) { return e.status === 'pending'; }).length +
+      pendingApprovals: st.expenses.filter(function (e) { return e.status === 'pending' || e.status === 'draft' || e.status === 'pending_approval'; }).length +
         st.settlements.filter(function (s) { return s.status === 'awaiting_approval'; }).length +
         st.refunds.filter(function (r) { return r.status === 'pending'; }).length +
         st.payouts.filter(function (p) { return p.status === 'awaiting_approval'; }).length
@@ -371,10 +371,28 @@
       cashLiquidity: cashLiquidity,
       netProfit: netProfit,
       pendingSettlementsCount: settlements.filter(function (s) { return s.status === 'awaiting_approval'; }).length,
-      pendingApprovals: st.expenses.filter(function (e) { return e.status === 'pending'; }).length +
+      pendingApprovals: st.expenses.filter(function (e) { return e.status === 'pending' || e.status === 'draft' || e.status === 'pending_approval'; }).length +
         st.settlements.filter(function (s) { return s.status === 'awaiting_approval'; }).length +
         st.refunds.filter(function (r) { return r.status === 'pending'; }).length +
         st.payouts.filter(function (p) { return p.status === 'awaiting_approval'; }).length,
+      // The expenses list is the database's, not a prototype list: the overview
+      // carries every expense row, and the approve control posts its real id.
+      expenses: (data.expenses || []).map(function (e) {
+        return {
+          id: e.id,
+          category_ar: e.category || '—',
+          category_en: e.category || '—',
+          amount: Number(e.amount || 0),
+          reason_ar: e.description || '—',
+          reason_en: e.description || '—',
+          dept_ar: e.paid_by_name || '—',
+          dept_en: e.paid_by_name || '—',
+          date: e.spent_on || null,
+          proof: null,
+          status: e.status,
+          db_status: e.status
+        };
+      }),
       methodBuckets: methodBuckets,
       expComp: expComp,
       commMix: commMix,

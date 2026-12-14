@@ -116,6 +116,8 @@
       resolved: { ar: 'تمت التسوية', en: 'Resolved', cls: 'status-pill-navy' },
       awaiting_approval: { ar: 'بانتظار الاعتماد', en: 'Awaiting Approval', cls: 'status-pill-blue' },
       pending: { ar: 'قيد المراجعة', en: 'Pending', cls: 'status-pill-blue' },
+      pending_approval: { ar: 'بانتظار الاعتماد', en: 'Awaiting Approval', cls: 'status-pill-blue' },
+      draft: { ar: 'مسودة', en: 'Draft', cls: 'status-pill-slate' },
       in_review: { ar: 'قيد الفحص', en: 'In Review', cls: 'status-pill-blue' },
       earned: { ar: 'مكتسب', en: 'Earned', cls: 'status-pill-blue' },
       not_eligible: { ar: 'غير مستحق للصرف بعد', en: 'Not Yet Eligible', cls: 'status-pill-amber' },

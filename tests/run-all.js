@@ -10082,6 +10082,26 @@ area = '118 the overdue instalment state has a writer, a date and a named route'
   }
 
   
+area = '119 the duplicate-merge badge names what is settled and what is still open';
+  {
+    // Sabry settled two points and left one open. The merge itself is not built,
+    // and the badge has to say all three rather than only "not modelled".
+    const leads119 = fs.readFileSync(path.join(UI, 'admin-requests-leads.js'), 'utf8');
+    check(leads119.indexOf('kept as an audit record') !== -1 || leads119.indexOf('بيفضل محفوظ كسجل تدقيق') !== -1,
+      'the badge says the second record is kept as an audit record', 'settled 1');
+    check(leads119.indexOf('never deleted') !== -1 || leads119.indexOf('مش بيتحذف') !== -1,
+      'the badge says it is never deleted', 'settled 2');
+    check(leads119.indexOf('financial links are checked before any merge') !== -1 || leads119.indexOf('روابط الفلوس بتتراجع قبل أي دمج') !== -1,
+      'the badge says identity and financial links are checked first', 'settled 3');
+    check(leads119.indexOf('what moves onto the surviving record') !== -1 || leads119.indexOf('إيه اللي بينتقل للسجل الباقي') !== -1,
+      'the badge names the open question: what moves onto the surviving record', 'open');
+    check(leads119.indexOf('data-merge') === -1 && leads119.indexOf('mergeLead') === -1,
+      'no merge control is drawn, so nothing pretends the decision is made', 'control');
+    const srv119 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    check(!/\/api\/admin\/(leads|customers)\/[^']*merge/.test(srv119), 'there is no merge route to call', 'route');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

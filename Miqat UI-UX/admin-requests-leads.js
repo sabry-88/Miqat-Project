@@ -55,8 +55,8 @@
         '</div>' +
       '</div>' +
       '<p class="sls-card-desc" style="margin:0 0 0.75rem;color:var(--color-text-muted);">' + AW.esc(en
-        ? 'Duplicate detection and merging a duplicate are not modelled in the database: the leads table holds no duplicate link and no touchpoint history. Merging also needs a decision about what happens to the duplicate\'s requests, bookings and payments, so no merge control is drawn here.'
-        : 'كشف التكرار ودمج سجل مكرر غير ممثلين في قاعدة البيانات: جدول العملاء المحتملين لا يحمل رابط تكرار ولا سجل نقاط تواصل. والدمج يحتاج قراراً فيما يحدث لطلبات السجل المكرر وحجوزاته ومدفوعاته، لذلك لا يُعرض أي زر دمج هنا.') + '</p>' +
+        ? 'Duplicate detection and merging a duplicate are not modelled in the database: the leads table holds no duplicate link and no touchpoint history. What is settled: the second record stays saved as an audit record and is never deleted, and identity plus the financial links are checked before any merge. Still open: what moves onto the surviving record - the duplicate\'s requests, bookings and payments - so no merge control is drawn here.'
+        : 'كشف التكرار ودمج سجل مكرر غير ممثلين في قاعدة البيانات: جدول العملاء المحتملين لا يحمل رابط تكرار ولا سجل نقاط تواصل. اللي اتحدد: السجل التاني بيفضل محفوظ كسجل تدقيق ومش بيتحذف أبداً، والهوية وروابط الفلوس بتتراجع قبل أي دمج. اللي لسه مفتوح: إيه اللي بينتقل للسجل الباقي من طلبات وحجوزات ومدفوعات السجل المكرر، فمفيش زر دمج هنا.') + '</p>' +
 
       /* Search & Filters */
       '<section class="sls-card" style="display:grid;gap:0.75rem;">' +

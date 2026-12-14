@@ -1967,3 +1967,51 @@ CREATE TABLE complaint_history (
 ) STRICT;
 
 CREATE INDEX idx_complaint_history_complaint ON complaint_history(complaint_id, created_at);
+
+-- ---------------------------------------------------------------------------
+-- THE POSITIVE GRANT STORE
+--
+-- Sabry's rule: a new regular administrator starts with no administrative
+-- permissions and receives explicit grants from the Super Admin. A capability is
+-- therefore allowed only where a row here says so; the denial list
+-- (hidden_ui_items) stays as a second, subtractive filter on top. A Super Admin
+-- holds every capability by tier and needs no row.
+--
+-- The standard sets are rows, not code, because a set that only exists in code is
+-- a permission nobody can review. A set names a role and the capabilities a
+-- person in that role needs; the Super Admin applies one set to one account, one
+-- press per person, and every application writes its audit row.
+-- ---------------------------------------------------------------------------
+CREATE TABLE permission_grants (
+  id                   TEXT PRIMARY KEY,
+  user_id              TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  capability           TEXT NOT NULL,
+  -- NULL means the grant covers every row; a value narrows it, the way a denial
+  -- names the row it covers.
+  capability_scope     TEXT,
+  granted_by_user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  granted_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- A revoked grant keeps its row: who took it away and when is part of the record.
+  revoked_by_user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  revoked_at           TEXT,
+  -- The set this grant came from, when it came from one, so a review can see why.
+  source_set_id        TEXT
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_permission_grants_user ON permission_grants(user_id, capability);
+
+CREATE TABLE role_grant_sets (
+  id                 TEXT PRIMARY KEY,
+  role_id            TEXT NOT NULL,
+  title_ar           TEXT NOT NULL,
+  title_en           TEXT NOT NULL,
+  -- Which capabilities this set carries, one row per capability.
+  updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE TABLE role_grant_set_items (
+  id                 TEXT PRIMARY KEY,
+  set_id             TEXT NOT NULL REFERENCES role_grant_sets(id) ON DELETE CASCADE,
+  capability         TEXT NOT NULL,
+  UNIQUE (set_id, capability)
+) STRICT;

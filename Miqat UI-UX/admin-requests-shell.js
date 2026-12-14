@@ -126,9 +126,26 @@
   function register(id, fn) { handlers[id] = fn; }
 
   function dispatch() {
-    var fn = handlers[currentView] || handlers.dashboard;
     var root = document.getElementById('req-page-root');
-    if (fn && root) {
+    if (!root) return;
+    // One gate for every page in the requests module. The views below are built
+    // from AdminRequestsData, whose state falls back to prototype rows; a read
+    // that did not answer must not be painted as numbers. The permissions view
+    // reads its own queue and refuses on its own read, so it is not gated here.
+    var live = window.ADMIN_REQUESTS_LIVE || 'unknown';
+    if (live !== 'ok' && currentView !== 'permissions') {
+      var AW = window.AdminWorkspace;
+      var en = AW && AW.isEn ? AW.isEn() : false;
+      root.innerHTML = '<section class="sls-card"><p class="acc-page-subtitle" style="margin:0;">' +
+        (live === 'failed'
+          ? (en ? 'The data could not be read from the database. No figure is shown in its place.'
+                : 'تعذّرت قراءة البيانات من قاعدة البيانات. لا يُعرض أي رقم بدلاً منها.')
+          : (en ? 'Reading the data…' : 'جارٍ قراءة البيانات…')) +
+        '</p></section>';
+      return;
+    }
+    var fn = handlers[currentView] || handlers.dashboard;
+    if (fn) {
       fn();
       bindTooltips(root);
       bindSearchClear(root);

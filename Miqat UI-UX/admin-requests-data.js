@@ -574,11 +574,15 @@
     };
   }
 
+  // The whole requests module reads this flag before it paints anything: the
+  // pages show the database or they say they could not read it, never the
+  // prototype rows held in DEFAULT_STATE and localStorage.
   async function syncFromBackend() {
-    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return false;
+    window.ADMIN_REQUESTS_LIVE = 'loading';
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) { window.ADMIN_REQUESTS_LIVE = 'failed'; return false; }
     try {
       var data = await window.AdminWorkspace.apiFetch('/api/admin/requests/overview', { method: 'GET' });
-      if (!data || !data.success) return false;
+      if (!data || !data.success) { window.ADMIN_REQUESTS_LIVE = 'failed'; return false; }
       var st = load();
       var byLead = {};
       (data.requests || []).forEach(function (r) { if (r.lead_id) byLead[r.lead_id] = r; });
@@ -594,10 +598,12 @@
       st.requestStatusCounts = data.byStatus || {};
       st.totals = data.totals || {};
       st.live = { leads: true, requests: true };
+      window.ADMIN_REQUESTS_LIVE = 'ok';
       save(st);
       if (window.AdminWorkspace.refresh) window.AdminWorkspace.refresh();
       return true;
     } catch (err) {
+      window.ADMIN_REQUESTS_LIVE = 'failed';
       console.warn('[AdminRequestsData] syncFromBackend fallback:', err && err.message);
       return false;
     }

@@ -8552,6 +8552,34 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     clean84.close();
   }
 
+  area = '85 the requests pages refuse a read that did not answer';
+  {
+    // The six requests pages mount admin-requests-data.js, whose state falls
+    // back to the prototype rows, and they do not mount the users shell, so the
+    // users gate never covered them. The gate is now the module's own dispatch.
+    const reqData85 = fs.readFileSync(path.join(UI, 'admin-requests-data.js'), 'utf8');
+    const reqShell85 = fs.readFileSync(path.join(UI, 'admin-requests-shell.js'), 'utf8');
+    check(/window\.ADMIN_REQUESTS_LIVE = 'loading'/.test(reqData85) && /window\.ADMIN_REQUESTS_LIVE = 'failed'/.test(reqData85)
+      && /window\.ADMIN_REQUESTS_LIVE = 'ok'/.test(reqData85),
+      'the requests read records whether it answered', reqData85.slice(0, 90));
+    const dispatch85 = (reqShell85.match(/function dispatch\(\)[\s\S]*?\n  \}/) || [''])[0];
+    check(/ADMIN_REQUESTS_LIVE/.test(dispatch85) && dispatch85.indexOf('تعذّرت قراءة البيانات') !== -1,
+      'the requests dispatch paints the refusal line instead of the views', dispatch85.slice(0, 90));
+    check(dispatch85.indexOf('return;') !== -1 && dispatch85.indexOf('fn()') > dispatch85.indexOf('return;'),
+      'the refusal returns before any view renders', dispatch85.slice(0, 90));
+    check(dispatch85.indexOf("currentView !== 'permissions'") !== -1,
+      'the permission queue keeps its own read and its own refusal', dispatch85.slice(0, 90));
+    const pages85 = ['admin-daily-requests.html', 'admin-requests-ai.html', 'admin-requests-compare.html',
+      'admin-requests-distribution.html', 'admin-requests-profile.html', 'admin-requests-reports.html'];
+    const covered85 = pages85.filter((f) => {
+      const html = fs.readFileSync(path.join(UI, f), 'utf8');
+      return html.indexOf('admin-requests-shell.js') !== -1 && html.indexOf('admin-users-shell.js') === -1;
+    });
+    check(covered85.length === 6, 'all six requests pages are covered by the requests gate and none by the users one', covered85.join(','));
+    check(pages85.every((f) => fs.readFileSync(path.join(UI, f), 'utf8').indexOf('id="req-page-root"') !== -1),
+      'every one of the six pages has the root the gate writes into');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

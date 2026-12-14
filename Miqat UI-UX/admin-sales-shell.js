@@ -71,9 +71,16 @@
       in_progress: { ar: 'قيد التنفيذ', en: 'In Progress', cls: 'status-pill-blue' },
       verification: { ar: 'قيد التحقق', en: 'Verification', cls: 'status-pill-blue' },
       active_hold: { ar: 'إيقاف نشط', en: 'Active Hold', cls: 'status-pill-amber' },
-      rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'status-pill-amber' }
+      rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'status-pill-amber' },
+      // The commission ladder, one word per state the accruals table can hold.
+      pending_booking_completion: { ar: 'بانتظار إكمال الحجز', en: 'Awaiting booking completion', cls: 'status-pill-slate' },
+      pending_miqat_commission: { ar: 'بانتظار عمولة ميقات', en: 'Awaiting Miqat commission', cls: 'status-pill-slate' },
+      pending_company_transfer: { ar: 'بانتظار تحويل الشركة', en: 'Awaiting company transfer', cls: 'status-pill-blue' },
+      eligible: { ar: 'مستحقة', en: 'Eligible', cls: 'status-pill-blue' },
+      awaiting_approval: { ar: 'بانتظار الاعتماد', en: 'Awaiting approval', cls: 'status-pill-amber' }
     };
-    var m = map[status] || { ar: status, en: status, cls: 'status-pill-slate' };
+    // An unknown key is never printed raw on an Arabic page.
+    var m = map[status] || { ar: 'حالة غير معروفة', en: 'Unknown status', cls: 'status-pill-slate' };
     return '<span class="status-pill ' + m.cls + '">' + window.AdminWorkspace.esc(en ? m.en : m.ar) + '</span>';
   }
 

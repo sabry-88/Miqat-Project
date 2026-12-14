@@ -612,26 +612,12 @@
           : 'تُقرأ من عمود monthly_target في جدول sales_employees، وهو عدد صحيح من الحجوزات، وهو الرقم نفسه الذي تُقارن به أرقام أداء الموظف. وكل تعديل يكتب صف تدقيق يحمل القيمة السابقة والسبب.') + '</p>' +
         '<div id="sales-targets-body"><p class="sls-card-desc" style="margin:0;">' + (en ? 'Reading the targets…' : 'جارٍ قراءة الأهداف…') + '</p></div>' +
       '</section>' +
-      '<section class="sls-card">' +
+      '<section class="sls-card" id="sales-commissions-card">' +
         '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Commission Calculation Ledger & Lifecycle' : 'سجل احتساب العمولات ودورة الاعتماد') + '</h2></div></div>' +
-        '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>ID</th><th>' + (en ? 'Employee' : 'الموظف') + '</th><th>' + (en ? 'Rate / Bonus' : 'النسبة / المكافأة') + '</th><th>' + (en ? 'Net Commission' : 'صافي العمولة') + '</th><th>' + (en ? 'Stage' : 'المرحلة') + '</th><th>' + (en ? 'Transition' : 'تحديث المرحلة') + '</th></tr></thead><tbody>' +
-          comms.map(function (c) {
-            var emp = D.getEmployee(c.employee_id);
-            return '<tr><td>' + AW.esc(c.id) + '</td><td>' + AW.esc(emp ? (en ? emp.name_en : emp.name_ar) : c.employee_id) + '</td><td class="adm-acc-num">' + c.rate_pct + '% / +' + AW.formatNumber(c.bonus) + '</td><td class="adm-acc-num">' + AW.formatNumber(c.net_amount) + '</td><td>' + SH.statusPill(c.stage, en) + '</td>' +
-              '<td><select class="acc-filter-select" style="width:auto;" data-com-stage="' + c.id + '">' +
-                [
-                  { k: 'preliminary', ar: 'مبدئي', en: 'Preliminary' },
-                  { k: 'review', ar: 'قيد المراجعة', en: 'In Review' },
-                  { k: 'objection', ar: 'اعتراض', en: 'Objection' },
-                  { k: 'approved', ar: 'معتمد', en: 'Approved' },
-                  { k: 'paid', ar: 'مصروفة', en: 'Paid' },
-                  { k: 'reversed', ar: 'معكوسة', en: 'Reversed' }
-                ].map(function (sg) {
-                  return '<option value="' + sg.k + '"' + (c.stage === sg.k ? ' selected' : '') + '>' + AW.esc(en ? sg.en : sg.ar) + '</option>';
-                }).join('') +
-              '</select></td></tr>';
-          }).join('') +
-        '</tbody></table></div>' +
+        '<p class="sls-card-desc" style="margin:0;">' + (en
+          ? 'Read from sales_commission_accruals. A commission moves down its ladder when the evidence lands: the booking completes, Miqat receives its commission, the company transfer is executed. Nothing here moves a stage by hand.'
+          : 'تُقرأ من جدول sales_commission_accruals. تنتقل العمولة في سلمها عندما يصل دليلها: إكمال الحجز، ثم استلام ميقات لعمولتها، ثم تنفيذ تحويل الشركة. ولا يُحرَّك أي مرحلة يدوياً من هنا.') + '</p>' +
+        '<div id="sales-commissions-body"><p class="sls-card-desc" style="margin:0;">' + (en ? 'Reading the ledger…' : 'جارٍ قراءة السجل…') + '</p></div>' +
       '</section>' +
       '<section class="sls-card">' +
         '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Evaluation Weights & Incentives' : 'أوزان التقييم ونظام الحوافز') + '</h2></div></div>' +
@@ -640,14 +626,41 @@
           : 'مفيش أوزان تقييم مخزّنة لحد الآن. مفيش جدول بيحفظها، فالأوزان الأربعة مش معروضة بدل ما تتطبع من الصفحة.') + '</p>' +
       '</section>';
 
-    root.querySelectorAll('[data-com-stage]').forEach(function (sel) {
-      sel.addEventListener('change', function () {
-        D.updateCommissionStage(sel.getAttribute('data-com-stage'), sel.value, '');
-        AW.showToast(en ? 'Commission stage updated.' : 'تم تحديث مرحلة العمولة.');
-        renderCompensationPage(root);
-      });
-    });
     mountTargetsCard(root, en);
+    mountCommissionsCard(en);
+  }
+
+  // The ledger is a read: the ladder moves when its evidence lands, never from a
+  // control on this page.
+  function mountCommissionsCard(en) {
+    var host = document.getElementById('sales-commissions-body');
+    if (!host || !AW.apiFetch) return;
+    AW.apiFetch('/api/admin/sales/commissions', { method: 'GET' }).then(function (r) {
+      var list = (r && Array.isArray(r.accruals)) ? r.accruals : [];
+      if (!list.length) {
+        host.innerHTML = '<p class="sls-card-desc" style="margin:0;">' + (en
+          ? 'No commission accrual is recorded yet. A row appears when a booking completes and its commission conditions are met.'
+          : 'لا يوجد استحقاق عمولة مسجل بعد. يظهر الصف عندما يكتمل حجز وتتحقق شروط عمولته.') + '</p>';
+        return;
+      }
+      host.innerHTML = '<div style="overflow-x:auto;"><table class="sls-table"><thead><tr>' +
+          '<th>' + (en ? 'Booking' : 'الحجز') + '</th>' +
+          '<th>' + (en ? 'Employee' : 'الموظف') + '</th>' +
+          '<th>' + (en ? 'Amount' : 'المبلغ') + '</th>' +
+          '<th>' + (en ? 'Stage' : 'المرحلة') + '</th>' +
+        '</tr></thead><tbody>' + list.map(function (a) {
+          var who = en ? (a.employee_en || a.employee_ar || '—') : (a.employee_ar || a.employee_en || '—');
+          var amount = Math.round(Number(a.amount_piastres) || 0) / 100;
+          return '<tr><td>' + AW.esc(a.booking_reference || a.booking_id) + '</td>' +
+            '<td>' + AW.esc(who) + '</td>' +
+            '<td class="adm-acc-num">' + AW.esc(AW.formatNumber(amount) + ' ' + (en ? 'EGP' : 'ج.م')) + '</td>' +
+            '<td>' + SH.statusPill(a.status, en) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }).catch(function () {
+      host.innerHTML = '<p class="sls-card-desc" style="margin:0;">' + (en
+        ? 'The commission ledger could not be read from the database.'
+        : 'تعذّرت قراءة سجل العمولات من قاعدة البيانات.') + '</p>';
+    });
   }
 
   // The monthly target lives on the employee's row, so the card reads the list and

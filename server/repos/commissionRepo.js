@@ -50,6 +50,25 @@ function getAccrualForBooking(bookingId) {
   return db.prepare('SELECT * FROM sales_commission_accruals WHERE booking_id = ?').get(bookingId) || null;
 }
 
+/** The admin ledger: every accrual with the employee and booking it is about. */
+function listAccrualsForAdmin({ status = null, limit = 200 } = {}) {
+  let sql = `
+    SELECT a.id, a.booking_id, a.sales_user_id, a.amount_piastres, a.currency, a.status,
+           a.booking_completed_at, a.miqat_commission_received_at, a.company_transfer_completed_at,
+           a.eligible_at, a.approved_at, a.paid_at, a.created_at,
+           u.name AS employee_ar, u.name_en AS employee_en, u.phone AS employee_phone,
+           b.reference AS booking_reference
+      FROM sales_commission_accruals a
+      LEFT JOIN users u ON u.id = a.sales_user_id
+      LEFT JOIN bookings b ON b.id = a.booking_id
+     WHERE 1=1`;
+  const params = [];
+  if (status && status !== 'all') { sql += ' AND a.status = ?'; params.push(status); }
+  sql += ' ORDER BY a.created_at DESC LIMIT ?';
+  params.push(Math.min(Math.max(Number(limit) || 200, 1), 500));
+  return db.prepare(sql).all(...params);
+}
+
 function listAccruals({ salesUserId = null, status = null } = {}) {
   let sql = 'SELECT * FROM sales_commission_accruals WHERE 1=1';
   const params = [];
@@ -287,7 +306,7 @@ module.exports = {
   payoutBalance,
   approvePayout,
   addTerm, getTermForEmployeeAt, listTerms,
-  createAccrual, getAccrual, getAccrualForBooking, listAccruals, refreshAccrual, setAccrualStatus,
+  createAccrual, getAccrual, getAccrualForBooking, listAccruals, listAccrualsForAdmin, refreshAccrual, setAccrualStatus,
   createPayout, addPayoutItem, listPayouts,
   accrualRemaining, recordPayout, deleteDraftPayout,
   setSalary, getSalaryAt, createPayroll, listPayroll

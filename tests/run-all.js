@@ -9201,6 +9201,61 @@ area = '99 a monthly target is a number on the employee row, not a page value';
   }
 
   
+area = '100 the commission ledger is read, never hand-moved';
+  {
+    // Row ٢٠ of the plan: the page's stage dropdown moved a prototype commission
+    // between six invented stages. The real ladder lives in sales_commission_accruals
+    // and moves when its evidence lands, so the control is deleted and the ledger is
+    // read from the table instead.
+    const db100 = openDb();
+    const salesUser100 = one(db100, "SELECT id FROM users WHERE phone = '01156379994'");
+    const booking100 = one(db100, 'SELECT id FROM bookings ORDER BY created_at LIMIT 1');
+    const accrualId100 = 'acc_test100';
+    db100.prepare('DELETE FROM sales_commission_accruals WHERE id = ?').run(accrualId100);
+    db100.prepare("INSERT INTO sales_commission_accruals (id, booking_id, sales_user_id, amount_piastres, status, created_at, updated_at) VALUES (?, ?, ?, 25000, 'eligible', ?, ?)")
+      .run(accrualId100, booking100.id, salesUser100.id, new Date().toISOString(), new Date().toISOString());
+    db100.close();
+
+    let r100 = await call('GET', '/api/admin/sales/commissions');
+    check(r100.s === 401, 'the commission ledger refuses an anonymous caller', 'HTTP ' + r100.s);
+    r100 = await call('GET', '/api/admin/sales/commissions', { token: tok.client });
+    check(r100.s === 403, 'a customer cannot read the commission ledger', 'HTTP ' + r100.s);
+    r100 = await call('GET', '/api/admin/sales/commissions', { token: tok.admin });
+    const rows100 = (r100.j && r100.j.accruals) || [];
+    const mine100 = rows100.filter(function (a) { return a.id === accrualId100; })[0];
+    check(r100.s === 200 && Boolean(mine100), 'the ledger returns the accrual', 'HTTP ' + r100.s + ' rows ' + rows100.length);
+    check(Boolean(mine100 && mine100.employee_ar && mine100.booking_reference && mine100.amount_piastres === 25000 && mine100.status === 'eligible'),
+      'each accrual carries its employee, its booking, its amount and its real stage', JSON.stringify(mine100).slice(0, 160));
+
+    r100 = await call('GET', '/api/admin/sales/commissions?status=paid', { token: tok.admin });
+    const paid100 = (r100.j && r100.j.accruals) || [];
+    check(r100.s === 200 && paid100.every(function (a) { return a.status === 'paid'; }), 'the stage filter is applied in SQL', 'rows ' + paid100.length);
+
+    const srv100 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    check(!/pathname === '\/api\/admin\/sales\/commissions' && req\.method === 'POST'/.test(srv100),
+      'no route moves a commission stage by hand', 'no POST');
+    const repo100 = fs.readFileSync(path.join(ROOT, 'server/repos/commissionRepo.js'), 'utf8');
+    check(repo100.indexOf('setAccrualStatus') !== -1 && srv100.indexOf('setAccrualStatus') === -1,
+      'the only writer of a commission stage is the evidence-driven repo function, not a route', 'writer');
+
+    const db100b = openDb();
+    db100b.prepare('DELETE FROM sales_commission_accruals WHERE id = ?').run(accrualId100);
+    db100b.close();
+
+    const mods100 = fs.readFileSync(path.join(UI, 'admin-sales-modules.js'), 'utf8');
+    check(mods100.indexOf("'/api/admin/sales/commissions'") !== -1 && mods100.indexOf('sales-commissions-body') !== -1,
+      'the ledger card reads its route', 'card read');
+    check(mods100.indexOf('data-com-stage') === -1, 'the stage dropdown that moved a prototype stage is gone', 'dropdown');
+    const data100 = fs.readFileSync(path.join(UI, 'admin-sales-data.js'), 'utf8');
+    check(data100.indexOf('updateCommissionStage') === -1, 'the page-state stage setter is deleted', 'local setter');
+    const shell100 = fs.readFileSync(path.join(UI, 'admin-sales-shell.js'), 'utf8');
+    check(['pending_booking_completion', 'pending_miqat_commission', 'pending_company_transfer', 'eligible', 'awaiting_approval']
+      .every(function (k) { return shell100.indexOf(k + ':') !== -1; }),
+      'the pill map carries a word for every stage the accruals table can hold', 'pill map');
+    check(shell100.indexOf('حالة غير معروفة') !== -1, 'an unknown stage is humanised instead of printed raw', 'fallback');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

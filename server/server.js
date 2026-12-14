@@ -5997,6 +5997,22 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // The commission ledger the admin reads. The ladder itself is evidence-driven
+  // (commissionRepo.refreshAccrual), so this route only reads it: there is no
+  // hand-move of a commission stage here, by design.
+  if (pathname === '/api/admin/sales/commissions' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const commissions = require('./repos/commissionRepo');
+      const status = searchParams.get('status');
+      const rows = commissions.listAccrualsForAdmin({ status, limit: searchParams.get('limit') });
+      return sendJson(res, 200, { success: true, count: rows.length, accruals: rows });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'COMMISSION_LEDGER_FAILED' });
+    }
+  }
+
   // A sales employee's monthly target is a number on their own row, so changing it
   // is a write with an audit row carrying the previous value, not a page edit.
   const salesTargetMatch = pathname.match(/^\/api\/admin\/sales\/employees\/([^/]+)\/target$/);

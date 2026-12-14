@@ -303,16 +303,6 @@
     return state.teams.find(function (t) { return t.id === id; }) || null;
   }
 
-  function updateCommissionStage(comId, newStage, note) {
-    var com = state.commissions.find(function (x) { return x.id === comId; });
-    if (!com) return null;
-    com.stage = newStage;
-    addAudit(com.id, 'تغيير مرحلة العمولة ' + com.id + ' إلى ' + newStage, 'Commission ' + com.id + ' stage -> ' + newStage, note);
-    return com;
-  }
-
-  // actOnRequest set the request status on the page's own list. The decision
-  // route for an employee request existed and nothing called it.
   function actOnRequest(reqId, decision, note) {
     if (!reqId) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
     if (decision !== 'approved' && decision !== 'rejected') return Promise.resolve({ ok: false, error: 'DECISION_NOT_SUPPORTED' });
@@ -395,7 +385,6 @@
     getAuditLog: function () { return state.auditLog; },
     getEmployee: getEmployee,
     getTeam: getTeam,
-    updateCommissionStage: updateCommissionStage,
     actOnRequest: actOnRequest,
     toggleAccountLock: toggleAccountLock,
     updatePermission: updatePermission,

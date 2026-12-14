@@ -195,18 +195,21 @@
           AW.esc(en ? 'This employee has no commission left to pay.' : 'لا توجد عمولة متبقية لهذا الموظف.') + '</p>';
         return;
       }
-      box.innerHTML = '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr>' +
-        '<th>' + AW.esc(en ? 'Commission' : 'العمولة') + '</th>' +
-        '<th>' + AW.esc(en ? 'Amount' : 'المبلغ') + '</th>' +
-        '<th>' + AW.esc(en ? 'Remaining' : 'المتبقي') + '</th>' +
-        '<th>' + AW.esc(en ? 'This payout' : 'هذا الصرف') + '</th></tr></thead><tbody>' +
+      // One line per commission, its figures in the line's own text and the
+      // amount to take in a field beside it. The figures sit in a single run of
+      // text so nothing clips them at a narrow width.
+      box.innerHTML = '<div style="display:flex;flex-direction:column;gap:0.35rem;margin:0.6rem 0;">' +
         mine.map(function (c) {
-          return '<tr><td>' + AW.esc(c.booking_reference || c.id) + '</td>' +
-            '<td class="adm-acc-num">' + AW.esc(SH.formatMoney(c.sales_comm, en)) + '</td>' +
-            '<td class="adm-acc-num">' + AW.esc(SH.formatMoney(c.remaining, en)) + '</td>' +
-            '<td><input type="number" class="adm-nl-input" style="max-width:140px;" min="0" max="' + c.remaining + '" step="0.01" ' +
-              'data-pay-accrual="' + AW.esc(c.id) + '" data-pay-left="' + c.remaining + '" value="0"></td></tr>';
-        }).join('') + '</tbody></table></div>';
+          return '<label style="display:flex;gap:1rem;align-items:center;padding:0.45rem 0;border-top:1px solid var(--color-border-subtle);">' +
+            '<span style="flex:1;min-width:12rem;">' + AW.esc(c.booking_reference || c.id) +
+              ' — ' + AW.esc(en ? 'amount' : 'المبلغ') + ' ' + AW.esc(SH.formatMoney(c.sales_comm, en)) +
+              ' · ' + AW.esc(en ? 'remaining' : 'المتبقي') + ' ' + AW.esc(SH.formatMoney(c.remaining, en)) +
+            '</span>' +
+            '<input type="number" class="adm-nl-input" style="max-width:8rem;" min="0" max="' + c.remaining + '" step="0.01" ' +
+              'data-pay-accrual="' + AW.esc(c.id) + '" data-pay-left="' + c.remaining + '" value="0">' +
+          '</label>';
+        }).join('') +
+      '</div>';
     }
     renderAccrualPicker();
     var payEmp = document.getElementById('pay-emp');

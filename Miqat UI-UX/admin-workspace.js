@@ -377,9 +377,9 @@
   }
 
   // The nine admin pages (and the health page the navigation links without a
-  // label) are the Super Admin's alone. The server refuses the file itself, so
-  // this is not the permission: it is only so a regular administrator is not
-  // offered a link that answers 403.
+  // label, which Sabry settled stays Super Admin only) are the Super Admin's
+  // alone. The server refuses the file itself, so this is not the permission: it
+  // is only so a regular administrator is not offered a link that answers 403.
   var SUPER_ADMIN_ONLY_NAV = [
     'admin-control-center.html', 'admin-accounts-dashboard.html', 'admin-sales-dashboard.html',
     'admin-companies-dashboard.html', 'admin-users-dashboard.html', 'admin-profits-dashboard.html',

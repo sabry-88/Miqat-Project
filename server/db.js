@@ -120,6 +120,9 @@ function shapeUser(row) {
     governorate: row.governorate || (person ? person.governorate : null),
     role: row.role,
     status: row.status,
+    // The explicit creation grant: 1 only when the Super Admin set it on this
+    // account. The tier itself needs no flag, so the screen reads both.
+    can_create_accounts: Number(row.can_create_accounts || 0) === 1,
     permissions: role ? role.permissions : [],
     company_id: company ? company.id : null,
     company_name: company ? company.name_ar : null,
@@ -2639,6 +2642,7 @@ function getAdminUsersOverview() {
     const shaped = shapeUser(u);
     return {
       id: shaped.id, name: shaped.name, name_en: shaped.name_en, phone: shaped.phone, email: shaped.email,
+      can_create_accounts: shaped.can_create_accounts === true,
       governorate: shaped.governorate, role: shaped.role, company_name: shaped.company_name,
       company_name_en: shaped.company_name_en, responsible_person: shaped.responsible_person,
       license_number: shaped.license_number, partnership_level: shaped.partnership_level,
@@ -2794,6 +2798,37 @@ function adminUpdateUserStatus(targetUserId, newStatus, reason = '', adminUser) 
                    action: 'ADMIN_USER_STATUS_CHANGED',
                    details: { prevStatus: target.status, newStatus, reason } });
   return getUserById(targetUserId);
+}
+
+/**
+ * THE CREATION GRANT.
+ *
+ * Sabry's rule: creating an account is an explicit grant, not a default. The
+ * Super Admin sets it on one administrator at a time, and no flag means no
+ * creation whatever else that administrator may do. It is a column, not a row in
+ * the denial list, because a capability that is allowed unless denied cannot say
+ * "you may not create accounts". The Super Admin tier itself needs no flag.
+ */
+function canCreateAccounts(user) {
+  if (!user || !user.id) return false;
+  if (user.role === 'super_admin') return true;
+  const row = db.prepare('SELECT can_create_accounts FROM users WHERE id = ?').get(user.id);
+  return !!row && Number(row.can_create_accounts) === 1;
+}
+
+function setAccountCreationPermission(targetUserId, allowed, adminUser) {
+  const target = getUserById(targetUserId);
+  if (!target) throw new Error('USER_NOT_FOUND');
+  if (target.role !== 'admin') throw new Error('CREATION_GRANT_IS_FOR_ADMINISTRATORS');
+  if (!adminUser || adminUser.role !== 'super_admin') throw new Error('SUPER_ADMIN_REQUIRED');
+  const next = allowed ? 1 : 0;
+  db.prepare('UPDATE users SET can_create_accounts = ?, updated_at = ? WHERE id = ?').run(next, nowIso(), targetUserId);
+  recordAuditLog({
+    actorUserId: adminUser.id, actorRole: adminUser.role, targetUserId,
+    action: next ? 'ACCOUNT_CREATION_GRANTED' : 'ACCOUNT_CREATION_REVOKED',
+    details: { previous: Number(target.can_create_accounts || 0) === 1 }
+  });
+  return shapeUser(getUserById(targetUserId));
 }
 
 function adminUpdateUserRole(targetUserId, newRole, reason = '', adminUser) {
@@ -3219,6 +3254,8 @@ module.exports = {
   adminCreateUser,
   adminUpdateUserStatus,
   adminUpdateUserRole,
+  canCreateAccounts,
+  setAccountCreationPermission,
   adminResetUserPassword,
   adminReviewCompanyApplication,
   getAccountAuditLogs,
@@ -4244,7 +4281,8 @@ module.exports.getAdminControlCenter = getAdminControlCenter;
 function createCompanyAccount({
   nameAr, nameEn = null, licenseNumber = null, commercialRegistry = null, responsiblePerson = null,
   phone = null, email = null, whatsapp = null, governorate = null, address = null,
-  depositPercent = 30, commissionBp = null, password, accountName = null, adminUser = null
+  depositPercent = 30, commissionBp = null, password, accountName = null, adminUser = null,
+  accountStatus = 'active'
 }) {
   if (!nameAr || !String(nameAr).trim()) throw new Error('COMPANY_NAME_REQUIRED');
   const cleanPhone = normalizePhone(phone);
@@ -4266,10 +4304,14 @@ function createCompanyAccount({
       phone: cleanPhone, email: cleanEmail, governorate: governorate || null
     });
     const { salt, hash } = hashPassword(password);
+    // A delegated administrator's company login lands pending, like every other
+    // account they create: the company row exists, the login waits for the Super
+    // Admin. The Super Admin's own creation lands active.
     const user = identity.createUser({
       personId: person.id, name: (accountName || nameAr).trim(),
       nameEn: nameEn ? String(nameEn).trim() : null,
-      phone: cleanPhone, email: cleanEmail, governorate: governorate || null, role: 'company', salt, hash
+      phone: cleanPhone, email: cleanEmail, governorate: governorate || null, role: 'company', salt, hash,
+      status: accountStatus === 'pending_review' ? 'pending_review' : 'active'
     });
     const made = createCompanyWithContract({
       nameAr: String(nameAr).trim(), nameEn: nameEn ? String(nameEn).trim() : null,

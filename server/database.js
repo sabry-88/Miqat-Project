@@ -138,6 +138,13 @@ function ensureColumns() {
   // company_users and agreement_history carry demo flags now: the seeded company
   // login link and the seeded agreement history row could not be told apart from
   // real ones.
+  // users.can_create_accounts: the explicit creation grant. A column rather than a
+  // row in the denial list, because a capability allowed by default cannot say
+  // "you may not create accounts".
+  if (tableExists('users') && !columnExists('users', 'can_create_accounts')) {
+    db.exec('ALTER TABLE users ADD COLUMN can_create_accounts INTEGER NOT NULL DEFAULT 0;');
+    console.log('[database] users.can_create_accounts added');
+  }
   if (tableExists('company_users') && !columnExists('company_users', 'is_demo')) {
     db.exec('ALTER TABLE company_users ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0;');
     console.log('[database] company_users.is_demo added');

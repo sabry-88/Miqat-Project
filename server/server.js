@@ -326,6 +326,9 @@ function buildSafeUserPayload(user) {
     contract_status: user.contract_status || null,
     contract_ref: user.contract_ref || null,
     status: user.status || 'active',
+    // The explicit creation grant travels with the session so a screen can draw
+    // the control it is allowed to use, and the server still decides.
+    can_create_accounts: user.can_create_accounts === true,
     application_status: user.application_status || null,
     application_submitted_at: user.application_submitted_at || null,
     application_notes: user.application_notes || null,
@@ -524,6 +527,10 @@ async function handleRequest(req, res) {
       }
 
       const userStatus = (userRow.status || 'active').toLowerCase();
+      // An account waiting for approval is not usable yet: that is what pending
+      // means, and a queue whose rows can sign in anyway decides nothing. The one
+      // exception is a company applicant, whose own application page is the reason
+      // the login exists before anyone decides.
       if (userStatus === 'suspended' || userStatus === 'disabled' || userStatus === 'blocked' || userStatus === 'rejected') {
         db.recordAuditLog({
           actorUserId: userRow.id,
@@ -539,6 +546,23 @@ async function handleRequest(req, res) {
           success: false,
           error: 'ACCOUNT_SUSPENDED',
           message: 'This account is suspended or inactive. Contact Miqat administration.'
+        });
+      }
+      if (userStatus === 'pending_review' && userRow.role !== 'new_company') {
+        db.recordAuditLog({
+          actorUserId: userRow.id,
+          actorRole: userRow.role,
+          targetUserId: userRow.id,
+          action: 'LOGIN_BLOCKED_PENDING_APPROVAL',
+          status: 'blocked',
+          ipAddress: ip,
+          userAgent: ua,
+          details: { accountStatus: userStatus }
+        });
+        return sendJson(res, 403, {
+          success: false,
+          error: 'ACCOUNT_PENDING_APPROVAL',
+          message: 'الحساب بانتظار اعتماد مدير النظام الأعلى ولم يُفعّل بعد.'
         });
       }
 
@@ -5307,9 +5331,19 @@ async function handleRequest(req, res) {
     if (!adminUser) return;
     try { uiVisibilityRepo.requireCapability(adminUser, 'users.create'); }
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    // Sabry's rule: creating an account is an explicit grant, not a default. No
+    // flag means no creation, whatever else this administrator may do.
+    if (!db.canCreateAccounts(adminUser)) {
+      return sendJson(res, 403, { success: false, error: 'ACCOUNT_CREATION_NOT_GRANTED',
+        message: 'إنشاء الحسابات صلاحية تُمنح من مدير النظام الأعلى، ولا تُفترض لأي حساب إداري.' });
+    }
     try {
       const body = await parseJsonBody(req);
-      const user = db.adminCreateUser(body || {}, adminUser);
+      // A delegated administrator's account lands pending, in the queue the Super
+      // Admin already reviews. The Super Admin's own creation lands active. The
+      // status is decided here, never taken from the request body.
+      const creationStatus = adminUser.role === 'super_admin' ? 'active' : 'pending_review';
+      const user = db.adminCreateUser(Object.assign({}, body || {}, { status: creationStatus }), adminUser);
       return sendJson(res, 201, { success: true, user: buildSafeUserPayload(user) });
     } catch (err) {
       const code = (err.message === 'PHONE_EXISTS' || err.message === 'EMAIL_EXISTS') ? 409 : 400;
@@ -5320,6 +5354,32 @@ async function handleRequest(req, res) {
   // A bulk status change is the same decision as the single-account one, applied to
   // a list: every account goes through adminUpdateUserStatus, so each row gets its
   // own audit entry, and the batch leaves one summary entry behind.
+  // The creation grant. Only the Super Admin sets it, on one administrator at a
+  // time, and it is a separate thing from approving an account: approving one
+  // makes it usable, it never hands it the right to create others.
+  const creationGrantMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/creation-permission$/);
+  if (creationGrantMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    if (adminUser.role !== 'super_admin') {
+      return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED',
+        message: 'منح صلاحية إنشاء الحسابات قرار مدير النظام الأعلى وحده.' });
+    }
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    if (typeof b.can_create !== 'boolean') {
+      return sendJson(res, 400, { success: false, error: 'CAN_CREATE_REQUIRED' });
+    }
+    try {
+      const updated = db.setAccountCreationPermission(decodeURIComponent(creationGrantMatch[1]), b.can_create, adminUser);
+      return sendJson(res, 200, { success: true, user: buildSafeUserPayload(updated) });
+    } catch (err) {
+      const code = err.message;
+      const status = code === 'USER_NOT_FOUND' ? 404 : (code === 'SUPER_ADMIN_REQUIRED' ? 403 : 400);
+      return sendJson(res, status, { success: false, error: code });
+    }
+  }
+
   if (pathname === '/api/admin/users/bulk' && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
@@ -6308,9 +6368,15 @@ async function handleRequest(req, res) {
     if (!adminUser) return;
     try { uiVisibilityRepo.requireCapability(adminUser, 'companies.create'); }
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    // The company route creates a login as well, so it carries the same grant.
+    if (!db.canCreateAccounts(adminUser)) {
+      return sendJson(res, 403, { success: false, error: 'ACCOUNT_CREATION_NOT_GRANTED',
+        message: 'إنشاء الحسابات صلاحية تُمنح من مدير النظام الأعلى، ولا تُفترض لأي حساب إداري.' });
+    }
     try {
       const b = await parseJsonBody(req);
       const created = db.createCompanyAccount({
+        accountStatus: adminUser.role === 'super_admin' ? 'active' : 'pending_review',
         nameAr: b.name_ar || b.nameAr,
         nameEn: b.name_en || b.nameEn || null,
         licenseNumber: b.license_number || b.licenseNumber || null,
@@ -6838,7 +6904,8 @@ async function handleRequest(req, res) {
   // permission, so the refusal happens here, on the file itself: a regular
   // administrator who types the URL gets the same answer as one who never saw it.
   // admin-system-health.html is a tenth admin page the navigation links without a
-  // label; it is guarded too, because the rule is about the pages, not the count.
+  // label. It is guarded, and that is a decision, not a default: Sabry settled
+  // that system health stays Super Admin only, so it is on this list by his rule.
   const SUPER_ADMIN_ONLY_PAGES = [
     '/admin-control-center.html',
     '/admin-accounts-dashboard.html',

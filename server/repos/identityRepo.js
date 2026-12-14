@@ -7,6 +7,7 @@ const { db, nowIso, newId } = require('../database');
 const USER_SELECT = `
   SELECT u.id, u.person_id, u.name, u.name_en, u.phone, u.email, u.governorate, u.role,
          u.status, u.password_salt, u.password_hash, u.must_change_password,
+         u.can_create_accounts,
          u.last_login_at, u.created_at, u.updated_at,
          p.full_name, p.email AS person_email, p.governorate AS person_governorate,
          p.phone AS person_phone

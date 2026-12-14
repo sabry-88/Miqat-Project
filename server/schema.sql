@@ -108,6 +108,10 @@ CREATE TABLE users (
   password_salt        TEXT NOT NULL,
   password_hash        TEXT NOT NULL,
   must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0,1)),
+  -- Sabry's rule: creating an account is an explicit grant, not a default. The
+  -- Super Admin sets it per administrator; no flag means no creation, whatever
+  -- else that administrator may do. The Super Admin tier needs no flag.
+  can_create_accounts  INTEGER NOT NULL DEFAULT 0 CHECK (can_create_accounts IN (0,1)),
   last_login_at        TEXT,
   created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))

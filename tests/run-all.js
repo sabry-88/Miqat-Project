@@ -9162,7 +9162,7 @@ area = '98 the Super Admin tier is real and only it ends sessions or approves ac
       'the approvals card draws no decision button a regular administrator would be refused on', 'approvals card gate');
     const srv98 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
     const gates98 = (srv98.match(/if \(adminUser\.role !== 'super_admin'\)|if \(approver\.role !== 'super_admin'\)/g) || []).length;
-    check(gates98 === 6, 'every Super Admin route carries the gate: end one session, end all sessions, decide an account, decide a company application, record a payment correction, resolve a dispute', gates98 + ' gates');
+    check(gates98 === 7, 'every Super Admin route carries the gate: end one session, end all sessions, decide an account, decide a company application, record a payment correction, resolve a dispute, grant the creation right', gates98 + ' gates');
     const mig98 = path.join(ROOT, 'server/migrations/001-promote-super-admin.js');
     check(fs.existsSync(mig98), 'the promotion migration exists as its own file', 'migration');
     const migSrc98 = fs.readFileSync(mig98, 'utf8');
@@ -10943,6 +10943,68 @@ area = '143 the complaints desk reads the table and moves a complaint through it
     check(r143.j.data.counts_against_company === false, 'and it counts against no company', String(r143.j.data.counts_against_company));
     r143 = await call('POST', '/api/admin/complaints/' + encodeURIComponent(made143.id) + '/close', { token: tok.admin, body: { decision: 'rejected' } });
     check(r143.s === 409, 'a closed complaint cannot be closed twice', 'HTTP ' + r143.s);
+  }
+
+  
+area = '144 creating an account is an explicit grant, and a delegated creation lands pending';
+  {
+    // Sabry's rule: creation is a grant the Super Admin sets per administrator, not
+    // a default; a delegated administrator's account lands pending until the Super
+    // Admin approves it; and approving an account hands it nothing else.
+    const reg144 = await call('POST', '/api/auth/login', { body: { identifier: '01200001912', password: PW } });
+    const regTok144 = reg144.j && reg144.j.token;
+    check(reg144.s === 200 && reg144.j.user.role === 'admin', 'the plain administrator signs in', 'HTTP ' + reg144.s + ' ' + (reg144.j && reg144.j.user && reg144.j.user.role));
+    const db144 = openDb();
+    const regRow144 = one(db144, "SELECT id, can_create_accounts FROM users WHERE phone = '01200001912'") || {};
+    const saRow144 = one(db144, "SELECT id FROM users WHERE phone = '01156379995'") || {};
+    db144.close();
+    check(Number(regRow144.can_create_accounts || 0) === 0, 'the administrator starts with no creation grant', String(regRow144.can_create_accounts));
+
+    const newPhone144 = '0127' + String(Date.now()).slice(-7);
+    let r144 = await call('POST', '/api/admin/users', { token: regTok144, body: { name: 'حساب بلا تفويض', phone: newPhone144, role: 'sales_employee', password: PW, governorate: 'cairo' } });
+    check(r144.s === 403 && r144.j.error === 'ACCOUNT_CREATION_NOT_GRANTED',
+      'an administrator with no grant cannot create an account, whatever else they may do', 'HTTP ' + r144.s + ' ' + JSON.stringify(r144.j || {}).slice(0, 90));
+    r144 = await call('POST', '/api/admin/companies', { token: regTok144, body: { name_ar: 'شركة بلا تفويض', phone: '0128' + String(Date.now()).slice(-7), password: PW } });
+    check(r144.s === 403 && r144.j.error === 'ACCOUNT_CREATION_NOT_GRANTED', 'nor create a company, which creates a login', 'HTTP ' + r144.s);
+    r144 = await call('POST', '/api/admin/users/' + encodeURIComponent(regRow144.id) + '/creation-permission', { token: regTok144, body: { can_create: true } });
+    check(r144.s === 403 && r144.j.error === 'SUPER_ADMIN_REQUIRED', 'and cannot grant it to themselves', 'HTTP ' + r144.s + ' ' + JSON.stringify(r144.j || {}).slice(0, 90));
+    r144 = await call('POST', '/api/admin/users/' + encodeURIComponent(regRow144.id) + '/creation-permission', { token: tok.admin, body: {} });
+    check(r144.s === 400 && r144.j.error === 'CAN_CREATE_REQUIRED', 'the grant needs an explicit yes or no', 'HTTP ' + r144.s);
+    r144 = await call('POST', '/api/admin/users/' + encodeURIComponent(regRow144.id) + '/creation-permission', { token: tok.admin, body: { can_create: true } });
+    check(r144.s === 200 && r144.j.user && r144.j.user.can_create_accounts === true, 'the Super Admin grants it', 'HTTP ' + r144.s + ' ' + JSON.stringify(r144.j || {}).slice(0, 100));
+
+    // With the grant, the delegated creation lands pending and shows up in the
+    // queue the Super Admin already reviews.
+    r144 = await call('POST', '/api/admin/users', { token: regTok144, body: { name: 'موظف مبيعات بتفويض', phone: newPhone144, role: 'sales_employee', password: PW, governorate: 'cairo', status: 'active' } });
+    check(r144.s === 201, 'the granted administrator creates the account', 'HTTP ' + r144.s + ' ' + JSON.stringify(r144.j || {}).slice(0, 110));
+    const made144 = (r144.j && r144.j.user) || {};
+    check(made144.status === 'pending_review', 'and it lands pending, whatever status the request asked for', 'status ' + made144.status);
+    r144 = await call('GET', '/api/admin/account-approvals', { token: tok.admin });
+    check(r144.s === 200 && ((r144.j && r144.j.accounts) || []).some((a) => a.id === made144.id),
+      'it is in the pending queue the Super Admin reviews', 'HTTP ' + r144.s);
+    const loginPending144 = await call('POST', '/api/auth/login', { body: { identifier: newPhone144, password: PW } });
+    check(loginPending144.s !== 200, 'and it cannot sign in before the approval', 'HTTP ' + loginPending144.s);
+    r144 = await call('POST', '/api/admin/account-approvals/' + encodeURIComponent(made144.id) + '/approve', { token: tok.admin, body: {} });
+    check(r144.s === 200, 'the Super Admin approves it', 'HTTP ' + r144.s + ' ' + JSON.stringify(r144.j || {}).slice(0, 100));
+    const db144b = openDb();
+    const after144 = one(db144b, 'SELECT status, can_create_accounts FROM users WHERE id = ?', made144.id) || {};
+    db144b.close();
+    check(after144.status === 'active' && Number(after144.can_create_accounts || 0) === 0,
+      'approving makes the account usable and hands it no creation right', JSON.stringify(after144));
+
+    // The Super Admin needs no flag, and their own creation is active at once.
+    const saPhone144 = '0129' + String(Date.now()).slice(-7);
+    r144 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'حساب من مدير النظام الأعلى', phone: saPhone144, role: 'accounts_employee', password: PW, governorate: 'cairo' } });
+    check(r144.s === 201 && r144.j.user.status === 'active', 'the Super Admin creates an active account', 'HTTP ' + r144.s + ' ' + (r144.j && r144.j.user && r144.j.user.status));
+
+    // Revoking takes it away again, and the grant is only for administrators.
+    r144 = await call('POST', '/api/admin/users/' + encodeURIComponent(regRow144.id) + '/creation-permission', { token: tok.admin, body: { can_create: false } });
+    check(r144.s === 200 && r144.j.user.can_create_accounts === false, 'the Super Admin revokes it', 'HTTP ' + r144.s);
+    r144 = await call('POST', '/api/admin/users', { token: regTok144, body: { name: 'بعد السحب', phone: '0126' + String(Date.now()).slice(-7), role: 'sales_employee', password: PW, governorate: 'cairo' } });
+    check(r144.s === 403 && r144.j.error === 'ACCOUNT_CREATION_NOT_GRANTED', 'and creation is refused again', 'HTTP ' + r144.s);
+    r144 = await call('POST', '/api/admin/users/' + encodeURIComponent(made144.id) + '/creation-permission', { token: tok.admin, body: { can_create: true } });
+    check(r144.s === 400 && r144.j.error === 'CREATION_GRANT_IS_FOR_ADMINISTRATORS',
+      'the grant is for administrators, not for the accounts they create', 'HTTP ' + r144.s + ' ' + JSON.stringify(r144.j || {}).slice(0, 90));
   }
 
   

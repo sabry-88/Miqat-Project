@@ -9711,12 +9711,23 @@ area = '111 the role dialog changes a role through the route and cannot hand out
     check(data111.indexOf("'/api/admin/users/' + encodeURIComponent(accountId) + '/role'") !== -1,
       'the dialog posts the role to the users role route', 'caller');
     check(gov111.indexOf('SUPER_ADMIN_ASSIGNMENT_RESTRICTED') !== -1, 'the refusal is worded for the reader', 'message map');
+    check(data111.indexOf("if (newRoleId === 'super_admin') return Promise.resolve({ ok: false, error: 'SUPER_ADMIN_ASSIGNMENT_RESTRICTED' })") !== -1,
+      'the dialog refuses the tier before it posts, with the rule that applies', 'local guard');
     const create111 = fs.readFileSync(path.join(UI, 'admin-create-data.js'), 'utf8');
     check(create111.indexOf('function submitAccountCreation') === -1,
       'the local account writer with no caller is gone', 'leftover');
     const wiz111 = fs.readFileSync(path.join(UI, 'admin-create-wizards.js'), 'utf8');
     check(wiz111.indexOf("'/api/admin/users'") !== -1 && wiz111.indexOf("'/api/admin/companies'") !== -1,
       'the create-account wizard creates through the two real routes', 'caller');
+    // The Super Admin tier was added after these gates were written. Every shell's
+    // isSuperAdmin must admit role 'super_admin', or the tier's own holder sees the
+    // restricted card: the users shell was the one left out.
+    ['admin-users-shell.js', 'admin-create-shell.js', 'admin-payments-shell.js'].forEach(function (file) {
+      const src111 = fs.readFileSync(path.join(UI, file), 'utf8');
+      const m111 = src111.match(/function isSuperAdmin\(\)[\s\S]{0,400}?\n  \}/);
+      check(Boolean(m111) && m111[0].indexOf("u.role === 'super_admin'") !== -1,
+        'the gate in ' + file + ' admits the Super Admin tier', m111 ? m111[0].replace(/\s+/g, ' ').slice(0, 120) : 'gate not found');
+    });
   }
 
   

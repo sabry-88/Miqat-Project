@@ -279,6 +279,9 @@
     var acc = st.accounts.find(function (a) { return a.id === accountId; });
     var role = getRole(st, newRoleId);
     if (!acc || !role) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    // The Super Admin tier is designated by a recorded decision, not from this
+    // dialog, so the checkbox does not unlock it and the server refuses it too.
+    if (newRoleId === 'super_admin') return Promise.resolve({ ok: false, error: 'SUPER_ADMIN_ASSIGNMENT_RESTRICTED' });
     if (role.sensitive && !isSuperAdmin) return Promise.resolve({ ok: false, error: 'SUPER_ADMIN_REQUIRED' });
     if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
     var oldRole = acc.role_id;

@@ -9549,6 +9549,60 @@ area = '108 the new accounts task dialog names its mapping decision and creates 
   }
 
   
+area = '109 a company is created and suspended through the routes the page posts to';
+  {
+    // Rows ١٠ and ١١ of the plan were filed as "route exists, no control" and "needs
+    // a route". Both are already wired: createCompany posts to POST /api/admin/companies
+    // and toggleCompanyStatus posts to POST /api/admin/companies/:id/status, which is
+    // registered at server.js:5690. This checks the whole path instead of trusting the
+    // page source.
+    const phone109 = '01200001909';
+    let r109 = await call('POST', '/api/admin/companies', { body: { name_ar: 'شركة فحص ١٠٩', phone: phone109, password: PW } });
+    check(r109.s === 401, 'creating a company refuses an anonymous caller', 'HTTP ' + r109.s);
+    r109 = await call('POST', '/api/admin/companies', { token: tok.admin, body: { name_ar: 'شركة فحص ١٠٩', phone: phone109, password: PW } });
+    check(r109.s === 201 && r109.j && r109.j.company && r109.j.company.id, 'a company is created through its route', 'HTTP ' + r109.s + ' ' + JSON.stringify(r109.j || {}).slice(0, 120));
+    const company109 = (r109.j && r109.j.company) || {};
+    check(Boolean(company109.name_ar), 'the created company is the row the route returned', JSON.stringify(company109).slice(0, 100));
+
+    const db109 = openDb();
+    const row109 = one(db109, 'SELECT id, status FROM companies WHERE id = ?', company109.id);
+    db109.close();
+    check(row109 && row109.status === 'active', 'the company row exists and is active', JSON.stringify(row109));
+
+    r109 = await call('POST', '/api/admin/companies/' + encodeURIComponent(company109.id) + '/status', { body: { status: 'suspended' } });
+    check(r109.s === 401, 'changing a company status refuses an anonymous caller', 'HTTP ' + r109.s);
+    r109 = await call('POST', '/api/admin/companies/' + encodeURIComponent(company109.id) + '/status', { token: tok.client, body: { status: 'suspended' } });
+    check(r109.s === 403, 'a customer cannot suspend a company', 'HTTP ' + r109.s);
+    r109 = await call('POST', '/api/admin/companies/' + encodeURIComponent(company109.id) + '/status', { token: tok.admin, body: { status: 'nonsense' } });
+    check(r109.s === 400 && r109.j.error === 'INVALID_STATUS', 'an unknown status is refused', 'HTTP ' + r109.s);
+    r109 = await call('POST', '/api/admin/companies/' + encodeURIComponent(company109.id) + '/status', { token: tok.admin, body: { status: 'active' } });
+    check(r109.s === 409 && r109.j.error === 'STATUS_UNCHANGED', 'setting the status it already holds is refused', 'HTTP ' + r109.s);
+    r109 = await call('POST', '/api/admin/companies/comp_missing_109/status', { token: tok.admin, body: { status: 'suspended' } });
+    check(r109.s === 404, 'an unknown company is a 404', 'HTTP ' + r109.s);
+
+    r109 = await call('POST', '/api/admin/companies/' + encodeURIComponent(company109.id) + '/status', { token: tok.admin, body: { status: 'suspended', reason: 'فحص الإيقاف' } });
+    check(r109.s === 200, 'the administrator suspends the company', 'HTTP ' + r109.s);
+    const db109b = openDb();
+    const after109 = one(db109b, 'SELECT status FROM companies WHERE id = ?', company109.id);
+    const act109 = one(db109b, "SELECT action, description FROM activity_events WHERE entity_type = 'company' AND entity_id = ? ORDER BY created_at DESC LIMIT 1", company109.id) || {};
+    db109b.close();
+    check(after109 && after109.status === 'suspended', 'the status lands on the company row', after109 && after109.status);
+    check(String(act109.description || '').indexOf('active -> suspended') !== -1, 'the change is recorded with both states', JSON.stringify(act109).slice(0, 120));
+
+    // This area runs last, so the company it creates stays in the throwaway database
+    // instead of being deleted through four foreign keys.
+
+    const compData109 = fs.readFileSync(path.join(UI, 'admin-companies-data.js'), 'utf8');
+    check(compData109.indexOf("companiesPost('/api/admin/companies'") !== -1,
+      'the create control posts to the create route', 'create caller');
+    check(compData109.indexOf("/status', { status: next") !== -1,
+      'the status control posts to the status route', 'status caller');
+    const compMods109 = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
+    check(compMods109.indexOf('cmp-add-form') !== -1 && compMods109.indexOf('data-cmp-status') !== -1 || compMods109.indexOf('toggleCompanyStatus') !== -1,
+      'the portfolio page carries both controls', 'controls');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

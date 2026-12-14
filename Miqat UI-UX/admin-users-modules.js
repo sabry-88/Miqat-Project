@@ -243,7 +243,7 @@
             '<div style="font-size:0.8rem;">' + AW.esc(catLabel(r.acc.category, en) + ' — ' + r.org) + '</div>' +
             '<div class="adm-acc-row-actions" style="margin-top:auto;">' +
               '<a href="admin-user-profile.html?account=' + r.acc.id + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Profile' : 'الملف الشامل') + '</a>' +
-              '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-quick-status="' + r.acc.id + '">' + AW.esc(en ? 'Status' : 'الحالة') + '</button>' +
+              '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-capability="users.status" data-quick-status="' + r.acc.id + '">' + AW.esc(en ? 'Status' : 'الحالة') + '</button>' +
             '</div>' +
           '</div>';
         }).join('') +
@@ -276,7 +276,7 @@
               (stDir.cols.risk ? '<td data-label="' + AW.esc(en ? 'Risk' : 'المخاطر') + '">' + SH.statusPill(r.acc.risk, en) + '</td>' : '') +
               '<td data-label="' + AW.esc(en ? 'Actions' : 'إجراءات') + '"><div class="adm-acc-row-actions">' +
                 '<a href="admin-user-profile.html?account=' + r.acc.id + '" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open' : 'فتح') + '</a>' +
-                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-quick-status="' + r.acc.id + '">' + AW.esc(en ? 'Status' : 'الحالة') + '</button>' +
+                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-capability="users.status" data-quick-status="' + r.acc.id + '">' + AW.esc(en ? 'Status' : 'الحالة') + '</button>' +
                 // Creating accounts is an explicit grant the Super Admin sets on one
                 // administrator at a time. The control exists only where the grant
                 // can be given, and the server decides it either way.

@@ -398,6 +398,45 @@
     }
   }
 
+  /**
+   * Does this session hold the capability? The server decides every action; this is
+   * only so a screen does not offer a control that answers 403 on press. A Super
+   * Admin holds everything by tier.
+   */
+  function can(capability) {
+    if (!currentUser) return false;
+    if (currentUser.role === 'super_admin') return true;
+    return (currentUser.capabilities || []).indexOf(capability) !== -1;
+  }
+
+  // Pages draw their controls after the data arrives, so the gating runs again on
+  // every change instead of once at load.
+  var gatingQueued = false;
+  function scheduleCapabilityGating() {
+    if (gatingQueued) return;
+    gatingQueued = true;
+    setTimeout(function () { gatingQueued = false; applyCapabilityGating(); }, 0);
+  }
+  function watchCapabilityGating() {
+    if (typeof MutationObserver === 'undefined' || !document.body) return;
+    try {
+      new MutationObserver(scheduleCapabilityGating).observe(document.body, { childList: true, subtree: true });
+    } catch (_) {}
+  }
+
+  /** Hide every control marked with a capability this session does not hold. */
+  function applyCapabilityGating() {
+    var nodes = document.querySelectorAll('[data-capability]');
+    for (var i = 0; i < nodes.length; i++) {
+      var need = nodes[i].getAttribute('data-capability');
+      if (!need) continue;
+      if (can(need)) continue;
+      nodes[i].style.display = 'none';
+      nodes[i].setAttribute('aria-hidden', 'true');
+      nodes[i].setAttribute('data-capability-hidden', '1');
+    }
+  }
+
   function showToast(msg) {
     var old = document.getElementById('adm-toast-banner');
     if (old) old.remove();
@@ -486,6 +525,8 @@
     await requireAdminAuth();
     applyStaticTranslations();
     bindShellEvents();
+    applyCapabilityGating();
+    watchCapabilityGating();
     return currentUser;
   }
 
@@ -505,6 +546,8 @@
     formatDate: formatDate,
     formatMonth: formatMonth,
     showToast: showToast,
+    can: can,
+    applyCapabilityGating: applyCapabilityGating,
     onRefresh: function (cb) { if (typeof cb === 'function') refreshCallbacks.push(cb); },
     refresh: function () {
       refreshCallbacks.forEach(function (cb) { try { cb(); } catch (err) { console.warn('[AdminWorkspace] Refresh callback failed:', err); } });

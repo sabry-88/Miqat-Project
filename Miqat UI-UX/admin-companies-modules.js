@@ -754,7 +754,7 @@
               return '<tr><td>' + AW.esc(c.id) + '</td><td>' + AW.esc(en ? c.title_en : c.title_ar) + '</td><td>' + AW.esc(c.version) + '</td><td>' + AW.esc(AW.formatDate(c.end_date)) + '</td><td>' + SH.statusPill(c.status, en) + '</td><td>' +
                 (c.status === 'pending_approval'
                   ? (canApprove
-                    ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-approve-agr="' + AW.esc(c.id) + '">' + (en ? 'Approve' : 'اعتماد') + '</button>'
+                    ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-capability="agreements.approve" data-approve-agr="' + AW.esc(c.id) + '">' + (en ? 'Approve' : 'اعتماد') + '</button>'
                     : '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" disabled aria-disabled="true">' + (en ? 'Approve' : 'اعتماد') + '</button>' +
                       '<div class="sls-item-meta" style="margin-top:0.3rem;">' + (en
                         ? 'Only the Super Admin may approve a company contract.'
@@ -775,7 +775,7 @@
               return '<tr><td>' + AW.esc(a.id) + '</td><td>' + AW.esc(en ? a.title_en : a.title_ar) + '</td><td class="adm-acc-num">' + ((a.rate_pct == null || a.rate_pct === '—') ? '—' : a.rate_pct + '%') + ' / ' + ((a.priority == null || a.priority === '—') ? '—' : 'P' + a.priority) + '</td><td>' + (a.published_to_accounts ? (en ? 'Published (Read-Only)' : 'منشورة للحسابات') : (en ? 'Draft' : 'مسودة')) + '</td><td>' + SH.statusPill(a.status, en) + '</td><td>' +
                 (a.status === 'pending_approval'
                   ? (canApprove
-                    ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-approve-agr="' + AW.esc(a.id) + '">' + (en ? 'Approve & Publish' : 'اعتماد ونشر') + '</button>'
+                    ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-capability="agreements.approve" data-approve-agr="' + AW.esc(a.id) + '">' + (en ? 'Approve & Publish' : 'اعتماد ونشر') + '</button>'
                     : '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" disabled aria-disabled="true">' + (en ? 'Approve & Publish' : 'اعتماد ونشر') + '</button>' +
                       '<div class="sls-item-meta" style="margin-top:0.3rem;">' + (en
                         ? 'Only the Super Admin may approve and publish an agreement.'

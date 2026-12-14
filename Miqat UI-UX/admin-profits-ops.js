@@ -284,7 +284,7 @@
           (status === 'signed'
             ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ctr-versions="' + AW.esc(c.id) + '">' + AW.esc((en ? 'Versions' : 'الإصدارات') + ' (' + AW.formatNumber(versions || 0) + ')') + '</button>'
             : '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ctr-send="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Send' : 'إرسال') + '</button>' +
-              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-ctr-scan="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Upload signed scan' : 'رفع النسخة الموقعة') + '</button>') +
+              '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-capability="contracts.upload" data-ctr-scan="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Upload signed scan' : 'رفع النسخة الموقعة') + '</button>') +
           '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-ctr-version-add="' + AW.esc(c.id) + '">' + AW.esc(en ? 'New version' : 'إصدار جديد') + '</button>';
         return '<tr><td data-label="' + AW.esc(en ? 'Contract' : 'العقد') + '"><strong>' + AW.esc(en ? c.customer_en : c.customer_ar) + '</strong>' +
             '<div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc(joinParts([live ? live.contract_number : null, en ? c.company_en : c.company_ar, en ? c.program_en : c.program_ar])) + '</div></td>' +

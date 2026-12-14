@@ -273,11 +273,14 @@
     });
   }
 
+  // The tier is 'super_admin' and nothing else. This used to answer true for any
+  // administrator, so every admin was offered the Super Admin's controls and was
+  // refused on press.
   function isSuperAdmin() {
     var AW = window.AdminWorkspace;
     var u = AW && AW.getUser ? AW.getUser() : null;
     if (!u) return true;
-    return u.id === 'ADM-1' || u.sub_type === 'super_admin' || u.is_super_admin === true || u.role === 'admin' || u.role === 'super_admin';
+    return u.id === 'ADM-1' || u.sub_type === 'super_admin' || u.is_super_admin === true || u.role === 'super_admin';
   }
 
   window.AdminUsersShell = {

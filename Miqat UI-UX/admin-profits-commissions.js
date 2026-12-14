@@ -228,8 +228,8 @@
             // moves the row to approved and takes its amount out of the
             // commission's remaining balance.
             '<td data-label="' + AW.esc(en ? 'Action' : 'إجراء') + '">' + (p.db_status === 'draft'
-              ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-approve-payout="' + AW.esc(p.id) + '">' + AW.esc(en ? 'Approve payout' : 'اعتماد الصرف') + '</button>' +
-                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-delete-payout="' + AW.esc(p.id) + '" style="margin-inline-start:0.4rem;">' + AW.esc(en ? 'Delete draft' : 'حذف المسودة') + '</button>'
+              ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-capability="payouts.approve" data-approve-payout="' + AW.esc(p.id) + '">' + AW.esc(en ? 'Approve payout' : 'اعتماد الصرف') + '</button>' +
+                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-capability="payouts.delete" data-delete-payout="' + AW.esc(p.id) + '" style="margin-inline-start:0.4rem;">' + AW.esc(en ? 'Delete draft' : 'حذف المسودة') + '</button>'
               : '<a href="admin-profits-record.html?type=payout&id=' + p.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Details' : 'التفاصيل') + '</a>') + '</td></tr>';
         }).join('') +
       '</tbody></table></div></section>';

@@ -308,6 +308,20 @@ function isAdministrator(user) {
   return Boolean(user) && (user.role === 'admin' || user.role === 'super_admin');
 }
 
+/**
+ * The capabilities this session holds, for the screen to draw only the controls it
+ * may use. The server still decides every action: this is the courtesy, not the
+ * permission, and a page that showed a control anyway would be refused on press.
+ */
+function capabilitiesFor(user) {
+  const vis = require('./uiVisibilityRepo');
+  if (!user) return [];
+  if (user.role === 'super_admin') return Object.keys(vis.CAPABILITIES);
+  return require('./permissionsRepo').listGrants(user.id)
+    .map((g) => g.capability)
+    .filter((c) => vis.CAPABILITIES[c] && !vis.SUPER_ADMIN_ONLY_CAPABILITIES.has(c));
+}
+
 function buildSafeUserPayload(user) {
   if (!user) return null;
   return {
@@ -333,6 +347,7 @@ function buildSafeUserPayload(user) {
     // The explicit creation grant travels with the session so a screen can draw
     // the control it is allowed to use, and the server still decides.
     can_create_accounts: user.can_create_accounts === true,
+    capabilities: capabilitiesFor(user),
     application_status: user.application_status || null,
     application_submitted_at: user.application_submitted_at || null,
     application_notes: user.application_notes || null,

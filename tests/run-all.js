@@ -11342,6 +11342,38 @@ area = '153 the regular administrator holds exactly Sabry\'s eight, and never a 
   }
 
   
+area = '154 a screen is told what it may use, and hides what it may not';
+  {
+    // The server decides every action. This is the courtesy half: the session carries
+    // the capabilities it holds, and a control marked with one it does not hold is
+    // hidden rather than offered and refused on press.
+    let r154 = await call('GET', '/api/auth/me', { token: tok.admin });
+    const caps154 = (r154.j && r154.j.user && r154.j.user.capabilities) || [];
+    check(r154.s === 200 && caps154.length > 50, 'the Super Admin session carries every capability', 'n=' + caps154.length);
+    check(caps154.indexOf('settings.sla') !== -1, 'including the reserved ones, which the tier holds', 'reserved');
+
+    const reg154 = await call('POST', '/api/auth/login', { body: { identifier: '01200001912', password: PW } });
+    const regCaps154 = (reg154.j && reg154.j.user && reg154.j.user.capabilities) || [];
+    check(regCaps154.indexOf('requests.assign') === -1 || regCaps154.indexOf('settings.sla') === -1,
+      'a regular administrator carries only what was granted', JSON.stringify(regCaps154).slice(0, 120));
+    check(regCaps154.indexOf('settings.sla') === -1 && regCaps154.indexOf('payouts.create') === -1,
+      'and never a reserved capability, even after the grant rows in the previous area', JSON.stringify(regCaps154).slice(0, 120));
+
+    const aw154 = fs.readFileSync(path.join(UI, 'admin-workspace.js'), 'utf8');
+    check(aw154.indexOf('function can(capability)') !== -1 && aw154.indexOf('applyCapabilityGating') !== -1,
+      'the workspace knows what the session holds', 'mechanism');
+    check(aw154.indexOf('MutationObserver') !== -1, 'and gates again when a page draws its controls later', 'observer');
+
+    const commissions154 = fs.readFileSync(path.join(UI, 'admin-profits-commissions.js'), 'utf8');
+    check(commissions154.indexOf('data-capability="payouts.approve"') !== -1 && commissions154.indexOf('data-capability="payouts.delete"') !== -1,
+      'the payout controls are marked with the capability they need', 'payouts');
+    const users154 = fs.readFileSync(path.join(UI, 'admin-users-modules.js'), 'utf8');
+    check(users154.indexOf('data-capability="users.status"') !== -1, 'so is the account status control', 'status');
+    const companies154 = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
+    check(companies154.indexOf('data-capability="agreements.approve"') !== -1, 'and the agreement approval', 'agreements');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

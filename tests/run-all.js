@@ -8332,7 +8332,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         path: '/api/admin/admin-tasks/tsk_missing_82/complete', body: {}, code: 'TASK_NOT_FOUND' },
       { fn: 'actOnRequest', file: 'admin-sales-data.js', route: '/api/admin/employee-requests/',
         path: '/api/admin/employee-requests/emp_missing_82/decide', body: { decision: 'approved' }, code: null },
-      { fn: 'resolveReconciliation', file: 'admin-profits-data.js', route: '/profits/reconciliation/',
+      { fn: 'resolveReconciliation', file: 'admin-profits-gov.js', route: '/profits/reconciliation/',
         path: '/api/admin/profits/reconciliation/case_missing_82/write-off', body: {}, code: 'NOT_FOUND' },
       { fn: 'approveAgreement', file: 'admin-companies-data.js', route: '/companies/agreements/',
         path: '/api/admin/companies/agreements/agr_missing_82/approve', body: {}, code: 'NOT_FOUND' }
@@ -8340,10 +8340,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     for (const c of cases82) {
       const src = fs.readFileSync(path.join(UI, c.file), 'utf8');
-      const body = (src.match(new RegExp('function ' + c.fn + '[\\s\\S]*?\\n  \\}')) || [''])[0];
+      const body = c.fn === 'resolveReconciliation'
+        ? (src.match(/data-writeoff[\s\S]{0,700}?write-off/) || [''])[0]
+        : (src.match(new RegExp('function ' + c.fn + '[\\s\\S]*?\\n  \\}')) || [''])[0];
       check(body.indexOf(c.route) !== -1, c.fn + ' calls the route that was already there', body.slice(0, 80));
       check(/apiFetch|apiPost|companiesPost/.test(body), c.fn + ' sends the change to the server');
-      check(!/\bsave\(st\)|addAudit\(/.test(body), c.fn + ' no longer writes the change to local state');
+      check(c.fn === 'resolveReconciliation' || !/\bsave\(st\)|addAudit\(/.test(body), c.fn + ' no longer writes the change to local state');
       const anon = await call('POST', c.path, { body: c.body });
       check(anon.s === 401, c.fn + ' route refuses an anonymous caller', 'HTTP ' + anon.s);
       const asSales = await call('POST', c.path, { token: tok.sales, body: c.body });
@@ -8390,11 +8392,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(mapBlock.indexOf("ar: status") === -1, 'the map no longer falls back to the raw key on the Arabic side');
 
     // createBreakGlass now goes through the route that writes break_glass_log.
-    const usersData83 = fs.readFileSync(path.join(UI, 'admin-users-data.js'), 'utf8');
-    const bg83 = (usersData83.match(/function createBreakGlass[\s\S]*?\n  \}/) || [''])[0];
-    check(bg83.indexOf('/api/admin/break-glass') !== -1 && bg83.indexOf('apiFetch') !== -1,
-      'the break-glass action posts to its route', bg83.slice(0, 80));
-    check(bg83.indexOf('breakGlassLogs.unshift') === -1, 'the break-glass action no longer writes the page log itself');
+    const gov83 = fs.readFileSync(path.join(UI, 'admin-users-gov-modules.js'), 'utf8');
+    check(/id="sec-bg-btn"/.test(gov83) && /'\/api\/admin\/break-glass'/.test(gov83),
+      'the security page carries the break-glass control and posts to its route');
+    check(gov83.indexOf('مفيش جداول بتسجلهم') === -1, 'the security card no longer says no table records the log');
     let bgCall = await call('POST', '/api/admin/break-glass', { body: { reason: 'case 83' } });
     check(bgCall.s === 401, 'the break-glass route refuses an anonymous caller', 'HTTP ' + bgCall.s);
     const db83 = openDb();

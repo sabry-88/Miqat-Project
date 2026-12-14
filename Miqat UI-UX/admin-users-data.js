@@ -326,18 +326,6 @@
     return { ok: true };
   }
 
-  // createBreakGlass pushed a row into the page's own log. The route behind it
-  // writes break_glass_log for real, which is the table the log card reads.
-  function createBreakGlass(targetId, reason, durationMin) {
-    if (!String(reason || '').trim()) return Promise.resolve({ ok: false, error: 'REASON_REQUIRED' });
-    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
-    return window.AdminWorkspace.apiFetch('/api/admin/break-glass', {
-      method: 'POST',
-      body: JSON.stringify({ targetUserId: targetId || null, reason: String(reason).trim(), minutes: Number(durationMin) || 30 })
-    }).then(function (res) { return { ok: true, entry: (res && res.entry) || null }; })
-      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
-  }
-
   function executeBulkAction(accountIds, action, reason, isSuperAdmin) {
     var st = load();
     var affected = 0;
@@ -593,7 +581,6 @@
     submitPermissionChange: submitPermissionChange,
     decideRequest: decideRequest,
     revokeSession: revokeSession,
-    createBreakGlass: createBreakGlass,
     executeBulkAction: executeBulkAction,
     runBulkImport: runBulkImport,
     saveAdminLayout: saveAdminLayout,

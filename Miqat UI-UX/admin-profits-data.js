@@ -223,13 +223,6 @@
 
   // resolveReconciliation flipped the local row and saved it; the write-off route
   // that records the decision existed and nothing called it.
-  function resolveReconciliation(id, note) {
-    if (!id) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
-    return apiPost('/api/admin/profits/reconciliation/' + encodeURIComponent(id) + '/write-off', { note: note || null })
-      .then(syncFromBackend)
-      .then(function (r) { return decided(r, null); }, function (e) { return decided(null, e); });
-  }
-
   function createRuleVersion(nameAr, nameEn, miqatPct, salesPct) {
     var st = load();
     st.ruleVersions.forEach(function (rv) { if (rv.status === 'active') rv.status = 'archived'; });
@@ -771,7 +764,6 @@
     approvePayout: approvePayout,
     recordPayout: recordPayout,
     deletePayout: deletePayout,
-    resolveReconciliation: resolveReconciliation,
     createRuleVersion: createRuleVersion
   };
   // Read the database as soon as the page is ready; the shell redraws on refresh.

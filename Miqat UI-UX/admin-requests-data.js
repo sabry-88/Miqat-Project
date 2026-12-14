@@ -301,43 +301,6 @@
     });
   }
 
-  function assignLead(leadId, ownerId, reason, isReclaim) {
-    var st = load();
-    var lead = st.leads.find(function (l) { return l.id === leadId; });
-    var emp = st.workforce.find(function (e) { return e.id === ownerId; });
-    if (!lead || !emp) return false;
-    var prevOwner = lead.owner_id || 'unassigned';
-    lead.owner_id = ownerId;
-    lead.assigned_at = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    lead.acceptance_state = 'pending_window';
-    lead.sla_working_mins = 0;
-    lead.sla_overdue = false;
-    if (lead.status === 'new_lead') lead.status = 'assigned';
-    emp.active = (emp.active || 0) + 1;
-
-    var msgAr = (isReclaim ? 'استرداد وإعادة إسناد إلى ' : 'إسناد يدوي إلى ') + emp.name_ar + (reason ? ' — السبب: ' + reason : '');
-    var msgEn = (isReclaim ? 'Reclaimed & reassigned to ' : 'Manually assigned to ') + emp.name_en + (reason ? ' — Reason: ' + reason : '');
-    lead.last_activity_ar = msgAr;
-    lead.last_activity_en = msgEn;
-    lead.timeline.unshift({ ts: lead.assigned_at, type: isReclaim ? 'reclaimed' : 'assigned', ar: msgAr, en: msgEn });
-
-    st.audit.unshift({
-      id: 'AUD-' + Date.now().toString().slice(-4),
-      ts: lead.assigned_at,
-      actor_ar: 'مدير المبيعات / الإدارة',
-      actor_en: 'Sales Admin / Management',
-      target: lead.id,
-      action_ar: msgAr,
-      action_en: msgEn,
-      prev: prevOwner,
-      next: ownerId,
-      reason_ar: reason || 'توزيع يدوي تشغيلي',
-      reason_en: reason || 'Operational manual assignment'
-    });
-    save(st);
-    return true;
-  }
-
   function movePipelineStage(leadId, nextStage) {
     var st = load();
     var lead = st.leads.find(function (l) { return l.id === leadId; });
@@ -649,7 +612,6 @@
     getSourceLabel: getSourceLabel,
     getStageLabel: getStageLabel,
     filterLeads: filterLeads,
-    assignLead: assignLead,
     movePipelineStage: movePipelineStage,
     mergeDuplicateLead: mergeDuplicateLead,
     executeAiAction: executeAiAction

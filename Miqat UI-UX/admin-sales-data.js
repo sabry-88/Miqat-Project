@@ -304,20 +304,6 @@
     return state.teams.find(function (t) { return t.id === id; }) || null;
   }
 
-  function actOnCase(caseId, action, note, reassignEmpId) {
-    var c = state.cases.find(function (x) { return x.id === caseId; });
-    if (!c) return null;
-    if (action === 'resolve') c.status = 'resolved';
-    else if (action === 'escalate') { c.status = 'escalated'; c.severity = 'critical'; }
-    else if (action === 'reassign' && reassignEmpId) {
-      c.employee_id = reassignEmpId;
-      c.status = 'in_progress';
-    }
-    if (note) { c.notes_ar = note; c.notes_en = note; }
-    addAudit(c.id, 'إجراء على الحالة ' + c.id + ': ' + action, 'Case action ' + c.id + ': ' + action, note);
-    return c;
-  }
-
   function updateEmployeeTarget(empId, newTarget, reason) {
     var emp = getEmployee(empId);
     if (!emp) return null;
@@ -428,7 +414,6 @@
     getAuditLog: function () { return state.auditLog; },
     getEmployee: getEmployee,
     getTeam: getTeam,
-    actOnCase: actOnCase,
     updateEmployeeTarget: updateEmployeeTarget,
     updateCommissionStage: updateCommissionStage,
     actOnRequest: actOnRequest,

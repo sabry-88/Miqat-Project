@@ -190,8 +190,8 @@
 
     root.innerHTML =
       renderHeader('مركز الأمن والجلسات والوصول الطارئ', 'Security, Sessions & Emergency Access Center',
-        'الجلسات الحية مقروءة من جدول sessions. أما حملات مراجعة الصلاحيات وسجل الوصول الطارئ فبيانات تجريبية لأن مفيش جداول بتسجلهم.',
-        'Live sessions are read from the sessions table. Access review campaigns and the break-glass log are prototype data: no table records them.',
+        'الجلسات الحية مقروءة من جدول sessions، وسجل الوصول الطارئ من جدول break_glass_log. حملات مراجعة الصلاحيات تُقرأ من جدولها.',
+        'Live sessions are read from the sessions table, and the break-glass log from break_glass_log. Access review campaigns still come from their own table.',
         '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="sec-bg-btn">' + AW.esc(en ? 'Break-Glass Emergency Access' : 'تفعيل الوصول الطارئ') + '</button>') +
       '<section class="sls-card" style="margin-bottom:0.9rem;">' +
         '<h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? ('Active Sessions (' + st.sessions.length + ')') : ('الجلسات النشطة (' + AW.formatNumber(st.sessions.length) + ')')) + '</h2>' +
@@ -204,7 +204,7 @@
                 '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(s.ip + (s.last_seen_at ? ' • ' + AW.formatDateTime(s.last_seen_at) : '')) + '</div>' +
               '</div>';
             }).join('') + '</div>'
-          : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'The sessions table holds no live session right now.' : 'جدول sessions مفيهوش جلسة حية دلوقتي.') + '</p>') +
+          : '<p class="sls-card-desc" style="margin:0;">' + AW.esc(en ? 'The sessions table holds no live session right now.' : 'لا توجد جلسة حية في جدول sessions الآن.') + '</p>') +
       '</section>' +
       '<div class="adm-usr-2col">' +
         '<section class="sls-card">' +

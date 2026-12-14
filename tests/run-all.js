@@ -10117,7 +10117,8 @@ area = '120 the ledger card lists the instalments and runs the overdue step from
       'the page state posts the named route and reports the count it moved', 'route');
     check(ledger120.indexOf('CAPABILITY_HIDDEN') !== -1, 'a refused step says so instead of reporting zero moved', 'refusal');
     const shell120 = fs.readFileSync(path.join(UI, 'admin-payments-shell.js'), 'utf8');
-    check(shell120.indexOf("overdue: { ar: 'متأخر'") !== -1, 'the overdue state has its own pill rather than a raw key', 'pill');
+    check(shell120.indexOf("overdue: { ar: 'متأخر'") !== -1 && shell120.indexOf("due: { ar: 'مستحق'") !== -1 && shell120.indexOf("partially_paid: { ar") !== -1,
+      'every state the card prints has its own pill rather than a raw key', 'pill');
 
     const ref120 = 'run-all-120-' + Date.now();
     let r120 = await call('POST', '/api/payments/initiate', { token: tok.client, body: { programId: 'umrah_economy', travelersCount: 2, paymentOption: 'deposit_30', idempotencyKey: ref120 } });

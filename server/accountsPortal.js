@@ -2031,12 +2031,12 @@ const TASK_SELECT =
  * assignee box used to be free text, which is how a task ended up unassigned
  * because a name was typed differently; it is a list of real users now.
  */
-const TASK_ASSIGNEE_ROLES = ['accounts_employee', 'accountant', 'admin'];
+const TASK_ASSIGNEE_ROLES = ['accounts_employee', 'accountant', 'admin', 'super_admin'];
 
 function taskAssignees(user) {
   staffFor(user);
   const rows = db.prepare(
-    "SELECT id, name, role FROM users WHERE role IN ('accounts_employee','accountant','admin') " +
+    "SELECT id, name, role FROM users WHERE role IN ('accounts_employee','accountant','admin','super_admin') " +
     "AND COALESCE(status,'active') = 'active' ORDER BY name COLLATE NOCASE"
   ).all();
   return {

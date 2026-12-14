@@ -2772,7 +2772,10 @@ function adminUpdateUserStatus(targetUserId, newStatus, reason = '', adminUser) 
 function adminUpdateUserRole(targetUserId, newRole, reason = '', adminUser) {
   const roleRec = getRoleRecord(newRole);
   if (!roleRec) throw new Error('INVALID_ROLE');
-  if (targetUserId === adminUser.id && newRole !== 'admin') throw new Error('CANNOT_DEMOTE_SELF');
+  // Compared against the actor's own role, not the literal 'admin': a Super Admin
+  // changing their own role would otherwise demote the only account that can end
+  // a session or approve an account.
+  if (targetUserId === adminUser.id && newRole !== adminUser.role) throw new Error('CANNOT_DEMOTE_SELF');
   const target = getUserById(targetUserId);
   if (!target) throw new Error('USER_NOT_FOUND');
   identity.updateUser(targetUserId, { role: newRole });

@@ -2763,7 +2763,7 @@ async function main() {
   const assigneeIds = (assigneeData.assignees || []).map((a) => a.id);
   check(r.s === 200 && assigneeIds.includes(accountsUserId) && assigneeData.default_assignee_id === accountsUserId,
     'the assignee list is real users and defaults to the signed-in accounts employee', 'HTTP ' + r.s);
-  const sqlAssignable = one(db, "SELECT count(*) c FROM users WHERE role IN ('accounts_employee','accountant','admin') AND COALESCE(status,'active') = 'active'").c;
+  const sqlAssignable = one(db, "SELECT count(*) c FROM users WHERE role IN ('accounts_employee','accountant','admin','super_admin') AND COALESCE(status,'active') = 'active'").c;
   check(assigneeIds.length === sqlAssignable, 'the assignee list is exactly the assignable users (' + assigneeIds.length + ' = SQL ' + sqlAssignable + ')');
   const assignableAdapter = fs.readFileSync(path.join(UI, 'accounts-live-tasks.js'), 'utf8');
   check(assignableAdapter.includes('/api/accounts/tasks/assignees') && /tsk-f-assignee/.test(assignableAdapter),
@@ -9295,6 +9295,47 @@ area = '101 a pipeline stage change is the requests route, and the kanban says w
     const srv101 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
     check(/pathname\.startsWith\('\/api\/requests\/'\) && req\.method === 'PATCH'/.test(srv101),
       'the route that changes a real stage exists', 'PATCH route');
+  }
+
+  
+area = '102 no role list admits admin and leaves the Super Admin out';
+  {
+    const files = [];
+    for (const dir of [path.join(ROOT, 'server'), path.join(ROOT, 'server', 'repos')]) {
+      for (const f of fs.readdirSync(dir)) if (f.endsWith('.js')) files.push(path.join(dir, f));
+    }
+    const offenders = [];
+    let lists = 0;
+    for (const f of files) {
+      const src = fs.readFileSync(f, 'utf8');
+      const rel = path.relative(ROOT, f);
+      const sqlRe = /role\s+IN\s*\(([^)]*)\)/gi;
+      let m;
+      while ((m = sqlRe.exec(src)) !== null) {
+        const body = m[1];
+        lists++;
+        if (body.indexOf("'admin'") !== -1 && body.indexOf("'super_admin'") === -1) {
+          offenders.push(rel + ' SQL ' + body.replace(/\s+/g, ' ').slice(0, 80));
+        }
+      }
+      const arrRe = /\[([^\]]*'admin'[^\]]*)\]/g;
+      while ((m = arrRe.exec(src)) !== null) {
+        const body = m[1];
+        if (!/'(customer|company|new_company|sales_employee|sales_agent|accounts_employee|accountant|partner_company)'/.test(body)) continue;
+        lists++;
+        if (body.indexOf("'super_admin'") === -1) {
+          const before = src.slice(0, m.index);
+          const lineNo = before.split('\n').length;
+          const declLine = before.split('\n').pop() || '';
+          const isCreationAllowlist = /allowedRoles/.test(declLine);
+          offenders.push((isCreationAllowlist ? 'allowed:' : '') + rel + ':' + lineNo + ' [' + body.replace(/\s+/g, ' ').slice(0, 80) + ']');
+        }
+      }
+    }
+    check(lists > 10, 'the scan finds the hand-written role lists in the server', lists + ' lists');
+    const unexplained = offenders.filter(function (o) { return o.indexOf('allowed:') !== 0; });
+    check(unexplained.length === 0, 'no role list admits admin and leaves super_admin out', unexplained.join(' | ').slice(0, 300));
+    check(offenders.length <= 1, 'the only one-sided list is the account-creation allowlist', offenders.join(' | ').slice(0, 200));
   }
 
   

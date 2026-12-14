@@ -102,12 +102,30 @@
     }
   }
 
+  // A record the database does not have used to fall back to a prototype id
+  // (MOD-2026-101) and, once that read was refused too, threw on a null record.
+  // A page that cannot read its record says so and shows nothing in its place.
+  function paintNoRecord() {
+    const lang = getLang();
+    const host = document.querySelector('.acc-main-content') || document.body;
+    if (!host || document.getElementById('trip-change-no-record')) return;
+    const line = document.createElement('div');
+    line.id = 'trip-change-no-record';
+    line.setAttribute('role', 'status');
+    line.style.cssText = 'margin:1rem 0;padding:0.9rem 1rem;border:1px solid var(--color-border);border-radius:10px;font-size:0.9rem;color:var(--color-text-muted);background:var(--color-surface);';
+    line.textContent = window.__miqatTripChangeMissing
+      ? (lang === 'ar' ? 'طلب التغيير غير موجود.' : 'This change request does not exist.')
+      : (window.__miqatTripChangeReadFailed
+        ? (lang === 'ar' ? 'تعذّرت قراءة البيانات، ولم يُعرض شيء بدلاً منها.' : 'The data could not be read. Nothing was shown in its place.')
+        : (lang === 'ar' ? 'طلب التغيير غير موجود.' : 'This change request does not exist.'));
+    if (host.firstChild) host.insertBefore(line, host.firstChild); else host.appendChild(line);
+  }
+
   function loadRequest() {
     requestData = window.AccountsMockData.getModificationDetails(currentRequestId);
     if (!requestData) {
-      console.warn('Request not found, falling back to MOD-2026-101');
-      currentRequestId = 'MOD-2026-101';
-      requestData = window.AccountsMockData.getModificationDetails('MOD-2026-101');
+      paintNoRecord();
+      return;
     }
 
     populateStickyHeader();
@@ -246,33 +264,21 @@
     }
 
     const custName = lang === 'ar' ? r.customer_name_ar : (r.customer_name_en || r.customer_name_ar);
-    const email = customerRec ? customerRec.email : 'ahmed.elsherif@gmail.com';
-    const address = customerRec ? (lang === 'ar' ? customerRec.governorate_ar : customerRec.governorate_en) : (lang === 'ar' ? 'الجيزة' : 'Giza');
-    const nationalId = '28910140102938';
+    // The change request carries the name and the phone. It carries no email, no
+    // address, no national id and no traveler list, so those read as not recorded
+    // instead of a made-up person with a made-up passport number.
+    const DASH = '—';
+    const email = customerRec && customerRec.email ? customerRec.email : DASH;
+    const address = customerRec ? ((lang === 'ar' ? customerRec.governorate_ar : customerRec.governorate_en) || DASH) : DASH;
+    const nationalId = r.customer_national_id || DASH;
 
-    // Travelers list
+    // Travelers: what the booking record holds, nothing else. Two made-up
+    // travelers with passport numbers used to stand in here for every booking.
     let travelers = [];
     if (bookingRec && Array.isArray(bookingRec.travelers)) {
       travelers = bookingRec.travelers;
-    } else {
-      travelers = [
-        {
-          name_ar: 'أحمد محمود الشريف',
-          name_en: 'Ahmed Mahmoud El-Sherif',
-          relation_ar: 'المسافر الرئيسي',
-          relation_en: 'Primary Traveler',
-          passport_or_id: 'A29810452',
-          birth_date: '1989-10-14'
-        },
-        {
-          name_ar: 'سعاد إبراهيم المنشاوي',
-          name_en: 'Soad Ibrahim El-Menshawy',
-          relation_ar: 'الزوجة',
-          relation_en: 'Spouse',
-          passport_or_id: 'A18274091',
-          birth_date: '1992-04-20'
-        }
-      ];
+    } else if (Array.isArray(r.travelers)) {
+      travelers = r.travelers;
     }
 
     container.innerHTML = `
@@ -311,15 +317,15 @@
           </div>
           <div style="display: flex; justify-content: space-between; font-size: 0.82rem;">
             <span style="color: var(--color-text-muted);">${t('modifications.label_booking_date', 'تاريخ الحجز:')}</span>
-            <span>2026-10-25</span>
+            <span>${escapeHtml(r.booking_date || '—')}</span>
           </div>
           <div style="display: flex; justify-content: space-between; font-size: 0.82rem;">
             <span style="color: var(--color-text-muted);">${t('modifications.label_booking_status', 'حالة الحجز:')}</span>
-            <span class="acc-status-pill status-pill-navy">${lang === 'ar' ? 'مؤكد' : 'Confirmed'}</span>
+            <span class="acc-status-pill status-pill-navy">${escapeHtml(r.booking_status || (lang === 'ar' ? 'غير مسجلة' : 'Not recorded'))}</span>
           </div>
           <div style="display: flex; justify-content: space-between; font-size: 0.82rem;">
             <span style="color: var(--color-text-muted);">${t('modifications.label_travelers_count', 'عدد المسافرين:')}</span>
-            <strong>${formatNum(travelers.length)}</strong>
+            <strong>${travelers.length ? formatNum(travelers.length) : '—'}</strong>
           </div>
         </div>
       </div>
@@ -337,14 +343,17 @@
             </tr>
           </thead>
           <tbody>
-            ${travelers.map(tr => `
+            ${travelers.length ? travelers.map(tr => `
               <tr>
                 <td><strong>${escapeHtml(lang === 'ar' ? tr.name_ar : (tr.name_en || tr.name_ar))}</strong></td>
                 <td>${escapeHtml(lang === 'ar' ? tr.relation_ar : (tr.relation_en || tr.relation_ar))}</td>
                 <td style="font-family: monospace;">${escapeHtml(tr.passport_or_id || '—')}</td>
                 <td>${escapeHtml(tr.birth_date || '—')}</td>
               </tr>
-            `).join('')}
+            `).join('') : `
+              <tr><td colspan="4" style="text-align:center;color:var(--color-text-muted);padding:1.5rem 1rem;">
+                ${lang === 'ar' ? 'لا يوجد مسافرون مسجلون على هذا الحجز في قاعدة البيانات.' : 'No travelers are recorded on this booking.'}
+              </td></tr>`}
           </tbody>
         </table>
       </div>

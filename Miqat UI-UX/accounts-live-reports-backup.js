@@ -79,6 +79,11 @@
   var tplRes = request('GET', '/api/accounts/portal/reports/templates');
   var templates = (tplRes.ok && tplRes.json && tplRes.json.data) || [];
 
+  // A refused read and an empty table are different answers. The page uses this
+  // to say the data could not be read instead of printing zero reports, zero
+  // backups and an empty catalogue as if that were what the database holds.
+  var readFailed = !(reportsRes.ok && backupsRes.ok && storageRes.ok && catRes.ok && tplRes.ok);
+
   paintNote();
 
   var companiesRes = request('GET', '/api/accounts/portal/trip-changes');
@@ -313,6 +318,15 @@
       var kindsUntouched = (catalogue || []).filter(function (c) { return !c.run_count; }).length;
       var lastRun = reports[0] || null;
 
+      // A refused read is not five zeroes. The cards say the data could not be
+      // read and print no figure, instead of "0 rows in the report log".
+      if (readFailed) {
+        var dash = (l === 'ar' ? 'تعذّرت قراءة البيانات' : 'The data could not be read');
+        [vals[0], vals[1], vals[2], vals[3], vals[4]].forEach(function (v) { if (v) setText(v, '—'); });
+        [subs[0], subs[1], subs[2], subs[3], subs[4]].forEach(function (x) { if (x) setText(x, dash); });
+        return;
+      }
+
       if (titles[2]) setText(titles[2], l === 'ar' ? 'أنواع تقارير لم تُنفَّذ بعد' : 'Report kinds not run yet');
       if (vals[0]) setText(vals[0], String(reports.length));
       if (subs[0]) setText(subs[0], l === 'ar' ? 'صف في سجل التقارير' : 'rows in the report log');
@@ -359,6 +373,7 @@
   }
 
   window.AccountsReportsLive = {
+    readFailed: readFailed,
     reports: reports,
     backups: backups,
     restores: restores,

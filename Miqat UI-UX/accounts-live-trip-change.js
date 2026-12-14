@@ -183,10 +183,14 @@
         payload = JSON.parse(xhr.responseText || '{}');
       } catch (_) { payload = null; }
       if (!payload || !payload.success || !payload.data) {
-        window.__miqatTripChangeReadFailed = true;
+        // A record the server does not have (404) and a read that failed are two
+        // different answers, and the page says which one it got.
+        window.__miqatTripChangeMissing = xhr.status === 404;
+        window.__miqatTripChangeReadFailed = !window.__miqatTripChangeMissing;
         return null;
       }
       window.__miqatTripChangeReadFailed = false;
+      window.__miqatTripChangeMissing = false;
       return map(payload.data);
     };
   }

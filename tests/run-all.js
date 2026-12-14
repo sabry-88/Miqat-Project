@@ -7491,6 +7491,49 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(g.s === 403, 'the settlement approval route refuses a sales employee', 'HTTP ' + g.s);
   }
 
+  area = '72 no accounts page paints a figure nothing measured';
+  {
+    // The whole accounts track, run rather than read: every page's own scripts
+    // against a refused API. A figure, a table row or a thrown error is a
+    // finding. This is the count the reports quote, so it lives in the suite.
+    const { runPage } = require('./page-harness');
+    const SKIP = ['accounts-workspace.js', 'build-env.js', 'dev-notice.js', 'ui-visibility.js', 'activity-sampler.js', 'portal-notifications.js'];
+    const pages = fs.readdirSync(UI).filter((f) => f.startsWith('accounts-') && f.endsWith('.html')).sort();
+    const findings = [];
+    let ran = 0;
+    for (const page of pages) {
+      const html = fs.readFileSync(path.join(UI, page), 'utf8');
+      const scripts = (html.match(/<script[^>]*src="\.\/([^"]+)"/g) || [])
+        .map((m) => m.replace(/.*src="\.\//, '').replace(/"$/, ''))
+        .filter((s) => !SKIP.includes(s) && !s.startsWith('assets/'));
+      if (!scripts.length) continue;
+      ran += 1;
+      let out;
+      try { out = runPage({ page, scripts }); } catch (e) { out = { figures: [], rows: [], errors: ['harness: ' + e.message] }; }
+      const bad = (out.figures || []).concat(out.rows || []).concat(out.errors || []);
+      if (bad.length) findings.push(page + ': ' + bad.slice(0, 2).join(' | ').slice(0, 140));
+    }
+    check(ran >= 26, 'every accounts page with a data script is run, not read', 'ran ' + ran);
+    check(findings.length === 0, 'with the API refused, no accounts page writes a figure, a row or an error', findings.join(' ;; ').slice(0, 400));
+
+    // The harness has to resolve what the browser resolves, or the count above
+    // mixes a tool defect with a page defect. `.ntf-tablist[role="tablist"]` is
+    // a compound selector the notifications markup satisfies; the matcher must
+    // read every part of it.
+    const harnessSrc = fs.readFileSync(path.join(ROOT, 'tests', 'page-harness.js'), 'utf8');
+    check(harnessSrc.indexOf('attrs.every') !== -1 && harnessSrc.indexOf('classes.every') !== -1,
+      'the harness matches a compound selector by every part it names, the way a browser does');
+
+    // The three figures the reports page used to ship in its own markup are gone
+    // before any read: a page that never gets an answer shows a dash.
+    const backupHtml = fs.readFileSync(path.join(UI, 'accounts-reports-backup.html'), 'utf8');
+    const shipped = [];
+    if (!/id="rep-summary-period-val">—</.test(backupHtml)) shipped.push('period');
+    if (!/id="rep-history-badge">—</.test(backupHtml)) shipped.push('history badge');
+    if (!/id="rep-history-count-badge">—</.test(backupHtml)) shipped.push('count badge');
+    check(shipped.length === 0, 'the reports page ships no figure in its own markup before the read', shipped.join(', '));
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

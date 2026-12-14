@@ -41,6 +41,10 @@
 
   var payload = get('/api/accounts/notifications');
   var counts = payload && payload.task_counts ? payload.task_counts : null;
+  // The page controller reads this: it prints no counter of its own until a
+  // server answer exists, and a dash when the read failed. A refused read used
+  // to leave the prototype numbers standing as if they had been measured.
+  window.__miqatNotifCounts = counts ? 'ok' : 'failed';
   var hasNotifications = Boolean(payload && Number(payload.count) > 0);
 
   function fmt(n) {
@@ -78,6 +82,12 @@
       if (pair[3]) value.style.fontSize = '15px';
       if (pill && pill.textContent !== fmt(pair[2])) pill.textContent = fmt(pair[2]);
     });
+
+    var unreadTab = document.getElementById('ntf-tab-unread-count');
+    if (unreadTab) {
+      var unreadText = counts.unread === 0 && !hasNotifications ? words('noNotifications') : fmt(counts.unread);
+      if (unreadTab.textContent !== unreadText) unreadTab.textContent = unreadText;
+    }
 
     var active = document.getElementById('ntf-tab-tasks-count');
     if (active && counts.empty) {

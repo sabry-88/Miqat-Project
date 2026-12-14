@@ -22,6 +22,24 @@
   // size it measured on disk.
   let reportsCatalog = (window.AccountsReportsLive && window.AccountsReportsLive.reports) || [];
 
+  // A refused read is not an empty log. When the reads failed the page says so
+  // and prints no count, instead of showing "0 of 0 reports" as if the database
+  // had answered that.
+  const READS_FAILED = Boolean(window.AccountsReportsLive && window.AccountsReportsLive.readFailed);
+
+  // A date on this page is printed the way a person reads it. The value the
+  // table stores (2026-11-23) never reaches the screen.
+  function fmtDay(value, arabic) {
+    const raw = String(value || '');
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+    if (!m) return raw || '—';
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (isNaN(d.getTime())) return raw;
+    try {
+      return new Intl.DateTimeFormat(arabic ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
+    } catch (e) { return raw; }
+  }
+
   // Master Permanent Backup Archive (Chronological: Year 2026 -> Months -> Days)
   // Backups that really ran, from backup_runs.
   let backupHistory = (window.AccountsReportsLive && window.AccountsReportsLive.backups) || [];
@@ -402,7 +420,9 @@
       else if (reportFilters.frequency === 'monthly') freqLabel = rtl ? 'تقرير شهري' : 'Monthly Report';
       else if (reportFilters.frequency === 'custom') freqLabel = rtl ? 'نطاق مخصص' : 'Custom Range';
 
-      dom.summaryPeriodVal.textContent = `${freqLabel} (${from} ${rtl ? 'إلى' : 'to'} ${to})`;
+      dom.summaryPeriodVal.textContent = READS_FAILED
+        ? '—'
+        : `${freqLabel} (${fmtDay(from, rtl)} ${rtl ? 'إلى' : 'to'} ${fmtDay(to, rtl)})`;
     }
 
     if (dom.summaryStatusPill) {
@@ -620,15 +640,27 @@
     });
 
     if (dom.historyCountBadge) {
-      dom.historyCountBadge.textContent = rtl
-        ? `عرض ${filtered.length} من ${reportsCatalog.length} تقارير`
-        : `Showing ${filtered.length} of ${reportsCatalog.length} reports`;
+      dom.historyCountBadge.textContent = READS_FAILED
+        ? (rtl ? 'تعذّرت قراءة البيانات' : 'The data could not be read')
+        : (rtl ? `عرض ${filtered.length} من ${reportsCatalog.length} تقارير`
+               : `Showing ${filtered.length} of ${reportsCatalog.length} reports`);
     }
 
     if (dom.historyBadge) {
-      dom.historyBadge.textContent = rtl
-        ? `${filtered.length} تقارير جاهزة للتصدير`
-        : `${filtered.length} reports ready for export`;
+      dom.historyBadge.textContent = READS_FAILED
+        ? (rtl ? 'تعذّرت قراءة البيانات' : 'The data could not be read')
+        : (rtl ? `${filtered.length} تقارير جاهزة للتصدير` : `${filtered.length} reports ready for export`);
+    }
+
+    if (READS_FAILED) {
+      dom.reportsTableBody.innerHTML = `
+        <tr>
+          <td colspan="7" style="text-align:center; padding: 2.5rem 1rem; color: var(--color-text-muted);">
+            <p style="margin: 0; font-size: 0.85rem; font-weight: 600;">${rtl ? 'تعذّرت قراءة سجل التقارير من قاعدة البيانات. لا يُعرض أي رقم بدلاً منه.' : 'The report log could not be read from the database. No figure is shown in its place.'}</p>
+          </td>
+        </tr>
+      `;
+      return;
     }
 
     if (filtered.length === 0) {
@@ -656,7 +688,7 @@
         </td>
         <td><span class="acc-status-pill ${rep.scope === 'company' ? 'status-pill-amber' : 'status-pill-navy'}">${rtl ? rep.type_ar : rep.type_en}</span></td>
         <td><span class="rep-scope-tag">${rep.scope === 'company' ? (rtl ? rep.company_name_ar : rep.company_name_en) : (rtl ? 'داخلي — منصة ميقات' : 'Internal — Miqat')}</span></td>
-        <td><span class="rep-table-mono"><bdi dir="ltr">${rep.date}</bdi></span></td>
+        <td><span class="rep-table-mono"><bdi dir="ltr">${fmtDay(rep.date, false)}</bdi></span></td>
         <td><span class="rep-table-mono"><bdi dir="ltr">${rep.size}</bdi></span></td>
         <td><span class="acc-status-pill ${rep.status_badge}">${rtl ? rep.status_ar : rep.status_en}</span></td>
         <td>
@@ -926,13 +958,14 @@
     const pageItems = filtered.slice(startIdx, startIdx + backupFilters.pageSize);
 
     if (dom.bkResultCountText) {
-      dom.bkResultCountText.textContent = rtl
-        ? `عرض ${pageItems.length} من أصل ${totalCount} نسخة احتياطية (إجمالي السجل: ${backupHistory.length})`
-        : `Showing ${pageItems.length} of ${totalCount} backups (Total: ${backupHistory.length})`;
+      dom.bkResultCountText.textContent = READS_FAILED
+        ? (rtl ? 'تعذّرت قراءة سجل النسخ الاحتياطية' : 'The backup log could not be read')
+        : (rtl ? `عرض ${pageItems.length} من أصل ${totalCount} نسخة احتياطية (إجمالي السجل: ${backupHistory.length})`
+               : `Showing ${pageItems.length} of ${totalCount} backups (Total: ${backupHistory.length})`);
     }
 
     if (dom.bkPageInfo) {
-      dom.bkPageInfo.textContent = `${backupFilters.page} / ${totalPages}`;
+      dom.bkPageInfo.textContent = READS_FAILED ? '—' : `${backupFilters.page} / ${totalPages}`;
     }
 
     if (dom.btnBkPrev) dom.btnBkPrev.disabled = backupFilters.page <= 1;
@@ -1153,10 +1186,13 @@
     const st = storageData;
 
     // Overview KPIs
-    if (dom.storageTotalVal) dom.storageTotalVal.innerHTML = `<bdi dir="ltr">${(st.total_gb / 1024).toFixed(2)} TB (${st.total_gb.toLocaleString()} GB)</bdi>`;
-    if (dom.storageUsedVal) dom.storageUsedVal.innerHTML = `<bdi dir="ltr">${(st.used_gb / 1024).toFixed(2)} TB (${st.used_gb.toLocaleString()} GB)</bdi>`;
-    if (dom.storageRemainingVal) dom.storageRemainingVal.innerHTML = `<bdi dir="ltr">${(st.remaining_gb / 1024).toFixed(2)} TB (${st.remaining_gb.toLocaleString()} GB)</bdi>`;
-    if (dom.storagePercentVal) dom.storagePercentVal.innerHTML = `<bdi dir="ltr">${st.usage_percent}%</bdi>`;
+    // With the disk reading refused, a zero would say the disk is empty. It says
+    // it could not be read instead.
+    const storageDash = READS_FAILED;
+    if (dom.storageTotalVal) dom.storageTotalVal.innerHTML = storageDash ? '—' : `<bdi dir="ltr">${(st.total_gb / 1024).toFixed(2)} TB (${st.total_gb.toLocaleString()} GB)</bdi>`;
+    if (dom.storageUsedVal) dom.storageUsedVal.innerHTML = storageDash ? '—' : `<bdi dir="ltr">${(st.used_gb / 1024).toFixed(2)} TB (${st.used_gb.toLocaleString()} GB)</bdi>`;
+    if (dom.storageRemainingVal) dom.storageRemainingVal.innerHTML = storageDash ? '—' : `<bdi dir="ltr">${(st.remaining_gb / 1024).toFixed(2)} TB (${st.remaining_gb.toLocaleString()} GB)</bdi>`;
+    if (dom.storagePercentVal) dom.storagePercentVal.innerHTML = storageDash ? '—' : `<bdi dir="ltr">${st.usage_percent}%</bdi>`;
 
     // Warning Banner: Trigger if usage > 70%
     if (dom.storageAlertBanner) {

@@ -222,25 +222,32 @@
     var overdueCount = tasks.filter(function (tk) { return Data.isTaskOverdue(tk); }).length;
     var completedCount = tasks.filter(function (tk) { return tk.status === 'completed'; }).length;
 
-    document.getElementById('ntf-kpi-unread-val').textContent = formatNum(unreadCount);
-    document.getElementById('ntf-kpi-unread-pill').textContent = formatNum(unreadCount);
-    document.getElementById('ntf-kpi-today-val').textContent = formatNum(dueTodayCount);
-    document.getElementById('ntf-kpi-today-pill').textContent = formatNum(dueTodayCount);
-    document.getElementById('ntf-kpi-overdue-val').textContent = formatNum(overdueCount);
-    document.getElementById('ntf-kpi-overdue-pill').textContent = formatNum(overdueCount);
-    document.getElementById('ntf-kpi-completed-val').textContent = formatNum(completedCount);
-    document.getElementById('ntf-kpi-completed-pill').textContent = formatNum(completedCount);
-
-    document.getElementById('ntf-tab-unread-count').textContent = formatNum(unreadCount);
-    var activeTasksCount = tasks.filter(function (tk) {
-      return tk.status === 'pending' || tk.status === 'in_progress';
-    }).length;
-    document.getElementById('ntf-tab-tasks-count').textContent = formatNum(activeTasksCount);
+    // The six counters belong to the live module, which reads them from the
+    // database. This controller writes no prototype number over them: until a
+    // server answer exists they read a dash, and after one the live module
+    // paints the measured value.
+    var liveCounts = window.__miqatNotifCounts || 'unknown';
+    if (liveCounts !== 'ok') {
+      ['ntf-kpi-unread-val', 'ntf-kpi-unread-pill', 'ntf-kpi-today-val', 'ntf-kpi-today-pill',
+       'ntf-kpi-overdue-val', 'ntf-kpi-overdue-pill', 'ntf-kpi-completed-val', 'ntf-kpi-completed-pill',
+       'ntf-tab-unread-count', 'ntf-tab-tasks-count'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = '—';
+      });
+    }
 
     var previewNotifs = notifs.filter(function (n) { return n.status === 'unread'; }).slice(0, 4);
     if (!previewNotifs.length) previewNotifs = notifs.slice(0, 4);
 
     var ovNotifEl = document.getElementById('ntf-overview-notifications');
+    // The notification log is read from the database. With that read refused the
+    // panel says so; the prototype notifications it used to draw here named real
+    // looking references and dates nothing had measured.
+    if (liveCounts !== 'ok') {
+      ovNotifEl.innerHTML = '<p class="ntf-muted-text">' + esc(document.documentElement.dir === 'rtl'
+        ? 'تعذّرت قراءة سجل الإشعارات من قاعدة البيانات.'
+        : 'The notification log could not be read from the database.') + '</p>';
+    } else
     ovNotifEl.innerHTML = previewNotifs.length
       ? previewNotifs.map(function (n) {
           return '<article class="ntf-mini-item ' + (n.status === 'unread' ? 'is-unread' : '') + '">' +
@@ -320,6 +327,13 @@
 
     var listEl = document.getElementById('ntf-notifications-list');
     var emptyEl = document.getElementById('ntf-notifications-empty');
+    if ((window.__miqatNotifCounts || 'unknown') !== 'ok') {
+      listEl.innerHTML = '<p class="ntf-muted-text">' + esc(document.documentElement.dir === 'rtl'
+        ? 'تعذّرت قراءة سجل الإشعارات من قاعدة البيانات.'
+        : 'The notification log could not be read from the database.') + '</p>';
+      if (emptyEl) emptyEl.hidden = true;
+      return;
+    }
     if (!items.length) {
       listEl.innerHTML = '';
       emptyEl.hidden = false;

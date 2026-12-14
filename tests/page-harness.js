@@ -124,17 +124,40 @@ function makeDocument(html) {
     const tag = (raw.match(/^<([a-z][a-z0-9-]*)/i) || [])[1].toLowerCase();
     const idMatch = raw.match(/id="([^"]+)"/);
     const cls = (raw.match(/class="([^"]*)"/) || [])[1] || '';
-    tags.push({ tag, id: idMatch ? idMatch[1] : null, classes: cls.split(/\s+/).filter(Boolean) });
+    const attrs = {};
+    (raw.match(/([a-zA-Z][a-zA-Z0-9-]*)="([^"]*)"/g) || []).forEach((a) => {
+      const i = a.indexOf('=');
+      attrs[a.slice(0, i)] = a.slice(i + 1).replace(/^"|"$/g, '');
+    });
+    tags.push({ tag, id: idMatch ? idMatch[1] : null, classes: cls.split(/\s+/).filter(Boolean), attrs });
   });
+  // One compound selector: a tag, and any run of #id, .class and [attr] or
+  // [attr="value"] parts, all of which must hold at once - the way the browser
+  // reads `.ntf-tablist[role="tablist"]`. A selector this cannot parse resolves
+  // to null, and a selector the markup does not satisfy resolves to null: the
+  // harness never invents an element the page would not have found.
   function matchFromMarkup(sel) {
     if (!sel) return null;
     if (cache[sel] !== undefined) return cache[sel];
-    let hit = null;
-    if (sel.charAt(0) === '#') hit = tags.find((t) => t.id === sel.slice(1)) || null;
-    else if (sel.charAt(0) === '.') {
-      const cls = sel.slice(1).split('.')[0];
-      hit = tags.find((t) => t.classes.indexOf(cls) !== -1) || null;
-    } else if (/^[a-z][a-z0-9-]*$/i.test(sel)) hit = tags.find((t) => t.tag === sel.toLowerCase()) || null;
+    const parts = String(sel).trim().match(/^([a-z][a-z0-9-]*)?((?:[#.][A-Za-z0-9_-]+|\[[^\]]+\])*)$/i);
+    if (!parts) { cache[sel] = null; return null; }
+    const tag = parts[1] ? parts[1].toLowerCase() : null;
+    const rest = parts[2] || '';
+    const ids = [];
+    const classes = [];
+    const attrs = [];
+    const re = /#([A-Za-z0-9_-]+)|\.([A-Za-z0-9_-]+)|\[([A-Za-z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]\s]+)))?\]/g;
+    let m;
+    while ((m = re.exec(rest))) {
+      if (m[1]) ids.push(m[1]);
+      else if (m[2]) classes.push(m[2]);
+      else if (m[3]) attrs.push({ name: m[3], value: m[4] !== undefined ? m[4] : (m[5] !== undefined ? m[5] : m[6]) });
+    }
+    const hit = tags.find((t) => (!tag || t.tag === tag) &&
+      ids.every((id) => t.id === id) &&
+      classes.every((c) => t.classes.indexOf(c) !== -1) &&
+      attrs.every((a) => t.attrs && Object.prototype.hasOwnProperty.call(t.attrs, a.name) &&
+        (a.value === undefined || t.attrs[a.name] === a.value))) || null;
     cache[sel] = hit ? makeElement(hit.tag, doc) : null;
     return cache[sel];
   }

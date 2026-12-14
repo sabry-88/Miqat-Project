@@ -58,10 +58,18 @@
     });
   };
 
+  // The page awaits this and reads { ok, error }, the same shape the module's own
+  // implementation returns. Returning the bare response body here made the click
+  // handler throw after a successful write, so the row changed in the database and
+  // the page reported a failure it had actually completed.
   D.actOnRequest = function (reqId, decision, note) {
-    return call('/api/admin/employee-requests/' + encodeURIComponent(reqId) + '/decide', 'POST', {
-      decision: decision,
-      note: note || null
+    return Promise.resolve().then(function () {
+      var out = call('/api/admin/employee-requests/' + encodeURIComponent(reqId) + '/decide', 'POST', {
+        decision: decision,
+        note: note || null
+      });
+      if (out === null) return { ok: false, error: 'REQUEST_FAILED' };
+      return { ok: true };
     });
   };
 })();

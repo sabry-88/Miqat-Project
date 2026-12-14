@@ -530,8 +530,13 @@
           (liveTasks.loaded
             ? ((liveTasks.items || []).length
               ? liveTasks.items.map(function (t) {
+                  // The tick is the control that completes the task: the handler for
+                  // .tsk-cb was here with no checkbox drawn, so the task route had no
+                  // control on the page at all.
                   return '<div class="adm-usr-feed-item" style="margin-bottom:0.45rem;">' +
-                    '<div class="adm-usr-kpi-top"><strong>' + AW.esc(t.title) + '</strong>' + SH.statusPill(t.status, en) + '</div>' +
+                    '<div class="adm-usr-kpi-top"><label style="display:flex;align-items:center;gap:0.4rem;cursor:pointer;">' +
+                      '<input type="checkbox" class="tsk-cb" value="' + AW.esc(t.id) + '">' +
+                      '<strong>' + AW.esc(t.title) + '</strong></label>' + SH.statusPill(t.status, en) + '</div>' +
                     '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc((t.assignee_name || '—') + (t.due_at ? ' • ' + AW.formatDateTime(t.due_at) : '')) + '</div>' +
                   '</div>';
                 }).join('')

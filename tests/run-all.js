@@ -8795,6 +8795,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
 
   
+area = '91 the presses that had no control or threw after writing';
+  {
+    // Pressing the employee-request decision in a browser moved the row and then
+    // threw, because the live override returned a bare body where the page awaits
+    // { ok, error }. And the task card bound a handler to .tsk-cb with no checkbox
+    // drawn, so the complete-task route had no control at all.
+    const live91 = fs.readFileSync(path.join(UI, 'admin-live-employee-requests.js'), 'utf8');
+    const act91 = (live91.match(/D\.actOnRequest = function[\s\S]*?\n  \};/) || [''])[0];
+    check(/Promise\.resolve\(\)/.test(act91), 'actOnRequest returns a promise the page can await', act91.slice(0, 90));
+    check(/\{ ok: true \}/.test(act91) && /ok: false/.test(act91),
+      'actOnRequest answers with the ok shape the click handler reads', act91.slice(0, 90));
+    const gov91 = fs.readFileSync(path.join(UI, 'admin-users-gov-modules.js'), 'utf8');
+    check(/class="tsk-cb"/.test(gov91), 'the task row draws the checkbox its handler binds to', 'tick drawn');
+    check(/value="' \+ AW\.esc\(t\.id\) \+ '"/.test(gov91), 'the tick carries the task id the route needs', 'tick value');
+    const perm91 = fs.readFileSync(path.join(UI, 'admin-requests-permissions.js'), 'utf8');
+    check(perm91.indexOf("'/decide'") !== -1 && perm91.indexOf('perm-confirm') !== -1,
+      'the permission decision posts from a confirmed dialog', 'perm decide');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

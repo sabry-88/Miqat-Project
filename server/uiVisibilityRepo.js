@@ -283,7 +283,9 @@ const CAPABILITIES = {
   'programs.approve': 'Approve a company program',
   'trips.reserve': 'Reserve seats on a trip',
   'sales.reassign': 'Move a customer to another sales employee',
-  'payouts.approve': 'Approve a commission payout against the employee commission'
+  'payouts.approve': 'Approve a commission payout against the employee commission',
+  'payouts.create': 'Record a commission payout against the commissions it draws on',
+  'payouts.delete': 'Delete a draft commission payout that was not approved'
 };
 
 function isKnownCapability(key) {

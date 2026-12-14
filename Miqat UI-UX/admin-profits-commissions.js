@@ -123,11 +123,44 @@
     var AW = window.AdminWorkspace, D = window.AdminProfitsData, SH = window.AdminProfitsShell;
     var en = AW.isEn(), st = D.getState();
     var pTypeAr = { sales_commission: 'صرف عمولة مبيعات', employee_bonus: 'صرف مكافأة موظف' };
+    // Every commission that still has something left in it, grouped by employee:
+    // that is the pool a payout can draw on.
+    var openCommissions = (st.commissions || []).filter(function (c) {
+      return c.employee_user_id && c.remaining > 0 && (c.state === 'approved' || c.state === 'eligible');
+    });
+    var employees = [];
+    openCommissions.forEach(function (c) {
+      if (!employees.some(function (e) { return e.id === c.employee_user_id; })) {
+        employees.push({ id: c.employee_user_id, name_ar: c.employee_ar, name_en: c.employee_en });
+      }
+    });
 
     root.innerHTML =
       hdr('صفحة صرف العمولات والمكافآت المستقلة', 'Commission & Bonus Payouts Center',
         'سجلات صرف منفصلة عن الرواتب الثابتة، مع إثبات الدفع وحساب المصدر واعتماد المشرف العام.',
         'Dedicated payout ledger separate from fixed salaries, tracking method, source account, proof, and Super Admin approval.') +
+      // A payout is recorded against the commissions it draws on, and a
+      // commission can be paid in parts: what is left of each one is printed
+      // beside it, read from the items already paid against it.
+      '<section class="sls-card">' +
+        '<h3 class="adm-acc-chart-title">' + AW.esc(en ? 'Record a payout' : 'تسجيل صرف') + '</h3>' +
+        '<p class="sls-card-desc">' + AW.esc(en
+          ? 'Choose the employee and the period, then the commissions this payout draws on. The amount is the sum of what you enter, and no commission can be paid past what is left of it.'
+          : 'اختر الموظف والفترة ثم العمولات التي يُصرف منها هذا الصرف. المبلغ هو مجموع ما تُدخله، ولا يمكن صرف أكثر من المتبقي من أي عمولة.') + '</p>' +
+        '<div class="adm-acc-form-grid">' +
+          '<label class="adm-acc-label" for="pay-emp">' + AW.esc(en ? 'Employee' : 'الموظف') + '</label>' +
+          '<select id="pay-emp" class="acc-filter-select">' + employees.map(function (e) {
+            return '<option value="' + AW.esc(e.id) + '">' + AW.esc(en ? e.name_en : e.name_ar) + '</option>';
+          }).join('') + '</select>' +
+          '<label class="adm-acc-label" for="pay-start">' + AW.esc(en ? 'Period start' : 'بداية الفترة') + '</label>' +
+          '<input id="pay-start" type="date" class="adm-nl-input">' +
+          '<label class="adm-acc-label" for="pay-end">' + AW.esc(en ? 'Period end' : 'نهاية الفترة') + '</label>' +
+          '<input id="pay-end" type="date" class="adm-nl-input">' +
+        '</div>' +
+        '<div id="pay-accruals"></div>' +
+        '<div class="adm-acc-row-actions"><button type="button" id="pay-record" class="acc-btn acc-btn-primary acc-btn-sm">' +
+          AW.esc(en ? 'Record payout' : 'تسجيل الصرف') + '</button></div>' +
+      '</section>' +
       '<section class="sls-card"><div class="adm-usr-table-wrap" tabindex="0" role="region" aria-label="Payouts Table"><table class="adm-usr-table">' +
         '<thead><tr><th>' + AW.esc(en ? 'Employee / Dept' : 'الموظف / القسم') + '</th><th>' + AW.esc(en ? 'Payout Type' : 'نوع الصرف') + '</th><th>' + AW.esc(en ? 'Amount / Remaining' : 'المبلغ / المتبقي') + '</th><th>' + AW.esc(en ? 'Proof / Date' : 'الإثبات / التاريخ') + '</th><th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th><th>' + AW.esc(en ? 'Action' : 'إجراء') + '</th></tr></thead><tbody>' +
         st.payouts.map(function (p) {
@@ -143,10 +176,104 @@
             // moves the row to approved and takes its amount out of the
             // commission's remaining balance.
             '<td data-label="' + AW.esc(en ? 'Action' : 'إجراء') + '">' + (p.db_status === 'draft'
-              ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-approve-payout="' + AW.esc(p.id) + '">' + AW.esc(en ? 'Approve payout' : 'اعتماد الصرف') + '</button>'
+              ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-approve-payout="' + AW.esc(p.id) + '">' + AW.esc(en ? 'Approve payout' : 'اعتماد الصرف') + '</button>' +
+                '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-delete-payout="' + AW.esc(p.id) + '" style="margin-inline-start:0.4rem;">' + AW.esc(en ? 'Delete draft' : 'حذف المسودة') + '</button>'
               : '<a href="admin-profits-record.html?type=payout&id=' + p.id + '" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Details' : 'التفاصيل') + '</a>') + '</td></tr>';
         }).join('') +
       '</tbody></table></div></section>';
+
+    // The commissions the chosen employee can still be paid from, each with the
+    // amount that is left of it. A typed amount above the remaining one is
+    // clamped to it here, and the route refuses it anyway if it slips through.
+    function renderAccrualPicker() {
+      var box = document.getElementById('pay-accruals');
+      if (!box) return;
+      var sel = document.getElementById('pay-emp');
+      var mine = openCommissions.filter(function (c) { return c.employee_user_id === (sel && sel.value); });
+      if (!mine.length) {
+        box.innerHTML = '<p class="acc-page-subtitle" style="margin:0.6rem 0 0;">' +
+          AW.esc(en ? 'This employee has no commission left to pay.' : 'لا توجد عمولة متبقية لهذا الموظف.') + '</p>';
+        return;
+      }
+      box.innerHTML = '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr>' +
+        '<th>' + AW.esc(en ? 'Commission' : 'العمولة') + '</th>' +
+        '<th>' + AW.esc(en ? 'Amount' : 'المبلغ') + '</th>' +
+        '<th>' + AW.esc(en ? 'Remaining' : 'المتبقي') + '</th>' +
+        '<th>' + AW.esc(en ? 'This payout' : 'هذا الصرف') + '</th></tr></thead><tbody>' +
+        mine.map(function (c) {
+          return '<tr><td>' + AW.esc(c.booking_reference || c.id) + '</td>' +
+            '<td class="adm-acc-num">' + AW.esc(SH.formatMoney(c.sales_comm, en)) + '</td>' +
+            '<td class="adm-acc-num">' + AW.esc(SH.formatMoney(c.remaining, en)) + '</td>' +
+            '<td><input type="number" class="adm-nl-input" style="max-width:140px;" min="0" max="' + c.remaining + '" step="0.01" ' +
+              'data-pay-accrual="' + AW.esc(c.id) + '" data-pay-left="' + c.remaining + '" value="0"></td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    renderAccrualPicker();
+    var payEmp = document.getElementById('pay-emp');
+    if (payEmp) payEmp.addEventListener('change', renderAccrualPicker);
+    var payRecord = document.getElementById('pay-record');
+    if (payRecord) payRecord.addEventListener('click', function () {
+      var emp = document.getElementById('pay-emp');
+      var start = document.getElementById('pay-start');
+      var end = document.getElementById('pay-end');
+      var items = [];
+      root.querySelectorAll('[data-pay-accrual]').forEach(function (inp) {
+        var left = Number(inp.getAttribute('data-pay-left')) || 0;
+        var want = Number(inp.value) || 0;
+        if (want > 0) items.push({ accrual_id: inp.getAttribute('data-pay-accrual'), amount_piastres: Math.round(Math.min(want, left) * 100) });
+      });
+      if (!items.length) {
+        AW.showToast(en ? 'Enter an amount against at least one commission.' : 'أدخل مبلغاً على عمولة واحدة على الأقل.');
+        return;
+      }
+      if (!start.value || !end.value) {
+        AW.showToast(en ? 'The payout needs its period.' : 'الصرف يحتاج فترته.');
+        return;
+      }
+      payRecord.disabled = true;
+      D.recordPayout({ employee_user_id: emp.value, period_start: start.value, period_end: end.value, items: items }).then(function (res) {
+        payRecord.disabled = false;
+        if (!res || !res.ok) {
+          var code = (res && res.error) || 'REQUEST_FAILED';
+          var msg = {
+            PAYOUT_EXCEEDS_ACCRUAL: en ? 'one amount is more than what is left of its commission.' : 'أحد المبالغ أكبر من المتبقي من عمولته.',
+            ACCRUAL_NOT_PAYABLE: en ? 'a chosen commission has not reached the point where it can be paid.' : 'إحدى العمولات المختارة لم تصل بعد إلى حالة تسمح بصرفها.',
+            ACCRUAL_NOT_THIS_EMPLOYEE: en ? 'a chosen commission belongs to another employee.' : 'إحدى العمولات المختارة تخص موظفاً آخر.',
+            PAYOUT_ITEMS_REQUIRED: en ? 'the payout needs at least one commission.' : 'الصرف يحتاج عمولة واحدة على الأقل.',
+            NO_API: en ? 'the server was unreachable.' : 'تعذّر الوصول إلى الخادم.',
+            REQUEST_FAILED: en ? 'the server refused the request.' : 'رفض الخادم الطلب.'
+          }[code] || ((en ? 'refused (' : 'رُفض الطلب (') + code + ')');
+          AW.showToast((en ? 'Not recorded: ' : 'لم يُسجل الصرف: ') + msg);
+          return;
+        }
+        AW.showToast(en ? 'Payout recorded as a draft; approve it below.' : 'تم تسجيل الصرف كمسودة، واعتمده من الجدول.');
+        renderPayouts();
+      });
+    });
+
+    // A draft that was not approved can be deleted; an approved or paid row
+    // cannot, and the refusal names its state.
+    root.querySelectorAll('[data-delete-payout]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        b.disabled = true;
+        D.deletePayout(b.getAttribute('data-delete-payout')).then(function (res) {
+          b.disabled = false;
+          if (!res || !res.ok) {
+            var code = (res && res.error) || 'REQUEST_FAILED';
+            var msg = {
+              PAYOUT_NOT_DELETABLE: en ? 'this payout is already approved, so it cannot be deleted.' : 'هذا الصرف معتمد بالفعل، ولا يمكن حذفه.',
+              PAYOUT_NOT_FOUND: en ? 'no payout with that id.' : 'لا يوجد صرف بهذا الرقم.',
+              NO_API: en ? 'the server was unreachable.' : 'تعذّر الوصول إلى الخادم.',
+              REQUEST_FAILED: en ? 'the server refused the request.' : 'رفض الخادم الطلب.'
+            }[code] || ((en ? 'refused (' : 'رُفض الطلب (') + code + ')');
+            AW.showToast((en ? 'Not deleted: ' : 'لم يُحذف الصرف: ') + msg);
+            return;
+          }
+          AW.showToast(en ? 'Draft payout deleted.' : 'تم حذف مسودة الصرف.');
+          renderPayouts();
+        });
+      });
+    });
 
     // The decision goes to the route that owns it. A refusal leaves the row
     // where it was and says why, so a click can never look like an approval

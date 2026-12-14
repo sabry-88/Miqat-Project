@@ -199,6 +199,28 @@
       .then(function (r) { return decided(r, null); }, function (e) { return decided(null, e); });
   }
 
+  // A payout is recorded against the commissions it draws on. The amount is the
+  // sum of the chosen items and is never typed on its own, so the row and its
+  // items cannot disagree.
+  function recordPayout(payload) {
+    if (!payload || !payload.employee_user_id || !(payload.items || []).length) {
+      return Promise.resolve({ ok: false, error: 'PAYOUT_ITEMS_REQUIRED' });
+    }
+    return apiPost('/api/admin/profits/payouts', payload)
+      .then(syncFromBackend)
+      .then(function (r) { return decided(r, null); }, function (e) { return decided(null, e); });
+  }
+
+  // A draft that was not approved can be deleted. An approved or paid row cannot,
+  // and the refusal names the state.
+  function deletePayout(id) {
+    if (!id) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    if (!window.AdminWorkspace || !window.AdminWorkspace.apiFetch) return Promise.resolve({ ok: false, error: 'NO_API' });
+    return window.AdminWorkspace.apiFetch('/api/admin/profits/payouts/' + encodeURIComponent(id), { method: 'DELETE' })
+      .then(syncFromBackend)
+      .then(function (r) { return decided(r, null); }, function (e) { return decided(null, e); });
+  }
+
   function resolveReconciliation(id, note) {
     var st = load();
     var r = st.reconciliations.find(function (x) { return x.id === id; });
@@ -484,6 +506,12 @@
         miqat_commission_received: Boolean(c.miqat_commission_received_at),
         company_balance_transferred: Boolean(c.company_transfer_completed_at),
         state: txt(c.status),
+        // What is left of this commission is read from the items paid against
+        // it, so a commission can be paid in parts and the balance still adds up.
+        paid: num(c.paid),
+        remaining: num(c.remaining),
+        employee_user_id: c.sales_user_id || null,
+        created_at: d(c.created_at),
         basis_ar: 'محتسبة من جدول مستحقات العمولات',
         basis_en: 'From the sales commission accrual row',
         rule_version: null
@@ -742,6 +770,8 @@
     approveSettlement: approveSettlement,
     decideRefund: decideRefund,
     approvePayout: approvePayout,
+    recordPayout: recordPayout,
+    deletePayout: deletePayout,
     resolveReconciliation: resolveReconciliation,
     createRuleVersion: createRuleVersion
   };

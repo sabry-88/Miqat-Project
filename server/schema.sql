@@ -1246,12 +1246,19 @@ CREATE TABLE commission_payouts (
   CHECK (period_end >= period_start)
 ) STRICT;
 
+-- One accrual may be paid in more than one entry: a commission can be paid in
+-- parts. The unique index that used to sit on accrual_id is gone; the rule that
+-- protects the money (the sum of items against an accrual never exceeds the
+-- accrual's amount) is enforced in commissionRepo, which every writer goes
+-- through, and refused by the route with the remaining amount named.
 CREATE TABLE commission_payout_items (
   id              TEXT PRIMARY KEY,
   payout_id       TEXT NOT NULL REFERENCES commission_payouts(id) ON DELETE CASCADE,
-  accrual_id      TEXT NOT NULL UNIQUE REFERENCES sales_commission_accruals(id) ON DELETE RESTRICT,
+  accrual_id      TEXT NOT NULL REFERENCES sales_commission_accruals(id) ON DELETE RESTRICT,
   amount_piastres INTEGER NOT NULL CHECK (amount_piastres > 0)
 ) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_payout_items_accrual ON commission_payout_items(accrual_id);
 
 -- Accounts employees earn a fixed monthly salary (5,000 EGP today) plus bonuses,
 -- and never a sales commission. Same dated-row pattern as commission terms.

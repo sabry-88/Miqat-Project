@@ -117,10 +117,89 @@ function createPayout({ employeeUserId, periodStart, periodEnd }) {
   return db.prepare('SELECT * FROM commission_payouts WHERE id = ?').get(id);
 }
 
+/**
+ * What is left of one commission. A commission can be paid in more than one
+ * entry, so the remaining amount is the accrual's amount minus the sum of every
+ * item against it, across every payout. Nothing is stored: it is read from the
+ * rows that make it, so it cannot drift.
+ */
+function accrualRemaining(accrualId) {
+  const accrual = getAccrual(accrualId);
+  if (!accrual) return null;
+  const paid = db.prepare('SELECT COALESCE(SUM(amount_piastres), 0) AS total FROM commission_payout_items WHERE accrual_id = ?')
+    .get(accrualId).total;
+  return { amount_piastres: accrual.amount_piastres, paid_piastres: paid,
+           remaining_piastres: Math.max(0, accrual.amount_piastres - paid) };
+}
+
+function payoutItemError(code, extra) {
+  const err = new Error(code);
+  err.code = code;
+  Object.assign(err, extra || {});
+  return err;
+}
+
+/**
+ * The invariant that protects the money, in the last place every writer goes
+ * through: the sum of the item amounts against one accrual can never exceed that
+ * accrual's amount. A route can check first and say it nicely; this refuses
+ * anyway, so a caller that adds an item directly still cannot overpay.
+ */
 function addPayoutItem({ payoutId, accrualId, amountPiastres }) {
+  const amount = Number(amountPiastres);
+  if (!Number.isInteger(amount) || amount <= 0) throw payoutItemError('PAYOUT_AMOUNT_INVALID');
+  const left = accrualRemaining(accrualId);
+  if (!left) throw payoutItemError('ACCRUAL_NOT_FOUND');
+  if (amount > left.remaining_piastres) {
+    throw payoutItemError('PAYOUT_EXCEEDS_ACCRUAL', { remaining_piastres: left.remaining_piastres });
+  }
   db.prepare('INSERT INTO commission_payout_items (id, payout_id, accrual_id, amount_piastres) VALUES (?, ?, ?, ?)')
-    .run(newId('cpi'), payoutId, accrualId, amountPiastres);
-  db.prepare('UPDATE commission_payouts SET total_piastres = total_piastres + ? WHERE id = ?').run(amountPiastres, payoutId);
+    .run(newId('cpi'), payoutId, accrualId, amount);
+  db.prepare('UPDATE commission_payouts SET total_piastres = total_piastres + ? WHERE id = ?').run(amount, payoutId);
+  return accrualRemaining(accrualId);
+}
+
+/**
+ * Record a payout against the commissions it draws on. The amount is the sum of
+ * the chosen items and is never taken from the caller: a typed amount and the
+ * items would disagree the moment one of them changed.
+ */
+function recordPayout({ employeeUserId, periodStart, periodEnd, items, createdByUserId = null }) {
+  const chosen = Array.isArray(items) ? items.filter((i) => i && i.accrual_id) : [];
+  if (!chosen.length) throw payoutItemError('PAYOUT_ITEMS_REQUIRED');
+  if (!employeeUserId) throw payoutItemError('EMPLOYEE_REQUIRED');
+  for (const item of chosen) {
+    const accrual = getAccrual(item.accrual_id);
+    if (!accrual) throw payoutItemError('ACCRUAL_NOT_FOUND');
+    if (accrual.sales_user_id !== employeeUserId) throw payoutItemError('ACCRUAL_NOT_THIS_EMPLOYEE');
+    if (accrual.status !== 'approved' && accrual.status !== 'eligible') {
+      throw payoutItemError('ACCRUAL_NOT_PAYABLE', { status: accrual.status });
+    }
+  }
+  const payout = createPayout({ employeeUserId, periodStart, periodEnd });
+  try {
+    for (const item of chosen) addPayoutItem({ payoutId: payout.id, accrualId: item.accrual_id, amountPiastres: item.amount_piastres });
+  } catch (err) {
+    // A payout that could not take all its items leaves nothing behind.
+    db.prepare('DELETE FROM commission_payout_items WHERE payout_id = ?').run(payout.id);
+    db.prepare('DELETE FROM commission_payouts WHERE id = ?').run(payout.id);
+    throw err;
+  }
+  return getPayout(payout.id);
+}
+
+/**
+ * A draft that was not approved can be deleted. An approved or paid row cannot:
+ * the decision and the money are already recorded, and the refusal names the
+ * state the row is in.
+ */
+function deleteDraftPayout(id) {
+  const payout = getPayout(id);
+  if (!payout) throw payoutItemError('PAYOUT_NOT_FOUND');
+  if (payout.status !== 'draft') throw payoutItemError('PAYOUT_NOT_DELETABLE', { status: payout.status });
+  db.prepare('DELETE FROM commission_payout_items WHERE payout_id = ?').run(id);
+  db.prepare('DELETE FROM commission_payouts WHERE id = ?').run(id);
+  return payout;
 }
 
 function getPayout(id) {
@@ -210,5 +289,6 @@ module.exports = {
   addTerm, getTermForEmployeeAt, listTerms,
   createAccrual, getAccrual, getAccrualForBooking, listAccruals, refreshAccrual, setAccrualStatus,
   createPayout, addPayoutItem, listPayouts,
+  accrualRemaining, recordPayout, deleteDraftPayout,
   setSalary, getSalaryAt, createPayroll, listPayroll
 };

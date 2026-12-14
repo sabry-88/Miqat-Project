@@ -3975,7 +3975,11 @@ function getAdminProfitsOverview() {
            b.reference AS booking_reference,
            e.name_ar AS employee_ar, e.name_en AS employee_en,
            coalesce(s.company_commission_piastres, 0) AS miqat_commission_piastres,
-           coalesce(s.booking_value_piastres, 0) AS booking_value_piastres
+           coalesce(s.booking_value_piastres, 0) AS booking_value_piastres,
+           (SELECT COALESCE(SUM(i.amount_piastres), 0) FROM commission_payout_items i
+             WHERE i.accrual_id = a.id) AS paid_piastres,
+           a.amount_piastres - (SELECT COALESCE(SUM(i.amount_piastres), 0) FROM commission_payout_items i
+             WHERE i.accrual_id = a.id) AS remaining_piastres
     FROM sales_commission_accruals a
     LEFT JOIN bookings b ON b.id = a.booking_id
     LEFT JOIN sales_employees e ON e.user_id = a.sales_user_id
@@ -4099,7 +4103,7 @@ function getAdminProfitsOverview() {
   return {
     revenues: pounds(revenues, ['amount_piastres']),
     contracts: pounds(contracts, ['signed_value_piastres', 'miqat_commission_piastres', 'collected_piastres', 'refunded_piastres']),
-    commissions: pounds(commissions, ['amount_piastres', 'miqat_commission_piastres', 'booking_value_piastres']),
+    commissions: pounds(commissions, ['amount_piastres', 'miqat_commission_piastres', 'booking_value_piastres', 'paid_piastres', 'remaining_piastres']),
     payouts: pounds(payouts, ['total_piastres', 'commission_piastres', 'committed_piastres']),
     accounts_staff: pounds(accountsStaff, ['salary_piastres', 'bonus_piastres', 'deductions_piastres', 'net_piastres']),
     settlements: pounds(settlements, ['customer_paid_piastres', 'miqat_commission_piastres', 'amount_piastres']),

@@ -5254,6 +5254,69 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Recording a payout: the administrator picks the employee, the period and the
+  // commissions it draws on. The amount is the sum of the chosen items, so a
+  // typed figure can never disagree with them, and each item is checked against
+  // what is left of its own commission.
+  if (pathname === '/api/admin/profits/payouts' && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'payouts.create'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const commissionRepo = require('./repos/commissionRepo');
+    try {
+      const body = await parseJsonBody(req);
+      const payout = commissionRepo.recordPayout({
+        employeeUserId: body.employee_user_id || body.employeeUserId,
+        periodStart: body.period_start || body.periodStart,
+        periodEnd: body.period_end || body.periodEnd,
+        items: body.items || []
+      });
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: adminUser.id, entityType: 'commission_payout', entityId: payout.id,
+          action: 'payout_recorded',
+          description: 'Payout recorded: ' + payout.total_piastres + ' piastres'
+        });
+      } catch (_) {}
+      return sendJson(res, 200, { success: true, payout });
+    } catch (err) {
+      const code = err.code || err.message || 'PAYOUT_FAILED';
+      const status = code === 'ACCRUAL_NOT_FOUND' || code === 'PAYOUT_NOT_FOUND' ? 404
+        : (code === 'PAYOUT_EXCEEDS_ACCRUAL' || code === 'ACCRUAL_NOT_PAYABLE' || code === 'ACCRUAL_NOT_THIS_EMPLOYEE') ? 409 : 400;
+      return sendJson(res, status, {
+        success: false, error: code,
+        remaining_piastres: err.remaining_piastres, status_of_accrual: err.status || null
+      });
+    }
+  }
+
+  // A draft payout that was not approved can be deleted. An approved or paid row
+  // cannot, and the refusal names the state it is in.
+  const profitsPayoutDelete = pathname.match(/^\/api\/admin\/profits\/payouts\/([^/]+)$/);
+  if (profitsPayoutDelete && req.method === 'DELETE') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'payouts.delete'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const commissionRepo = require('./repos/commissionRepo');
+    try {
+      const gone = commissionRepo.deleteDraftPayout(decodeURIComponent(profitsPayoutDelete[1]));
+      try {
+        require('./repos/opsRepo').recordActivity({
+          actorUserId: adminUser.id, entityType: 'commission_payout', entityId: gone.id,
+          action: 'payout_deleted',
+          description: 'Draft payout deleted: ' + gone.total_piastres + ' piastres'
+        });
+      } catch (_) {}
+      return sendJson(res, 200, { success: true, deleted: gone.id });
+    } catch (err) {
+      const code = err.code || err.message || 'PAYOUT_DELETE_FAILED';
+      const status = code === 'PAYOUT_NOT_FOUND' ? 404 : 409;
+      return sendJson(res, status, { success: false, error: code, state: err.status || null });
+    }
+  }
+
   // A commission payout decision. The payout table holds draft, approved and
   // paid, so the only decision it can record is the approval, and a second
   // click is refused instead of rewriting a recorded decision. The amount is

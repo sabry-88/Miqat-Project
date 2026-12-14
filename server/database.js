@@ -975,6 +975,93 @@ function ensureGovernanceTables() {
   `);
 }
 
+/**
+ * commission_payout_items.accrual_id carried a UNIQUE constraint, so one
+ * commission could be paid exactly once. A commission can be paid in parts, so
+ * the constraint goes and the invariant that protects the money takes its
+ * place: the sum of the item amounts against one accrual never exceeds that
+ * accrual's amount_piastres. That rule lives in commissionRepo, which every
+ * writer goes through, so a caller that inserts an item directly still meets it.
+ *
+ * The change is a table rebuild, which is how SQLite drops a constraint. It runs
+ * on a database that already holds rows, keeps them all, and is reversible:
+ * accrualUniqueOnPayoutItems('restore') puts the unique index back, and refuses
+ * to do it when the rows would break the index (two items on one accrual).
+ */
+function payoutItemUniqueColumns() {
+  if (!tableExists('commission_payout_items')) return [];
+  const found = [];
+  for (const idx of db.prepare("PRAGMA index_list('commission_payout_items')").all()) {
+    if (!idx.unique) continue;
+    const cols = db.prepare("PRAGMA index_info('" + idx.name + "')").all().map((c) => c.name);
+    found.push(cols.join(','));
+  }
+  return found;
+}
+
+function accrualUniqueOnPayoutItems(direction = 'drop') {
+  if (!tableExists('commission_payout_items')) return { changed: false, reason: 'no table' };
+  const hasUnique = payoutItemUniqueColumns().indexOf('accrual_id') !== -1;
+  if (direction === 'drop') {
+    if (!hasUnique) return { changed: false, reason: 'already dropped' };
+    const rows = db.prepare('SELECT COUNT(*) AS c FROM commission_payout_items').get().c;
+    db.exec('BEGIN');
+    try {
+      db.exec(`
+        CREATE TABLE commission_payout_items_new (
+          id              TEXT PRIMARY KEY,
+          payout_id       TEXT NOT NULL REFERENCES commission_payouts(id) ON DELETE CASCADE,
+          accrual_id      TEXT NOT NULL REFERENCES sales_commission_accruals(id) ON DELETE RESTRICT,
+          amount_piastres INTEGER NOT NULL CHECK (amount_piastres > 0)
+        ) STRICT;
+        INSERT INTO commission_payout_items_new (id, payout_id, accrual_id, amount_piastres)
+          SELECT id, payout_id, accrual_id, amount_piastres FROM commission_payout_items;
+        DROP TABLE commission_payout_items;
+        ALTER TABLE commission_payout_items_new RENAME TO commission_payout_items;
+        CREATE INDEX IF NOT EXISTS idx_payout_items_accrual ON commission_payout_items(accrual_id);
+      `);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+    const after = db.prepare('SELECT COUNT(*) AS c FROM commission_payout_items').get().c;
+    if (after !== rows) throw new Error('PAYOUT_ITEM_MIGRATION_LOST_ROWS');
+    console.log('[database] commission_payout_items.accrual_id unique dropped, rows kept: ' + after);
+    return { changed: true, rows };
+  }
+  if (direction === 'restore') {
+    if (hasUnique) return { changed: false, reason: 'already unique' };
+    const dupes = db.prepare(`SELECT accrual_id, COUNT(*) AS c FROM commission_payout_items
+                              GROUP BY accrual_id HAVING c > 1 LIMIT 1`).get();
+    if (dupes) return { changed: false, reason: 'rows would break the index', accrual_id: dupes.accrual_id };
+    db.exec('BEGIN');
+    try {
+      db.exec(`
+        CREATE TABLE commission_payout_items_old (
+          id              TEXT PRIMARY KEY,
+          payout_id       TEXT NOT NULL REFERENCES commission_payouts(id) ON DELETE CASCADE,
+          accrual_id      TEXT NOT NULL UNIQUE REFERENCES sales_commission_accruals(id) ON DELETE RESTRICT,
+          amount_piastres INTEGER NOT NULL CHECK (amount_piastres > 0)
+        ) STRICT;
+        INSERT INTO commission_payout_items_old (id, payout_id, accrual_id, amount_piastres)
+          SELECT id, payout_id, accrual_id, amount_piastres FROM commission_payout_items;
+        DROP TABLE commission_payout_items;
+        ALTER TABLE commission_payout_items_old RENAME TO commission_payout_items;
+      `);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+    console.log('[database] commission_payout_items.accrual_id unique restored');
+    return { changed: true };
+  }
+  return { changed: false, reason: 'unknown direction' };
+}
+
+accrualUniqueOnPayoutItems('drop');
+
 function tableCount() {
   return db.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").get().c;
 }
@@ -982,5 +1069,6 @@ function tableCount() {
 module.exports = {
   db, DB_PATH, DATA_DIR, SCHEMA_PATH, columnExists, ensureColumns, ensureRefundWorkflow,
   ensureDocumentReview, ensureShiftRules, ensureAccountsOpsTables, ensureGovernanceTables, ensureActivitySampleTable,
-  applySchema, isInitialised, tableExists, nowIso, newId, tx, tableCount, archive, inspect
+  applySchema, isInitialised, tableExists, nowIso, newId, tx, tableCount, archive, inspect,
+  accrualUniqueOnPayoutItems, payoutItemUniqueColumns
 };

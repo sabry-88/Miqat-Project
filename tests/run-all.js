@@ -8177,6 +8177,150 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the payouts read computes the commission and the committed total');
   }
 
+  area = '81 a commission can be paid in parts';
+  {
+    // The unique index on commission_payout_items.accrual_id meant one commission
+    // could be paid once. Sabry's rule is that a commission is paid in parts, so
+    // the index went and the sum rule took its place: the items against one
+    // accrual can never add up to more than the accrual.
+    const idx81 = openDb();
+    const uniques81 = idx81.prepare("PRAGMA index_list('commission_payout_items')").all()
+      .filter((i) => i.unique)
+      .map((i) => idx81.prepare("PRAGMA index_info('" + i.name + "')").all().map((c) => c.name).join(','));
+    const accrualIdx81 = idx81.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'commission_payout_items' AND name = 'idx_payout_items_accrual'").get();
+    idx81.close();
+    check(uniques81.indexOf('accrual_id') === -1, 'no unique index stands on accrual_id any more', JSON.stringify(uniques81));
+    check(Boolean(accrualIdx81), 'accrual_id keeps a plain index for the sum lookup');
+
+    const stamp81 = Date.now();
+    const setup81 = openDb();
+    const admin81 = one(setup81, "SELECT id FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1") || {};
+    const sales81 = one(setup81, 'SELECT id, user_id FROM sales_employees LIMIT 1') || {};
+    const booking81 = one(setup81, 'SELECT id FROM bookings LIMIT 1') || {};
+    const salesUser81 = sales81.user_id;
+    setup81.prepare("INSERT INTO sales_commission_accruals (id, booking_id, sales_user_id, amount_piastres, status, created_at, updated_at) VALUES (?,?,?,?, 'approved', ?, ?)")
+      .run('acc81_' + stamp81, booking81.id, salesUser81, 100000, '2026-05-02T09:00:00.000Z', '2026-05-02T09:00:00.000Z');
+    setup81.close();
+
+    const item = (amount) => [{ accrual_id: 'acc81_' + stamp81, amount_piastres: amount }];
+    let p81 = await call('POST', '/api/admin/profits/payouts', { token: tok.admin, body: { employee_user_id: salesUser81, period_start: '2026-05-01', period_end: '2026-05-31', items: item(30000) } });
+    check(p81.s === 200 && p81.j.success === true, 'the first partial payout is recorded', 'HTTP ' + p81.s + ' ' + JSON.stringify(p81.j).slice(0, 80));
+    const first81 = (p81.j.payout || {}).id;
+    check(p81.j.payout && p81.j.payout.total_piastres === 30000, 'the payout amount is the sum of its items', JSON.stringify(p81.j.payout || {}).slice(0, 90));
+    p81 = await call('POST', '/api/admin/profits/payouts', { token: tok.admin, body: { employee_user_id: salesUser81, period_start: '2026-05-01', period_end: '2026-05-31', items: item(40000) } });
+    check(p81.s === 200 && p81.j.success === true, 'a second partial payout on the same commission is accepted', 'HTTP ' + p81.s + ' ' + JSON.stringify(p81.j).slice(0, 80));
+    const second81 = (p81.j.payout || {}).id;
+    p81 = await call('POST', '/api/admin/profits/payouts', { token: tok.admin, body: { employee_user_id: salesUser81, period_start: '2026-05-01', period_end: '2026-05-31', items: item(30001) } });
+    check(p81.s === 409 && p81.j.error === 'PAYOUT_EXCEEDS_ACCRUAL',
+      'a third payout one piastre over the commission is refused by name', 'HTTP ' + p81.s + ' ' + JSON.stringify(p81.j).slice(0, 90));
+    check(p81.j.remaining_piastres === 30000, 'the refusal names what is left of that commission', JSON.stringify(p81.j).slice(0, 90));
+    p81 = await call('POST', '/api/admin/profits/payouts', { token: tok.admin, body: { employee_user_id: salesUser81, period_start: '2026-05-01', period_end: '2026-05-31', items: item(30000) } });
+    check(p81.s === 200, 'a third payout for exactly what is left is accepted', 'HTTP ' + p81.s + ' ' + JSON.stringify(p81.j).slice(0, 80));
+    const third81 = (p81.j.payout || {}).id;
+    p81 = await call('POST', '/api/admin/profits/payouts', { token: tok.admin, body: { employee_user_id: salesUser81, period_start: '2026-05-01', period_end: '2026-05-31', items: item(1) } });
+    check(p81.s === 409 && p81.j.error === 'PAYOUT_EXCEEDS_ACCRUAL' && p81.j.remaining_piastres === 0,
+      'a fully paid commission refuses one more piastre', 'HTTP ' + p81.s + ' ' + JSON.stringify(p81.j).slice(0, 90));
+
+    const db81 = openDb();
+    const items81 = one(db81, 'SELECT COUNT(*) AS c, SUM(amount_piastres) AS total FROM commission_payout_items WHERE accrual_id = ?', 'acc81_' + stamp81) || {};
+    const accLeft81 = one(db81, 'SELECT amount_piastres - (SELECT COALESCE(SUM(amount_piastres),0) FROM commission_payout_items WHERE accrual_id = ?) AS left FROM sales_commission_accruals WHERE id = ?', 'acc81_' + stamp81, 'acc81_' + stamp81) || {};
+    db81.close();
+    check(items81.c === 3 && items81.total === 100000, 'three entries against one commission add up to its amount', JSON.stringify(items81));
+    check(accLeft81.left === 0, 'nothing is left of the commission', JSON.stringify(accLeft81));
+
+    // The rule is not only in the route: a caller that adds an item directly
+    // meets it in the repo.
+    const repoProbe81 = path.join(SCRATCH, 'repo-probe-81.js');
+    fs.writeFileSync(repoProbe81, [
+      "const c = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'commissionRepo')) + ");",
+      "let err = null;",
+      "try { c.addPayoutItem({ payoutId: " + JSON.stringify(third81) + ", accrualId: " + JSON.stringify('acc81_' + stamp81) + ", amountPiastres: 500 }); }",
+      "catch (e) { err = { code: e.code, remaining: e.remaining_piastres }; }",
+      "console.log(JSON.stringify({ err: err }));"
+    ].join('\n'));
+    const repoRun81 = spawnSync(process.execPath, [repoProbe81], { cwd: ROOT, env: Object.assign({}, ENV, { MIQAT_DB_PATH: DB_FILE }), encoding: 'utf8' });
+    let repoOut81 = {};
+    try { repoOut81 = JSON.parse(String(repoRun81.stdout).trim().split('\n').pop()); } catch (_) {}
+    check(repoRun81.status === 0 && repoOut81.err && repoOut81.err.code === 'PAYOUT_EXCEEDS_ACCRUAL' && repoOut81.err.remaining === 0,
+      'the repo refuses an item that would overpay a commission, with no route involved', JSON.stringify(repoOut81));
+
+    // Deleting: a draft goes, an approved row does not, and the refusal names it.
+    let del81 = await call('DELETE', '/api/admin/profits/payouts/' + second81, { token: tok.sales });
+    check(del81.s === 401 || del81.s === 403, 'the delete route refuses a sales employee', 'HTTP ' + del81.s);
+    del81 = await call('DELETE', '/api/admin/profits/payouts/cpo81_missing', { token: tok.admin });
+    check(del81.s === 404 && del81.j.error === 'PAYOUT_NOT_FOUND', 'deleting an unknown payout is a 404 by name', 'HTTP ' + del81.s + ' ' + JSON.stringify(del81.j).slice(0, 60));
+    del81 = await call('DELETE', '/api/admin/profits/payouts/' + second81, { token: tok.admin });
+    check(del81.s === 200 && del81.j.success === true, 'the admin deletes a draft payout', 'HTTP ' + del81.s + ' ' + JSON.stringify(del81.j).slice(0, 70));
+    const goneDb81 = openDb();
+    const goneRow81 = one(goneDb81, 'SELECT COUNT(*) AS c FROM commission_payouts WHERE id = ?', second81) || {};
+    const leftItems81 = one(goneDb81, 'SELECT COALESCE(SUM(amount_piastres),0) AS total FROM commission_payout_items WHERE accrual_id = ?', 'acc81_' + stamp81) || {};
+    goneDb81.close();
+    check(goneRow81.c === 0 && leftItems81.total === 60000, 'the deleted payout takes its items with it and leaves the rest', JSON.stringify({ rows: goneRow81.c, left: leftItems81.total }));
+    let approve81 = await call('POST', '/api/admin/profits/payouts/' + third81 + '/decision', { token: tok.admin, body: { approved: true } });
+    check(approve81.s === 200, 'the third payout is approved', 'HTTP ' + approve81.s);
+    del81 = await call('DELETE', '/api/admin/profits/payouts/' + third81, { token: tok.admin });
+    check(del81.s === 409 && del81.j.error === 'PAYOUT_NOT_DELETABLE' && del81.j.state === 'approved',
+      'an approved payout cannot be deleted and the refusal names its state', 'HTTP ' + del81.s + ' ' + JSON.stringify(del81.j).slice(0, 80));
+
+    // The migration is reversible: on a copy of this database the unique index
+    // goes back when the rows allow it, and refuses when they do not.
+    const migDb81 = path.join(SCRATCH, 'mig-81.db');
+    // The database runs in WAL mode, so recent rows live in the log until a
+    // checkpoint: without it the copy would be missing exactly the items this
+    // check is about.
+    const cp81 = openDb();
+    cp81.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    cp81.close();
+    fs.copyFileSync(DB_FILE, migDb81);
+    const migProbe81 = path.join(SCRATCH, 'mig-probe-81.js');
+    fs.writeFileSync(migProbe81, [
+      "const d = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
+      "const before = d.payoutItemUniqueColumns();",
+      "const refused = d.accrualUniqueOnPayoutItems('restore');",
+      "const stillOpen = d.payoutItemUniqueColumns();",
+      "d.db.prepare('DELETE FROM commission_payout_items WHERE accrual_id = ? AND rowid NOT IN (SELECT MIN(rowid) FROM commission_payout_items WHERE accrual_id = ?)').run(" + JSON.stringify('acc81_' + stamp81) + ", " + JSON.stringify('acc81_' + stamp81) + ");",
+      "const restored = d.accrualUniqueOnPayoutItems('restore');",
+      "const afterRestore = d.payoutItemUniqueColumns();",
+      "const dropped = d.accrualUniqueOnPayoutItems('drop');",
+      "const afterDrop = d.payoutItemUniqueColumns();",
+      "console.log(JSON.stringify({ before, refused, stillOpen, restored, afterRestore, dropped, afterDrop }));"
+    ].join('\n'));
+    const migRun81 = spawnSync(process.execPath, [migProbe81], { cwd: ROOT, env: Object.assign({}, ENV, { MIQAT_DB_PATH: migDb81 }), encoding: 'utf8' });
+    let migOut81 = {};
+    try { migOut81 = JSON.parse(String(migRun81.stdout).trim().split('\n').pop()); } catch (_) {}
+    check(migRun81.status === 0 && migOut81.before && migOut81.before.indexOf('accrual_id') === -1,
+      'the migrated table carries no unique index on accrual_id', JSON.stringify(migOut81.before));
+    check(migOut81.refused && migOut81.refused.changed === false && migOut81.refused.reason === 'rows would break the index',
+      'restoring the unique index refuses while two items sit on one commission', JSON.stringify(migOut81.refused));
+    check(migOut81.restored && migOut81.restored.changed === true && (migOut81.afterRestore || []).indexOf('accrual_id') !== -1,
+      'restoring the unique index works once the rows allow it', JSON.stringify({ restored: migOut81.restored, after: migOut81.afterRestore }));
+    check(migOut81.dropped && migOut81.dropped.changed === true && (migOut81.afterDrop || []).indexOf('accrual_id') === -1,
+      'dropping it again returns the table to the migrated shape', JSON.stringify({ dropped: migOut81.dropped, after: migOut81.afterDrop }));
+
+    // Every row this case made goes away again.
+    const clean81 = openDb();
+    clean81.prepare("DELETE FROM activity_events WHERE entity_type = 'commission_payout' AND entity_id IN (?,?,?)").run(first81, second81, third81);
+    clean81.prepare('DELETE FROM commission_payout_items WHERE accrual_id = ?').run('acc81_' + stamp81);
+    clean81.prepare('DELETE FROM commission_payouts WHERE id IN (?,?,?)').run(first81, second81, third81);
+    clean81.prepare('DELETE FROM sales_commission_accruals WHERE id = ?').run('acc81_' + stamp81);
+    clean81.close();
+
+    // The page offers both halves of the feature.
+    const comm81 = fs.readFileSync(path.join(UI, 'admin-profits-commissions.js'), 'utf8');
+    check(/id="pay-record"/.test(comm81) && /data-pay-accrual/.test(comm81),
+      'the payouts page records a payout against the commissions it draws on');
+    check(/data-delete-payout/.test(comm81), 'a draft row offers the delete, an approved row does not');
+    check(comm81.indexOf('لا يمكن صرف أكثر من المتبقي') !== -1,
+      'the page says no commission can be paid past what is left of it');
+    const data81 = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
+    check(/function recordPayout[\s\S]{0,400}\/api\/admin\/profits\/payouts'/.test(data81),
+      'the page posts the payout to its own route');
+    check(/function deletePayout[\s\S]{0,400}method: 'DELETE'/.test(data81),
+      'the page deletes a draft through the route');
+    check(/remaining: num\(c\.remaining\)/.test(data81),
+      'each commission carries what is left of it, read from the items');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

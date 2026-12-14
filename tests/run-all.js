@@ -9256,6 +9256,48 @@ area = '100 the commission ledger is read, never hand-moved';
   }
 
   
+area = '101 a pipeline stage change is the requests route, and the kanban says what it is';
+  {
+    const db101 = openDb();
+    const person101 = one(db101, 'SELECT id FROM persons LIMIT 1');
+    db101.prepare('DELETE FROM requests WHERE id = ?').run('req_test101');
+    db101.prepare("INSERT INTO requests (id, reference, person_id, travelers_count, status, created_at, updated_at) VALUES ('req_test101', 'MQT-REQ-TEST-101', ?, 1, 'new', ?, ?)")
+      .run(person101.id, new Date().toISOString(), new Date().toISOString());
+    db101.close();
+
+    let r101 = await call('PATCH', '/api/requests/req_test101', { body: { status: 'qualified' } });
+    check(r101.s === 401, 'a stage change refuses an anonymous caller', 'HTTP ' + r101.s);
+    r101 = await call('PATCH', '/api/requests/req_test101', { token: tok.client, body: { status: 'qualified' } });
+    check(r101.s === 403, 'a customer cannot move a request stage', 'HTTP ' + r101.s);
+    const db101b = openDb();
+    const before101 = one(db101b, 'SELECT status FROM requests WHERE id = ?', 'req_test101');
+    db101b.close();
+    check(before101 && before101.status === 'new', 'the refused calls leave the stage alone', before101 && before101.status);
+
+    r101 = await call('PATCH', '/api/requests/req_test101', { token: tok.admin, body: { status: 'qualified', notes: 'فحص المرحلة' } });
+    check(r101.s === 200, 'an administrator moves the real stage', 'HTTP ' + r101.s + ' ' + JSON.stringify(r101.j).slice(0, 100));
+    const db101c = openDb();
+    const after101 = one(db101c, 'SELECT status FROM requests WHERE id = ?', 'req_test101');
+    const audit101 = db101c.prepare("SELECT action, entity_type, entity_id, reason FROM audit_log WHERE action = 'STATUS_UPDATED' AND entity_id = ? ORDER BY created_at DESC LIMIT 1").get('req_test101') || {};
+    db101c.prepare('DELETE FROM requests WHERE id = ?').run('req_test101');
+    db101c.close();
+    check(after101 && after101.status === 'qualified', 'the new stage lands on the requests row', after101 && after101.status);
+    check(audit101.action === 'STATUS_UPDATED' && audit101.entity_type === 'request',
+      'the change is audited against the request', JSON.stringify(audit101).slice(0, 120));
+
+    const leads101 = fs.readFileSync(path.join(UI, 'admin-requests-leads.js'), 'utf8');
+    const kanban101 = leads101.slice(leads101.indexOf("'<section class=\"sls-card\">' +\n          '<p class=\"sls-card-desc\""));
+    check(kanban101.indexOf('بيانات صفحة') !== -1 || kanban101.indexOf('page data, not the database') !== -1,
+      'the kanban says it is page data instead of looking live', 'kanban badge');
+    check(leads101.indexOf('data-kb-next') === -1, 'the button that moved a page-data stage is gone', 'stage button');
+    const reqData101 = fs.readFileSync(path.join(UI, 'admin-requests-data.js'), 'utf8');
+    check(reqData101.indexOf('movePipelineStage') === -1, 'the page-state stage mover is deleted', 'local mover');
+    const srv101 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    check(/pathname\.startsWith\('\/api\/requests\/'\) && req\.method === 'PATCH'/.test(srv101),
+      'the route that changes a real stage exists', 'PATCH route');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

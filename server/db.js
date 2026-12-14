@@ -1543,7 +1543,7 @@ function getAccountsTeam() {
              WHERE o.assigned_user_id = u.id AND o.status IN ('pending','in_progress')) AS active_tasks
       FROM users u
       LEFT JOIN staff_profiles sp ON sp.user_id = u.id
-     WHERE u.role IN ('accounts_employee','accountant','admin','sales_employee','sales_agent')
+     WHERE u.role IN ('accounts_employee','accountant','admin','super_admin','sales_employee','sales_agent')
      ORDER BY u.name
   `).all(Date.now());
 

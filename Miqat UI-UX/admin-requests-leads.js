@@ -113,7 +113,9 @@
           '</div>' +
         '</section>'
       ) : (
-        '<section class="sls-card"><div class="adm-req-kanban">' +
+        '<section class="sls-card">' +
+          '<p class="sls-card-desc" style="color:var(--color-text-muted);">' + AW.esc(en ? 'This part is page data, not the database. A stage changes here only on the page; the requests table is where a real stage change is recorded.' : 'هذا الجزء بيانات صفحة، وليس من قاعدة البيانات. تغيير المرحلة هنا يقع على الصفحة فقط، أما تغيير المرحلة الحقيقي فيُسجَّل في جدول الطلبات.') + '</p>' +
+          '<div class="adm-req-kanban">' +
           ['new_lead', 'assigned', 'qualified', 'opportunity', 'booked'].map(function (stg) {
             var colLeads = rows.filter(function (l) { return l.status === stg; });
             return '<div class="adm-req-kanban-col">' +
@@ -124,7 +126,6 @@
                   '<div style="font-size:0.74rem;color:var(--color-text-muted);">' + AW.esc(en ? l.program_en : l.program_ar) + '</div>' +
                   '<div style="display:flex;gap:0.3rem;flex-wrap:wrap;margin-top:0.25rem;">' +
                     '<a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-requests-profile.html?id=' + encodeURIComponent(l.id) + '">' + AW.esc(en ? 'Profile' : 'بروفايل') + '</a>' +
-                    (stg !== 'booked' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-kb-next="' + AW.esc(l.id) + '" data-kb-cur="' + stg + '">' + AW.esc(en ? 'Advance →' : 'ترقية ←') + '</button>' : '') +
                   '</div>' +
                 '</div>';
               }).join('') +
@@ -152,17 +153,6 @@
     });
     var clrSel = document.getElementById('lv-clr-sel');
     if (clrSel) clrSel.addEventListener('click', function () { selectedIds = []; renderLeads(); });
-    root.querySelectorAll('[data-kb-next]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var order = ['new_lead', 'assigned', 'qualified', 'opportunity', 'booked'];
-        var idx = order.indexOf(b.getAttribute('data-kb-cur'));
-        if (idx >= 0 && idx < order.length - 1) {
-          D.movePipelineStage(b.getAttribute('data-kb-next'), order[idx + 1]);
-          SH.showToast(en ? 'Pipeline stage updated' : 'تم تحديث مرحلة العميل');
-          renderLeads();
-        }
-      });
-    });
   }
 
   function renderProfile() {

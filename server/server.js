@@ -1862,7 +1862,7 @@ const server = http.createServer(async (req, res) => {
       if (!sessionUser) {
         return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
       }
-      if (!['admin', 'sales_employee', 'sales_agent'].includes(sessionUser.role)) {
+      if (!['admin', 'super_admin', 'sales_employee', 'sales_agent'].includes(sessionUser.role)) {
         return sendJson(res, 403, { success: false, error: 'FORBIDDEN_ROLE' });
       }
       const requestId = pathname.replace('/api/requests/', '').trim();

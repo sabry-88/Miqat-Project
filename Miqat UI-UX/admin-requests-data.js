@@ -301,35 +301,6 @@
     });
   }
 
-  function movePipelineStage(leadId, nextStage) {
-    var st = load();
-    var lead = st.leads.find(function (l) { return l.id === leadId; });
-    if (!lead) return;
-    var prev = lead.status;
-    lead.status = nextStage;
-    var ts = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    lead.timeline.unshift({
-      ts: ts,
-      type: 'stage_change',
-      ar: 'تحديث المرحلة: ' + getStageLabel(prev, false) + ' ← ' + getStageLabel(nextStage, false),
-      en: 'Stage updated: ' + getStageLabel(prev, true) + ' → ' + getStageLabel(nextStage, true)
-    });
-    st.audit.unshift({
-      id: 'AUD-' + Date.now().toString().slice(-4),
-      ts: ts,
-      actor_ar: 'مدير العمليات',
-      actor_en: 'Operations Admin',
-      target: lead.id,
-      action_ar: 'نقل مرحلة العميل',
-      action_en: 'Pipeline stage transition',
-      prev: prev,
-      next: nextStage,
-      reason_ar: 'تقدم رحلة العميل',
-      reason_en: 'Customer journey progression'
-    });
-    save(st);
-  }
-
   function mergeDuplicateLead(primaryId, dupId) {
     var st = load();
     var pri = st.leads.find(function (l) { return l.id === primaryId; });
@@ -587,7 +558,6 @@
     getSourceLabel: getSourceLabel,
     getStageLabel: getStageLabel,
     filterLeads: filterLeads,
-    movePipelineStage: movePipelineStage,
     mergeDuplicateLead: mergeDuplicateLead
   };
   // Read the database as soon as the page is ready; the shell redraws on refresh.

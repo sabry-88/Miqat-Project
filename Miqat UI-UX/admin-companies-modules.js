@@ -136,9 +136,16 @@
 
     root.querySelectorAll('[data-app-dec]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        D.actOnApplication(btn.getAttribute('data-app-id'), btn.getAttribute('data-app-dec'), en ? 'Decision recorded by Admin' : 'قرار مسجل من الإدارة');
-        AW.showToast(en ? 'Application decision saved & audited.' : 'تم حفظ القرار وتحديث سجل التدقيق.');
-        renderApplications(root);
+        btn.disabled = true;
+        D.actOnApplication(btn.getAttribute('data-app-id'), btn.getAttribute('data-app-dec'), en ? 'Decision recorded by Admin' : 'قرار مسجل من الإدارة').then(function (res) {
+          btn.disabled = false;
+          if (res && res.ok) {
+            AW.showToast(en ? 'Application decision recorded.' : 'تم تسجيل القرار على الطلب.');
+          } else {
+            AW.showToast((en ? 'The decision was not recorded: ' : 'لم يُسجَّل القرار: ') + ((res && res.error) || 'REQUEST_FAILED'));
+          }
+          renderApplications(root);
+        });
       });
     });
   }

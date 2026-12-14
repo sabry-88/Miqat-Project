@@ -5835,6 +5835,62 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // A company application's decision was written on the page: the stage changed,
+  // an audit line appeared, and on approval a company row was invented from the
+  // local list. The application table has the status, the reviewer and the history
+  // for it, so the decision is recorded there and nowhere else.
+  const applicationDecisionMatch = pathname.match(/^\/api\/admin\/companies\/applications\/([^/]+)\/decision$/);
+  if (applicationDecisionMatch && req.method === 'POST') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try { uiVisibilityRepo.requireCapability(adminUser, 'companies.applications.decide'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    const companiesRepo = require('./repos/companiesRepo');
+    const applicationId = decodeURIComponent(applicationDecisionMatch[1]);
+    let b = {};
+    try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
+    const DECISIONS = {
+      approved: 'approved',
+      rejected: 'rejected',
+      waiting_docs: 'needs_information',
+      needs_information: 'needs_information'
+    };
+    const decision = DECISIONS[String(b.decision || '')] || null;
+    if (!decision) return sendJson(res, 400, { success: false, error: 'INVALID_DECISION' });
+    const application = companiesRepo.getApplication(applicationId);
+    if (!application) return sendJson(res, 404, { success: false, error: 'APPLICATION_NOT_FOUND' });
+    if (['approved', 'rejected', 'withdrawn'].indexOf(application.status) !== -1) {
+      return sendJson(res, 409, { success: false, error: 'APPLICATION_ALREADY_DECIDED', status: application.status });
+    }
+    let company = null;
+    if (decision === 'approved' && !application.company_id) {
+      // The application table says company_id stays null until approval, so approval is
+      // where the company row comes from: the proposed name and licence it carries.
+      company = companiesRepo.createCompany({
+        nameAr: application.proposed_name_ar,
+        nameEn: application.proposed_name_en || null,
+        licenseNumber: application.license_number || null,
+        commercialRegistry: application.commercial_registry || null,
+        responsiblePerson: application.responsible_person || null,
+        phone: application.phone || null,
+        email: application.email || null,
+        status: 'active'
+      });
+    }
+    const updated = companiesRepo.updateApplicationStatus(applicationId, decision, {
+      reviewerUserId: adminUser.id, notes: b.note || null
+    });
+    if (company) companiesRepo.linkApplicationToCompany(applicationId, company.id);
+    try {
+      require('./repos/opsRepo').recordActivity({
+        actorUserId: adminUser.id, entityType: 'company_application', entityId: applicationId,
+        action: 'application_' + decision,
+        description: 'Application ' + applicationId + ' -> ' + decision + (company ? '; company ' + company.id : '')
+      });
+    } catch (_) {}
+    return sendJson(res, 200, { success: true, data: { application: companiesRepo.getApplication(applicationId), company: company } });
+  }
+
   // Creating a company program, approving it, and reserving seats on a trip are
   // three decisions the profits pages used to make in localStorage.
   if (pathname === '/api/admin/programs' && req.method === 'POST') {

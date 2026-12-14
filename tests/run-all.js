@@ -10209,6 +10209,64 @@ area = '122 the requests page reads its database, and the row says how late a re
     check(open122.length >= 1, 'a request whose deadline has not passed carries no lateness', String(open122.length) + ' rows without one');
   }
 
+area = '123 a company application decision is recorded on the application row';
+  {
+    // The companies page recorded the decision on itself: stage changed, an audit line
+    // written, and on approval a company invented from the local list. The decision
+    // now belongs to the application row, its history, and the company it creates.
+    const srv123 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    check(/companies\\\/applications\\\/\(\[\^\/\]\+\)\\\/decision/.test(srv123) || srv123.indexOf('/api/admin/companies/applications/') !== -1,
+      'the application decision route is there', 'route');
+    const vis123 = fs.readFileSync(path.join(ROOT, 'server', 'uiVisibilityRepo.js'), 'utf8');
+    check(vis123.indexOf("'companies.applications.decide'") !== -1, 'the route is behind a named capability', 'capability');
+    const data123 = fs.readFileSync(path.join(UI, 'admin-companies-data.js'), 'utf8');
+    const start123 = data123.indexOf('function actOnApplication(');
+    const body123 = data123.slice(start123, data123.indexOf('\n  }\n', start123));
+    check(body123.indexOf('/decision') !== -1, 'the writer posts the decision to the route', 'post');
+    check(body123.indexOf('createCompany(') === -1 && body123.indexOf('addAudit(') === -1,
+      'the writer no longer invents a company or an audit line of its own', 'local writes');
+    const mod123 = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
+    check(mod123.indexOf('لم يُسجَّل القرار') !== -1, 'the control refuses out loud instead of confirming', 'toast');
+
+    const db123 = openDb();
+    const now123 = Date.now();
+    const person123 = 'per_appr_' + now123;
+    db123.prepare('INSERT INTO persons (id, full_name, phone) VALUES (?, ?, ?)').run(person123, 'متقدم طلب انضمام', '0111' + String(now123).slice(-6));
+    const app123 = 'app_decision_' + now123;
+    db123.prepare("INSERT INTO company_applications (id, applicant_person_id, proposed_name_ar, license_number, status) VALUES (?, ?, ?, ?, 'submitted')")
+      .run(app123, person123, 'شركة اختبار القرار', 'LIC-' + String(now123).slice(-6));
+    const appReject123 = app123 + '_r';
+    db123.prepare("INSERT INTO company_applications (id, applicant_person_id, proposed_name_ar, status) VALUES (?, ?, ?, 'submitted')")
+      .run(appReject123, person123, 'شركة اختبار الرفض');
+    db123.close();
+
+    let r123 = await call('POST', '/api/admin/companies/applications/' + app123 + '/decision', { body: { decision: 'approved' } });
+    check(r123.s === 401, 'an anonymous caller is refused', 'HTTP ' + r123.s);
+    r123 = await call('POST', '/api/admin/companies/applications/' + app123 + '/decision', { token: tok.customer, body: { decision: 'approved' } });
+    check(r123.s === 401 || r123.s === 403, 'a customer is refused', 'HTTP ' + r123.s);
+    r123 = await call('POST', '/api/admin/companies/applications/nope_' + now123 + '/decision', { token: tok.admin, body: { decision: 'approved' } });
+    check(r123.s === 404 && r123.j.error === 'APPLICATION_NOT_FOUND', 'an unknown application is a 404 that names itself', 'HTTP ' + r123.s);
+    r123 = await call('POST', '/api/admin/companies/applications/' + app123 + '/decision', { token: tok.admin, body: { decision: 'maybe' } });
+    check(r123.s === 400 && r123.j.error === 'INVALID_DECISION', 'a decision the row cannot hold is refused', 'HTTP ' + r123.s);
+    r123 = await call('POST', '/api/admin/companies/applications/' + app123 + '/decision', { token: tok.admin, body: { decision: 'approved', note: 'اعتماد من الاختبار' } });
+    check(r123.s === 200 && r123.j.success === true, 'the decision is recorded', 'HTTP ' + r123.s + ' ' + JSON.stringify(r123.j && r123.j.error));
+    const appRow123 = (r123.j.data && r123.j.data.application) || {};
+    check(appRow123.status === 'approved', 'the application row is approved', String(appRow123.status));
+    check(!!appRow123.reviewed_by_user_id && !!appRow123.reviewed_at, 'the row carries who decided and when', String(appRow123.reviewed_by_user_id));
+    check(!!appRow123.company_id, 'the approval names the company it created', String(appRow123.company_id));
+    const db123b = openDb();
+    const hist123 = one(db123b, 'SELECT from_status, to_status FROM company_application_history WHERE application_id = ?', app123) || {};
+    check(hist123.from_status === 'submitted' && hist123.to_status === 'approved', 'the history records the move it made', hist123.from_status + ' -> ' + hist123.to_status);
+    const cmp123 = one(db123b, 'SELECT id, name_ar, status FROM companies WHERE id = ?', appRow123.company_id) || {};
+    check(cmp123.name_ar === 'شركة اختبار القرار' && cmp123.status === 'active', 'the company comes from the application it approved', String(cmp123.name_ar));
+    db123b.close();
+    r123 = await call('POST', '/api/admin/companies/applications/' + app123 + '/decision', { token: tok.admin, body: { decision: 'rejected' } });
+    check(r123.s === 409 && r123.j.error === 'APPLICATION_ALREADY_DECIDED', 'a decided application cannot be decided again', 'HTTP ' + r123.s);
+    r123 = await call('POST', '/api/admin/companies/applications/' + appReject123 + '/decision', { token: tok.admin, body: { decision: 'rejected' } });
+    check(r123.s === 200 && r123.j.data.application.status === 'rejected' && !r123.j.data.company,
+      'a rejection records the status and creates no company', 'HTTP ' + r123.s);
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

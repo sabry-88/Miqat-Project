@@ -313,19 +313,18 @@
       .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
+  // The decision belongs to the application row: its status, the reviewer and the
+  // history the table keeps for exactly this. The local version flipped the page's
+  // stage, wrote an audit line, and on approval invented a company from the local
+  // list - so the page said a decision was recorded while the row never moved.
   function actOnApplication(appId, decision, note) {
-    var app = state.applications.find(function (a) { return a.id === appId; });
-    if (!app) return null;
-    var prev = app.stage;
-    app.stage = decision;
-    if (note) { app.notes_ar = note; app.notes_en = note; }
-    if (decision === 'approved') {
-      if (!detectDuplicateCompany(app.company_name_ar, app.license_no)) {
-        createCompany({ name_ar: app.company_name_ar, name_en: app.company_name_en, license_no: app.license_no, city: app.city_ar });
-      }
-    }
-    addAudit(app.id, 'قرار طلب انضمام ' + app.id + ': ' + decision, 'Application ' + app.id + ' decision: ' + decision, prev, decision, note);
-    return app;
+    if (!appId) return Promise.resolve({ ok: false, error: 'NOT_FOUND' });
+    return companiesPost('/api/admin/companies/applications/' + encodeURIComponent(appId) + '/decision', {
+      decision: decision || null,
+      note: note || null
+    }).then(function () { return syncFromBackend(); })
+      .then(function () { return { ok: true }; })
+      .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
   // The contract row and the agreement row are the same database row, and the

@@ -284,6 +284,7 @@ const CAPABILITIES = {
   'contracts.upload': 'Upload a signed contract scan',
   'companies.create': 'Create a partner company account',
   'companies.status': 'Suspend, restrict or reactivate a partner company',
+  'companies.applications.decide': 'Record a decision on a company application',
   'programs.create': 'Create a company program',
   'programs.approve': 'Approve a company program',
   'trips.reserve': 'Reserve seats on a trip',

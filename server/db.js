@@ -79,6 +79,9 @@ function formatEgp(piastres) {
 
 function mapApplicationStatus(status) {
   if (!status) return null;
+  // A licence review is its own state, not an ordinary pending review: it waits on
+  // the Super Admin and must not read as something that could still resolve itself.
+  if (status === 'license_review') return 'license_review';
   if (['submitted', 'under_review', 'needs_information', 'resubmitted'].includes(status)) return 'pending_review';
   return status;
 }

@@ -392,6 +392,8 @@
     rejected: 'rejected',
     withdrawn: 'rejected',
     needs_information: 'waiting_docs',
+    // Its own line, never folded into the ordinary pending decision.
+    license_review: 'license_review',
     submitted: 'pending_decision',
     under_review: 'pending_decision',
     resubmitted: 'pending_decision',

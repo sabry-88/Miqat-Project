@@ -206,7 +206,7 @@ CREATE TABLE company_applications (
   email              TEXT,
   status             TEXT NOT NULL DEFAULT 'draft'
                      CHECK (status IN ('draft','submitted','under_review','needs_information',
-                                       'resubmitted','approved','rejected','withdrawn')),
+                                       'resubmitted','approved','rejected','withdrawn','license_review')),
   submitted_at       TEXT,
   reviewed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   reviewed_at        TEXT,

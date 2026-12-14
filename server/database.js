@@ -690,6 +690,63 @@ function ensureRequestDueDate() {
   console.log('[database] requests.due_at added (empty: no backfill)');
 }
 
+/**
+ * company_applications.status gains 'license_review': Sabry named the state a
+ * licence conflict waits in - «مراجعة ترخيص», a line of its own in the Super
+ * Admin's queue, not the ordinary under-review state. A CHECK cannot be altered
+ * in place, so an older database gets the table rebuilt with the wider list and
+ * every row copied across unchanged.
+ */
+function ensureApplicationLicenseReviewStatus() {
+  if (!tableExists('company_applications')) return;
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'company_applications'").get() || {};
+  if (!row.sql || row.sql.indexOf("'license_review'") !== -1) return;
+  const hadFk = db.prepare('PRAGMA foreign_keys').get();
+  try {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    db.exec('BEGIN IMMEDIATE;');
+    db.exec(`
+      CREATE TABLE company_applications_new (
+        id                 TEXT PRIMARY KEY,
+        applicant_person_id TEXT NOT NULL REFERENCES persons(id) ON DELETE RESTRICT,
+        company_id         TEXT REFERENCES companies(id) ON DELETE RESTRICT,
+        proposed_name_ar   TEXT NOT NULL,
+        proposed_name_en   TEXT,
+        license_number     TEXT,
+        commercial_registry TEXT,
+        responsible_person TEXT,
+        phone              TEXT,
+        email              TEXT,
+        status             TEXT NOT NULL DEFAULT 'draft'
+                           CHECK (status IN ('draft','submitted','under_review','needs_information',
+                                             'resubmitted','approved','rejected','withdrawn','license_review')),
+        submitted_at       TEXT,
+        reviewed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        reviewed_at        TEXT,
+        notes              TEXT,
+        created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+      INSERT INTO company_applications_new
+        SELECT id, applicant_person_id, company_id, proposed_name_ar, proposed_name_en, license_number,
+               commercial_registry, responsible_person, phone, email, status, submitted_at,
+               reviewed_by_user_id, reviewed_at, notes, created_at, updated_at
+        FROM company_applications;
+      DROP TABLE company_applications;
+      ALTER TABLE company_applications_new RENAME TO company_applications;
+      CREATE INDEX IF NOT EXISTS idx_company_app_status ON company_applications(status);
+    `);
+    db.exec('COMMIT;');
+    console.log('[database] company_applications accepts license_review; existing rows copied unchanged');
+  } catch (err) {
+    try { db.exec('ROLLBACK;'); } catch (_) {}
+    console.log('[database] company_applications status migration failed: ' + err.message);
+  } finally {
+    try { db.exec('PRAGMA foreign_keys = ' + (hadFk && hadFk.foreign_keys ? 'ON' : 'OFF') + ';'); } catch (_) {}
+  }
+}
+
+ensureApplicationLicenseReviewStatus();
 ensureRequestDueDate();
 ensureComplaints();
 ensurePaymentCorrections();

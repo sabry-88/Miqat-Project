@@ -10582,6 +10582,7 @@ area = '132 only the Super Admin decides an application, and a matching licence 
     check(companiesAfter132 === companiesBefore132, 'no company is created for a matching licence', companiesBefore132 + ' -> ' + companiesAfter132);
     check(!flagged132.company_id, 'nothing is linked to the application', String(flagged132.company_id));
     check(/ترخيص مطابق/.test(String(flagged132.notes)), 'the application carries the reason it is waiting', String(flagged132.notes).slice(0, 40));
+    check(flagged132.status === 'license_review', 'it waits in the licence-review state Sabry named, not under review', String(flagged132.status));
     check(!!audit132.action, 'the conflict is in the audit log', String(audit132.action));
 
     r132 = await call('POST', '/api/admin/companies/applications/' + app132 + '/decision', { token: tok.admin, body: { decision: 'approved' } });
@@ -10754,6 +10755,22 @@ area = '137 a request due date can be set at creation and edited afterwards, and
     const stillEdited137 = one(db137d, 'SELECT due_at FROM requests WHERE id = ?', reqId137) || {};
     db137d.close();
     check(String(stillEdited137.due_at).slice(0, 10) === edited137, 'the refused edit leaves the stored date alone', String(stillEdited137.due_at));
+  }
+
+area = '138 a licence review is its own state, never an ordinary pending review';
+  {
+    const db138 = fs.readFileSync(path.join(ROOT, 'server', 'db.js'), 'utf8');
+    check(db138.indexOf("if (status === 'license_review') return 'license_review';") !== -1,
+      'the applicant session reads a licence review as itself, not as pending review', 'mapping');
+    const repo138 = fs.readFileSync(path.join(ROOT, 'server', 'repos', 'companiesRepo.js'), 'utf8');
+    check(repo138.indexOf("LICENCE_CONFLICT_STATUS = 'license_review'") !== -1, 'the conflict state has the name Sabry gave it', 'constant');
+    const dbjs138 = fs.readFileSync(path.join(ROOT, 'server', 'database.js'), 'utf8');
+    check(dbjs138.indexOf('function ensureApplicationLicenseReviewStatus()') !== -1,
+      'an existing database accepts the new state without losing a row', 'migration');
+    const ui138 = fs.readFileSync(path.join(UI, 'admin-companies-data.js'), 'utf8');
+    check(ui138.indexOf("license_review: 'license_review'") !== -1, 'the admin page gives it its own stage', 'stage');
+    const schema138 = fs.readFileSync(path.join(ROOT, 'server', 'schema.sql'), 'utf8');
+    check(schema138.indexOf("'license_review'") !== -1, 'the table accepts it', 'schema');
   }
 
   

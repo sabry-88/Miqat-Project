@@ -132,7 +132,7 @@ function updateApplicationStatus(id, status, { reviewerUserId = null, notes = nu
 // the reason recorded on it. WHICH state it waits in is not settled yet - his own
 // queue state, or the ordinary under-review state - so it is one constant here:
 // change this line when he answers, and nothing else moves.
-const LICENCE_CONFLICT_STATUS = 'needs_information';
+const LICENCE_CONFLICT_STATUS = 'license_review';
 
 function flagLicenceConflict(applicationId, { matchedCompanyId = null, actorUserId = null, note = null } = {}) {
   const before = getApplication(applicationId);

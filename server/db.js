@@ -4163,7 +4163,7 @@ function getAdminProfitsOverview() {
   `).all();
 
   const ruleVersions = db.prepare(`
-    SELECT r.id, r.rate_bp, r.base, r.min_piastres, r.max_piastres,
+    SELECT r.id, r.agreement_id, r.rate_bp, r.base, r.min_piastres, r.max_piastres,
            r.effective_from, r.effective_to, r.created_at,
            a.title AS agreement_title, a.contract_number,
            c.name_ar AS company_ar, c.name_en AS company_en

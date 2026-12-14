@@ -9841,26 +9841,38 @@ area = '112 a linked payment correction is recorded through its route and the or
   }
 
   
-area = '113 the commission rule version dialog names its open window rule and publishes nothing';
+area = '113 the commission rule version dialog publishes a version through the admin route';
   {
-    // The dialog offered a name and two percentages and wrote a version into the
-    // page's own state. The versions the page lists come from
-    // agreement_commission_rules, one rule per agreement, and a new version has to
-    // close the previous one's window - a rule nobody has stated. So the badge
-    // names the question and the publish path stays off.
+    // The dialog used to offer a name and two percentages and write a version into
+    // the page's own state, with the publish button off. The route that versions an
+    // agreement exists, so the dialog now asks which agreement and from which date,
+    // posts to it, and shows the server's own refusal when the date falls inside a
+    // version already running.
     const comm113 = fs.readFileSync(path.join(UI, 'admin-profits-commissions.js'), 'utf8');
-    check(comm113.indexOf('rv-badge') !== -1, 'the dialog carries a badge', 'badge');
-    check(/id="rv-ok" disabled/.test(comm113), 'the publish button is disabled', 'publish');
+    check(comm113.indexOf("id=\"rv-ok\"") !== -1 && !/id="rv-ok" disabled/.test(comm113),
+      'the publish button is live', 'publish');
+    check(comm113.indexOf("id=\"rv-agr\"") !== -1, 'the dialog asks which agreement', 'agreement field');
+    check(comm113.indexOf("id=\"rv-from\"") !== -1 && comm113.indexOf('سارية من') !== -1,
+      'the dialog asks for the effective date', 'date field');
+    check(/\/api\/admin\/companies\/agreements\/' \+ encodeURIComponent\(agreementId\) \+ '\/commission-rules'/.test(comm113),
+      'the dialog posts to the agreement commission-rules route', 'route');
+    check(comm113.indexOf('rate_bp: Math.round(ratePct * 100)') !== -1 && comm113.indexOf('effective_from: from') !== -1,
+      'the body carries the rate in basis points and the effective date', 'body');
+    check(comm113.indexOf('data.message || data.error') !== -1 && comm113.indexOf('لم تُصدر النسخة') !== -1,
+      'the server sentence lands on the screen when the version is refused', 'refusal');
     check(comm113.indexOf('D.createRuleVersion') === -1, 'the dialog no longer publishes into the page state', 'caller');
-    // The window rule is settled now, so the badge names what the dialog still
-    // lacks rather than a question that has an answer.
-    check(comm113.indexOf('قاعدة النافذة اتحددت') !== -1, 'the badge says the window rule is settled', 'settled');
-    check(comm113.indexOf('الاتفاقية اللي هتتنسخ') !== -1 && comm113.indexOf('تاريخ السريان') !== -1,
-      'the badge names the two fields the dialog still needs', 'scope');
+    // The badge that used to name the two missing fields is gone; the only note left
+    // is the one honest limit: an agreement with no rule at all is a first rule.
+    check(comm113.indexOf('الاتفاقية اللي هتتنسخ') === -1, 'the badge naming the two missing fields is gone', 'badge gone');
+    check(comm113.indexOf('قاعدة أولى') !== -1, 'the remaining note says a first rule is not a version', 'limit note');
     const pdata113 = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
     check(pdata113.indexOf('function createRuleVersion') === -1, 'the page-state writer is deleted', 'local writer');
+    check(pdata113.indexOf('agreement_id: r.agreement_id') !== -1,
+      'the page carries the agreement id each version belongs to', 'agreement id mapping');
     const pserv113 = fs.readFileSync(path.join(ROOT, 'server/db.js'), 'utf8');
     check(pserv113.indexOf('FROM agreement_commission_rules') !== -1, 'the versions the page lists come from the rules table', 'source');
+    check(/SELECT[^;]*r\.agreement_id[^;]*FROM agreement_commission_rules/s.test(pserv113),
+      'the read hands back the agreement id with the version', 'server select');
   }
 
   

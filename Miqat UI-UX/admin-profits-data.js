@@ -660,6 +660,9 @@
     var ruleVersions = (data.rule_versions || []).map(function (r) {
       return {
         id: r.id,
+        // The agreement this rule belongs to: a new version is published against
+        // it, so the dialog needs the id, not only the title it prints.
+        agreement_id: r.agreement_id || null,
         name_ar: txt(r.agreement_title),
         name_en: txt(r.agreement_title),
         scope_ar: txt(r.company_ar),

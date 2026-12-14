@@ -66,25 +66,75 @@
       '</section>';
 
     document.getElementById('com-new-rule').addEventListener('click', function () {
-      SH.openModal(en ? 'Create Historical Commission Rule Version' : 'إصدار نسخة قاعدة عمولات جديدة',
-        '<p class="sls-card-desc" style="margin-bottom:0.75rem;">' + AW.esc(en ? 'Historical bookings are never silently recalculated when a new rule version is issued.' : 'لا يتم إعادة احتساب الحجوزات التاريخية تلقائياً عند إصدار قاعدة جديدة.') + '</p>' +
+      var st = D.getState();
+      var rules = (st.ruleVersions || []).filter(function (r) { return r.agreement_id; });
+      var seen = {};
+      var agreements = [];
+      rules.forEach(function (r) {
+        if (seen[r.agreement_id]) return;
+        seen[r.agreement_id] = true;
+        agreements.push({ id: r.agreement_id, label: (AW.isEn() ? r.name_en : r.name_ar) + ' — ' + (AW.isEn() ? r.scope_en : r.scope_ar) });
+      });
+      var options = agreements.map(function (a) {
+        return '<option value="' + AW.esc(a.id) + '">' + AW.esc(a.label) + '</option>';
+      }).join('');
+      SH.openModal(en ? 'New commission rule version' : 'إصدار نسخة قاعدة عمولات جديدة',
+        '<p class="sls-card-desc" style="margin-bottom:0.75rem;">' + AW.esc(en
+          ? 'A version carries an effective date. The version it replaces ends the day before that date, and a date inside an existing version is refused. Nothing recalculates a commission already posted.'
+          : 'النسخة ليها تاريخ سريان، والنسخة اللي قبلها تقف اليوم اللي قبله، وأي تاريخ جوه نسخة قائمة بيترفض. مفيش أي عمولة مصروفة بتُعاد حسبة.') + '</p>' +
         '<div id="rv-badge" style="border:1px solid var(--color-border, #d8d2c4);border-radius:0.6rem;padding:0.65rem 0.75rem;margin-bottom:0.75rem;background:rgba(0,0,0,0.02);">' +
-          '<strong style="display:block;margin-bottom:0.35rem;">' + AW.esc(en ? 'Nothing is published from here yet' : 'مفيش إصدار من الشاشة دي قبل قرار') + '</strong>' +
+          '<strong style="display:block;margin-bottom:0.35rem;">' + AW.esc(en ? 'What this dialog still cannot do' : 'اللي الشاشة دي لسه مش بتعمله') + '</strong>' +
           '<span class="sls-card-desc">' + AW.esc(en
-            ? 'The window rule is settled: a version carries an effective date, the version it replaces ends the day before it, and a date inside an existing window is refused. The server records that now (POST /api/admin/companies/agreements/:id/commission-rules), and nothing recalculates a posted commission. What this dialog still lacks is the two fields that make it safe to use: an agreement to version, and the effective date. Until those are here, publishing stays off rather than guessing which agreement is meant.'
-            : 'قاعدة النافذة اتحددت: النسخة ليها تاريخ سريان، والنسخة اللي قبلها تقف اليوم اللي قبله، وأي تاريخ جوه نافذة قائمة بيترفض. السيرفر بيسجل ده دلوقتي، ومفيش أي عمولة مصروفة بتُعاد حسبة. اللي ناقص في الشاشة دي حقلين بس: الاتفاقية اللي هتتنسخ، وتاريخ السريان. لحد ما يبقوا موجودين، الإصدار مقفول بدل ما نخمّن الاتفاقية.') + '</span>' +
+            ? 'It versions an agreement that already has a rule. An agreement with no rule at all is not offered here, because that is a first rule rather than a version and nobody has said where it is entered.'
+            : 'النسخ بيتم لاتفاقية ليها قاعدة بالفعل. الاتفاقية اللي مفيهاش قاعدة أصلاً مش معروضة هنا، لأن دي قاعدة أولى وليست نسخة، ومحدش قال بتتدخل منين.') + '</span>' +
         '</div>' +
         '<div style="display:grid;gap:0.65rem;">' +
-          '<input id="rv-ar" class="adm-usr-search-input" style="padding-inline-start:0.75rem;" placeholder="' + AW.esc(en ? 'Rule name (AR)' : 'اسم القاعدة بالعربية') + '">' +
-          '<div class="adm-usr-2col"><input id="rv-m" type="number" class="adm-usr-search-input" style="padding-inline-start:0.75rem;" value="15"><input id="rv-s" type="number" class="adm-usr-search-input" style="padding-inline-start:0.75rem;" value="4"></div>' +
+          '<label class="adm-acc-label" for="rv-agr">' + AW.esc(en ? 'Agreement' : 'الاتفاقية') + '</label>' +
+          '<select id="rv-agr" class="adm-usr-search-input" style="padding-inline-start:0.75rem;">' + (options || '<option value="">' + AW.esc(en ? 'No agreement has a rule yet' : 'لا توجد اتفاقية لها قاعدة بعد') + '</option>') + '</select>' +
+          '<label class="adm-acc-label" for="rv-rate">' + AW.esc(en ? 'Rate (%)' : 'النسبة (٪)') + '</label>' +
+          '<input id="rv-rate" type="number" min="0" max="100" step="0.01" class="adm-usr-search-input" style="padding-inline-start:0.75rem;" value="5">' +
+          '<label class="adm-acc-label" for="rv-from">' + AW.esc(en ? 'Effective from' : 'سارية من') + '</label>' +
+          '<input id="rv-from" type="date" class="adm-usr-search-input" style="padding-inline-start:0.75rem;">' +
         '</div>',
         '<button type="button" class="acc-btn acc-btn-secondary" id="rv-x">' + AW.esc(en ? 'Cancel' : 'إلغاء') + '</button>' +
-        '<button type="button" class="acc-btn acc-btn-primary" id="rv-ok" disabled>' + AW.esc(en ? 'Publish Version' : 'إصدار القاعدة') + '</button>',
+        '<button type="button" class="acc-btn acc-btn-primary" id="rv-ok">' + AW.esc(en ? 'Publish Version' : 'إصدار القاعدة') + '</button>',
         function (dlg) {
-          // The publish path is off until the window rule is decided. It used to
-          // write a version into the page's own state and confirm it, so a rule
-          // nothing recorded looked recorded.
           dlg.querySelector('#rv-x').addEventListener('click', SH.closeModal);
+          dlg.querySelector('#rv-ok').addEventListener('click', async function () {
+            var btn = dlg.querySelector('#rv-ok');
+            var agreementId = (dlg.querySelector('#rv-agr') || {}).value;
+            var ratePct = Number((dlg.querySelector('#rv-rate') || {}).value);
+            var from = (dlg.querySelector('#rv-from') || {}).value;
+            if (!agreementId) { AW.showToast(en ? 'Choose an agreement.' : 'اختر الاتفاقية.'); return; }
+            if (!from) { AW.showToast(en ? 'An effective date is required.' : 'تاريخ السريان مطلوب.'); return; }
+            btn.disabled = true;
+            // Read the response body rather than going through AW.apiFetch: that
+            // helper throws the error code, and the route answers a refused date
+            // with the sentence the admin needs to read.
+            var tok = '';
+            try { tok = localStorage.getItem('miqat_token') || ''; } catch (e) {}
+            try {
+              var res = await fetch('/api/admin/companies/agreements/' + encodeURIComponent(agreementId) + '/commission-rules', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+                body: JSON.stringify({ rate_bp: Math.round(ratePct * 100), effective_from: from })
+              });
+              var data = await res.json().catch(function () { return {}; });
+              if (res.ok && data && data.success) {
+                AW.showToast(en ? 'Version published.' : 'تم إصدار النسخة.');
+                SH.closeModal();
+                await D.syncFromBackend();
+                renderCommissions();
+              } else {
+                AW.showToast((en ? 'The version was not published: ' : 'لم تُصدر النسخة: ') + ((data && (data.message || data.error)) || ('HTTP ' + res.status)));
+              }
+            } catch (err) {
+              AW.showToast((en ? 'The version was not published: ' : 'لم تُصدر النسخة: ') + ((err && err.message) || 'REQUEST_FAILED'));
+            } finally {
+              btn.disabled = false;
+            }
+          });
         }
       );
     });

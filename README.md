@@ -43,7 +43,7 @@ node server/purge-demo.js --confirm  # بيمسح صفوف is_demo = 1 بس
 node tests/run-all.js
 ```
 
-النتيجة المتوقعة: `TOTAL: 2656 cases, 2656 PASS, 0 FAIL`.
+النتيجة المتوقعة: `TOTAL: 2664 cases, 2664 PASS, 0 FAIL`.
 
 ## شكل الحزمة من المرحلة دي
 

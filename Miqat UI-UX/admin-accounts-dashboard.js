@@ -1781,21 +1781,10 @@
       if (b && newDlg) b.addEventListener('click', function () { newDlg.close(); });
     });
     if (newForm && newDlg) {
-      newForm.addEventListener('submit', function (e) {
-        e.preventDefault();
-        D.createOperationTask({
-          title: document.getElementById('new-task-title').value,
-          type: document.getElementById('new-task-type').value,
-          employeeId: document.getElementById('new-task-emp').value,
-          amount: document.getElementById('new-task-amount').value,
-          priority: document.getElementById('new-task-priority').value,
-          note: document.getElementById('new-task-note').value
-        });
-        newForm.reset();
-        newDlg.close();
-        renderAll();
-        AW.showToast(AW.isEn() ? 'New task created and assigned.' : 'تم إنشاء المهمة وإسنادها بنجاح.');
-      });
+      // Nothing is created from this dialog: its six types have no agreed mapping
+      // onto the five kinds the operations table accepts, so the badge inside it
+      // names the decision and the button stays disabled until it is made.
+      newForm.addEventListener('submit', function (e) { e.preventDefault(); });
     }
 
     bindFloatingTooltip();

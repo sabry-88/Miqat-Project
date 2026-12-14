@@ -9524,6 +9524,31 @@ area = '107 the duplicate-record prototype is deleted, not wired';
   }
 
   
+area = '108 the new accounts task dialog names its mapping decision and creates nothing';
+  {
+    // Row ٤٠ of the plan. The route exists (POST /api/accounts/operations), so this
+    // row is route-exists, not needs-a-route. What blocks wiring it is a mapping:
+    // the dialog offers six types and the table accepts five kinds, and a payment is
+    // not obviously a collection. The badge names that, and the create path is off.
+    const srv108 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
+    check(/pathname === '\/api\/accounts\/operations' && req.method === 'POST'/.test(srv108),
+      'the route that records an accounts operation exists', 'route');
+    const html108 = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.html'), 'utf8');
+    check(html108.indexOf('adm-acc-new-badge') !== -1, 'the dialog carries a badge', 'badge');
+    check(html108.indexOf('collection') !== -1 && html108.indexOf('adjustment') !== -1
+      && html108.indexOf('trip_change') !== -1 && html108.indexOf('payment') !== -1,
+      'the badge names the six dialog types and the five table kinds side by side', 'both lists');
+    check(html108.indexOf('not obviously a collection') !== -1 || html108.indexOf('ليس بالضرورة collection') !== -1,
+      'the badge names the specific doubt rather than only the gap', 'doubt named');
+    check(/id="adm-acc-new-submit"[^>]*disabled/.test(html108), 'the create button is disabled', 'submit');
+    const dash108 = fs.readFileSync(path.join(UI, 'admin-accounts-dashboard.js'), 'utf8');
+    check(dash108.indexOf('createOperationTask') === -1, 'the page no longer calls a page-state creator', 'caller');
+    check(dash108.indexOf("'/api/accounts/operations'") === -1, 'the dialog posts nothing to the route yet', 'unwired');
+    const data108 = fs.readFileSync(path.join(UI, 'admin-accounts-data.js'), 'utf8');
+    check(data108.indexOf('createOperationTask') === -1, 'the page-state creator is deleted', 'local creator');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

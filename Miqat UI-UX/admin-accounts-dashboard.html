@@ -315,6 +315,10 @@
       <button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="adm-acc-new-close">إغلاق</button>
     </div>
     <form id="adm-acc-new-form" class="adm-dialog-body">
+      <p class="sls-card-desc" id="adm-acc-new-badge" style="margin:0 0 0.75rem;color:var(--color-text-muted);">
+        هذا النموذج لا يُنشئ مهمة بعد. أنواعه الستة (حجز، عقد، استرداد، تعديل رحلة، تحصيل، تسوية شركة) لا تقابل أنواع العملية الخمسة في جدول عمليات الحسابات (collection، refund، settlement، reconciliation، adjustment) واحداً بواحد: التحصيل ليس بالضرورة collection، والحجز والعقد ليس لهما نوع واضح. الربط يحتاج قراراً، ولا يُنشأ شيء حتى يُحسم.
+        <span dir="ltr" style="display:block;">This dialog does not create a task yet. Its six types (booking, contract, refund, trip_change, payment, settlement) do not map one-to-one onto the five kinds the accounts_operations table accepts (collection, refund, settlement, reconciliation, adjustment): a payment is not obviously a collection, and a booking or a contract has no obvious kind. The mapping needs a decision, so nothing is created until it is made.</span>
+      </p>
       <div class="adm-acc-form-grid">
         <div class="adm-acc-form-row">
           <label class="adm-acc-label" for="new-task-title" id="lbl-new-title">عنوان المهمة</label>
@@ -353,7 +357,7 @@
       </div>
       <div class="adm-dialog-actions">
         <button type="button" class="acc-btn acc-btn-secondary" id="adm-acc-new-cancel">إلغاء</button>
-        <button type="submit" class="acc-btn acc-btn-primary" id="adm-acc-new-submit">إنشاء وإسناد</button>
+        <button type="button" class="acc-btn acc-btn-primary" id="adm-acc-new-submit" disabled aria-disabled="true">إنشاء وإسناد</button>
       </div>
     </form>
   </dialog>

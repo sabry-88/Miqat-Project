@@ -678,57 +678,6 @@
       .then(null, function (err) { return { ok: false, error: (err && err.message) || 'REQUEST_FAILED' }; });
   }
 
-  function createOperationTask(input) {
-    var nowIso = new Date().toISOString();
-    var nextNum = 2051 + state.operations.length;
-    var id = 'OP-' + nextNum;
-    var prefixMap = {
-      booking: 'BK-2026-',
-      contract: 'MQ-CTR-2026-',
-      refund: 'REF-2026-',
-      trip_change: 'CHG-2026-',
-      payment: 'PAY-2026-',
-      settlement: 'STL-2026-'
-    };
-    var prefix = prefixMap[input.type] || 'OP-2026-';
-    var newOp = {
-      id: id,
-      type: input.type || 'booking',
-      ref: prefix + (100 + state.operations.length),
-      title_ar: input.title || 'مهمة حسابات جديدة',
-      title_en: input.title || 'New Accounts Task',
-      customer_id: input.customerId || 'CUST-1001',
-      company_id: input.companyId || 'COMP-01',
-      employee_id: input.employeeId || 'ACC-EMP-01',
-      amount: Number(input.amount) || 0,
-      status: 'pending',
-      priority: input.priority || 'normal',
-      sla_minutes_left: input.priority === 'due_soon' ? 30 : 120,
-      timeframe: 'today',
-      created_at: nowIso,
-      updated_at: nowIso,
-      notes_ar: input.note || 'مهمة مضافة من لوحة الحسابات الإدارية.',
-      notes_en: input.note || 'Task created from Admin Accounts Dashboard.',
-      checklist: [
-        { label_ar: 'مراجعة المستندات المرفقة', label_en: 'Review attached documents', done: false },
-        { label_ar: 'اعتماد القيد المالي', label_en: 'Approve financial entry', done: false }
-      ]
-    };
-    state.operations.unshift(newOp);
-    state.activities.unshift({
-      id: 'ACT-' + Date.now(),
-      time_iso: nowIso,
-      actor_ar: 'مدير النظام (أنت)',
-      actor_en: 'System Admin (You)',
-      action_ar: 'إنشاء مهمة جديدة ' + newOp.ref,
-      action_en: 'Created new task ' + newOp.ref,
-      op_id: newOp.id,
-      tone: 'blue'
-    });
-    saveState();
-    return newOp;
-  }
-
   function resolveAnomaly(anomalyId) {
     var item = state.anomalies.find(function (a) { return a.id === anomalyId; });
     if (!item) return null;
@@ -779,7 +728,6 @@
     getCompany: getCompany,
     getOperation: getOperation,
     performOperationAction: performOperationAction,
-    createOperationTask: createOperationTask,
     resolveAnomaly: resolveAnomaly,
     simulateLiveTick: simulateLiveTick,
     resetState: resetState

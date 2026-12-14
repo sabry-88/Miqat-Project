@@ -3130,6 +3130,16 @@ function loadDemoData({ log = console.log } = {}) {
   seedCompanyNotifications();
   try { seedProgramChangelog(db); } catch (err) { log('[demo] changelog rows: ' + err.message); }
   backfillDemoFlags();
+  // The standard sets and their application to the demo staff accounts. This runs
+  // after the demo flags are set, and the seeding path refuses any account that is
+  // not flagged as demo: it is how a seeded database is usable, not how a real
+  // person gets permissions.
+  try {
+    const applied = require('./permissionsRepo').seedDemoSets();
+    log('[demo] permission sets applied to ' + applied.length + ' demo staff account(s)');
+  } catch (err) {
+    log('[demo] permission sets: ' + err.message);
+  }
   flagKnownSeedRows();
   const after = demoTableCounts();
   const beforeMap = {};

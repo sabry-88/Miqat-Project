@@ -129,7 +129,68 @@ function applySetToUser({ userId, setId, actorUserId = null }) {
   return { set_id: setId, granted: made, skipped: set.capabilities.length - made.length };
 }
 
+/**
+ * THE STANDARD SETS, AND THE DEMO SEED
+ *
+ * The capabilities in each set are the ones the routes those roles use actually
+ * check, read out of the server rather than guessed: the sales set is what the
+ * sales routes ask for, the accounts set is what the accounts routes ask for.
+ *
+ * seedDemoSets exists only for a seeded database. It refuses to touch any account
+ * that is not flagged as demo, so the seeding path cannot become the policy: this
+ * is not how a real person gets permissions. A real person gets them from the Super
+ * Admin applying a set to that one account, and nothing else.
+ */
+const DEMO_SETS = [
+  {
+    id: 'rgs_standard_sales_employee',
+    role_id: 'sales_employee',
+    title_ar: 'صلاحيات موظف المبيعات',
+    title_en: 'Sales employee standard',
+    capabilities: ['sales.permission_requests.create', 'sales.customers.cancel']
+  },
+  {
+    id: 'rgs_standard_accounts_employee',
+    role_id: 'accounts_employee',
+    title_ar: 'صلاحيات موظف الحسابات',
+    title_en: 'Accounts employee standard',
+    capabilities: ['accounts.profile.read', 'accounts.profile.write', 'accounts.profile.sessions',
+      'payments.verify', 'refunds.decide', 'refunds.transfer', 'payroll.run', 'payroll.approve']
+  }
+];
+
+function ensureStandardSets() {
+  DEMO_SETS.forEach((set) => {
+    const row = db.prepare('SELECT id FROM role_grant_sets WHERE id = ?').get(set.id);
+    if (!row) {
+      db.prepare('INSERT INTO role_grant_sets (id, role_id, title_ar, title_en, updated_at) VALUES (?, ?, ?, ?, ?)')
+        .run(set.id, set.role_id, set.title_ar, set.title_en, nowIso());
+      const insert = db.prepare('INSERT INTO role_grant_set_items (id, set_id, capability) VALUES (?, ?, ?)');
+      set.capabilities.forEach((c) => insert.run(newId('rgsi'), set.id, c));
+    }
+  });
+  return DEMO_SETS;
+}
+
+function seedDemoSets({ actorUserId = null } = {}) {
+  ensureStandardSets();
+  const applied = [];
+  DEMO_SETS.forEach((set) => {
+    const roleIds = set.role_id === 'sales_employee' ? ['sales_employee', 'sales_agent'] : ['accounts_employee', 'accountant'];
+    const marks = roleIds.map(() => '?').join(',');
+    const rows = db.prepare('SELECT id, role, is_demo FROM users WHERE role IN (' + marks + ')').all(...roleIds);
+    rows.forEach((row) => {
+      // The guard that keeps the seed from becoming the policy.
+      if (Number(row.is_demo) !== 1) throw fail('SEED_REFUSED_NON_DEMO_ACCOUNT');
+      const out = applySetToUser({ userId: row.id, setId: set.id, actorUserId });
+      applied.push({ user_id: row.id, role: row.role, granted: out.granted.length });
+    });
+  });
+  return applied;
+}
+
 module.exports = {
   listGrants, hasGrant, grant, revoke,
-  listSets, getSet, createSet, updateSetItems, applySetToUser
+  listSets, getSet, createSet, updateSetItems, applySetToUser,
+  DEMO_SETS, ensureStandardSets, seedDemoSets
 };

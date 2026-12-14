@@ -11184,6 +11184,37 @@ area = '148 every seeded account can still sign in';
   }
 
   
+area = '149 the demo seed applies the standard sets, and only to demo rows';
+  {
+    // A seeded database has to be usable, and the seeding path must never be how a
+    // real person gets permissions: the guard in the repo refuses any account that is
+    // not flagged as demo. This reads the sets through the route the Super Admin uses
+    // and then checks the rows themselves.
+    let r149 = await call('GET', '/api/admin/permissions/sets', { token: tok.admin });
+    const sets149 = (r149.j && r149.j.sets) || [];
+    const sales149 = sets149.filter((x) => x.id === 'rgs_standard_sales_employee')[0];
+    const accounts149 = sets149.filter((x) => x.id === 'rgs_standard_accounts_employee')[0];
+    check(!!sales149 && sales149.capabilities.length > 0, 'the sales set exists as rows', JSON.stringify(sales149 && sales149.capabilities));
+    check(!!accounts149 && accounts149.capabilities.indexOf('payments.verify') !== -1,
+      'the accounts set carries the capabilities the accounts routes check', JSON.stringify(accounts149 && accounts149.capabilities));
+
+    const db149 = openDb();
+    const demoGrants149 = one(db149, `SELECT COUNT(*) AS c FROM permission_grants g JOIN users u ON u.id = g.user_id
+      WHERE u.is_demo = 1 AND g.source_set_id IS NOT NULL`) || {};
+    const leaked149 = one(db149, `SELECT COUNT(*) AS c FROM permission_grants g JOIN users u ON u.id = g.user_id
+      WHERE IFNULL(u.is_demo,0) = 0 AND g.source_set_id IS NOT NULL`) || {};
+    db149.close();
+    check(Number(demoGrants149.c) > 0, 'the demo staff accounts hold the sets the seed applied', 'rows ' + demoGrants149.c);
+    check(Number(leaked149.c) === 0, 'no account that is not demo holds a seeded grant', 'rows ' + leaked149.c);
+
+    const repo149 = fs.readFileSync(path.join(ROOT, 'server', 'permissionsRepo.js'), 'utf8');
+    check(repo149.indexOf('SEED_REFUSED_NON_DEMO_ACCOUNT') !== -1 && repo149.indexOf('if (Number(row.is_demo) !== 1) throw') !== -1,
+      'the seeding path refuses an account that is not demo', 'guard');
+    check(repo149.indexOf('this is not how a real person gets permissions') !== -1 || repo149.indexOf('not how a real') !== -1,
+      'the file says the seed is not the policy', 'words');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

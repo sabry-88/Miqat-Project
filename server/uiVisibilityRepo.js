@@ -331,12 +331,18 @@ function denies(userId, capability, scope) {
 }
 
 /** The guard every protected route calls. Throws when the capability is hidden. */
+/**
+ * A CAPABILITY IS STILL ALLOWED UNLESS DENIED HERE.
+ *
+ * The positive grant store (permissionsRepo) is built and its routes work, but this
+ * function does not read it yet: flipping the default to "no grant, no capability"
+ * is its own commit, because it turns every administrator's console dark until the
+ * Super Admin applies the standard sets, and the suite has to move with it. Until
+ * then the store records grants that nothing consults, and the denial list below is
+ * still what refuses an action.
+ */
 function requireCapability(user, capability, scope, what) {
   if (!user || !user.id) return true;
-  if (user.role === 'admin' && capability.indexOf('permissions.') === 0) {
-    // An administrator's own console is not the employee's screen; the denial is
-    // recorded against the person it was set for, never against the admin role.
-  }
   if (!denies(user.id, capability, scope)) return true;
   recordActivity({
     actorUserId: user.id,

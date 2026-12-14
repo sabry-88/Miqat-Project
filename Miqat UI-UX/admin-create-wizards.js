@@ -439,7 +439,7 @@
   // agreement and its first commission rule in one transaction; the staff POST
   // creates the person, the login, the role and the role profile row in one
   // transaction.
-  var WIZ_ROLE = { admin: 'admin', accounts_employee: 'accounts_employee', sales_employee: 'sales_employee' };
+  var WIZ_ROLE = { admin: 'admin', super_admin: 'admin', accounts_employee: 'accounts_employee', sales_employee: 'sales_employee' };
 
   function submitAccountToServer(en) {
     if (wizState.type === 'company') { submitCompanyToServer(en); return; }

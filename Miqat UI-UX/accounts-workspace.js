@@ -642,7 +642,7 @@
     }
 
     // Role guard: Only active accounts employees or admins may access the accounts workspace
-    if (storedUser.role === 'accounts_employee' || storedUser.role === 'accountant' || storedUser.role === 'admin') {
+    if (storedUser.role === 'accounts_employee' || storedUser.role === 'accountant' || storedUser.role === 'admin' || storedUser.role === 'super_admin') {
       currentUser = storedUser;
     } else {
       let target = 'login.html';

@@ -243,7 +243,7 @@
       window.location.replace('sales-dashboard.html');
       return;
     }
-    if (currentUser.role === 'admin') {
+    if (currentUser.role === 'admin' || currentUser.role === 'super_admin') {
       window.location.replace('admin-control-center.html');
       return;
     }

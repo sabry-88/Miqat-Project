@@ -362,7 +362,7 @@
     root.querySelectorAll('[data-crt-resume]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var t = btn.getAttribute('data-crt-rtype');
-        var rMap = { admin: 'wizard_admin', accounts_employee: 'wizard_accounts', sales_employee: 'wizard_sales', company: 'wizard_company' };
+        var rMap = { admin: 'wizard_admin', super_admin: 'wizard_admin', accounts_employee: 'wizard_accounts', sales_employee: 'wizard_sales', company: 'wizard_company' };
         SH.navigate(rMap[t] || 'wizard_sales', { draftId: btn.getAttribute('data-crt-resume') });
       });
     });

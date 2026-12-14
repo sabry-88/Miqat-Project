@@ -9418,6 +9418,41 @@ area = '104 a bulk status change is a list of real rows, audited one by one';
   }
 
   
+area = '105 no UI role map or role test knows admin and forgets the Super Admin';
+  {
+    // The same class as area 102, on the page side: a role map without a
+    // super_admin key renders the Super Admin as whatever the fallback is, which is
+    // how the directory showed the owner as a customer with no department.
+    const uiFiles = fs.readdirSync(UI).filter(function (f) { return f.endsWith('.js'); });
+    const bad = [];
+    let maps = 0, tests = 0;
+    for (const f of uiFiles) {
+      const src = fs.readFileSync(path.join(UI, f), 'utf8');
+      // role maps: an object that names admin beside another role
+      const mapRe = /\{[^{}]*\badmin:\s*'[^']*'[^{}]*\}/g;
+      let m;
+      while ((m = mapRe.exec(src)) !== null) {
+        const body = m[0];
+        if (!/(accounts_employee|sales_employee|sales_agent|accountant|company|customer|partner_company|new_company):/.test(body)) continue;
+        maps++;
+        if (!/super_admin:\s*'/.test(body)) bad.push(f + ' map ' + body.replace(/\s+/g, ' ').slice(0, 90));
+      }
+      // role comparisons
+      const cmpRe = /role\s*(===|!==|==)\s*'admin'/g;
+      while ((m = cmpRe.exec(src)) !== null) {
+        tests++;
+        const around = src.slice(Math.max(0, m.index - 200), m.index + 260);
+        if (around.indexOf("'super_admin'") === -1) {
+          const lineNo = src.slice(0, m.index).split('\n').length;
+          bad.push(f + ':' + lineNo + ' ' + m[0]);
+        }
+      }
+    }
+    check(maps > 0 && tests > 0, 'the scan finds the UI role maps and role tests', maps + ' maps, ' + tests + ' tests');
+    check(bad.length === 0, 'every UI role map and role test knows the Super Admin', bad.join(' | ').slice(0, 300));
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const stated = (fs.readFileSync(readmeForTotal, 'utf8').match(/TOTAL:\s*(\d+) cases/) || [])[1];

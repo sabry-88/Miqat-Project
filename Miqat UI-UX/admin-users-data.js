@@ -461,7 +461,7 @@
           secondary_departments: [],
           company_id: compId,
           branch_ids: [],
-          access_level: u.role === 'admin' ? 'full' : 'standard',
+          access_level: (u.role === 'admin' || u.role === 'super_admin') ? 'full' : 'standard',
           mfa: true,
           risk: u.status === 'suspended' ? 'high' : 'low',
           last_login: u.last_login_at || u.updated_at || u.created_at,

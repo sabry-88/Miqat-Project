@@ -911,7 +911,7 @@
     }
 
     // 5. Admin
-    if (role === 'admin') {
+    if (role === 'admin' || role === 'super_admin') {
       let target = 'admin-control-center.html';
       if (decoded && decoded.startsWith('admin-') && decoded.endsWith('.html')) {
         target = decoded;

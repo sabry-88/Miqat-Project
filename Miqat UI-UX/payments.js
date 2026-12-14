@@ -1539,7 +1539,7 @@
     const inspectModal = document.getElementById('adminInspectModal');
 
     // Strict Authorization Guard: Admin role required
-    if (user.role !== 'admin') {
+    if (user.role !== 'admin' && user.role !== 'super_admin') {
       if (unauthorizedBanner) unauthorizedBanner.style.display = 'block';
       if (adminMainContent) adminMainContent.style.display = 'none';
       return;

@@ -11242,6 +11242,44 @@ area = '150 a tier-restricted route refuses on the tier before the capability';
   }
 
   
+area = '151 the sales capabilities need a grant, and a fresh sales account holds none';
+  {
+    // The first route group where the store is in force. A sales account the Super
+    // Admin granted the set can file a permission request; one created normally and
+    // never granted cannot, and is told so.
+    const db151 = openDb();
+    const demo151 = one(db151, "SELECT id, phone FROM users WHERE role = 'sales_employee' AND is_demo = 1 LIMIT 1") || {};
+    db151.close();
+    const demoLogin151 = await call('POST', '/api/auth/login', { body: { identifier: demo151.phone, password: PW } });
+    check(demoLogin151.s === 200, 'the demo sales account signs in', 'HTTP ' + demoLogin151.s);
+    let r151 = await call('POST', '/api/sales/profile/permission-requests', { token: demoLogin151.j && demoLogin151.j.token, body: { reason: 'طلب صلاحية لمراجعة حجز' } });
+    check(r151.s !== 403, 'the granted sales account may file a permission request', 'HTTP ' + r151.s + ' ' + JSON.stringify(r151.j || {}).slice(0, 90));
+
+    // A fresh sales account, created by the Super Admin and never granted.
+    const freshPhone151 = '0125' + String(Date.now()).slice(-7);
+    r151 = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'موظف مبيعات بلا صلاحيات', phone: freshPhone151, role: 'sales_employee', password: PW, governorate: 'cairo' } });
+    check(r151.s === 201, 'the Super Admin creates a sales account', 'HTTP ' + r151.s);
+    const freshLogin151 = await call('POST', '/api/auth/login', { body: { identifier: freshPhone151, password: PW } });
+    check(freshLogin151.s === 200, 'the fresh account signs in', 'HTTP ' + freshLogin151.s);
+    r151 = await call('POST', '/api/sales/profile/permission-requests', { token: freshLogin151.j && freshLogin151.j.token, body: { reason: 'طلب صلاحية' } });
+    check(r151.s === 403 && r151.j.error === 'CAPABILITY_NOT_GRANTED',
+      'it may not, because nothing was granted to it', 'HTTP ' + r151.s + ' ' + JSON.stringify(r151.j || {}).slice(0, 90));
+    const db151b = openDb();
+    const grants151 = one(db151b, 'SELECT COUNT(*) AS c FROM permission_grants WHERE user_id = ?', r151.j && r151.j.capability ? ((r151.j.user_id) || '') : '') || {};
+    db151b.close();
+
+    // The Super Admin applying the set to that one account is what changes it.
+    r151 = await call('POST', '/api/admin/permissions/sets/rgs_standard_sales_employee/apply', { token: tok.admin, body: { user_id: freshLogin151.j.user.id } });
+    check(r151.s === 200 && (r151.j.grants || []).length > 0, 'the Super Admin applies the sales set to it', 'HTTP ' + r151.s);
+    r151 = await call('POST', '/api/sales/profile/permission-requests', { token: freshLogin151.j && freshLogin151.j.token, body: { reason: 'طلب صلاحية بعد المنح' } });
+    check(r151.s !== 403, 'and now it may', 'HTTP ' + r151.s);
+
+    const vis151 = fs.readFileSync(path.join(ROOT, 'server', 'uiVisibilityRepo.js'), 'utf8');
+    check(vis151.indexOf("'sales.permission_requests.create'") !== -1 && vis151.indexOf('ENFORCED_CAPABILITIES') !== -1,
+      'the enforced list is where the route group is flipped', 'list');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

@@ -332,17 +332,47 @@ function denies(userId, capability, scope) {
 
 /** The guard every protected route calls. Throws when the capability is hidden. */
 /**
- * A CAPABILITY IS STILL ALLOWED UNLESS DENIED HERE.
+ * WHERE THE GRANT STORE IS IN FORCE, AND WHERE IT IS NOT YET.
  *
- * The positive grant store (permissionsRepo) is built and its routes work, but this
- * function does not read it yet: flipping the default to "no grant, no capability"
- * is its own commit, because it turns every administrator's console dark until the
- * Super Admin applies the standard sets, and the suite has to move with it. Until
- * then the store records grants that nothing consults, and the denial list below is
- * still what refuses an action.
+ * Sabry's rule is that a regular administrator holds only what the Super Admin
+ * granted. The store is built; the default is being flipped one route group at a
+ * time, so each piece lands green and can be reversed on its own. A capability on
+ * this list needs a live grant from anyone who is not the Super Admin. A capability
+ * off the list is still allowed unless denied, which is the old default.
+ *
+ * Sales first, then the accounts portal, then the admin console.
+ */
+const ENFORCED_CAPABILITIES = new Set([
+  // sales, the smallest surface: what the sales routes actually check
+  'sales.permission_requests.create',
+  'sales.customers.cancel'
+]);
+
+/**
+ * A capability is decided here, in this order: the Super Admin holds everything by
+ * tier; anyone else needs a live grant for the capabilities the store enforces; and
+ * a denial row refuses even where a grant exists.
  */
 function requireCapability(user, capability, scope, what) {
   if (!user || !user.id) return true;
+  if (user.role !== 'super_admin' && ENFORCED_CAPABILITIES.has(capability)) {
+    const granted = require('./permissionsRepo').hasGrant(user.id, capability, scope || null);
+    if (!granted) {
+      recordActivity({
+        actorUserId: user.id,
+        entityType: 'capability',
+        entityId: capability + (scope ? ':' + scope : ''),
+        action: 'capability_not_granted',
+        description: 'Not granted ' + capability + (scope ? ' on ' + scope : '') + (what ? ' (' + what + ')' : '')
+      });
+      const err = new Error('هذه الصلاحية لم تُمنح لهذا الحساب.');
+      err.code = 'CAPABILITY_NOT_GRANTED';
+      err.status = 403;
+      err.capability = capability;
+      err.scope = scope || null;
+      throw err;
+    }
+  }
   if (!denies(user.id, capability, scope)) return true;
   recordActivity({
     actorUserId: user.id,
@@ -362,5 +392,5 @@ function hiddenScopesFor(userId, capability) {
   ).all(userId, capability).map((r) => r.capability_scope).filter((s) => s && s !== '*');
 }
 
-module.exports = { visibilityFor, visibilityBoard, hideForUser, showForUser, deniedRoutesFor, isDenied,
+module.exports = { ENFORCED_CAPABILITIES, visibilityFor, visibilityBoard, hideForUser, showForUser, deniedRoutesFor, isDenied,
   CAPABILITIES, isKnownCapability, requireCapability, denies, hiddenScopesFor };

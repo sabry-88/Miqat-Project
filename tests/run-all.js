@@ -9162,7 +9162,7 @@ area = '98 the Super Admin tier is real and only it ends sessions or approves ac
       'the approvals card draws no decision button a regular administrator would be refused on', 'approvals card gate');
     const srv98 = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
     const gates98 = (srv98.match(/if \(adminUser\.role !== 'super_admin'\)|if \(approver\.role !== 'super_admin'\)/g) || []).length;
-    check(gates98 === 13, 'every Super Admin route carries the gate: end one session, end all sessions, decide an account, decide a company application, record a payment correction, resolve a dispute, grant the creation right, and the six routes of the grant store', gates98 + ' gates');
+    check(gates98 === 14, 'every Super Admin route carries the gate: end one session, end all sessions, decide an account, decide a company application, record a payment correction, resolve a dispute, grant the creation right, and the seven routes of the grant store', gates98 + ' gates');
     const mig98 = path.join(ROOT, 'server/migrations/001-promote-super-admin.js');
     check(fs.existsSync(mig98), 'the promotion migration exists as its own file', 'migration');
     const migSrc98 = fs.readFileSync(mig98, 'utf8');
@@ -11371,6 +11371,38 @@ area = '154 a screen is told what it may use, and hides what it may not';
     check(users154.indexOf('data-capability="users.status"') !== -1, 'so is the account status control', 'status');
     const companies154 = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
     check(companies154.indexOf('data-capability="agreements.approve"') !== -1, 'and the agreement approval', 'agreements');
+  }
+
+  
+area = '155 the grant editor reads one list and writes one capability at a time';
+  {
+    let r155 = await call('GET', '/api/admin/permissions/capabilities', { token: tok.admin });
+    const caps155 = (r155.j && r155.j.capabilities) || [];
+    check(r155.s === 200 && caps155.length > 50, 'the one list comes back with words', 'n=' + caps155.length);
+    check(caps155.every((c) => c.name && c.description && c.group), 'every entry carries a name, a description and a group', 'shape');
+    check(caps155.filter((c) => c.reserved).map((c) => c.name).sort().join(',') ===
+      ['accounts.approve', 'companies.applications.decide', 'disputes.resolve', 'imports.batches',
+        'instalments.mark_overdue', 'payments.correct', 'payouts.create', 'permissions.decide',
+        'permissions.revoke', 'sessions.revoke', 'settings.assignment_rule', 'settings.sla',
+        'shifts.exceptions.create', 'shifts.exceptions.revoke', 'shifts.rules', 'users.status'].sort().join(','),
+      'the reserved ones are marked, so a screen can lock them', JSON.stringify(caps155.filter((c) => c.reserved).map((c) => c.name)));
+
+    // One capability at a time, the way the editor writes them.
+    const db155 = openDb();
+    const target155 = one(db155, "SELECT id FROM users WHERE phone = '01156379994'") || {};
+    db155.close();
+    r155 = await call('POST', '/api/admin/permissions/grants', { token: tok.admin, body: { user_id: target155.id, capability: 'followups.complete' } });
+    check((r155.s === 201 || r155.s === 200) && (r155.j.grants || []).some((g) => g.capability === 'followups.complete'), 'one capability is granted', 'HTTP ' + r155.s);
+    r155 = await call('POST', '/api/admin/permissions/grants/revoke', { token: tok.admin, body: { user_id: target155.id, capability: 'followups.complete' } });
+    check(r155.s === 200 && !(r155.j.grants || []).some((g) => g.capability === 'followups.complete'), 'and taken back', 'HTTP ' + r155.s);
+
+    const mods155 = fs.readFileSync(path.join(UI, 'admin-users-modules.js'), 'utf8');
+    check(mods155.indexOf('data-edit-grants') !== -1 && mods155.indexOf("'/api/admin/permissions/capabilities'") !== -1,
+      'the users screen offers the editor and reads the one list', 'editor');
+    check(mods155.indexOf("c.reserved ? ' disabled'") !== -1, 'a reserved capability is locked in the editor', 'locked');
+    const reg155 = await call('POST', '/api/auth/login', { body: { identifier: '01200001912', password: PW } });
+    r155 = await call('GET', '/api/admin/permissions/capabilities', { token: reg155.j && reg155.j.token });
+    check(r155.s === 403 && r155.j.error === 'SUPER_ADMIN_REQUIRED', 'the list is the Super Admin\'s alone', 'HTTP ' + r155.s);
   }
 
   

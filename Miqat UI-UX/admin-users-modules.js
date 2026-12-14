@@ -291,6 +291,11 @@
                   ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-apply-set="' + r.acc.id + '" data-apply-role="' + AW.esc(r.acc.category || 'admin') + '">' +
                     AW.esc(en ? 'Permission set' : 'مجموعة الصلاحيات') + '</button>'
                   : '') +
+                // One capability at a time, for the cases a set does not fit.
+                (SH.isSuperAdmin() && r.acc.category !== 'customer' && r.acc.category !== 'company_rep' && r.acc.category !== 'pending_applicant'
+                  ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-edit-grants="' + r.acc.id + '">' +
+                    AW.esc(en ? 'Permissions' : 'الصلاحيات') + '</button>'
+                  : '') +
               '</div></td>' +
             '</tr>';
           }).join('') +
@@ -397,6 +402,62 @@
           });
         }
       );
+    });
+
+    // One capability at a time. The list is the server's own list, with the reserved
+    // ones shown and locked, because a reviewer should see what no grant can hand out.
+    root.querySelectorAll('[data-edit-grants]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var userId = b.getAttribute('data-edit-grants');
+        Promise.all([
+          AW.apiFetch('/api/admin/permissions/capabilities', { method: 'GET' }),
+          AW.apiFetch('/api/admin/permissions/grants?user_id=' + encodeURIComponent(userId), { method: 'GET' })
+        ]).then(function (both) {
+          var all = (both[0] && both[0].capabilities) || [];
+          var held = ((both[1] && both[1].grants) || []).map(function (g) { return g.capability; });
+          var groups = {};
+          all.forEach(function (c) { (groups[c.group] = groups[c.group] || []).push(c); });
+          var body = '<p class="sls-card-desc">' + AW.esc(en
+            ? 'A capability is allowed only where a grant says so. The locked ones are the Super Admin\'s own decisions and no grant can hand them out.'
+            : 'الصلاحية مسموحة فقط لو فيه منح صريح. المقفولة دي قرارات مدير النظام الأعلى ومفيش منح يسلّمها.') + '</p>';
+          Object.keys(groups).sort().forEach(function (g) {
+            body += '<div style="margin-top:0.6rem;"><strong style="font-size:0.85rem;">' + AW.esc(g) + '</strong>';
+            groups[g].forEach(function (c) {
+              var isHeld = held.indexOf(c.name) !== -1;
+              body += '<label style="display:flex;gap:0.5rem;align-items:flex-start;margin:0.25rem 0;font-size:0.82rem;">' +
+                '<input type="checkbox" data-grant-cap="' + AW.esc(c.name) + '"' + (isHeld ? ' checked' : '') + (c.reserved ? ' disabled' : '') + '>' +
+                '<span><strong>' + AW.esc(c.name) + '</strong>' + (c.reserved ? ' ' + AW.esc(en ? '(Super Admin only)' : '(مدير النظام الأعلى فقط)') : '') +
+                '<br><span style="opacity:0.75;">' + AW.esc(c.description) + '</span></span></label>';
+            });
+            body += '</div>';
+          });
+          SH.openModal(en ? 'Permissions' : 'الصلاحيات', body,
+            '<button type="button" class="acc-btn acc-btn-secondary" id="grants-x">' + AW.esc(en ? 'Close' : 'إغلاق') + '</button>' +
+            '<button type="button" class="acc-btn acc-btn-primary" id="grants-save">' + AW.esc(en ? 'Save' : 'حفظ') + '</button>',
+            function (dlg) {
+              dlg.querySelector('#grants-x').addEventListener('click', SH.closeModal);
+              dlg.querySelector('#grants-save').addEventListener('click', function () {
+                var boxes = Array.from(dlg.querySelectorAll('[data-grant-cap]')).filter(function (x) { return !x.disabled; });
+                var wanted = boxes.filter(function (x) { return x.checked; }).map(function (x) { return x.getAttribute('data-grant-cap'); });
+                var granted = boxes.filter(function (x) { return x.checked && held.indexOf(x.getAttribute('data-grant-cap')) === -1; }).map(function (x) { return x.getAttribute('data-grant-cap'); });
+                var revoked = boxes.filter(function (x) { return !x.checked && held.indexOf(x.getAttribute('data-grant-cap')) !== -1; }).map(function (x) { return x.getAttribute('data-grant-cap'); });
+                var work = granted.map(function (cap) {
+                  return AW.apiFetch('/api/admin/permissions/grants', { method: 'POST', body: JSON.stringify({ user_id: userId, capability: cap }) });
+                }).concat(revoked.map(function (cap) {
+                  return AW.apiFetch('/api/admin/permissions/grants/revoke', { method: 'POST', body: JSON.stringify({ user_id: userId, capability: cap }) });
+                }));
+                Promise.all(work).then(function () {
+                  AW.showToast(en ? ('Saved. Held: ' + wanted.length) : ('تم الحفظ. الصلاحيات: ' + wanted.length));
+                  SH.closeModal();
+                }).catch(function (err) {
+                  AW.showToast((en ? 'Not saved: ' : 'لم يُحفظ: ') + ((err && err.message) || 'REQUEST_FAILED'));
+                });
+              });
+            });
+        }).catch(function (err) {
+          AW.showToast((en ? 'Could not read the permissions: ' : 'تعذّر قراءة الصلاحيات: ') + ((err && err.message) || 'REQUEST_FAILED'));
+        });
+      });
     });
 
     // Applying a standard set: one account, one press, the set's own rows.

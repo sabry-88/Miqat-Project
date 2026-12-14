@@ -5391,6 +5391,23 @@ async function handleRequest(req, res) {
   // Reading and changing grants is the Super Admin's alone: the store is what his
   // rule is made of, so handing it out would make the rule ordinary. Nothing here
   // grants anything at creation, and applying a set is one account at a time.
+  // The one list of capabilities, with the words a reviewer needs and whether a
+  // grant can ever hand it out. A screen that offered a reserved capability would be
+  // offering something the server refuses.
+  if (pathname === '/api/admin/permissions/capabilities' && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED' });
+    const vis = require('./uiVisibilityRepo');
+    const list = Object.keys(vis.CAPABILITIES).sort().map((name) => ({
+      name,
+      description: vis.CAPABILITIES[name],
+      reserved: vis.SUPER_ADMIN_ONLY_CAPABILITIES.has(name),
+      group: name.split('.')[0]
+    }));
+    return sendJson(res, 200, { success: true, capabilities: list });
+  }
+
   if (pathname === '/api/admin/permissions/sets' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

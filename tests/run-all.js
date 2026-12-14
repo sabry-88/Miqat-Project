@@ -11215,6 +11215,33 @@ area = '149 the demo seed applies the standard sets, and only to demo rows';
   }
 
   
+area = '150 a tier-restricted route refuses on the tier before the capability';
+  {
+    // The rule, not the six cases the suite happened to catch: where a route is both
+    // tier-restricted and capability-restricted, the tier refusal comes first. A
+    // person who may not come near the route should not be told they lack a
+    // permission inside it.
+    const srv150 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
+    const lines150 = srv150.split('\n');
+    const wrong = [];
+    let checked = 0;
+    for (let i = 0; i < lines150.length; i++) {
+      if (lines150[i].indexOf("role !== 'super_admin'") === -1) continue;
+      // Look at the eight lines before the tier gate for a capability check with no
+      // tier gate already in front of it.
+      const before = lines150.slice(Math.max(0, i - 8), i).join('\n');
+      if (before.indexOf('requireCapability(') !== -1 && before.indexOf("role !== 'super_admin'") === -1) {
+        checked++;
+        wrong.push('line ' + (i + 1));
+      }
+    }
+    check(checked === 0, 'no route checks a capability before the tier that also restricts it', wrong.join(', '));
+    // And the check is real: there are routes carrying both gates.
+    const both = (srv150.match(/requireCapability\(/g) || []).length;
+    check(both > 10, 'the scan sees the capability checks', both + ' call sites');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

@@ -3580,9 +3580,9 @@ async function handleRequest(req, res) {
     if (!adminUser) return;
     // Sabry's rule: only the Super Admin ends another account's sessions. A regular
     // administrator is refused here and keeps every other admin route it holds.
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin may end another account\'s sessions.' });
     try { uiVisibilityRepo.requireCapability(adminUser, 'sessions.revoke'); }
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
-    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin may end another account\'s sessions.' });
     const sessions = require('./repos/sessionsRepo');
     try {
       const body = await parseJsonBody(req);
@@ -3606,9 +3606,9 @@ async function handleRequest(req, res) {
     if (!adminUser) return;
     // The same rule as the all-devices route: the Super Admin alone ends another
     // account's session. Signing out of your own device is not this route.
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin may end another account\'s sessions.' });
     try { uiVisibilityRepo.requireCapability(adminUser, 'sessions.revoke'); }
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
-    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin may end another account\'s sessions.' });
     const sessions = require('./repos/sessionsRepo');
     try {
       const out = sessions.revokeSession(decodeURIComponent(sessionRevokeMatch[1]));
@@ -3639,11 +3639,11 @@ async function handleRequest(req, res) {
   if (accountDecisionMatch && req.method === 'POST') {
     const approver = requireAdminContext(req, res);
     if (!approver) return;
+    // Sabry's rule for approvals is the same one: the Super Admin decides, not a
+    // regular administrator. The tier is checked first: a regular administrator hears the tier rule, not a capability.
+    if (approver.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin approves or rejects a new account.' });
     try { uiVisibilityRepo.requireCapability(approver, 'accounts.approve'); }
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
-    // Sabry's rule for approvals is the same one: the Super Admin decides, not a
-    // regular administrator. The capability above is a denial list, not a tier.
-    if (approver.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin approves or rejects a new account.' });
     const approvals = require('./repos/accountApprovalsRepo');
     const accountId = decodeURIComponent(accountDecisionMatch[1]);
     const decision = accountDecisionMatch[2];
@@ -6270,12 +6270,12 @@ async function handleRequest(req, res) {
   if (applicationDecisionMatch && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
+    // Sabry's rule: only the Super Admin reviews a company application. The
+    // tier is checked before the capability, so a regular administrator hears the
+    // rule that actually refuses them.
+    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin approves or rejects a company application.' });
     try { uiVisibilityRepo.requireCapability(adminUser, 'companies.applications.decide'); }
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
-    // Sabry's rule: only the Super Admin reviews a company application. The
-    // capability above is a denial list, not a tier, so the tier is checked here
-    // the same way the account-approval route checks it.
-    if (adminUser.role !== 'super_admin') return sendJson(res, 403, { success: false, error: 'SUPER_ADMIN_REQUIRED', message: 'Only the Super Admin approves or rejects a company application.' });
     const companiesRepo = require('./repos/companiesRepo');
     const applicationId = decodeURIComponent(applicationDecisionMatch[1]);
     let b = {};

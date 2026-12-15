@@ -431,7 +431,13 @@
     var KIND_AR = { license: 'رخصة', commercial_registry: 'سجل تجاري', passport: 'جواز سفر', visa: 'تأشيرة',
       contract: 'عقد', receipt: 'إيصال', transfer_proof: 'إثبات تحويل', expense_invoice: 'فاتورة مصروف',
       program_document: 'مستند برنامج', other: 'أخرى' };
-    var UPLOAD_KINDS = ['license', 'commercial_registry', 'contract', 'receipt', 'transfer_proof', 'expense_invoice', 'other'];
+    // The signed company agreement is the Super Admin's decision, so its kind is not
+    // offered to an account that cannot upload it.
+    var UPLOAD_KINDS = ['license', 'commercial_registry', 'contract', 'receipt', 'transfer_proof', 'expense_invoice', 'other']
+      .filter(function (k) {
+        if (k !== 'contract') return true;
+        return !(window.AdminWorkspace && window.AdminWorkspace.can) || window.AdminWorkspace.can('agreements.upload');
+      });
     function size(b) { return b == null ? '—' : (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'); }
     function readAsDataUrl(file) {
       return new Promise(function (resolve, reject) {

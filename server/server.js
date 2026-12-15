@@ -4849,10 +4849,15 @@ async function handleRequest(req, res) {
   if (pathname === '/api/admin/documents' && req.method === 'POST') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;
-    try { uiVisibilityRepo.requireCapability(adminUser, 'documents.upload'); }
-    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
-      const body = await readUploadBody(req);
+      const peek = await readUploadBody(req);
+      // The signed company agreement is a different decision from a general company
+      // document, and both arrive on this route with a kind. One capability for both
+      // would make the grant wider than the decision behind it.
+      const needed = String((peek && peek.kind) || '') === 'contract' ? 'agreements.upload' : 'documents.upload';
+      try { uiVisibilityRepo.requireCapability(adminUser, needed); }
+      catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+      const body = peek;
       const store = require('./repos/documentStore');
       const scope = String((body && body.scope) || 'company');
       let ownerType;

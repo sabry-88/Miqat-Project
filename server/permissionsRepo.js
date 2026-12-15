@@ -147,7 +147,10 @@ const STANDARD_SETS = [
     role_id: 'sales_employee',
     title_ar: 'صلاحيات موظف المبيعات',
     title_en: 'Sales employee standard',
-    capabilities: ['sales.permission_requests.create', 'sales.customers.cancel']
+    // Sabry: a sales employee may record a complaint on a customer's or a company's
+    // behalf. Recording only: closing one, recording the company's fault, or touching
+    // a record that is not theirs is not in this set.
+    capabilities: ['sales.permission_requests.create', 'sales.customers.cancel', 'complaints.record']
   },
   {
     // Sabry's matrix, exactly these eight and nothing else. Two of them are

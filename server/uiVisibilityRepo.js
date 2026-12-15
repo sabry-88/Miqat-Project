@@ -281,7 +281,8 @@ const CAPABILITIES = {
   'settings.assignment_rule': 'Change the request assignment rule',
   'shifts.rules': 'Change the shift window rules',
   'shifts.exceptions.create': 'Grant a shift exception',
-  'documents.upload': 'Upload a document',
+  'documents.upload': 'Upload a general company document',
+  'agreements.upload': 'Upload a signed company agreement',
   'contracts.upload': 'Upload a signed contract scan',
   'companies.create': 'Create a partner company account',
   'companies.status': 'Suspend, restrict or reactivate a partner company',
@@ -365,6 +366,7 @@ const SUPER_ADMIN_ONLY_CAPABILITIES = new Set([
   'payouts.create',             // recording a commission payout
   // and the ones already his before the matrix
   'accounts.approve',
+  'agreements.upload',
   'companies.applications.decide',
   'disputes.resolve',
   'payments.correct',

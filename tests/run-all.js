@@ -11312,8 +11312,10 @@ area = '153 the regular administrator holds exactly Sabry\'s eight, and never a 
     check(!!adminSet153 && JSON.stringify(adminSet153.capabilities.slice().sort()) === JSON.stringify(expected153),
       'the regular-admin set carries exactly the eight and nothing else', JSON.stringify(adminSet153 && adminSet153.capabilities));
     const salesSet153 = ((r153.j && r153.j.sets) || []).filter((x) => x.id === 'rgs_standard_sales_employee')[0];
-    check(!!salesSet153 && salesSet153.capabilities.indexOf('complaints.record') === -1,
-      'the sales set does not carry filing a complaint, which is the open question', JSON.stringify(salesSet153 && salesSet153.capabilities));
+    check(!!salesSet153 && salesSet153.capabilities.indexOf('complaints.record') !== -1,
+      'the sales set carries filing a complaint, which Sabry granted', JSON.stringify(salesSet153 && salesSet153.capabilities));
+    check(!!salesSet153 && salesSet153.capabilities.indexOf('complaints.close') === -1 && salesSet153.capabilities.indexOf('complaints.review') === -1,
+      'and recording only: no closing one and no recording the company fault', JSON.stringify(salesSet153 && salesSet153.capabilities));
 
     // A regular administrator with no grant is refused a grantable action, and the
     // set is what lets them work it.
@@ -11339,6 +11341,29 @@ area = '153 the regular administrator holds exactly Sabry\'s eight, and never a 
       'but the reserved decision stays the Super Admin\'s, whatever was granted', 'HTTP ' + r153b.s + ' ' + JSON.stringify(r153b.j || {}).slice(0, 80));
     r153b = await call('POST', '/api/admin/permissions/grants/revoke', { token: tok.admin, body: { user_id: regId153.id, capability: 'settings.sla' } });
     check(r153b.s === 200, 'the row is cleaned up', 'HTTP ' + r153b.s);
+
+    // Sabry's three uploads are three decisions, not one: a general company document
+    // is grantable, the signed booking contract copy is grantable, and the signed
+    // company agreement is the Super Admin's. This grants the regular administrator
+    // everything grantable and proves the agreement is still refused.
+    const allCaps153 = ((await call('GET', '/api/admin/permissions/capabilities', { token: tok.admin })).j.capabilities || [])
+      .filter((c) => !c.reserved).map((c) => c.name);
+    for (const cap of allCaps153) {
+      await call('POST', '/api/admin/permissions/grants', { token: tok.admin, body: { user_id: regId153.id, capability: cap } });
+    }
+    const png153 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const db153b = openDb();
+    const comp153 = one(db153b, 'SELECT id FROM companies LIMIT 1') || {};
+    db153b.close();
+    let up153 = await call('POST', '/api/admin/documents', { token: regTok153, body: {
+      scope: 'company', companyId: comp153.id, kind: 'contract', filename: 'agreement.png', data: png153
+    } });
+    check(up153.s === 403 && up153.j.error === 'SUPER_ADMIN_REQUIRED',
+      'a signed company agreement is refused to a regular administrator holding everything else', 'HTTP ' + up153.s + ' ' + JSON.stringify(up153.j || {}).slice(0, 80));
+    up153 = await call('POST', '/api/admin/documents', { token: regTok153, body: {
+      scope: 'company', companyId: comp153.id, kind: 'receipt', filename: 'receipt.png', data: png153
+    } });
+    check(up153.s === 201, 'while a general company document goes through', 'HTTP ' + up153.s + ' ' + JSON.stringify(up153.j || {}).slice(0, 80));
   }
 
   
@@ -11400,7 +11425,7 @@ area = '155 the grant editor reads one list and writes one capability at a time'
     check(r155.s === 200 && caps155.length > 50, 'the one list comes back with words', 'n=' + caps155.length);
     check(caps155.every((c) => c.name && c.description && c.group), 'every entry carries a name, a description and a group', 'shape');
     check(caps155.filter((c) => c.reserved).map((c) => c.name).sort().join(',') ===
-      ['accounts.approve', 'companies.applications.decide', 'disputes.resolve', 'imports.batches',
+      ['accounts.approve', 'agreements.upload', 'companies.applications.decide', 'disputes.resolve', 'imports.batches',
         'instalments.mark_overdue', 'payments.correct', 'payouts.create', 'permissions.decide',
         'permissions.revoke', 'sessions.revoke', 'settings.assignment_rule', 'settings.sla',
         'shifts.exceptions.create', 'shifts.exceptions.revoke', 'shifts.rules', 'users.status'].sort().join(','),

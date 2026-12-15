@@ -6076,10 +6076,27 @@ async function handleRequest(req, res) {
   }
 
   if (pathname === '/api/admin/complaints' && req.method === 'POST') {
-    const adminUser = requireAdminContext(req, res);
-    if (!adminUser) return;
-    try { uiVisibilityRepo.requireCapability(adminUser, 'complaints.record'); }
-    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    // Sabry: a sales employee may record a complaint on a customer's or a company's
+    // behalf. Recording only, so this is the one route they reach and it is the same
+    // route the desk uses: the recorded-by is the session, on-behalf is true, and the
+    // responsible company and the employee named are left to the desk, because the
+    // fault decision is written at closure by someone who holds that capability.
+    const sessionUser = getSessionUser(req);
+    if (!sessionUser) return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+    const isAdminCaller = ['admin', 'super_admin'].indexOf(sessionUser.role) !== -1;
+    const isSalesCaller = ['sales_employee', 'sales_agent'].indexOf(sessionUser.role) !== -1;
+    if (!isAdminCaller && !isSalesCaller) {
+      return sendJson(res, 403, { success: false, error: 'COMPLAINT_RECORDER_NOT_ALLOWED',
+        message: 'تسجيل الشكوى متاح للإدارة ولموظف المبيعات المصرح له.' });
+    }
+    if (isAdminCaller) {
+      try { uiVisibilityRepo.requireCapability(sessionUser, 'complaints.record'); }
+      catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    } else if (!require('./permissionsRepo').hasGrant(sessionUser.id, 'complaints.record')) {
+      return sendJson(res, 403, { success: false, error: 'CAPABILITY_NOT_GRANTED',
+        message: 'هذه الصلاحية لم تُمنح لهذا الحساب.' });
+    }
+    const recorder = sessionUser;
     const complaints = require('./repos/complaintsRepo');
     let b = {};
     try { b = (await parseJsonBody(req)) || {}; } catch (_) { b = {}; }
@@ -6088,20 +6105,23 @@ async function handleRequest(req, res) {
         submitterKind: b.submitter_kind || b.submitterKind || null,
         submittedByPersonId: b.person_id || b.submitted_by_person_id || null,
         submittedByCompanyId: b.company_id || b.submitted_by_company_id || null,
-        recordedByUserId: adminUser.id,
+        recordedByUserId: recorder.id,
         onBehalf: true,
         topic: b.topic || 'unspecified',
         category: b.category || null,
         details: b.details || null,
         bookingId: b.booking_id || null,
         paymentId: b.payment_id || null,
-        subjectCompanyId: b.subject_company_id || null,
-        subjectEmployeeUserId: b.subject_employee_user_id || null,
+        // A sales employee does not name the company responsible or the employee at
+        // fault: that is the desk's reading of the case, recorded by someone who holds
+        // the capability for it.
+        subjectCompanyId: isSalesCaller ? null : (b.subject_company_id || null),
+        subjectEmployeeUserId: isSalesCaller ? null : (b.subject_employee_user_id || null),
         note: b.note || null
       });
       try {
         require('./repos/opsRepo').recordActivity({
-          actorUserId: adminUser.id, entityType: 'complaint', entityId: created.id,
+          actorUserId: recorder.id, entityType: 'complaint', entityId: created.id,
           action: 'complaint_recorded', description: created.reference + ' (' + created.category + ')'
         });
       } catch (_) {}

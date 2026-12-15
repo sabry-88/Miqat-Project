@@ -11450,6 +11450,51 @@ area = '155 the grant editor reads one list and writes one capability at a time'
   }
 
   
+area = '156 a sales employee records a complaint, and only records one';
+  {
+    // Sabry: recording on someone's behalf is the sales employee's; closing one and
+    // recording the company's fault are not. Same route as the desk, with the
+    // recorded-by forced to the session and the responsible company left to the desk.
+    const salesLogin156 = await call('POST', '/api/auth/login', { body: { identifier: '01156379994', password: PW } });
+    const salesTok156 = salesLogin156.j && salesLogin156.j.token;
+    const db156 = openDb();
+    const person156 = one(db156, "SELECT p.id FROM persons p JOIN users u ON u.person_id = p.id WHERE u.role = 'customer' LIMIT 1") || {};
+    const comp156 = one(db156, 'SELECT id FROM companies LIMIT 1') || {};
+    const salesId156 = one(db156, "SELECT id FROM users WHERE phone = '01156379994'") || {};
+    db156.close();
+    let r156 = await call('POST', '/api/admin/complaints', { token: salesTok156, body: {
+      submitter_kind: 'customer', person_id: person156.id, topic: 'booking', category: 'delay',
+      details: 'الموظف بيسجل شكوى بالنيابة عن العميل بخصوص تأخير',
+      subject_company_id: comp156.id, subject_employee_user_id: salesId156.id
+    } });
+    check(r156.s === 201, 'the sales employee records a complaint', 'HTTP ' + r156.s + ' ' + JSON.stringify(r156.j || {}).slice(0, 100));
+    const made156 = (r156.j && r156.j.data) || {};
+    const db156b = openDb();
+    const row156 = one(db156b, 'SELECT recorded_by_user_id, on_behalf, subject_company_id, subject_employee_user_id FROM complaints WHERE id = ?', made156.id || 'none') || {};
+    db156b.close();
+    check(row156.recorded_by_user_id === salesId156.id && Number(row156.on_behalf) === 1,
+      'it is recorded by that employee, on the customer behalf', JSON.stringify(row156));
+    check(row156.subject_company_id === null && row156.subject_employee_user_id === null,
+      'and it names no responsible company or employee, whatever the body sent', JSON.stringify({ c: row156.subject_company_id, e: row156.subject_employee_user_id }));
+
+    // Closing and the fault decision are not theirs: separate capabilities they do not hold.
+    r156 = await call('POST', '/api/admin/complaints/' + encodeURIComponent(made156.id) + '/close', { token: salesTok156, body: { decision: 'resolved', company_at_fault: true } });
+    check(r156.s === 403, 'the sales employee cannot close it', 'HTTP ' + r156.s);
+    r156 = await call('POST', '/api/admin/complaints/' + encodeURIComponent(made156.id) + '/first-response', { token: salesTok156, body: {} });
+    check(r156.s === 403, 'nor record the desk first response', 'HTTP ' + r156.s);
+
+    // A sales account without the grant cannot record, and no other staff role can.
+    const freshPhone156 = '0123' + String(Date.now()).slice(-7);
+    await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'موظف مبيعات بلا منح', phone: freshPhone156, role: 'sales_employee', password: PW, governorate: 'cairo' } });
+    const fresh156 = await call('POST', '/api/auth/login', { body: { identifier: freshPhone156, password: PW } });
+    r156 = await call('POST', '/api/admin/complaints', { token: fresh156.j && fresh156.j.token, body: { submitter_kind: 'customer', person_id: person156.id, topic: 'booking', category: 'delay', details: 'بدون منح' } });
+    check(r156.s === 403 && r156.j.error === 'CAPABILITY_NOT_GRANTED', 'a sales account with no grant cannot record one', 'HTTP ' + r156.s);
+    const acc156 = await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } });
+    r156 = await call('POST', '/api/admin/complaints', { token: acc156.j && acc156.j.token, body: { submitter_kind: 'customer', person_id: person156.id, topic: 'booking', category: 'delay', details: 'من موظف الحسابات' } });
+    check(r156.s === 403 && r156.j.error === 'COMPLAINT_RECORDER_NOT_ALLOWED', 'an accounts employee is not a complaint recorder', 'HTTP ' + r156.s);
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

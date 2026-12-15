@@ -6175,6 +6175,22 @@ async function handleRequest(req, res) {
     }
   }
 
+  // A sales employee reads back the complaints they personally recorded, and only
+  // the reference and the status: no review note, no fault decision, no details, and
+  // no row recorded by anyone else. The scope is on the server, so a request cannot
+  // ask for someone else's rows by changing a parameter.
+  if (pathname === '/api/sales/complaints/my' && req.method === 'GET') {
+    const sessionUser = getSessionUser(req);
+    if (!sessionUser) return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+    const isSales = ['sales_employee', 'sales_agent'].indexOf(sessionUser.role) !== -1;
+    if (!isSales) return sendJson(res, 403, { success: false, error: 'SALES_ONLY' });
+    if (!require('./permissionsRepo').hasGrant(sessionUser.id, 'complaints.record')) {
+      return sendJson(res, 200, { success: true, data: [] });
+    }
+    const rows = require('./repos/complaintsRepo').listRecordedBy(sessionUser.id);
+    return sendJson(res, 200, { success: true, data: rows });
+  }
+
   // The submitter reads back only what they filed. Nothing else on the desk is
   // visible from here, and the fault decision appears only once it is written.
   if (pathname === '/api/complaints/my' && req.method === 'GET') {

@@ -11495,6 +11495,58 @@ area = '156 a sales employee records a complaint, and only records one';
   }
 
   
+area = '157 a sales employee reads back only their own complaints, and only the status';
+  {
+    // Read-only, scoped on the server: reference and status for the rows this session
+    // recorded. A parameter cannot widen it, and no review text comes back at all.
+    const salesA157 = await call('POST', '/api/auth/login', { body: { identifier: '01156379994', password: PW } });
+    const tokA157 = salesA157.j && salesA157.j.token;
+    const db157 = openDb();
+    const person157 = one(db157, "SELECT p.id FROM persons p JOIN users u ON u.person_id = p.id WHERE u.role = 'customer' LIMIT 1") || {};
+    const salesAId157 = one(db157, "SELECT id FROM users WHERE phone = '01156379994'") || {};
+    db157.close();
+    let r157 = await call('POST', '/api/admin/complaints', { token: tokA157, body: { submitter_kind: 'customer', person_id: person157.id, topic: 'booking', category: 'delay', details: 'شكوى الموظف أ' } });
+    const mine157 = (r157.j && r157.j.data) || {};
+
+    // A second sales employee records one, so the first has something that is not theirs.
+    const otherPhone157 = '0122' + String(Date.now()).slice(-7);
+    await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'موظف مبيعات آخر', phone: otherPhone157, role: 'sales_employee', password: PW, governorate: 'cairo' } });
+    const otherLogin157 = await call('POST', '/api/auth/login', { body: { identifier: otherPhone157, password: PW } });
+    const otherId157 = (otherLogin157.j && otherLogin157.j.user && otherLogin157.j.user.id);
+    await call('POST', '/api/admin/permissions/grants', { token: tok.admin, body: { user_id: otherId157, capability: 'complaints.record' } });
+    r157 = await call('POST', '/api/admin/complaints', { token: otherLogin157.j.token, body: { submitter_kind: 'customer', person_id: person157.id, topic: 'booking', category: 'service', details: 'شكوى الموظف ب' } });
+    check(r157.s === 201, 'the second sales employee records one', 'HTTP ' + r157.s);
+
+    r157 = await call('GET', '/api/sales/complaints/my', { token: tokA157 });
+    const rows157 = (r157.j && r157.j.data) || [];
+    const theirs157 = ((r157.j && r157.j.data) || []).some((x) => x.reference === mine157.reference);
+    const otherRef157 = 'CMP-';
+    const db157c = openDb();
+    const otherRow157 = one(db157c, 'SELECT reference FROM complaints WHERE recorded_by_user_id = ? ORDER BY created_at DESC LIMIT 1', otherId157) || {};
+    db157c.close();
+    check(r157.s === 200 && theirs157 && !rows157.some((x) => x.reference === otherRow157.reference),
+      'the first employee reads their own rows and never the other employee\'s', JSON.stringify(rows157).slice(0, 160));
+    const keys157 = Object.keys(rows157[0] || {}).sort().join(',');
+    check(keys157 === 'created_at,reference,status', 'and the row carries no review text, no fault decision and no details', keys157);
+    r157 = await call('GET', '/api/sales/complaints/my?recorded_by_user_id=' + encodeURIComponent(otherId157), { token: tokA157 });
+    check(!((r157.j && r157.j.data) || []).some((x) => x.reference === otherRow157.reference),
+      'a parameter cannot widen the scope to someone else\'s rows', JSON.stringify((r157.j && r157.j.data) || []).slice(0, 120));
+
+    const acc157 = await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } });
+    r157 = await call('GET', '/api/sales/complaints/my', { token: acc157.j && acc157.j.token });
+    check(r157.s === 403 && r157.j.error === 'SALES_ONLY', 'an accounts employee has no such view', 'HTTP ' + r157.s);
+
+    const page157 = fs.readFileSync(path.join(UI, 'sales-complaints.html'), 'utf8');
+    check(page157.indexOf('/api/sales/complaints/my') !== -1, 'the salesperson page reads that route', 'page');
+    check(!/method:\s*'POST'/.test(page157) && page157.indexOf('fetch(') === -1,
+      'and the page posts nothing: read-only means no button that could post', 'read only');
+    check(page157.indexOf('sales-activity.html') !== -1 || page157.indexOf('sales-dashboard.html') !== -1,
+      'the page offers the way back, and no action on a complaint', 'navigation');
+    const dash157 = fs.readFileSync(path.join(UI, 'sales-dashboard.html'), 'utf8');
+    check(dash157.indexOf('sales-complaints.html') !== -1, 'the dashboard links to it', 'link');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

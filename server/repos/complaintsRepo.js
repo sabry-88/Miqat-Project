@@ -76,6 +76,19 @@ function getComplaint(id) {
   return decorate(rowById(id));
 }
 
+/**
+ * What one recorder sees of their own work: the reference and the status, and no
+ * review text, no fault decision and no details. The scope is here, on the server,
+ * so a request cannot widen it by asking for another recorder's rows.
+ */
+function listRecordedBy(userId) {
+  if (!userId) return [];
+  return db.prepare(`
+    SELECT reference, status, created_at FROM complaints
+     WHERE recorded_by_user_id = ? ORDER BY created_at DESC LIMIT 100
+  `).all(userId);
+}
+
 function listComplaints({ status = null, companyId = null, submittedByPersonId = null, submittedByCompanyId = null, limit = 200 } = {}) {
   const where = [];
   const params = [];
@@ -218,7 +231,7 @@ function closeComplaint(id, { decision, companyAtFault = null, actorUserId = nul
 
 module.exports = {
   CATEGORIES, TOPICS, STATUSES, FIRST_RESPONSE_DAYS,
-  createComplaint, getComplaint, listComplaints, summary, historyFor,
+  createComplaint, getComplaint, listComplaints, listRecordedBy, summary, historyFor,
   moveToUnderReview, recordFirstResponse, closeComplaint,
   addCalendarDays
 };

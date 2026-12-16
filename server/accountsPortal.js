@@ -562,14 +562,16 @@ function prepareRefund(user, body = {}) {
 function decideRefund(user, refundId, body = {}) {
   staffFor(user);
   adminOnly(user, 'approve or reject a refund');
-  const refund = moneyRepo.getRefund(refundId);
-  if (!refund) throw new AccountsError('REFUND_NOT_FOUND', 'No such refund.', 404);
+  // Resolve the way every other refund route does: by id or by the reference the
+  // screens show. This route was the only one that accepted the id alone, so the
+  // approve button on the refund page answered 404 for the refund it was showing.
+  const refund = refundRow(refundId);
   if (refund.status !== 'requested') throw new AccountsError('REFUND_ALREADY_DECIDED', 'This refund is already ' + refund.status + '.');
-  const openDispute = db.prepare("SELECT * FROM refund_disputes WHERE refund_id = ? AND status = 'open' LIMIT 1").get(refundId);
+  const openDispute = db.prepare("SELECT * FROM refund_disputes WHERE refund_id = ? AND status = 'open' LIMIT 1").get(refund.id);
   if (openDispute) {
     throw new AccountsError('REFUND_DISPUTE_OPEN', 'This refund has an open dispute. Resolve it before approving or rejecting.', 409, { dispute_id: openDispute.id });
   }
-  const approval = db.prepare("SELECT * FROM approvals WHERE target_type = 'refund' AND target_id = ? ORDER BY created_at DESC LIMIT 1").get(refundId);
+  const approval = db.prepare("SELECT * FROM approvals WHERE target_type = 'refund' AND target_id = ? ORDER BY created_at DESC LIMIT 1").get(refund.id);
   if (approval && approval.requested_by_user_id === user.id) {
     throw new AccountsError('SELF_APPROVAL_FORBIDDEN', 'The employee who prepared this refund cannot approve it.');
   }
@@ -579,21 +581,21 @@ function decideRefund(user, refundId, body = {}) {
 
   if (!approved) {
     return tx(() => {
-      moneyRepo.decideRefund(refundId, { approved: false, approvedByUserId: user.id, note });
+      moneyRepo.decideRefund(refund.id, { approved: false, approvedByUserId: user.id, note });
       if (approval) moneyRepo.decideApproval(approval.id, { approved: false, approvedByUserId: user.id, note });
-      opsRepo.recordActivity({ actorUserId: user.id, entityType: 'refund', entityId: refundId, action: 'refund_rejected', description: 'Refund rejected' });
-      return { refund: moneyRepo.getRefund(refundId), ledger_group_id: null };
+      opsRepo.recordActivity({ actorUserId: user.id, entityType: 'refund', entityId: refund.id, action: 'refund_rejected', description: 'Refund rejected' });
+      return { refund: moneyRepo.getRefund(refund.id), ledger_group_id: null };
     });
   }
 
   const payment = db.prepare('SELECT * FROM payments WHERE id = ?').get(refund.payment_id);
   const cashAccount = payment ? cashAccountFor(payment.method) : 'cash_miqat';
   return tx(() => {
-    moneyRepo.decideRefund(refundId, { approved: true, approvedByUserId: user.id, note });
+    moneyRepo.decideRefund(refund.id, { approved: true, approvedByUserId: user.id, note });
     if (approval) moneyRepo.decideApproval(approval.id, { approved: true, approvedByUserId: user.id, note });
     const groupId = moneyRepo.postGroup([
-      { accountCode: 'customer_refund_payable', direction: 'debit', amountPiastres: amount, bookingId: refund.booking_id, paymentId: refund.payment_id, refundId, description: 'Refund ' + refund.reference + ' approved' },
-      { accountCode: cashAccount, direction: 'credit', amountPiastres: amount, bookingId: refund.booking_id, paymentId: refund.payment_id, refundId, description: 'Refund ' + refund.reference + ' paid out' }
+      { accountCode: 'customer_refund_payable', direction: 'debit', amountPiastres: amount, bookingId: refund.booking_id, paymentId: refund.payment_id, refundId: refund.id, description: 'Refund ' + refund.reference + ' approved' },
+      { accountCode: cashAccount, direction: 'credit', amountPiastres: amount, bookingId: refund.booking_id, paymentId: refund.payment_id, refundId: refund.id, description: 'Refund ' + refund.reference + ' paid out' }
     ]);
     // Approving a refund is not paying it: the refund stays approved until a
     // transfer is recorded, and only the transfer may write executed_at and move
@@ -610,13 +612,13 @@ function decideRefund(user, refundId, body = {}) {
           bodyAr: 'سيتم إرجاع ' + egp(amount) + ' جنيه إلى وسيلة الدفع الأصلية.',
           bodyEn: egp(amount) + ' EGP will return to the original payment method.',
           entityType: 'refund',
-          entityId: refundId,
+          entityId: refund.id,
           priority: 'normal'
         });
       }
     }
-    opsRepo.recordActivity({ actorUserId: user.id, entityType: 'refund', entityId: refundId, action: 'refund_approved', description: 'Refund approved for ' + egp(amount) + ' EGP' });
-    return { refund: moneyRepo.getRefund(refundId), ledger_group_id: groupId, amount_egp: egp(amount) };
+    opsRepo.recordActivity({ actorUserId: user.id, entityType: 'refund', entityId: refund.id, action: 'refund_approved', description: 'Refund approved for ' + egp(amount) + ' EGP' });
+    return { refund: moneyRepo.getRefund(refund.id), ledger_group_id: groupId, amount_egp: egp(amount) };
   });
 }
 

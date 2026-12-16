@@ -2194,12 +2194,17 @@
               if (data.success && data.booking) updatedBooking = data.booking;
             }
           } catch (netErr) {
-            console.warn('API call failed, using client mock mutation fallback:', netErr);
+            console.warn('API call failed:', netErr);
           }
 
-          if (!updatedBooking && window.MiqatCompanyMockData) {
-            const res = window.MiqatCompanyMockData.confirmBooking(booking.id, currentCompanyUser);
-            if (res.success) updatedBooking = res.booking;
+          // No prototype fallback: a confirmation the server did not record is not
+          // a confirmation. The old path mutated the browser's copy and then told
+          // the company it had succeeded.
+          if (!updatedBooking) {
+            closeCompanyActionModal('modalConfirmBooking');
+            showCompanyToast(currentLang === 'ar' ? 'تعذّر تأكيد الحجز: لم يُسجّله السيرفر' : 'The booking could not be confirmed: the server did not record it', 'error');
+            btnSubmitConfirmBooking.disabled = false;
+            return;
           }
 
           closeCompanyActionModal('modalConfirmBooking');
@@ -2291,12 +2296,15 @@
               if (data.success && data.booking) updatedBooking = data.booking;
             }
           } catch (netErr) {
-            console.warn('API call failed, using client mock mutation fallback:', netErr);
+            console.warn('API call failed:', netErr);
           }
 
-          if (!updatedBooking && window.MiqatCompanyMockData) {
-            const res = window.MiqatCompanyMockData.reportPayment(booking.id, payload, currentCompanyUser);
-            if (res.success) updatedBooking = res.booking;
+          // No prototype fallback: a payment the server did not record must not be
+          // reported as recorded.
+          if (!updatedBooking) {
+            closeCompanyActionModal('modalReportPayment');
+            showCompanyToast(currentLang === 'ar' ? 'تعذّر تسجيل الدفعة: لم يسجّلها السيرفر' : 'The payment could not be recorded: the server did not record it', 'error');
+            return;
           }
 
           closeCompanyActionModal('modalReportPayment');

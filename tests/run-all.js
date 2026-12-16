@@ -3737,6 +3737,18 @@ async function main() {
   check(r.s === 403 || r.s === 401, 'the single-notice route refuses a sales employee');
   r = await call('POST', '/api/accounts/notifications/NTF-DOES-NOT-EXIST/read', { token: tok.accounts });
   check(r.s === 404, 'the single-notice route answers 404 for a notice that is not there');
+  // The test button writes a real row. It is marked on the row itself (its own
+  // category and a title that says so), it shows in the list, and it is not
+  // counted as system activity.
+  const beforeTest = (await call('GET', '/api/accounts/notifications', { token: tok.accounts })).j.summary;
+  r = await call('POST', '/api/accounts/notifications', { token: tok.accounts, body: { note: 'test row from the suite' } });
+  const testRow = r.j.data || {};
+  check(r.s === 201 && testRow.category === 'test' && String(testRow.title_ar || '').indexOf('إشعار تجريبي') !== -1,
+    'the test button writes a row that says on itself that it is a test');
+  const afterTest = (await call('GET', '/api/accounts/notifications', { token: tok.accounts })).j;
+  check(afterTest.summary.total === beforeTest.total && afterTest.summary.unread === beforeTest.unread,
+    'a test row is not counted as system activity');
+  check((afterTest.data || []).some((n) => n.id === testRow.id), 'a test row is still shown in the list it was written to');
   const accBadges = '';
 
   // ---------------------------------------------------------------- 24 request SLA

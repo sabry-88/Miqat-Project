@@ -86,8 +86,12 @@ function notifyUsers(recipientUserIds, payload) {
   return rows;
 }
 
+// Counters are a measurement of what the system raised for this person. A row
+// written by the desk's test button is real in the table and is shown in the
+// list, marked as a test, but it is not system activity and is not counted here:
+// a number a report or a compliance figure could pick up must not include it.
 function userNotificationSummary(userId) {
-  const row = db.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END), 0) AS unread FROM notifications WHERE recipient_user_id = ?').get(userId);
+  const row = db.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END), 0) AS unread FROM notifications WHERE recipient_user_id = ? AND category <> 'test'").get(userId);
   return { total: row.total, unread: row.unread };
 }
 

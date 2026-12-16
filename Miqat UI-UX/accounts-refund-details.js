@@ -453,6 +453,20 @@
         : (currentRefund.status === 'refund_rejected' ? '—' : (currentLang === 'ar' ? 'قيد التدقيق' : 'Pending'));
     }
     if (elRem) elRem.textContent = money(fin.remaining_to_refund);
+    // The line under the remaining figure used to be a fixed sentence, so it
+    // still said "waiting for the transfer" after the transfer was recorded.
+    const elRemSub = document.getElementById('det-kpi-remaining-sub');
+    if (elRemSub) {
+      const hasTransfer = (currentRefund.transfers || []).length > 0;
+      const nothingLeft = fin.remaining_to_refund === 0;
+      if (nothingLeft && hasTransfer) {
+        elRemSub.textContent = currentLang === 'ar' ? 'تم تحويل كامل المبلغ' : 'Fully transferred';
+      } else if (nothingLeft) {
+        elRemSub.textContent = currentLang === 'ar' ? 'لا يوجد مبلغ متبقٍ' : 'Nothing left to transfer';
+      } else {
+        elRemSub.textContent = currentLang === 'ar' ? 'بانتظار تنفيذ الحوالة' : 'Awaiting transfer';
+      }
+    }
   }
 
   // Populate Tab 2: Booking & Customer
@@ -698,6 +712,14 @@
           </span> 
           <span style="font-size: 0.74rem; color: var(--color-text-muted); font-variant-numeric: tabular-nums;">
             (${currentRefund.customer_confirmation.miqat_confirmed_at} - ${currentRefund.customer_confirmation.miqat_confirmed_by || 'أحمد صبري'})
+          </span>
+        `;
+      } else if ((currentRefund.transfers || []).length > 0 || currentRefund.status === 'paid') {
+        // The transfer is already recorded. Saying it is pending here was the
+        // quiet version of a lie: the money moved, the label had not noticed.
+        s1.innerHTML = `
+          <span style="color: var(--color-primary); font-weight: 600;">
+            ✓ ${currentLang === 'ar' ? 'تم قيد التحويل، بانتظار تأكيد الاستلام' : 'Transfer recorded, awaiting receipt confirmation'}
           </span>
         `;
       } else {

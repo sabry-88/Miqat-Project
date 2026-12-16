@@ -84,6 +84,7 @@
       var approved = x.status === 'paid';
       return {
         id: x.reference,
+        raw_id: x.id,
         date: when(x.created_at),
         amount: egp(x.amount_piastres),
         payment_method_ar: x.method,
@@ -207,15 +208,15 @@
       var l = 'ar';
       try { l = localStorage.getItem('miqat_lang') === 'en' ? 'en' : 'ar'; } catch (e) { l = 'ar'; }
       return l === 'en'
-        ? 'This page reads real records from the database. The actions not connected yet are disabled: approve a payment, record an additional payment, messaging, and changing the request status.'
-        : 'هذه الصفحة تقرأ سجلات حقيقية من قاعدة البيانات. الأزرار غير المتصلة بعد معطّلة: اعتماد الدفعة، تسجيل دفعة إضافية، إرسال الرسائل، وتغيير حالة الطلب.';
+        ? 'This page reads real records from the database. The actions not connected yet are disabled: recording an additional payment, messaging, and changing the request status.'
+        : 'هذه الصفحة تقرأ سجلات حقيقية من قاعدة البيانات. الأزرار غير المتصلة بعد معطّلة: تسجيل دفعة إضافية، إرسال الرسائل، وتغيير حالة الطلب.';
     })();
     host.insertBefore(line, host.firstChild);
 
     // The actions with no route behind them, by the id the page gives each one.
     // The section headers are buttons too, so nothing here is matched by its text.
     ['btn-start-processing', 'btn-mark-completed', 'btn-confirm-complete',
-      'btn-confirm-approve-payment', 'btn-add-mock-payment', 'btn-send-chat-msg',
+      'btn-add-mock-payment', 'btn-send-chat-msg',
       'btn-save-internal-note'].forEach(function (id) {
       var b = document.getElementById(id);
       if (b) { b.disabled = true; b.title = 'Not connected to the server yet'; b.style.opacity = '0.45'; b.style.cursor = 'not-allowed'; }
@@ -249,10 +250,53 @@
     }, true);
   }
 
+  // Approving an additional payment goes through the accounts desk's own route,
+  // the one that already verifies a payment: POST /api/accounts/portal/payments/:id/approve.
+  // The modal closes only after the server answers success, and the page then
+  // re-reads the record from the server instead of trusting the click.
+  function bindApprovePayment() {
+    if (document.__miqatApprovePaymentBound) return;
+    document.__miqatApprovePaymentBound = true;
+    var pendingRef = null;
+    function lang() {
+      try { return localStorage.getItem('miqat_lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; }
+    }
+    document.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var opener = t.closest('.btn-approve-payment');
+      if (opener) { pendingRef = opener.getAttribute('data-payment-id'); return; }
+      var confirm = t.closest('#btn-confirm-approve-payment');
+      if (!confirm || !pendingRef) return;
+      var box = document.getElementById('approve-payment-details-box');
+      confirm.disabled = true;
+      var headers = { 'Content-Type': 'application/json' };
+      var tok = token();
+      if (tok) headers.Authorization = 'Bearer ' + tok;
+      fetch('/api/accounts/portal/payments/' + encodeURIComponent(pendingRef) + '/approve', {
+        method: 'POST', headers: headers, body: '{}'
+      }).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      }).then(function (payload) {
+        if (!payload || payload.success !== true) throw new Error((payload && payload.error) || 'refused');
+        window.location.reload();
+      }).catch(function (err) {
+        confirm.disabled = false;
+        if (box) {
+          box.textContent = lang() === 'en'
+            ? 'The payment was not approved: ' + err.message
+            : 'لم يُعتمد السداد: ' + err.message;
+        }
+      });
+    }, true);
+  }
+
   function start() {
     if (!window.AccountsMockData) return;
     patch();
     bindTabs();
+    bindApprovePayment();
     var tries = 0;
     var timer = setInterval(function () {
       announce();

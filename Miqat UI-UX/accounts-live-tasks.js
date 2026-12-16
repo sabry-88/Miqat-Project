@@ -183,7 +183,12 @@
     }
     var res = api('PATCH', '/api/accounts/tasks/' + encodeURIComponent(id), body);
     refresh();
-    if (!res.ok || !res.json || !res.json.data) return null;
+    if (!res.ok || !res.json || !res.json.data) {
+      if (window.AccountsWorkspace && window.AccountsWorkspace.showToast) {
+        window.AccountsWorkspace.showToast(lang() === 'ar' ? 'تعذّر حفظ التعديل.' : 'The change could not be saved.', 'error');
+      }
+      return null;
+    }
     return toPage(res.json.data);
   };
 

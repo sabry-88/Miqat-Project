@@ -144,16 +144,18 @@
       notes_en: notesVal
     };
 
+    // A save the server refused must not look like a save: the form stays open
+    // with what the user typed, and only a stored task moves them on.
     if (editTaskId) {
-      Data.updateTask(editTaskId, payload);
+      var updated = Data.updateTask(editTaskId, payload);
+      if (!updated) return;
       if (WS.showToast) WS.showToast(t('tsk_updated_toast'), 'success');
       window.location.href = cancelUrl;
     } else {
       var created = Data.createTask(payload);
+      if (!created || !created.id) return;
       if (WS.showToast) WS.showToast(t('tsk_created_toast'), 'success');
-      window.location.href = created && created.id
-        ? 'accounts-task-details.html?id=' + encodeURIComponent(created.id)
-        : 'accounts-notifications.html#tasks';
+      window.location.href = 'accounts-task-details.html?id=' + encodeURIComponent(created.id);
     }
   }
 

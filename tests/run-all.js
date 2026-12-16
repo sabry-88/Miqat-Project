@@ -11619,6 +11619,79 @@ area = '157 a sales employee reads back only their own complaints, and only the 
   }
 
   
+area = '158 a change request is completed as executed or rejected, by the three rules';
+  {
+    // Three ways in: the employee the request is assigned to (their own only), an
+    // administrator holding the grant, and the Super Admin by tier. Storage holds
+    // two new states; the screens print them as «منفّذ» and «مرفوض».
+    const accTok158 = (await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } })).j.token;
+    const suTok158 = (await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: PW } })).j.token;
+    const db158 = openDb();
+    const acc158 = one(db158, "SELECT id FROM users WHERE phone = '01156379993'") || {};
+    const now158 = new Date().toISOString();
+    const mk158 = (id, assigned) => db158.prepare("INSERT INTO internal_requests (id,reference,kind,title,status,assigned_to_user_id,created_at,updated_at) VALUES (?,?,?,?, 'open', ?,?,?)")
+      .run(id, 'MQT-INT-' + id, 'trip_change', 'طلب ' + id, assigned, now158, now158);
+    mk158('inr_s1', acc158.id);
+    mk158('inr_s2', null);
+    mk158('inr_s3', null);
+    mk158('inr_s4', null);
+    db158.close();
+
+    const mine158 = await call('POST', '/api/accounts/portal/change-requests/inr_s1/complete', { token: accTok158, body: { outcome: 'executed' } });
+    check(mine158.s === 200 && mine158.j.data && mine158.j.data.status === 'executed',
+      'the employee the request is assigned to completes their own request', 'HTTP ' + mine158.s);
+    let db158b = openDb();
+    const row158 = one(db158b, "SELECT status, closed_at FROM internal_requests WHERE id = 'inr_s1'") || {};
+    db158b.close();
+    check(row158.status === 'executed' && Boolean(row158.closed_at),
+      'and the row says executed with a closed_at', 'status ' + row158.status + ', closed_at ' + row158.closed_at);
+
+    const other158 = await call('POST', '/api/accounts/portal/change-requests/inr_s2/complete', { token: accTok158, body: { outcome: 'executed' } });
+    check(other158.s === 403 && other158.j.code === 'CAPABILITY_NOT_GRANTED',
+      'a request that is not theirs is refused without the grant', 'HTTP ' + other158.s + ' ' + other158.j.code);
+    let db158c = openDb();
+    const stillOpen158 = one(db158c, "SELECT status FROM internal_requests WHERE id = 'inr_s2'") || {};
+    db158c.close();
+    check(stillOpen158.status === 'open', 'and that request is still open', 'status ' + stillOpen158.status);
+
+    const grant158 = await call('POST', '/api/admin/permissions/grants', { token: suTok158, body: { user_id: acc158.id, capability: 'change_requests.complete' } });
+    check(grant158.s === 201, 'the Super Admin can grant the ninth capability', 'HTTP ' + grant158.s);
+    let db158d = openDb();
+    const grantAudit158 = one(db158d, "SELECT action FROM audit_log WHERE action = 'PERMISSION_GRANTED' ORDER BY created_at DESC LIMIT 1") || {};
+    db158d.close();
+    check(grantAudit158.action === 'PERMISSION_GRANTED', 'and the grant is audited', 'audit ' + grantAudit158.action);
+
+    const granted158 = await call('POST', '/api/accounts/portal/change-requests/inr_s2/complete', { token: accTok158, body: { outcome: 'executed' } });
+    check(granted158.s === 200 && granted158.j.data.status === 'executed',
+      'with the grant, the same employee completes a request that is not theirs', 'HTTP ' + granted158.s);
+
+    const suDone158 = await call('POST', '/api/accounts/portal/change-requests/inr_s3/complete', { token: suTok158, body: { outcome: 'rejected' } });
+    check(suDone158.s === 200 && suDone158.j.data.status === 'rejected', 'the Super Admin completes any request', 'HTTP ' + suDone158.s);
+
+    const badOutcome158 = await call('POST', '/api/accounts/portal/change-requests/inr_s4/complete', { token: suTok158, body: { outcome: 'closed' } });
+    check(badOutcome158.s === 400 && badOutcome158.j.code === 'OUTCOME_INVALID',
+      'only executed and rejected complete a request', 'HTTP ' + badOutcome158.s + ' ' + badOutcome158.j.code);
+
+    const twice158 = await call('POST', '/api/accounts/portal/change-requests/inr_s3/complete', { token: suTok158, body: { outcome: 'executed' } });
+    check(twice158.s === 409 && twice158.j.code === 'CHANGE_REQUEST_CLOSED',
+      'a finished request cannot be completed again', 'HTTP ' + twice158.s + ' ' + twice158.j.code);
+
+    let db158e = openDb();
+    const audit158 = one(db158e, "SELECT before_json, after_json FROM audit_log WHERE action = 'CHANGE_REQUEST_COMPLETED' AND entity_id = 'inr_s3'") || {};
+    db158e.close();
+    check(audit158.before_json === '{"status":"open"}' && audit158.after_json === '{"status":"rejected"}',
+      'the audit row carries the status before and after', (audit158.before_json || '') + ' -> ' + (audit158.after_json || ''));
+
+    const vis158 = fs.readFileSync(path.join(ROOT, 'server', 'uiVisibilityRepo.js'), 'utf8');
+    const perms158 = fs.readFileSync(path.join(ROOT, 'server', 'permissionsRepo.js'), 'utf8');
+    check(vis158.indexOf("'change_requests.complete'") !== -1, 'the capability is in the catalogue', 'catalogue');
+    const adminSet158 = (perms158.match(/id: 'rgs_standard_admin'[\s\S]*?capabilities: \[([\s\S]*?)\]/) || [])[1] || '';
+    check(adminSet158.indexOf('change_requests.complete') === -1, 'and it is not in the regular administrator standard set', 'standard set');
+    const adminCaps158 = (adminSet158.match(/'[a-z._]+'/g) || []);
+    check(adminCaps158.length === 8, 'which still holds exactly eight capabilities', adminCaps158.join(','));
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

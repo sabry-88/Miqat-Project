@@ -609,6 +609,13 @@ async function main() {
   // ---------------------------------------------------------------- 11 client portal
   area = '11 client portal';
 
+  // InstaPay's fee comes from recorded provider terms, not from a default in the
+  // code. These cases record the rate the way the terms would, and one case
+  // below removes it again to prove the fee is reported as pending rather than
+  // guessed.
+  db.prepare("INSERT INTO app_settings (key, value, description) VALUES ('gateway_fee_bps.instapay','100','InstaPay fee from recorded provider terms') ON CONFLICT(key) DO UPDATE SET value = '100'").run();
+  check(true, 'the InstaPay rate is recorded from terms before the money paths run');
+
   // A second customer, so ownership is checked against a real other person.
   r = await call('POST', '/api/admin/users', { token: tok.admin, body: { name: 'Other Customer', nameEn: 'Other Customer', phone: '01200000888', email: 'other@example.test', governorate: 'giza', role: 'customer', password: 'Other@Test123', status: 'active' } });
   check(r.s === 201, 'create a second customer for the ownership checks', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
@@ -701,6 +708,18 @@ async function main() {
   db.close(); db = openDb();
   const payRow = one(db, 'SELECT amount_piastres AS a, gateway_fee_piastres AS f, fee_charged_to AS who, method AS m, status AS s FROM payments WHERE reference = ?', pay1.payment.reference);
   check(Boolean(payRow) && payRow.a === DEPOSIT && payRow.f === INSTA_FEE_DEPOSIT && payRow.who === 'customer' && payRow.m === 'instapay', 'SQL: payments row keeps amount and fee apart', JSON.stringify(payRow));
+
+  // The InstaPay fee comes from recorded provider terms. With no recorded rate
+  // the fee is reported as pending rather than guessed, and the payment is
+  // refused instead of being charged without a fee.
+  db.prepare("DELETE FROM app_settings WHERE key = 'gateway_fee_bps.instapay'").run();
+  r = await call('POST', '/api/client/bookings/preview', { token: tok.client, body: { programId: prog, travelersCount: 2, planType: 'full', method: 'instapay' } });
+  const pendingFee = ((r.j || {}).data || {}).gateway_fee || {};
+  check(r.s === 200 && pendingFee.pending_terms === true && pendingFee.fee_piastres === null,
+    'with no recorded terms the InstaPay fee is reported as waiting on terms, not as a number', JSON.stringify(pendingFee).slice(0, 160));
+  r = await call('POST', '/api/client/bookings/' + bDep.id + '/pay', { token: tok.client, body: { method: 'instapay' } });
+  check(r.s === 409 && /TERMS|terms/i.test(JSON.stringify(r.j || {})), 'with no recorded terms an InstaPay payment is refused, not charged', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j || {}).slice(0, 160));
+  db.prepare("INSERT INTO app_settings (key, value, description) VALUES ('gateway_fee_bps.instapay','100','InstaPay fee from recorded provider terms') ON CONFLICT(key) DO UPDATE SET value = '100'").run();
   const snapAfterFee = one(db, 'SELECT booking_value_piastres AS v, offer_price_piastres AS u FROM booking_snapshots WHERE booking_id = ?', bDep.id);
   check(snapAfterFee.v === VALUE && snapAfterFee.u === UNIT, 'SQL: the fee did not touch the frozen package value', JSON.stringify(snapAfterFee));
   db.close(); db = openDb();

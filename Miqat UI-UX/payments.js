@@ -850,8 +850,11 @@
         const remainingAmount = data.plan ? (data.plan.balance_piastres / 100) : data.remainingAmount;
         const payableNow = data.payable_now_egp != null ? data.payable_now_egp : data.totalAmount;
         const fee = data.gateway_fee || data.gatewayFee || null;
-        const feeAmount = fee ? fee.fee_piastres / 100 : 0;
-        const totalCharged = data.total_charged_egp != null ? data.total_charged_egp : payableNow + feeAmount;
+        // A fee waiting on provider terms is not zero: it is unknown, and the
+        // screen says so instead of printing a number nobody agreed to.
+        const feePending = Boolean(fee && fee.pending_terms);
+        const feeAmount = fee && fee.fee_piastres != null ? fee.fee_piastres / 100 : null;
+        const totalCharged = data.total_charged_egp != null ? data.total_charged_egp : (feePending ? null : payableNow + (feeAmount || 0));
 
         if (planDepositDueVal) planDepositDueVal.textContent = formatMoney(depositAmount, 'EGP', currentLang);
         if (planDepositRemainVal) planDepositRemainVal.textContent = formatMoney(remainingAmount, 'EGP', currentLang);
@@ -924,10 +927,11 @@
         if (prepSummaryPlanName) prepSummaryPlanName.textContent = planLabel(selectedPaymentPlan, isAr);
         if (prepSummaryPayableNow) prepSummaryPayableNow.textContent = formatMoney(payableNow, 'EGP', currentLang);
         if (prepSummaryGatewayFee) {
-          prepSummaryGatewayFee.textContent = formatMoney(feeAmount, 'EGP', currentLang) +
-            (fee ? ` (${fee.fee_percent}%)` : '');
+          prepSummaryGatewayFee.textContent = feePending
+            ? (currentLang === 'ar' ? 'بانتظار شروط المزوّد' : 'Waiting on provider terms')
+            : formatMoney(feeAmount || 0, 'EGP', currentLang) + (fee && fee.fee_percent != null ? ` (${fee.fee_percent}%)` : '');
         }
-        if (prepSummaryTotalCharged) prepSummaryTotalCharged.textContent = formatMoney(totalCharged, 'EGP', currentLang);
+        if (prepSummaryTotalCharged) prepSummaryTotalCharged.textContent = totalCharged == null ? '—' : formatMoney(totalCharged, 'EGP', currentLang);
         if (prepSummaryRemainingBalance) prepSummaryRemainingBalance.textContent = formatMoney(remainingAmount, 'EGP', currentLang);
 
         if (prepSummaryRemainingRow) {
@@ -1049,15 +1053,20 @@
         const payableNow = d.payable_now_egp != null ? d.payable_now_egp : d.totalAmount;
         const remainingAmount = d.plan ? (d.plan.balance_piastres / 100) : d.remainingAmount;
         const feeLine = d.gateway_fee || d.gatewayFee || null;
-        const feeAmount = feeLine ? feeLine.fee_piastres / 100 : 0;
+        const feePending = Boolean(feeLine && feeLine.pending_terms);
+        const feeAmount = feeLine && feeLine.fee_piastres != null ? feeLine.fee_piastres / 100 : null;
         const totalCharged = d.total_charged_egp != null ? d.total_charged_egp : (d.amountDue != null ? d.amountDue : payableNow + feeAmount);
 
         if (checkoutPackageTotal) checkoutPackageTotal.textContent = formatMoney(packageTotal, 'EGP', currentLang);
         if (checkoutSelectedPlan) checkoutSelectedPlan.textContent = planLabel(selectedPaymentPlan, isAr);
         if (checkoutPayableNow) checkoutPayableNow.textContent = formatMoney(payableNow, 'EGP', currentLang);
         if (checkoutMethodLabel) checkoutMethodLabel.textContent = METHOD_LABELS[selectedGatewayMethod] || selectedGatewayMethod;
-        if (checkoutGatewayFee) checkoutGatewayFee.textContent = formatMoney(feeAmount, 'EGP', currentLang);
-        if (checkoutTotalCharged) checkoutTotalCharged.textContent = formatMoney(totalCharged, 'EGP', currentLang);
+        if (checkoutGatewayFee) {
+          checkoutGatewayFee.textContent = feePending
+            ? (currentLang === 'ar' ? 'بانتظار شروط المزوّد' : 'Waiting on provider terms')
+            : formatMoney(feeAmount || 0, 'EGP', currentLang);
+        }
+        if (checkoutTotalCharged) checkoutTotalCharged.textContent = totalCharged == null ? '—' : formatMoney(totalCharged, 'EGP', currentLang);
         if (checkoutRemainingBalance) checkoutRemainingBalance.textContent = formatMoney(remainingAmount, 'EGP', currentLang);
         if (checkoutRemainingRow) {
           checkoutRemainingRow.style.display = selectedPaymentPlan === 'full' ? 'none' : 'flex';

@@ -1015,7 +1015,7 @@ function createPaymentRecord({
   const payMethod = method && gatewayFees.isMethod(method) ? String(method) : legacyMethodIn(simulatedMethod);
   const amountPiastres = totalAmount != null ? toPiastres(totalAmount) : (target ? target.amount_piastres : 0);
   // The gateway fee is the customer's, on top of the amount, as its own line.
-  const fee = gatewayFees.feeFor(payMethod, amountPiastres);
+  const fee = gatewayFees.assertChargeable(gatewayFees.feeFor(payMethod, amountPiastres));
   const payment = money.createPayment({
     id: id || null,
     reference,

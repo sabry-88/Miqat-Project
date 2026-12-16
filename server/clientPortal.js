@@ -548,7 +548,7 @@ function paySchedule(user, bookingId, { scheduleId = null, method = 'card' } = {
   const owed = Number(target.amount_piastres) - Number(target.paid_piastres);
   if (owed <= 0) throw new PortalError('SCHEDULE_ALREADY_PAID', 'This part of the plan is already paid.', 409);
 
-  const fee = fees.feeFor(method, owed);
+  const fee = fees.assertChargeable(fees.feeFor(method, owed));
   const stamp = new Date();
   const ymd = stamp.toISOString().slice(0, 10).replace(/-/g, '');
   const rand = Math.random().toString(16).slice(2, 8).toUpperCase();

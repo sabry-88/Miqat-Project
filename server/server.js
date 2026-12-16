@@ -447,11 +447,13 @@ async function handleRequest(req, res) {
 
   // 1. GET /api/health
   if (pathname === '/api/health' && req.method === 'GET') {
+    // An unauthenticated endpoint says only that the service is up. The WhatsApp
+    // receiver's number used to be printed here; nothing read it, and a public
+    // health check is the wrong place to hand out a phone number.
     return sendJson(res, 200, {
       status: 'ok',
       service: 'Miqat JourneyHub Platform API',
-      timestamp: new Date().toISOString(),
-      whatsappReceiver: whatsapp.WHATSAPP_RECEIVER_PHONE_LOCAL
+      timestamp: new Date().toISOString()
     });
   }
 

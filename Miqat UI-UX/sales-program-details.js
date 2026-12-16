@@ -370,7 +370,7 @@
       };
       var custName = document.getElementById('sa-cust-name').value.trim();
       var title = (custName ? custName + ' — ' : '') + (en ? p.title_en : p.title_ar);
-      await WS.apiFetch('/api/sales/programs/scripts', {
+      var saveRes = await WS.apiFetch('/api/sales/programs/scripts', {
         method: 'POST',
         body: JSON.stringify({
           programId: p.id,
@@ -379,7 +379,9 @@
           script: scriptObj
         })
       });
-      SH.showToast(en ? 'Script saved to your personal list.' : 'تم حفظ السكربت في قائمتك الشخصية.');
+      // Say saved only when the server stored the script.
+      if (saveRes && saveRes.ok) SH.showToast(en ? 'Script saved to your personal list.' : 'تم حفظ السكربت في قائمتك الشخصية.');
+      else SH.showToast(en ? 'The script was not saved.' : 'تعذّر حفظ السكربت.', 'error');
       await loadProgram();
     });
 

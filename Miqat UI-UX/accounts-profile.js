@@ -379,7 +379,7 @@
 
     document.getElementById('prf-prefs-form').addEventListener('submit', function (e) {
       e.preventDefault();
-      Data.saveDisplayPreferences({
+      var prefsStored = Data.saveDisplayPreferences({
         fontSize: document.getElementById('prf-pref-font').value,
         density: document.getElementById('prf-pref-density').value,
         tableDisplay: document.getElementById('prf-pref-table').value,
@@ -388,10 +388,12 @@
         numberFormat: document.getElementById('prf-pref-num').value
       });
       var st = document.getElementById('prf-prefs-status');
-      st.textContent = t('prf_prefs_saved');
+      // Only a stored preference is reported as saved.
+      st.textContent = prefsStored ? t('prf_prefs_saved')
+        : ((document.documentElement.lang || 'ar').toLowerCase() === 'en' ? 'The display preferences were not saved.' : 'تعذّر حفظ تفضيلات العرض.');
       st.hidden = false;
       renderActivity();
-      if (WS.showToast) WS.showToast(t('prf_prefs_saved'), 'success');
+      if (prefsStored && WS.showToast) WS.showToast(t('prf_prefs_saved'), 'success');
     });
 
     if (WS.onPageRefresh) {

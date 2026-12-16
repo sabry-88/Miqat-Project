@@ -805,16 +805,17 @@
       }
       var compBtn = e.target.closest('[data-task-complete]');
       if (compBtn) {
-        Data.setTaskStatus(compBtn.getAttribute('data-task-complete'), 'completed');
-        if (WS.showToast) WS.showToast(t('tsk_completed_toast'), 'success');
+        // The toast follows a stored row, not the click.
+        var completed = Data.setTaskStatus(compBtn.getAttribute('data-task-complete'), 'completed');
+        if (completed && WS.showToast) WS.showToast(t('tsk_completed_toast'), 'success');
         renderAll();
         return;
       }
       var statusBtn = e.target.closest('[data-task-status]');
       if (statusBtn) {
         var parts = statusBtn.getAttribute('data-task-status').split(':');
-        Data.setTaskStatus(parts[0], parts[1]);
-        if (parts[1] === 'cancelled' && WS.showToast) WS.showToast(t('tsk_cancelled_toast'), 'info');
+        var moved = Data.setTaskStatus(parts[0], parts[1]);
+        if (moved && parts[1] === 'cancelled' && WS.showToast) WS.showToast(t('tsk_cancelled_toast'), 'info');
         renderAll();
         return;
       }

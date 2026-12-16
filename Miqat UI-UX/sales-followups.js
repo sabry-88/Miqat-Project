@@ -861,11 +861,13 @@
       }
       var compBtn = e.target.closest('[data-complete-fup]');
       if (compBtn) {
-        await WS.apiFetch('/api/sales/followups/' + encodeURIComponent(compBtn.getAttribute('data-complete-fup')) + '/complete', {
+        var doneRes = await WS.apiFetch('/api/sales/followups/' + encodeURIComponent(compBtn.getAttribute('data-complete-fup')) + '/complete', {
           method: 'PATCH',
           body: JSON.stringify({ completedVia: 'phone' })
         });
-        showToast(WS.t('fup_bulk_done_ok', 'تم إتمام المتابعة'));
+        // The confirmation follows the server's answer, not the click.
+        if (doneRes && doneRes.ok) showToast(WS.t('fup_bulk_done_ok', 'تم إتمام المتابعة'));
+        else showToast(WS.t('fup_bulk_done_fail', 'تعذّر إتمام المتابعة'), 'error');
         await loadWorkspace();
         return;
       }

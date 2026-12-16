@@ -174,9 +174,10 @@
       var statusBtn = e.target.closest('[data-set-status]');
       if (statusBtn && currentTaskId) {
         var nextStatus = statusBtn.getAttribute('data-set-status');
-        Data.setTaskStatus(currentTaskId, nextStatus);
-        if (nextStatus === 'completed' && WS.showToast) WS.showToast(t('tsk_completed_toast'), 'success');
-        else if (nextStatus === 'cancelled' && WS.showToast) WS.showToast(t('tsk_cancelled_toast'), 'info');
+        // A refused status change must not be announced as done.
+        var stored = Data.setTaskStatus(currentTaskId, nextStatus);
+        if (stored && nextStatus === 'completed' && WS.showToast) WS.showToast(t('tsk_completed_toast'), 'success');
+        else if (stored && nextStatus === 'cancelled' && WS.showToast) WS.showToast(t('tsk_cancelled_toast'), 'info');
         render();
       }
     });

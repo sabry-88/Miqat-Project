@@ -263,9 +263,12 @@
 
   // Render Current Action Panel (Adaptive Box in Tab 1)
   function renderActionBox() {
-    if (!currentRefund) return;
     const box = document.getElementById('ref-current-action-box');
+    // With no refund loaded the box has nothing to say, and an empty highlighted
+    // box reads as a missing action rather than as "nothing to do here".
+    if (!currentRefund) { if (box) box.style.display = 'none'; return; }
     if (!box) return;
+    box.style.display = '';
     const r = currentRefund;
 
     let html = '';

@@ -201,9 +201,13 @@
 
   // 8-Stage Stepper
   function renderStepper() {
-    if (!currentRefund) return;
+    // The card starts hidden: a heading and a subtitle with no stages under them
+    // reads as a missing block rather than as "there is no refund to show".
+    const card = document.getElementById('ref-stepper-card');
+    if (!currentRefund) { if (card) card.style.display = 'none'; return; }
     const container = document.getElementById('ref-stepper-container');
     if (!container) return;
+    if (card) card.style.display = '';
 
     const stages = [
       { key: 'refund_requested', ar: 'طلب الاسترداد', en: 'Requested' },

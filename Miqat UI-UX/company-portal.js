@@ -6565,7 +6565,7 @@
     // 3. Contract Section Display
     const contract = data.contract || {};
     const contractRefEl = document.getElementById('profileContractRef');
-    if (contractRefEl) contractRefEl.textContent = contract.ref || 'MQ-CTR-2025-084';
+    if (contractRefEl) contractRefEl.textContent = contract.ref || '—';
 
     const tierEl = document.getElementById('profilePartnershipTier');
     if (tierEl) tierEl.textContent = isAr ? 'شريك بلاتيني معتمد' : 'Certified Platinum Partner';

@@ -691,9 +691,26 @@
     });
 
     document.getElementById('ntf-btn-mark-all-read').addEventListener('click', function () {
-      Data.markAllNotificationsRead();
-      if (WS.showToast) WS.showToast(t('ntf_marked_all_read_toast'), 'success');
-      renderAll();
+      // The button posts to the route itself and only says it worked when the
+      // server said so. It used to call a function that did not exist and toast
+      // success over a database that had not changed.
+      const btn = this;
+      btn.disabled = true;
+      fetch('/api/accounts/notifications/read-all', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'authorization': 'Bearer ' + (localStorage.getItem('miqat_token') || '') },
+        body: '{}'
+      }).then(function (res) { return res.ok ? res.json() : null; }).then(function (json) {
+        const ok = Boolean(json && json.success);
+        if (WS.showToast) {
+          WS.showToast(ok ? t('ntf_marked_all_read_toast') : (currentLang === 'ar' ? 'تعذّر تعليم الإشعارات كمقروءة' : 'The notices could not be marked read'), ok ? 'success' : 'warning');
+        }
+        if (typeof Data.refresh === 'function') Data.refresh();
+        renderAll();
+        try { window.dispatchEvent(new Event('miqat:notifications-updated')); } catch (e) {}
+      }).catch(function () {
+        if (WS.showToast) WS.showToast(currentLang === 'ar' ? 'تعذّر تعليم الإشعارات كمقروءة' : 'The notices could not be marked read', 'warning');
+      }).then(function () { btn.disabled = false; });
     });
     // The button writes a real notification through the API and then re-reads the
     // list, so what appears is a row from the notifications table.

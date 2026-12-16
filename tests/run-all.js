@@ -3750,6 +3750,16 @@ async function main() {
     'the accounts notifications list reads the portal route');
   check(notifStoreSrc.indexOf("/read'") !== -1,
     'marking one notice read posts to the route');
+  // The mark-all button called a function that did not exist and toasted success
+  // over a database that had not changed. It posts to the route itself now.
+  const notifPageSrc = fs.readFileSync(path.join(UI, 'accounts-notifications.js'), 'utf8');
+  check(notifPageSrc.indexOf("'/api/accounts/notifications/read-all'") !== -1,
+    'the mark-all button posts to the read-all route itself');
+  check(notifPageSrc.indexOf('Data.markAllNotificationsRead()') === -1,
+    'the mark-all button no longer depends on a data function to do the write');
+  const liveNotifSrc = fs.readFileSync(path.join(UI, 'accounts-live-notifications.js'), 'utf8');
+  check(liveNotifSrc.indexOf('reloadCounts') !== -1 && liveNotifSrc.indexOf("miqat:notifications-updated") !== -1,
+    'the counters re-read the route when the page says a notice changed');
   r = await call('POST', '/api/accounts/notifications/' + encodeURIComponent(accItems[0].id) + '/read', { token: tok.accounts });
   check(r.s === 200 && r.j.data && r.j.data.is_read === 1, 'a notice can be marked read by the person it was sent to');
   r = await call('POST', '/api/accounts/notifications/' + encodeURIComponent(accItems[0].id) + '/read', { token: tok.sales });

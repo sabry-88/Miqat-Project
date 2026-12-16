@@ -41,6 +41,13 @@
 
   var payload = get('/api/accounts/notifications');
   var counts = payload && payload.task_counts ? payload.task_counts : null;
+  // Marking a notice read changes the counts on the server. Re-read them when the
+  // page says something changed, so the counters never disagree with the rows.
+  function reloadCounts() {
+    var fresh = get('/api/accounts/notifications');
+    if (fresh && fresh.task_counts) counts = fresh.task_counts;
+    window.__miqatNotifCounts = counts ? 'ok' : 'failed';
+  }
   // The page controller reads this: it prints no counter of its own until a
   // server answer exists, and a dash when the read failed. A refused read used
   // to leave the prototype numbers standing as if they had been measured.
@@ -156,7 +163,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint);
   else paint();
   window.addEventListener('accounts-lang-changed', paint);
-  window.addEventListener('miqat:notifications-updated', paint);
+  window.addEventListener('miqat:notifications-updated', function () { reloadCounts(); paint(); });
   setTimeout(paint, 400);
 
   // Every render of the overview rewrites the four numbers from the prototype

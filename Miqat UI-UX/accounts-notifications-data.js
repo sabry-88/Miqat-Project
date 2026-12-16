@@ -224,6 +224,7 @@
     const xhr = new XMLHttpRequest();
     try { xhr.open(method, path, false); } catch (e) { return null; }
     xhr.setRequestHeader('Accept', 'application/json');
+    if (body !== undefined) xhr.setRequestHeader('Content-Type', 'application/json');
     const token = authToken();
     if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
     try { xhr.send(body === undefined ? null : JSON.stringify(body)); } catch (e) { return null; }
@@ -280,6 +281,23 @@
   function getUnreadCount() {
     const list = loadNotificationsState();
     return list.filter(n => !n.deleted && n.status === 'unread').length;
+  }
+
+  // Mark every notice read, on the server. The button on the page called this and
+  // it did not exist, so the click showed a success toast and changed nothing.
+  // Drop the cached read so the next render reads the route again.
+  function refresh() {
+    LIVE_STATE = null;
+    return loadNotificationsState();
+  }
+
+  function markAllNotificationsRead() {
+    const res = api('POST', '/api/accounts/notifications/read-all', {});
+    if (!res || !res.success) return false;
+    const list = loadNotificationsState();
+    list.forEach(function (n) { n.status = 'read'; n.isNew = false; });
+    saveNotificationsState(list);
+    return true;
   }
 
   function markNotificationRead(id) {
@@ -609,6 +627,8 @@
     getNotifications: getNotifications,
     getUnreadCount: getUnreadCount,
     markNotificationRead: markNotificationRead,
+    markAllNotificationsRead: markAllNotificationsRead,
+    refresh: refresh,
     markNotificationUnread: markNotificationUnread,
     markAllNotificationsRead: markAllNotificationsRead,
     deleteNotification: deleteNotification,

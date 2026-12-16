@@ -419,6 +419,10 @@
     }
 
     box.innerHTML = html;
+    // The box starts hidden in the markup, so a page with no refund and no
+    // action never shows an empty highlighted frame. Anything that fills it
+    // shows it.
+    box.style.display = '';
     applyRoleVisibility();
     attachBoxActionHandlers();
   }

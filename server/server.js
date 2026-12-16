@@ -3167,6 +3167,20 @@ async function handleRequest(req, res) {
     return sendJson(res, 200, { success: true, ...opsRepo.markAllUserNotificationsRead(user.id) });
   }
 
+  // One notice marked read, by the person it was sent to. The row is checked
+  // against the session before it is written, so an id from another desk's feed
+  // changes nothing and says so.
+  if (/^\/api\/accounts\/notifications\/[^/]+\/read$/.test(pathname) && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    const id = decodeURIComponent(pathname.split('/')[4] || '');
+    const row = opsRepo.getNotification(id);
+    if (!row || row.recipient_user_id !== user.id) {
+      return sendJson(res, 404, { success: false, error: 'NOTIFICATION_NOT_FOUND' });
+    }
+    return sendJson(res, 200, { success: true, data: opsRepo.markNotificationRead(id, true) });
+  }
+
   // --- the accounts task list: rows, one task, create, edit, status --------
   if (pathname === '/api/accounts/tasks' && req.method === 'GET') {
     const user = requireAccountsContext(req, res);

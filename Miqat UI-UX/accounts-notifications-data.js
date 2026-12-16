@@ -209,18 +209,66 @@
   }
 
   // --- Notifications State ---
+  // The list is the accounts portal's own notification log, read from the
+  // server. It is never seeded and never read back from storage: a browser that
+  // loaded this page before this change still holds a prototype list under
+  // miqat_notifications_state, and reading that key would put those rows back on
+  // screen. The key is left untouched and simply not consulted.
+  let LIVE_STATE = null;
+
+  function authToken() {
+    try { return localStorage.getItem('miqat_token'); } catch (e) { return null; }
+  }
+
+  function api(method, path, body) {
+    const xhr = new XMLHttpRequest();
+    try { xhr.open(method, path, false); } catch (e) { return null; }
+    xhr.setRequestHeader('Accept', 'application/json');
+    const token = authToken();
+    if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+    try { xhr.send(body === undefined ? null : JSON.stringify(body)); } catch (e) { return null; }
+    if (!(xhr.status >= 200 && xhr.status < 300)) return null;
+    try { return JSON.parse(xhr.responseText); } catch (e) { return null; }
+  }
+
+  // The route's columns mapped onto the shape this page already draws. A
+  // category with no eventType behind it keeps no type at all rather than a
+  // guessed one, and action_url wins over a link built from entity_type.
+  function toPageShape(row) {
+    const known = ['refund_request', 'cancellation_request', 'trip_change_request', 'collection_pending',
+      'settlement_update', 'booking_created', 'customer_update', 'payment', 'task'];
+    const category = String(row.category || '');
+    const linkedRecord = (row.entity_type && row.entity_id)
+      ? { type: row.entity_type, id: row.entity_id }
+      : null;
+    return {
+      id: row.id,
+      eventType: known.indexOf(category) === -1 ? null : category,
+      priority: row.priority || 'normal',
+      status: row.is_read ? 'read' : 'unread',
+      isNew: !row.is_read,
+      deleted: false,
+      title_ar: row.title_ar || '',
+      title_en: row.title_en || row.title_ar || '',
+      message_ar: row.body_ar || '',
+      message_en: row.body_en || row.body_ar || '',
+      createdAt: row.created_at || '',
+      linkedRecord: linkedRecord,
+      actionUrl: row.action_url || null,
+      requiresAction: Boolean(row.requires_action)
+    };
+  }
+
   function loadNotificationsState() {
-    const saved = safeReadStorage(STORAGE_NOTIFS, null);
-    if (Array.isArray(saved) && saved.length > 0) {
-      return saved;
-    }
-    const initial = clone(NOTIFICATIONS_SEED);
-    safeWriteStorage(STORAGE_NOTIFS, initial);
-    return initial;
+    if (LIVE_STATE) return LIVE_STATE;
+    const payload = api('GET', '/api/accounts/notifications');
+    const rows = payload && Array.isArray(payload.data) ? payload.data : [];
+    LIVE_STATE = rows.map(toPageShape);
+    return LIVE_STATE;
   }
 
   function saveNotificationsState(list) {
-    safeWriteStorage(STORAGE_NOTIFS, list);
+    LIVE_STATE = list;
     notifyListeners('notifications');
   }
 
@@ -238,6 +286,8 @@
     const list = loadNotificationsState();
     const target = list.find(n => n.id === id);
     if (!target) return null;
+    const res = api('POST', '/api/accounts/notifications/' + encodeURIComponent(id) + '/read', {});
+    if (!res || !res.success) return null;
     target.status = 'read';
     target.isNew = false;
     saveNotificationsState(list);

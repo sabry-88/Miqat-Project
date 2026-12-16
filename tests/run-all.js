@@ -3719,6 +3719,24 @@ async function main() {
   const accNotifHtml = fs.readFileSync(path.join(UI, 'accounts-notifications.html'), 'utf8');
   check(/portal-notifications\.js" data-portal="accounts"/.test(accNotifHtml),
     'the accounts notifications page carries the portal feed it reads from the database');
+  // The list used to be seeded from a prototype array and kept in localStorage.
+  // A browser that loaded the page before the change still holds that array, so
+  // the page must stop consulting the key, not merely stop seeding it.
+  const notifStoreSrc = fs.readFileSync(path.join(UI, 'accounts-notifications-data.js'), 'utf8');
+  check(notifStoreSrc.indexOf('safeReadStorage(STORAGE_NOTIFS') === -1,
+    'the accounts notifications list never reads a stored prototype list back');
+  check(notifStoreSrc.indexOf('safeWriteStorage(STORAGE_NOTIFS') === -1,
+    'the accounts notifications list never writes a prototype list to storage');
+  check(notifStoreSrc.indexOf("api('GET', '/api/accounts/notifications')") !== -1,
+    'the accounts notifications list reads the portal route');
+  check(notifStoreSrc.indexOf("/read'") !== -1,
+    'marking one notice read posts to the route');
+  r = await call('POST', '/api/accounts/notifications/' + encodeURIComponent(accItems[0].id) + '/read', { token: tok.accounts });
+  check(r.s === 200 && r.j.data && r.j.data.is_read === 1, 'a notice can be marked read by the person it was sent to');
+  r = await call('POST', '/api/accounts/notifications/' + encodeURIComponent(accItems[0].id) + '/read', { token: tok.sales });
+  check(r.s === 403 || r.s === 401, 'the single-notice route refuses a sales employee');
+  r = await call('POST', '/api/accounts/notifications/NTF-DOES-NOT-EXIST/read', { token: tok.accounts });
+  check(r.s === 404, 'the single-notice route answers 404 for a notice that is not there');
   const accBadges = '';
 
   // ---------------------------------------------------------------- 24 request SLA

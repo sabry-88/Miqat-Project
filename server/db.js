@@ -505,6 +505,9 @@ function seedSalesEmployeeFromEnv() {
       const personId = ensureProfileForUser(identity.getById(res.user.id));
       markDemoRows('users', res.user.id);
       if (personId) markDemoRows('persons', personId);
+      // The employee's presence row is a seeded row too: the provisioning creates
+      // it so availability can be recorded at all, and the demo seed owns it.
+      markDemoRowsWhere('staff_profiles', 'user_id = ?', res.user.id);
       const empRow = db.prepare('SELECT id FROM sales_employees WHERE user_id = ?').get(res.user.id);
       const empId = (res.employee && res.employee.id) || (empRow && empRow.id);
       markDemoRows('sales_employees', empId);

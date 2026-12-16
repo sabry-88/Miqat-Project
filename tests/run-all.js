@@ -3874,6 +3874,13 @@ async function main() {
   // ---------------------------------------------------------------- 25 auto-assignment
   area = '25 auto-assignment';
 
+  // Presence lives on staff_profiles and availability refuses a person with no
+  // profile row, so a sales employee without one can never be marked available:
+  // the rule would see an empty pool forever and no request would ever move.
+  const noProfile = rows(db, "SELECT se.user_id FROM sales_employees se LEFT JOIN staff_profiles sp ON sp.user_id = se.user_id WHERE se.status = 'active' AND sp.id IS NULL");
+  check(noProfile.length === 0, 'every active sales employee has a presence row, so the rule can mark one available',
+    JSON.stringify(noProfile).slice(0, 160));
+
   r = await call('GET', '/api/admin/requests/assignment-rule', { token: tok.admin });
   check(r.s === 200 && r.j.data && typeof r.j.data.auto_assign_on_create === 'boolean', 'the assignment rule is readable');
   check(r.s === 200 && r.j.data.pick && r.j.data.pick.user_id, 'the rule names the employee it would pick now');

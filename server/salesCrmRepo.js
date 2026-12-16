@@ -517,6 +517,31 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
     ).get(cleanEmail, cleanPhone) || null;
   }
 
+
+/**
+ * Presence lives on staff_profiles, and availability.set() refuses a person who
+ * has no profile row. A sales employee provisioned only in sales_employees could
+ * therefore never be marked available, so both the first-assignment rule and the
+ * reassignment engine would see an empty pool forever and no request would ever
+ * move on its own. The row is created here, carrying the employee code the
+ * employee record already holds, and the demo flag is copied with it so a seeded
+ * employee's profile is flagged exactly like the employee row.
+ */
+function ensureStaffProfileForSalesEmployee(userId) {
+  if (!userId) return null;
+  const existing = db.prepare('SELECT id FROM staff_profiles WHERE user_id = ?').get(userId);
+  if (existing) return existing.id;
+  const emp = db.prepare('SELECT employee_code, role_title_ar, role_title_en, phone, status, is_demo FROM sales_employees WHERE user_id = ?').get(userId);
+  if (!emp) return null;
+  const id = `stf_${userId}`;
+  db.prepare(`
+    INSERT OR IGNORE INTO staff_profiles (id, user_id, employee_code, role_title_ar, role_title_en, whatsapp, status, presence, is_demo)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'offline', ?)
+  `).run(id, userId, emp.employee_code, emp.role_title_ar || null, emp.role_title_en || null, emp.phone || null,
+    emp.status === 'active' ? 'active' : 'inactive', emp.is_demo ? 1 : 0);
+  return id;
+}
+
   function provisionSalesEmployee({ email, phone, password, nameAr, nameEn, resetPassword = false }) {
     if (!email || !phone || !password) {
       throw new Error('SALES_PROVISION_MISSING_CREDENTIALS');
@@ -567,6 +592,7 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
 
       if (existingEmp) {
       }
+      ensureStaffProfileForSalesEmployee(existingUser.id);
       const updatedUser = db.prepare('SELECT id, name, phone, email, role, status FROM users WHERE id = ?').get(existingUser.id);
       return {
         created: false,
@@ -602,6 +628,7 @@ function createSalesRepository({ db, normalizePhone, hashPassword }) {
     `).run(empId, userId, empCode, displayAr, displayEn, cleanEmail, cleanPhone, now, now);
 
 
+    ensureStaffProfileForSalesEmployee(userId);
     return {
       created: true,
       alreadyExists: false,

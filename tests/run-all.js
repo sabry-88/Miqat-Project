@@ -3695,11 +3695,17 @@ async function main() {
   const accItems = r.j.data || [];
   check(r.s === 200 && accItems.some((n) => n.category === 'payment' && n.requires_action === 1), 'the accounts feed shows the payment that needs reconciling');
   check(accItems.length > 0 && accItems.every((n) => n.portal === 'accounts'), 'the accounts feed carries only accounts notices');
-  // The company portal falls back to its prototype file when the feed cannot be
-  // read. It has to say so on the page instead of showing those notices as real.
+  // The company portal used to fill the notifications list from its prototype
+  // file when the feed could not be read, with a note under it. A notice the
+  // company never received is not made honest by a note: the list is now empty
+  // and the page says the feed could not be read.
   const companyPortalSrc = fs.readFileSync(path.join(UI, 'company-portal.js'), 'utf8');
-  check(companyPortalSrc.indexOf('notificationsFromMock') !== -1 && companyPortalSrc.indexOf('notif-source-note') !== -1,
-    'the company portal marks a notifications list that came from the prototype file');
+  check(companyPortalSrc.indexOf('notificationsFromMock') === -1 && companyPortalSrc.indexOf('getCompanyNotifications(') === -1,
+    'the company portal keeps no prototype notifications behind an unreadable feed');
+  check(companyPortalSrc.indexOf('notificationsReadFailed') !== -1 && companyPortalSrc.indexOf('notif-source-note') !== -1,
+    'the company portal says the feed could not be read instead of showing prototype notices');
+  check(/if \(!summary\) \{\s*\[totalEl, unreadEl, readEl, todayEl\]/.test(companyPortalSrc),
+    'the company notifications counters paint a dash when the summary cannot be read');
   r = await call('POST', '/api/accounts/notifications/read-all', { token: tok.accounts });
   check(r.s === 200, 'the accounts feed marks all read');
   r = await call('GET', '/api/accounts/notifications', { token: tok.accounts });

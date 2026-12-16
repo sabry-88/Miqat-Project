@@ -5498,10 +5498,11 @@
     }
   }
 
-  // True when the last read fell back to the prototype file because the feed
-  // could not be read. The page says so instead of showing prototype notices
-  // as if the company had received them.
-  let notificationsFromMock = false;
+  // True when the last read of the feed failed. The page says so in words and
+  // shows no notice at all: the feed is the only place a company's notices come
+  // from, and the prototype file used to fill the list in its place, so an
+  // unreadable feed looked like notices the company had received.
+  let notificationsReadFailed = false;
 
   async function fetchNotificationsList(filters = {}) {
     try {
@@ -5518,20 +5519,15 @@
       if (res.ok) {
         const body = await res.json();
         if (body.success && Array.isArray(body.data)) {
-          notificationsFromMock = false;
+          notificationsReadFailed = false;
           return body.data;
         }
       }
     } catch (err) {
-      console.warn('API fetch notifications error, falling back to mock data:', err);
+      console.warn('API fetch notifications error:', err);
     }
 
-    const mockData = window.MiqatCompanyMockData || window.CompanyMockData;
-    if (mockData && mockData.getCompanyNotifications) {
-      notificationsFromMock = true;
-      return mockData.getCompanyNotifications(filters);
-    }
-    notificationsFromMock = false;
+    notificationsReadFailed = true;
     return [];
   }
 
@@ -5543,18 +5539,17 @@
         if (body.success && body.data) return body.data;
       }
     } catch (err) {
-      console.warn('API fetch notifications summary error, falling back to mock:', err);
+      console.warn('API fetch notifications summary error:', err);
     }
 
-    const mockData = window.MiqatCompanyMockData || window.CompanyMockData;
-    if (mockData && mockData.getCompanyNotificationsSummary) {
-      return mockData.getCompanyNotificationsSummary();
-    }
-    return { total: 0, unread: 0, read: 0, today: 0 };
+    // No summary and no invented one: the caller paints a dash, because zero is
+    // a measurement and this is not one.
+    return null;
   }
 
   async function updateNavbarNotificationsBadge() {
     const summary = await fetchNotificationsSummary();
+    if (!summary) return;
     const unreadCount = summary.unread || 0;
     const formatted = formatNumber(unreadCount);
 
@@ -5587,6 +5582,11 @@
     const unreadEl = document.getElementById('kpiUnreadNotifications');
     const readEl = document.getElementById('kpiReadNotifications');
     const todayEl = document.getElementById('kpiTodayNotifications');
+
+    if (!summary) {
+      [totalEl, unreadEl, readEl, todayEl].forEach((el) => { if (el) el.textContent = '—'; });
+      return;
+    }
 
     if (totalEl) totalEl.textContent = formatNumber(summary.total || 0);
     if (unreadEl) unreadEl.textContent = formatNumber(summary.unread || 0);
@@ -5827,18 +5827,18 @@
 
     const notifications = await fetchNotificationsList(notifFilterState);
     renderNotificationsActiveChips(summary.total || notifications.length, notifications.length);
-    // Say it in words when the list below is the prototype file, not the feed.
+    // Say it in words when the feed could not be read, and show nothing under it.
     (function () {
       var old = document.getElementById('notif-source-note');
       if (old) old.remove();
-      if (!notificationsFromMock) return;
+      if (!notificationsReadFailed) return;
       var p = document.createElement('p');
       p.id = 'notif-source-note';
       p.className = 'notif-source-note';
       p.setAttribute('style', 'margin:0 0 0.75rem;padding:0.6rem 0.75rem;border-radius:var(--radius-sm);background:var(--color-surface-subtle);color:var(--color-text-muted);font-size:0.82rem;');
       p.textContent = (currentLang === 'ar')
-        ? 'تعذّر قراءة فيد الشركة من السيرفر دلوقتي. أي تنبيه تحت جاي من ملف بيانات تجريبي، مش من قاعدة البيانات.'
-        : 'The company feed could not be read just now. Anything below comes from the prototype file, not from the database.';
+        ? 'تعذّر قراءة فيد الشركة من السيرفر دلوقتي، فمفيش أي تنبيه معروض. التنبيهات مش بتتخمّن.'
+        : 'The company feed could not be read just now, so no notice is shown. Notices are not guessed.';
       container.parentNode.insertBefore(p, container);
     })();
 

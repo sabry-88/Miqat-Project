@@ -953,20 +953,9 @@
       if (el) el.addEventListener('click', () => modalApprove.classList.remove('is-open'));
     });
 
-    if (btnConfirmApprove) {
-      btnConfirmApprove.addEventListener('click', function () {
-        if (!pendingApprovePaymentId) return;
-        window.AccountsMockData.approveModificationPayment(currentRequestId, pendingApprovePaymentId, 'أحمد صبري');
-        modalApprove.classList.remove('is-open');
-        pendingApprovePaymentId = null;
-
-        if (window.AccountsWorkspace && typeof window.AccountsWorkspace.showToast === 'function') {
-          window.AccountsWorkspace.showToast(getLang() === 'ar' ? 'تم اعتماد الدفعة الإضافية وإعادة احتساب المتبقي فوراً.' : 'Additional payment approved and balance recalculated.');
-        }
-
-        loadRequest();
-      });
-    }
+    // No handler: btn-confirm-approve-payment is disabled by accounts-live-trip-change.js
+    // because no server route approves an additional payment yet. It used to write
+    // to the page's mock store and close the modal as if it had.
 
     // Complete Request Modal
     const modalComp = document.getElementById('complete-request-modal');
@@ -978,18 +967,8 @@
       if (el) el.addEventListener('click', () => modalComp.classList.remove('is-open'));
     });
 
-    if (btnConfirmComp) {
-      btnConfirmComp.addEventListener('click', function () {
-        window.AccountsMockData.updateModificationStatus(currentRequestId, 'completed', 'أحمد صبري');
-        modalComp.classList.remove('is-open');
-
-        if (window.AccountsWorkspace && typeof window.AccountsWorkspace.showToast === 'function') {
-          window.AccountsWorkspace.showToast(getLang() === 'ar' ? 'تم اكتمال واعتماد طلب التعديل وإغلاق المحادثة الرسمية بنجاح.' : 'Request marked as completed and conversation closed.');
-        }
-
-        loadRequest();
-      });
-    }
+    // No handler: btn-confirm-complete is disabled for the same reason. Completing a
+    // request has no route behind it yet.
   }
 
   function openReceiptModal(paymentId) {

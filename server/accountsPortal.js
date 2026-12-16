@@ -3379,8 +3379,66 @@ function dashboard(user) {
   };
 }
 
+/* ---------------------------------- change requests: completion */
+
+// The two states that mean a change request is finished. Everything else, including
+// answered and overdue, is still open work. The screens print these as «منفّذ» and
+// «مرفوض»; the stored values stay English like every other status in the schema.
+const CHANGE_REQUEST_OUTCOMES = ['executed', 'rejected'];
+
+/**
+ * Complete one trip or program change request.
+ *
+ * Who may do it:
+ *   - the Super Admin, always;
+ *   - an administrator holding the change_requests.complete grant;
+ *   - the employee the request is assigned to, on their own request only.
+ * Completion closes the request and nothing else: the conversation has its own
+ * closure, and the record keeps who completed it and when.
+ */
+function completeChangeRequest(user, id, body = {}) {
+  if (!user || !user.id) throw new AccountsError('AUTH_REQUIRED', 'Sign in first.', 401);
+  const outcome = String((body && body.outcome) || '').trim();
+  if (CHANGE_REQUEST_OUTCOMES.indexOf(outcome) === -1) {
+    throw new AccountsError('OUTCOME_INVALID', 'A change request is completed as executed or rejected, nothing else.', 400);
+  }
+  const row = db.prepare('SELECT * FROM internal_requests WHERE id = ? OR reference = ?').get(id, id);
+  if (!row || MODIFICATION_KINDS.indexOf(row.kind) === -1) {
+    throw new AccountsError('CHANGE_REQUEST_NOT_FOUND', 'No such change request.', 404);
+  }
+  if (CHANGE_REQUEST_OUTCOMES.indexOf(row.status) !== -1) {
+    throw new AccountsError('CHANGE_REQUEST_CLOSED', 'This request is already ' + row.status + '.', 409);
+  }
+  const assignedToMe = Boolean(row.assigned_to_user_id) && row.assigned_to_user_id === user.id;
+  // Everyone else needs the grant: the tier rule, the grant and any denial are all
+  // decided inside requireCapability, so this route does not re-implement them.
+  if (!assignedToMe) {
+    require('./uiVisibilityRepo').requireCapability(user, 'change_requests.complete', null, 'complete a change request');
+  }
+  const at = nowIso();
+  return tx(() => {
+    db.prepare('UPDATE internal_requests SET status = ?, closed_at = ?, updated_at = ? WHERE id = ?').run(outcome, at, at, row.id);
+    opsRepo.recordActivity({
+      actorUserId: user.id,
+      entityType: 'internal_request',
+      entityId: row.id,
+      action: outcome === 'executed' ? 'change_request_executed' : 'change_request_rejected',
+      description: (outcome === 'executed' ? 'Change request executed' : 'Change request rejected') + ' (' + row.reference + ')'
+    });
+    // The audit row carries the status it had and the status it now holds: a status
+    // change with no before is not an audit trail.
+    require('./repos/identityRepo').recordAudit({
+      actorUserId: user.id, actorRole: user.role, action: 'CHANGE_REQUEST_COMPLETED',
+      entityType: 'internal_request', entityId: row.id,
+      before: { status: row.status }, after: { status: outcome },
+      reason: (body && body.note) ? String(body.note).slice(0, 500) : null
+    });
+    return db.prepare('SELECT * FROM internal_requests WHERE id = ?').get(row.id);
+  });
+}
+
 module.exports = {
-  bookingHistory, tripChangeRecord, cancellationRecord, rejectCancellation, addCancellationNote,
+  bookingHistory, tripChangeRecord, completeChangeRequest, cancellationRecord, rejectCancellation, addCancellationNote,
   AccountsError,
   PARTIAL_REFUND_MIN_PIASTRES,
   partialRefundMinPiastres,

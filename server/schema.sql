@@ -1342,8 +1342,11 @@ CREATE TABLE internal_requests (
   title               TEXT NOT NULL,
   details             TEXT,
   payload_json        TEXT,                   -- the exact change that was asked for
+  -- executed and rejected are the two states that mean the request is finished:
+  -- the screens print them as «منفّذ» and «مرفوض». Everything else is still open
+  -- work, including answered and overdue.
   status              TEXT NOT NULL DEFAULT 'open'
-                      CHECK (status IN ('open','in_progress','answered','closed','cancelled','overdue')),
+                      CHECK (status IN ('open','in_progress','answered','closed','cancelled','overdue','executed','rejected')),
   sla_due_at          TEXT,
   first_response_at   TEXT,
   closed_at           TEXT,

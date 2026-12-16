@@ -4095,6 +4095,17 @@ async function handleRequest(req, res) {
     } catch (err) { return accountsFailure(res, err); }
   }
 
+  // Completing a change request: executed or rejected, and nothing else.
+  const accChangeRequestComplete = pathname.match(/^\/api\/accounts\/portal\/change-requests\/([^/]+)\/complete$/);
+  if (accChangeRequestComplete && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 200, { success: true, data: accountsPortal.completeChangeRequest(user, decodeURIComponent(accChangeRequestComplete[1]), body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
   const accTripChangeCompany = pathname.match(/^\/api\/accounts\/portal\/trip-changes\/([^/]+)$/);
   if (accTripChangeCompany && req.method === 'GET') {
     const user = requireAccountsContext(req, res);

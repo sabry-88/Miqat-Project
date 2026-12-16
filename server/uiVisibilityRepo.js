@@ -277,6 +277,7 @@ const CAPABILITIES = {
   'shifts.exceptions.revoke': 'Revoke a shift exception',
   'instalments.alert': 'Raise an alert on an instalment',
   'followups.complete': 'Close a follow-up',
+  'change_requests.complete': 'Complete a trip or program change request as executed or rejected',
   'settings.sla': 'Change the request SLA settings',
   'settings.assignment_rule': 'Change the request assignment rule',
   'shifts.rules': 'Change the shift window rules',

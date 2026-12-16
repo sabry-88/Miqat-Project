@@ -109,26 +109,15 @@
     if (host) {
       host.setAttribute('aria-label', l === 'ar' ? 'بيانات حقيقية وجزء تجريبي' : 'Live data and a prototype part');
       host.setAttribute('title', l === 'ar'
-        ? 'قائمة التنبيهات وسجل النشاط وعدادات المهام وقائمة المهام من قاعدة البيانات؛ بطاقة أهم الإشعارات غير المقروءة ما زالت تجريبية.'
-        : 'The notifications list, the activity feed, the task counters and the task list come from the database; the unread-notifications panel is still prototype.');
+        ? 'قائمة الإشعارات وأهم الإشعارات غير المقروءة وسجل النشاط وعدادات المهام من قاعدة البيانات؛ قائمة المهام ما زالت تجريبية.'
+        : 'The notifications list, the unread-notifications panel, the activity feed and the task counters come from the database; the task list is still prototype.');
     }
   }
 
-  // The unread-notifications panel stays prototype: it reads the prototype
-  // notification set, while the notifications list itself is live.
-  function badgePriorityPanel() {
-    var l = lang();
-    var urgent = document.querySelector('[data-i18n="accounts_workspace.ntf_overview_urgent_notif"]');
-    if (urgent && !urgent.querySelector('.adm-badge-retired')) {
-      var b = document.createElement('span');
-      b.className = 'adm-badge-retired';
-      b.style.cssText = 'display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;' +
-        'margin-inline-start:6px;border:1px dashed #b45309;color:#b45309;background:rgba(180,83,9,.06);';
-      b.title = l === 'ar' ? 'هذه البطاقة من القائمة التجريبية.' : 'This panel comes from the prototype list.';
-      b.textContent = l === 'ar' ? 'تجريبي' : 'Demo';
-      urgent.appendChild(b);
-    }
-  }
+  // The unread-notifications panel is no longer prototype: the list behind it
+  // reads the portal's notification log, so the «تجريبي» badge that used to sit
+  // on it is gone. A stale badge teaches people to distrust the honest ones.
+  function badgePriorityPanel() {}
 
   // Counters the page would otherwise print from the prototype task list keep
   // their badge only when the live call failed.

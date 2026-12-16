@@ -71,7 +71,7 @@
         '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="portal-notif-readall">تعليم الكل كمقروء</button>' +
       '</div>' +
       '<p class="sls-card-desc" id="portal-notif-summary">…</p>' +
-      '<p class="sls-card-desc" style="font-size:0.78rem;">هذه البطاقة وحدها تُقرأ من قاعدة البيانات: تنبيهات حقيقية فقط.</p>' +
+      '<p class="sls-card-desc" style="font-size:0.78rem;">تنبيهات حقيقية من قاعدة البيانات، لا بيانات تجريبية.</p>' +
       '<div id="portal-notif-list" style="display:grid;gap:0.55rem;"></div>';
     // Sit under the page's own prototype banner when there is one, so the two
     // notes read in order: what is prototype, then what is live.

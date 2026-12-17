@@ -38,7 +38,13 @@ function diff(a,b){const c=[];Object.keys(b).forEach(k=>{if(!a[k]||a[k].h!==b[k]
  let ok=false; for(let i=0;i<120;i++){try{const r=await fetch(BASE+'/api/health');if(r.ok){ok=true;break;}}catch(_){} await sleep(300);}
  if(!ok){console.log('FAIL no health');srv.kill('SIGKILL');process.exit(1);}
  const ONLY=process.argv[3] || '';
- const pages=fs.readdirSync(UI).filter(f=>new RegExp('^admin-'+GROUP+'-.*\\.html$').test(f) && (!ONLY || f.includes(ONLY))).sort();
+ const FAMILY={
+   payments: /^admin-payments-.*\.html$/,
+   profits: /^admin-profits-.*\.html$/,
+   requests: /^(admin-requests-.*|admin-daily-requests|admin-users-requests)\.html$/
+ };
+ const pattern=FAMILY[GROUP]||new RegExp('^admin-'+GROUP+'-.*\\.html$');
+ const pages=fs.readdirSync(UI).filter(f=>pattern.test(f) && (!ONLY || f.includes(ONLY))).sort();
  const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH || '/usr/bin/google-chrome',headless:'new',args:['--no-sandbox','--disable-dev-shm-usage']});
  const out={port:PORT,group:GROUP,pages:[]};
  for(const f of pages){

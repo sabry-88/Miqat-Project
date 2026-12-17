@@ -24,7 +24,16 @@ const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
  const srv=spawn(process.execPath,['server/server.js'],{cwd:ROOT,env:ENV,stdio:'ignore'});
  let ok=false; for(let i=0;i<120;i++){try{const r=await fetch(BASE+'/api/health');if(r.ok){ok=true;break;}}catch(_){} await sleep(300);}
  if(!ok){console.log('FAIL no health');srv.kill('SIGKILL');process.exit(1);}
- const pages=fs.readdirSync(UI).filter(f=>/^admin-(payments|profits)-.*\.html$/.test(f)).sort();
+ // The group argument picks which family of pages to read.
+ const FAMILY={
+   payments: /^admin-payments-.*\.html$/,
+   profits: /^admin-profits-.*\.html$/,
+   requests: /^(admin-requests-.*|admin-daily-requests|admin-users-requests)\.html$/,
+   all: /^admin-(payments|profits)-.*\.html$/
+ };
+ const group=process.argv[2]||'all';
+ const pattern=FAMILY[group]||FAMILY.all;
+ const pages=fs.readdirSync(UI).filter(f=>pattern.test(f)).sort();
  const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH || '/usr/bin/google-chrome',headless:'new',args:['--no-sandbox','--disable-dev-shm-usage']});
  const out={port:PORT,pages:[]};
  for(const f of pages){

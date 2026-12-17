@@ -15,6 +15,8 @@ const PORT=String(20000+Math.floor(Math.random()*20000));
 const BASE='http://127.0.0.1:'+PORT;
 const SCRATCH=fs.mkdtempSync(path.join(os.tmpdir(),'gateway-')),PW='Miqat@Test1234';
 const SHOTS=process.env.SHOT_DIR || SCRATCH;
+// Which simulated outcome to press: success (default), fail or cancel.
+const SCENARIO=String(process.env.SCENARIO || 'success');
 const DB=path.join(SCRATCH,'m.db');
 const ENV=Object.assign({},process.env,{MIQAT_DB_PATH:DB,PORT,MIQAT_REASSIGN_SWEEP:'off',
  TEST_CUSTOMER_PASSWORD:PW,TEST_COMPANY_PASSWORD:PW,TEST_NEW_COMPANY_PASSWORD:PW,TEST_ACCOUNTS_EMPLOYEE_PASSWORD:PW,
@@ -45,6 +47,9 @@ function money(){
  await p.evaluate(()=>{const b=document.querySelector('.btn-select-program');if(b)b.click();}); await sleep(2500);
  await p.evaluate(()=>{const b=document.getElementById('btnProceedToCheckout');if(b)b.click();}); await sleep(3500);
  const summary=await p.evaluate(()=>(document.body.innerText||'').replace(/\n+/g,' | ').slice(0,700));
+ // Press the scenario card the run asks for, then confirm.
+ const choseScenario=await p.evaluate((sc)=>{const r=document.querySelector('input[name="simScenario"][value="'+sc+'"]');
+   if(!r) return null; r.click(); return r.checked;},SCENARIO);
  await p.evaluate(()=>{const b=document.getElementById('submitPaymentBtn');if(b)b.click();}); await sleep(7000);
  // What the customer is left looking at after the outcome is processed.
  const afterScreen=await p.evaluate(()=>({url:location.pathname+location.search,
@@ -52,8 +57,10 @@ function money(){
    visibleBlocks:document.querySelectorAll('main *, section').length}));
  await p.screenshot({path:path.join(SHOTS,'gateway-checkout.png'),fullPage:true});
  const after=money();
- console.log(JSON.stringify({port:PORT,simulationBanner:banner,reviewStep:summary,afterScreen,before,after,net},null,1));
+ console.log(JSON.stringify({port:PORT,scenario:SCENARIO,scenarioSelected:choseScenario,simulationBanner:banner,reviewStep:summary,afterScreen,before,after,net},null,1));
  await browser.close(); srv.kill('SIGKILL');
- const paid=after.rows.some(r=>r.status==='paid');
- if(!paid||after.payments<=before.payments) process.exit(2);
+ const newest=after.rows[after.rows.length-1]||{};
+ if(after.payments<=before.payments) process.exit(2);
+ const asExpected = SCENARIO==='success' ? newest.status==='paid' : newest.status!=='paid';
+ if(!asExpected) process.exit(2);
 })().catch(e=>{console.log('FAIL '+e.stack.slice(0,500));process.exit(1);});

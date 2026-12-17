@@ -254,7 +254,9 @@ function assignRequest({ requestId, employeeUserId, assignedByUserId = null, rea
         'A request was assigned to you: ' + ref,
         'الطلب ' + ref + ' أصبح تحت مسؤوليتك' + (reason ? ' — ' + reason : '') + '.',
         'Request ' + ref + ' is now yours' + (reason ? ' — ' + reason : '') + '.',
-        '/sales-dashboard.html',
+        // The notice opens the request it is about. A notice that names a request
+        // and leads nowhere is a dead end for the employee who has to work it.
+        '/sales-request.html?id=' + encodeURIComponent(requestId),
         nowIso()
       );
     }

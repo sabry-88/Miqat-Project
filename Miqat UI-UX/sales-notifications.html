@@ -54,11 +54,16 @@
         list.innerHTML = items.length ? items.map(function (n) {
           var t = WS.getLang() === 'en' ? n.title_en : n.title_ar;
           var b = WS.getLang() === 'en' ? n.body_en : n.body_ar;
+          // A notice that carries a target opens it, so the employee can act on what
+          // they were just told instead of hunting for it.
+          var link = n.target_url
+            ? '<a class="acc-btn acc-btn-primary acc-btn-sm" href="' + String(n.target_url).replace(/"/g, '&quot;') + '">' + (WS.getLang() === 'en' ? 'Open' : 'فتح') + '</a>'
+            : '';
           return '<div class="sls-list-item ' + (!n.is_read ? 'is-highlight' : '') + '">' +
             '<div class="sls-item-main"><span class="sls-item-title">' + t +
               
               '</span><span class="sls-item-meta">' + b + '</span></div>' +
-            '<div style="display:flex; gap:0.35rem;">' +
+            '<div style="display:flex; gap:0.35rem; align-items:center;">' + link +
               (!n.is_read ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-read="' + n.id + '">' + WS.t('notif_mark_read') + '</button>' : '') +
               '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-del="' + n.id + '">' + WS.t('notif_delete') + '</button>' +
             '</div>' +

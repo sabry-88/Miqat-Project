@@ -537,11 +537,16 @@
 
     document.getElementById('sls-notifications-list').innerHTML = notifs.length
       ? notifs.slice(0, 3).map(function (n) {
+          // A notice that carries a target opens it, so the work it names is one
+          // press away from the dashboard too.
+          var openLink = n.target_url
+            ? '<a class="acc-btn acc-btn-primary acc-btn-sm" href="' + esc(n.target_url) + '">' + esc(WS.getLang && WS.getLang() === 'en' ? 'Open' : 'فتح') + '</a>'
+            : '';
           return '<div class="sls-list-item ' + (!n.is_read ? 'is-highlight' : '') + '">' +
             '<div class="sls-item-main"><span class="sls-item-title">' + esc(localized(n, 'title_ar', 'title_en')) +
               
               '</span><span class="sls-item-meta">' + esc(localized(n, 'body_ar', 'body_en')) + '</span></div>' +
-            '<div style="display:flex; gap:0.35rem;">' +
+            '<div style="display:flex; gap:0.35rem; align-items:center;">' + openLink +
               (!n.is_read ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-read-notif="' + esc(n.id) + '">' + esc(WS.t('notif_mark_read')) + '</button>' : '') +
               '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-del-notif="' + esc(n.id) + '">' + esc(WS.t('notif_delete')) + '</button>' +
             '</div></div>';

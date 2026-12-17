@@ -11954,6 +11954,10 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
       'the transfer dialog sends the bank reference under the name the adapter reads', 'execute field');
     check(settlePage.indexOf("dataset.bound !== '1'") !== -1,
       'and the dialog buttons are bound once, so one press sends one request', 'double bind');
+    // tools/triage-double-bind.js pressed this one and counted two requests from one press.
+    const tripChanges = fs.readFileSync(path.join(UI, 'accounts-trip-changes.js'), 'utf8');
+    check(tripChanges.indexOf("btnAvail.dataset.bound !== '1'") !== -1,
+      'the presence buttons are bound once too, so one press sends one presence change', 'double bind');
   }
 
   area = '164 a live boot cannot quietly serve prototype data';

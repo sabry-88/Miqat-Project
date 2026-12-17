@@ -228,13 +228,19 @@
     const btnBusy = document.getElementById('btn-presence-busy');
     const btnOffline = document.getElementById('btn-presence-offline');
 
-    if (btnAvail) {
+    // This runs on every render and these three buttons are in the page once, so each render
+    // added another listener: one press on «متاح» sent the presence change twice. Found by
+    // tools/triage-double-bind.js, which presses the control and counts the requests.
+    if (btnAvail && btnAvail.dataset.bound !== '1') {
+      btnAvail.dataset.bound = '1';
       btnAvail.addEventListener('click', () => updatePresence('online_available'));
     }
-    if (btnBusy) {
+    if (btnBusy && btnBusy.dataset.bound !== '1') {
+      btnBusy.dataset.bound = '1';
       btnBusy.addEventListener('click', () => updatePresence('online_busy'));
     }
-    if (btnOffline) {
+    if (btnOffline && btnOffline.dataset.bound !== '1') {
+      btnOffline.dataset.bound = '1';
       btnOffline.addEventListener('click', () => updatePresence('offline'));
     }
   }

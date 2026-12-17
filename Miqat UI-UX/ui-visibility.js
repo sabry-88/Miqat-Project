@@ -30,9 +30,13 @@
   function load() {
     if (payload) return payload;
     var xhr = new XMLHttpRequest();
-    try { xhr.open('GET', '/api/ui/visibility', false); } catch (e) { return null; }
     var t = token();
-    if (t) xhr.setRequestHeader('Authorization', 'Bearer ' + t);
+    // A visitor has no token, and the route answers 401 to anyone without one. The
+    // public pages called it anyway and left a failed request in every console, so
+    // with no token there is nothing to ask: the page renders as it is written.
+    if (!t) return null;
+    try { xhr.open('GET', '/api/ui/visibility', false); } catch (e) { return null; }
+    xhr.setRequestHeader('Authorization', 'Bearer ' + t);
     try { xhr.send(null); } catch (e) { return null; }
     if (xhr.status < 200 || xhr.status >= 300) return null;
     try { payload = JSON.parse(xhr.responseText); } catch (e) { return null; }

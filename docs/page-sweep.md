@@ -108,6 +108,45 @@
 - `admin-users-requests.html` — الرد فيه 9 صف (`/api/admin/users`)، والصفحة مفيهاش صفوف جداول.
 - `admin-users-roles.html` — الرد فيه 9 صف (`/api/admin/users`)، والصفحة مفيهاش صفوف جداول.
 
+## ٥-أ. الـ٢٨ مرشحة، واحدة واحدة
+
+`tools/press-empty-states.js` فتح الـ٢٨ (وتلاتة زيادة للتأكد) بالدور اللي بيوصل كل واحدة، على قاعدة فيها حياة، وسجّل لكل صفحة: كل نداء `/api/` وحالته وعدد الصفوف اللي رجعها، وهل جملة الحالة الفاضية **مرسومة** فعلاً على الشاشة (مش موجودة في الـHTML وبس)، وعدد صفوف الجداول والكروت، وأي خطأ. الضغط والقراءة بس: السكربت مابيكتبش حاجة في القاعدة.
+
+النتيجة: **٢٦ حالة فاضية صادقة، ٢ عيب حقيقي، و٠ صفحة اتبنت غلط**. الصفحات التلاتة اللي اتأكدت زيادة (`accounts-manual-backup` و`accounts-report-details` و`accounts-report-export`) بقت بتقرا من الأدابتر الحقيقي ومفيهاش جملة حالة فاضية مرسومة على بيانات موجودة.
+
+| الصفحة | اللي رجع من الخادم | الحكم |
+| --- | --- | --- |
+| `accounts-notification-preferences` | `/preferences` بدون صفوف | صادقة: «لا توجد تفضيلات محفوظة… ما تراه هو القيم الافتراضية» |
+| `accounts-profile` | بروفايل + جلسة + صلاحيات | صادقة: سطران بيقولوا إن التحقق بخطوتين وبيانات الاتصال مش مخزّنين |
+| `accounts-trip-changes-company` | `companies:1` بس | صادقة: مفيش جدول لطلبات تعديل أصلاً (مفيش `trip_change_requests`) |
+| `accounts-trip-changes` | `companies:1` | صادقة: نفس السبب، والعدادات أصفار حقيقية |
+| `my-account` | `bookings:4`, `complaints:1` | صادقة: ١٢ صف جدول مرسوم، وجملة «لا توجد تنبيهات» على صفر إشعارات |
+| `sales-call-log` | `/requests` بدون صفوف | صادقة: «لا توجد طلبات لهذا العميل» |
+| `sales-company-sync` | `companies:4`, `sync-history items:4` | صادقة في اللي بتقوله: الصفحة نفسها مكتوب عليها نموذج بلا اعتماد API؛ صفوف السجل الأربعة مش مرسومة كجدول ولسه محتاجة نظرة |
+| `admin-payments-backup` | `/admin/backups` بدون صفوف | صادقة |
+| `admin-payments-employee-profile` | مفيش صفوف عمولات للموظف | صادقة (الاستحقاق في الـseed على حجز، مش على الموظف ده) |
+| `admin-payments-reconciliation` | `cases:1` | **صادقة، والسجل مرسوم**: الشركة والفرق `1,251` ج.م و`rc-…` والسبب وزرين. جملة «مفيش نزاع» بتاعة قسم نزاعات المرتجعات، و`refund_disputes` فعلاً صفر |
+| `admin-profits-compensation` | `users` فيه موظف حسابات، `accountsEmployees:2` | **عيب**: نفس الشاشة بتقول «لا يوجد موظفو حسابات مسجلون، فلا رقم رواتب يُذكر» و«عدد موظفي الحسابات الحالي ٤» |
+| `admin-profits-dashboard` | `revenues:7` | صادقة في الكروت اللي فيها أرقام؛ «لا يوجد موظفو حسابات» هو نفس العيب اللي فوق |
+| `admin-profits-governance` | `/profits/audit` بيرجع أعمدة بس | صادقة وصريحة: «الصفوف تظهر أول ما يكتب حدث فعلي صفاً» |
+| `admin-accounts-dashboard` | `payments:7`, `requests:5`, `team:3` | صادقة: الأرقام حقيقية والجمل الفاضية بتاعة أقسام صفرية |
+| `admin-accounts-details` | `team:3` | صادقة: الصفحة اتفتحت بلا معرّف فبتقول «هذا السجل غير موجود» |
+| `admin-companies-dashboard` | `applications:1` بحالة `submitted` | **عيب**: الكارت بيقول «طلبات الانضمام المعلقة ١» و«قرارات بانتظار الإدارة ٠» في نفس الشاشة، لأن الكارت التاني بيدوّر على حالة `pending` مش `submitted` |
+| `admin-employee-panel` | `panel` بدون صفوف | صادقة |
+| `admin-requests-ai` | `requests:5`, `customers:18` | صادقة: بتشرح إن مفيش نموذج موسمي ولا مزوّد مربوط |
+| `admin-sales-command` | `company_cases` صفر | صادقة |
+| `admin-sales-governance` | `documents:1` | صادقة: بتقول إن مفيش عمود تاريخ انتهاء |
+| `admin-system-health` | `control-center` بأرقام | صادقة: بتقول إن مفيش جدول حظر |
+| `admin-user-profile` | `users:6`, `auditLogs:2` | صادقة: «لا توجد سجلات حديثة لهذا الحساب» |
+| `admin-users-companies-reps` | `delegations` بدون صفوف | صادقة |
+| `admin-users-employees` | `departments` بدون صفوف | صادقة |
+| `admin-users-identity` | `users:6` | صادقة: «مفيش شخصين بيتشاركوا نفس الهاتف» |
+| `admin-users-import-tasks` | `admin-tasks:2` | صادقة: بتقول إن منتقي الملفات مش موجود في الإصدار ده |
+| `admin-users-requests` | `permission-requests` صفر | صادقة |
+| `admin-users-roles` | `sod-rules` صفر | صادقة |
+
+العيبين مسجلين ومش متصلحين في الجولة دي (الضغط والقراءة بس). اللي بيتبني منهم في الجولة اللي بعدها: كارت «قرارات بانتظار الإدارة» يقرا الحالة اللي الطلبات بتتكتب بيها فعلاً، وكارت موظفي الحسابات يقرا من نفس المصدر اللي بيقرا منه رقم «عدد موظفي الحسابات الحالي».
+
 ## ٦. اللي اتصلح في نفس الجولة
 
 - `ui-visibility.js`: مبقاش يبعت `/api/ui/visibility` من غير توكن، فالصفحات العامة (`index.html`، `programs.html`، `new-company-overview.html`) مبقى فيها نداء ٤٠١ في الكونسول.

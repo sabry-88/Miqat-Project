@@ -11961,7 +11961,9 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     // AccountsMockData without loading either gets the prototype object instead, which is how
     // the settlement page once showed mock rows on a live database. This ratchet fails if a
     // page is added that reads the object with no live source behind it.
-    const KNOWN_WITHOUT_LIVE = ['accounts-manual-backup.html', 'accounts-report-details.html', 'accounts-report-export.html'];
+    // The three pages that used to be here now load the live adapter, so the list is empty:
+    // the class is gone rather than tracked.
+    const KNOWN_WITHOUT_LIVE = [];
     const pages = fs.readdirSync(UI).filter((f) => f.endsWith('.html'));
     const offenders = [];
     for (const h of pages) {

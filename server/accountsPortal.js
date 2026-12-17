@@ -868,6 +868,9 @@ function getRefundDetail(user, refundId) {
       COALESCE(SUM(CASE WHEN verification_status = 'pending_review' THEN amount_piastres ELSE 0 END), 0) AS pending_piastres
     FROM payments WHERE booking_id = ?`).get(booking.id) : { paid_piastres: 0, verified_piastres: 0, pending_piastres: 0 };
   const earlier = db.prepare("SELECT COALESCE(SUM(amount_piastres), 0) AS s FROM refunds WHERE booking_id = ? AND id <> ? AND status = 'paid'").get(refund.booking_id, refund.id);
+  // Everything that actually left on this request, from its own executions.
+  const executions = moneyRepo.executionsFor(refund.id);
+  const executedPiastres = moneyRepo.executedTotal(refund.id);
   const approvedAdjustment = adjustments.filter((a) => a.status === 'approved').slice(-1)[0] || null;
   const maxRefundable = Math.max(0, money.verified_piastres - earlier.s);
 
@@ -912,9 +915,11 @@ function getRefundDetail(user, refundId) {
       // A figure the row does not hold stays null: the page prints a dash. A
       // zero here would read as "measured: nothing", which is a different claim.
       approved_piastres: (refund.status === 'approved' || refund.status === 'paid') ? refund.amount_piastres : null,
-      actually_refunded_piastres: (refund.status === 'paid' || refund.executed_at || refund.transferred_at) ? refund.amount_piastres : null,
+      // What actually left, and what is left to leave: the executions, not the row's
+      // own amount. A split payment shows the part that has gone, not the whole request.
+      actually_refunded_piastres: executedPiastres > 0 ? executedPiastres : null,
       remaining_piastres: (refund.status === 'approved' || refund.status === 'paid')
-        ? Math.max(0, refund.amount_piastres - ((refund.status === 'paid' || refund.executed_at || refund.transferred_at) ? refund.amount_piastres : 0))
+        ? Math.max(0, refund.amount_piastres - executedPiastres)
         : null,
       requested_exceeds_limit: refund.amount_piastres > maxRefundable,
       adjustment: approvedAdjustment ? {
@@ -933,16 +938,33 @@ function getRefundDetail(user, refundId) {
     disputes,
     ledger: ledger.map((e) => Object.assign({}, e, { amount_egp: egp(e.amount_piastres) })),
     activity,
+    // "sent" is any recorded execution; the timestamp is the last one. Reading the
+    // single legacy column made a split payment look unsent until it closed.
     transfer: {
-      transferred_at: refund.transferred_at || null,
-      transfer_reference: refund.transfer_reference || null,
+      transferred_at: executions.length ? executions[executions.length - 1].executed_at : null,
+      transfer_reference: executions.length ? (executions[executions.length - 1].bank_reference || null) : null,
       customer_confirmed_at: refund.customer_confirmed_at || null,
-      sent: Boolean(refund.transferred_at),
-      confirmed: Boolean(refund.customer_confirmed_at)
+      sent: executions.length > 0,
+      confirmed: Boolean(refund.customer_confirmed_at),
+      executions: executions.length,
+      executed_piastres: executedPiastres,
+      remaining_piastres: Math.max(0, refund.amount_piastres - executedPiastres)
     },
     // Every actual transfer, in order. The old shape was one pair of columns on the
     // refund row, so a split payment could only ever show one line.
-    transfers: moneyRepo.executionsFor(refund.id).map((e) => ({
+    // Why this account cannot record a transfer on this request, in words, on the
+    // request itself. It names the rule and what is needed; it never lists who holds
+    // the permission, and it changes nothing.
+    separation_of_duties: (refund.approved_by_user_id && refund.approved_by_user_id === user.id
+      && refund.status === 'approved')
+      ? {
+        blocked: true,
+        code: 'SEPARATION_OF_DUTIES',
+        message_ar: 'أنت اللي اعتمدت الطلب ده، فمش مسموح لك تسجل تحويله. لازم حساب تاني معاه صلاحية تسجيل التحويل (refunds.transfer) يسجله.',
+        message_en: 'You approved this request, so you cannot record its transfer. A different account holding the transfer permission (refunds.transfer) has to record it.'
+      }
+      : null,
+    transfers: executions.map((e) => ({
       id: e.id,
       transfer_reference: e.bank_reference || null,
       transferred_at: e.executed_at,
@@ -950,6 +972,9 @@ function getRefundDetail(user, refundId) {
       amount_egp: egp(e.amount_piastres),
       method: e.method || null,
       recorded_by: e.executed_by_user_id || null,
+      recorded_by_name: (e.executed_by_user_id
+        ? (db.prepare('SELECT name FROM users WHERE id = ?').get(e.executed_by_user_id) || {}).name || null
+        : null),
       failed_at: e.failed_at || null,
       failure_reason: e.failure_reason || null,
       source: e.source,
@@ -1240,7 +1265,7 @@ function recordRefundTransfer(user, refundId, body = {}) {
 function confirmRefundReceipt(user, refundId, body = {}) {
   staffFor(user);
   const refund = refundRow(refundId);
-  if (!refund.transferred_at) throw new AccountsError('TRANSFER_NOT_RECORDED', 'Record the transfer before the customer can confirm receiving it.');
+  if (moneyRepo.executionsFor(refund.id).length === 0) throw new AccountsError('TRANSFER_NOT_RECORDED', 'Record the transfer before the customer can confirm receiving it.');
   if (refund.customer_confirmed_at) throw new AccountsError('RECEIPT_ALREADY_CONFIRMED', 'The customer already confirmed receiving this refund.');
   db.prepare('UPDATE refunds SET customer_confirmed_at = ? WHERE id = ?').run(nowIso(), refund.id);
   opsRepo.recordActivity({ actorUserId: user.id, entityType: 'refund', entityId: refund.id, action: 'refund_receipt_confirmed', description: 'Customer confirmed receipt of ' + refund.reference });
@@ -3444,7 +3469,9 @@ const CANCELLATION_LIST = `
            WHERE booking_id = b.id AND (customer_confirmed_at IS NOT NULL OR status = 'paid')) AS executed_piastres,
          r.id AS refund_id, r.reference AS refund_reference, r.status AS refund_status,
          r.amount_piastres AS refund_amount_piastres, r.transferred_at, r.transfer_reference,
-         r.customer_confirmed_at, r.failed_at, r.failure_reason
+         r.customer_confirmed_at, r.failed_at, r.failure_reason,
+         (SELECT COUNT(*) FROM refund_executions e WHERE e.refund_id = r.id AND e.failed_at IS NULL) AS executions_count,
+         (SELECT COALESCE(SUM(e.amount_piastres), 0) FROM refund_executions e WHERE e.refund_id = r.id AND e.failed_at IS NULL) AS executed_piastres
     FROM booking_cancellations bc
     JOIN bookings b ON b.id = bc.booking_id
     LEFT JOIN persons p ON p.id = b.person_id
@@ -3465,7 +3492,10 @@ function cancellationDisplayStatus(status) {
 function cancellationRefundState(row) {
   if (row.failed_at) return 'failed';
   if (row.customer_confirmed_at || row.refund_status === 'paid') return 'completed';
-  if (row.transferred_at) return 'processing';
+  // Any execution on the request means money has moved, even if the request is not
+  // closed yet: that is "processing", and it no longer depends on the single legacy
+  // column that only fills when the request closes.
+  if (row.executions_count > 0) return 'processing';
   if (row.refund_status === 'requested' || row.refund_status === 'approved') return 'pending';
   return 'none';
 }

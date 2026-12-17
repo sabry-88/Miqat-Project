@@ -121,9 +121,14 @@
   // request. A null prints as a dash; it never becomes a zero.
   function mapRefund(row) {
     var amount = Number(row.amount_egp || 0);
-    var executed = row.status === 'paid' || Boolean(row.executed_at) || Boolean(row.transferred_at);
+    // What left is what the executions say left. The row's own amount is the request,
+    // not the money: a request paid in two parts shows the part that has gone.
+    var executedFromRows = (row.actually_refunded_piastres !== undefined && row.actually_refunded_piastres !== null)
+      ? Number(row.actually_refunded_piastres) : null;
+    var executed = row.status === 'paid' || (executedFromRows !== null && executedFromRows > 0)
+      || Boolean(row.executed_at) || Boolean(row.transferred_at);
     var approved = (row.status === 'approved' || row.status === 'paid') ? amount : null;
-    var paidOut = executed ? amount : null;
+    var paidOut = executedFromRows !== null ? executedFromRows : (executed ? amount : null);
     var remaining = approved === null ? null : Math.max(0, approved - (paidOut === null ? 0 : paidOut));
     return {
       id: row.reference || row.id,
@@ -481,18 +486,24 @@
       }
     });
 
-    if (refund.transferred_at) {
+    // One entry per actual transfer. The old shape logged a single "transfer recorded"
+    // for the whole request, so a split payment left one line claiming the full amount.
+    var executionsForLog = (d.executions && d.executions.length ? d.executions : (d.transfers || []));
+    executionsForLog.forEach(function (t, i) {
+      var when = t.executed_at || t.transferred_at;
+      if (!when) return;
+      var ref = t.bank_reference || t.transfer_reference || null;
       out.push(logEntry({
-        id: 'log-transfer',
-        at: dayText(refund.transferred_at, true),
-        actor: null,
+        id: 'log-transfer-' + (t.id || i),
+        at: dayText(when, true),
+        actor: t.transfered_by_name || t.recorded_by || null,
         kind: 'transfer_recorded',
-        title_ar: 'تسجيل أمر التحويل المالي',
+        title_ar: 'تسجيل تحويل مالي',
         title_en: 'Transfer Recorded',
-        desc_ar: 'تم تحويل ' + egp(refund.amount_piastres) + ' ج.م' + (refund.transfer_reference ? '. مرجع البنك: ' + refund.transfer_reference : ''),
-        desc_en: 'Transferred ' + egp(refund.amount_piastres) + ' EGP' + (refund.transfer_reference ? '. Bank reference: ' + refund.transfer_reference : '')
+        desc_ar: 'تم تحويل ' + egp(t.amount_piastres) + ' ج.م' + (ref ? '. مرجع البنك: ' + ref : '') + (t.failed_at ? ' (التحويل فشل)' : ''),
+        desc_en: 'Transferred ' + egp(t.amount_piastres) + ' EGP' + (ref ? '. Bank reference: ' + ref : '') + (t.failed_at ? ' (the transfer failed)' : '')
       }));
-    }
+    });
 
     if (refund.customer_confirmed_at) {
       out.push(logEntry({
@@ -601,7 +612,7 @@
         amount: figure(t.amount_piastres),
         recipient_details: b.customer_phone || null,
         recipient_name: b.customer_name || null,
-        recorded_by: t.transferred_by_name || null,
+        recorded_by: t.recorded_by_name || t.transferred_by_name || null,
         // The transfer row records the reference and the amount; the method and
         // the employee are not on it, so the screen says they are not recorded
         // instead of printing "undefined".
@@ -688,10 +699,11 @@
         } : null
       },
       transfers: transfers,
+      separation_of_duties: d.separation_of_duties || null,
       customer_confirmation: {
         is_confirmed: Boolean(refund.customer_confirmed_at),
         confirmed_at: dayText(refund.customer_confirmed_at, true),
-        miqat_confirmed_at: dayText(refund.transferred_at, true),
+        miqat_confirmed_at: dayText((d.transfer && d.transfer.transferred_at) || refund.transferred_at, true),
         miqat_confirmed_by: null,
         channel: null
       },

@@ -272,6 +272,13 @@
   }
 
   // Render Current Action Panel (Adaptive Box in Tab 1)
+  // One escape for the one line of server text this page prints back.
+  function esc(value) {
+    return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
   function renderActionBox() {
     const box = document.getElementById('ref-current-action-box');
     // With no refund loaded the box has nothing to say, and an empty highlighted
@@ -365,10 +372,14 @@
             </p>
           </div>
           <div class="ref-action-box-btns">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-box-record-trf">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-box-record-trf"${(currentRefund.separation_of_duties && currentRefund.separation_of_duties.blocked) ? ' disabled title="' + esc(currentLang === 'ar' ? currentRefund.separation_of_duties.message_ar : currentRefund.separation_of_duties.message_en) + '"' : ''}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
               <span>${currentLang === 'ar' ? 'تسجيل تحويل مالي لصالح العميل' : 'Record Transfer Execution'}</span>
             </button>
+            ${(currentRefund.separation_of_duties && currentRefund.separation_of_duties.blocked) ? `
+            <p class="ref-action-box-desc" id="sod-block-note" style="margin-top:8px; color: var(--color-warning); font-weight:600;">
+              ${esc(currentLang === 'ar' ? currentRefund.separation_of_duties.message_ar : currentRefund.separation_of_duties.message_en)}
+            </p>` : ''}
           </div>
         </div>
       `;
@@ -1138,11 +1149,16 @@
           transfer_ref: refNum,
           recipient_details: recipient,
           notes_ar: notes,
-          notes_en: notes
+          notes_en: notes,
+          idempotencyKey: 'trf-' + currentRefund.id + '-' + refNum + '-' + amt
         });
 
         if (!res.success) {
-          alert(res.error);
+          // A refusal has a reason, and the reason is what the person needs: the rule
+          // that blocked it, or how much is left to execute. "The action failed" tells
+          // an operator nothing they can act on.
+          const msg = res.message || res.error || (currentLang === 'ar' ? 'تعذر تنفيذ الإجراء' : 'The action failed');
+          alert(msg);
           return;
         }
 

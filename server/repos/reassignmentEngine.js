@@ -19,11 +19,13 @@
  *     (lead_assignments rows with unassigned_at NULL on requests that are not
  *     closed), and on a tie the employee with the smallest employee_code, then
  *     the smallest user id. That ordering is deterministic and stable.
- *   - If NO sales employee is marked Available at all, this engine does
- *     nothing. That branch is deliberately unimplemented: what should happen
- *     when nobody is available has not been decided, and inventing an answer
- *     here would silently move work to someone who never said they were there.
- *     It does not fall through to the least-loaded of everyone.
+ *   - If NO sales employee is marked Available at all, the request still moves:
+ *     to the least-loaded employee across the whole Sales team, availability
+ *     ignored. That is Sabry's rule of Dec 12, in writing: a request whose window
+ *     expired is not left sitting because everybody happens to be offline. The
+ *     only case with no holder is a pool with nobody in it, meaning no other
+ *     active sales employee holds an account; the sweep then reports that and
+ *     changes nothing.
  *
  * What it writes: the old assignment row is closed with the hours it was held
  * and what the contact check saw; a new assignment row is opened with the
@@ -74,19 +76,39 @@ function candidatePool(options) {
   return availability.pool(options);
 }
 
-/** The least-loaded available employee, or null when nobody is available. */
+/** Least loaded first: open assignments, then employee code, then user id. */
+function byLoad(a, b) {
+  return (a.open_assignments - b.open_assignments)
+    || String(a.employee_code).localeCompare(String(b.employee_code))
+    || String(a.user_id).localeCompare(String(b.user_id));
+}
+
+/**
+ * The next holder for a request whose window expired.
+ *
+ * Sabry's rule (Dec 12, in writing): an already-assigned sales request whose
+ * window expired goes to an available employee, and when nobody is online and
+ * marked available it goes to the least-loaded Sales employee anyway. A request
+ * is not left sitting because everybody is busy or offline; that was the old
+ * behaviour and it is not the decision.
+ *
+ * The only case with no holder is a pool with nobody in it: no other active
+ * sales employee with an account. Nothing here filters by company or booking, so
+ * there is no narrower exclusion to apply.
+ */
 function pickNextHolder({ excludeUserId = null } = {}) {
   const pool = candidatePool({ excludeUserId });
   const available = pool.filter((p) => p.available);
-  if (!available.length) return { pick: null, reason: 'no_employee_available' };
-  const free = available.filter((p) => p.open_assignments === 0);
-  if (free.length) return { pick: free[0], reason: 'available_and_free' };
-  // Everyone available is busy: the least loaded of them, in the order the pool
-  // is already sorted (open assignments, then employee_code, then user id).
-  const sorted = available.slice().sort((a, b) => (a.open_assignments - b.open_assignments)
-    || String(a.employee_code).localeCompare(String(b.employee_code))
-    || String(a.user_id).localeCompare(String(b.user_id)));
-  return { pick: sorted[0], reason: 'least_loaded_available' };
+  if (available.length) {
+    const free = available.filter((p) => p.open_assignments === 0);
+    if (free.length) return { pick: free[0], reason: 'available_and_free' };
+    return { pick: available.slice().sort(byLoad)[0], reason: 'least_loaded_available' };
+  }
+  if (pool.length) {
+    // Nobody is available: the least loaded of the whole Sales team takes it.
+    return { pick: pool.slice().sort(byLoad)[0], reason: 'least_loaded_any_state' };
+  }
+  return { pick: null, reason: 'no_sales_employee' };
 }
 
 /** The last qualifying contact on a request at or after a moment, or null. */
@@ -172,9 +194,9 @@ function sweep({ now = new Date(), hours = null } = {}) {
     }
     const { pick, reason } = pickNextHolder({ excludeUserId: row.employee_user_id });
     if (!pick) {
-      // Deliberately nothing: what happens when no sales employee is available
-      // has not been decided. No status, no retry, no fallback to everyone.
-      skipped.push({ request: row.reference, reason: 'no_employee_available_unimplemented' });
+      // The only empty case: nobody else on the Sales team holds an account.
+      // There is no one to hand it to, so it stays and the sweep says why.
+      skipped.push({ request: row.reference, reason: 'no_sales_employee_available' });
       continue;
     }
     const at = now.toISOString();
@@ -187,9 +209,11 @@ function sweep({ now = new Date(), hours = null } = {}) {
                                     hours_held_minutes, contact_check, last_contact_at)
       VALUES (?, ?, ?, ?, NULL, ?, NULL, 'not_run', NULL)
     `).run(newId('las'), row.request_id, pick.user_id, at,
-      reason === 'least_loaded_available'
-        ? 'إعادة إسناد: لا يوجد موظف متاح بلا عمل جارٍ، فأُسند إلى الأقل تحميلاً من المتاحين'
-        : 'إعادة إسناد: لم يُسجل تواصل مؤهل خلال المدة المحددة');
+      reason === 'least_loaded_any_state'
+        ? 'إعادة إسناد: لا يوجد موظف متاح الآن، فأُسند إلى الأقل تحميلاً من موظفي المبيعات'
+        : (reason === 'least_loaded_available'
+          ? 'إعادة إسناد: لا يوجد موظف متاح بلا عمل جارٍ، فأُسند إلى الأقل تحميلاً من المتاحين'
+          : 'إعادة إسناد: لم يُسجل تواصل مؤهل خلال المدة المحددة'));
 
     notifyUser(pick.user_id, {
       titleAr: 'طلب أُعيد إسناده إليك: ' + row.reference,

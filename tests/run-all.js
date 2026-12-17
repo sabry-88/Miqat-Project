@@ -6594,25 +6594,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'when every available employee is busy it goes to the least loaded, ties by employee code',
       JSON.stringify(tieMove).slice(0, 160));
 
-    // Now make nobody available, and confirm the engine leaves the request alone.
+    // Now make nobody available. Sabry's Dec 12 rule: the request still moves, to
+    // the least-loaded sales employee, because a request is not left sitting when
+    // everybody happens to be offline.
     cdb.prepare("UPDATE staff_profiles SET presence = 'offline' WHERE user_id IN (?, ?, ?, ?, ?)").run(free.userId, busy1.userId, busy2.userId, tieA.userId, tieB.userId);
     const orphanReq = mkRequest('ORPHAN');
     const orphanOld = mkAssignment('orphan', orphanReq, away.userId, 30 * HOUR);
     const swept2 = await call('POST', '/api/admin/requests/reassign-sweep', { token: tok.admin });
     const result2 = (swept2.j && swept2.j.result) || {};
     const orphanRef = one(cdb, 'SELECT reference FROM requests WHERE id = ?', orphanReq).reference;
-    const orphanSkip = (result2.skipped || []).find((x) => x.request === orphanRef) || {};
-    check(orphanSkip.reason === 'no_employee_available_unimplemented',
-      'with nobody available the request is reported, not moved', JSON.stringify(orphanSkip).slice(0, 160));
-    check(one(cdb, 'SELECT unassigned_at FROM lead_assignments WHERE id = ?', orphanOld).unassigned_at === null,
-      'with nobody available the old assignment is left open, not closed');
-    check(one(cdb, 'SELECT count(*) c FROM lead_assignments WHERE request_id = ?', orphanReq).c === 1,
-      'with nobody available no new assignment is created');
-    check((result2.moved || []).length === 0, 'with nobody available nothing at all moves');
+    const orphanMove = (result2.moved || []).find((x) => x.request === orphanRef) || {};
+    check(orphanMove.reason === 'least_loaded_any_state',
+      'with nobody available the request moves anyway, to the least loaded', JSON.stringify(orphanMove).slice(0, 160));
+    check(one(cdb, 'SELECT unassigned_at FROM lead_assignments WHERE id = ?', orphanOld).unassigned_at !== null,
+      'the old assignment is closed even though nobody was available');
+    check(one(cdb, 'SELECT count(*) c FROM lead_assignments WHERE request_id = ?', orphanReq).c === 2,
+      'and a new assignment is created for the next holder');
+    check((result2.moved || []).length >= 1, 'with nobody available the work still moves');
 
     const engineSrc = fs.readFileSync(path.join(ROOT, 'server', 'repos', 'reassignmentEngine.js'), 'utf8');
-    check(engineSrc.includes('no_employee_available_unimplemented') && engineSrc.includes('has not been decided'),
-      'the unfinished branch says in the code that it is unfinished');
+    check(engineSrc.indexOf('no_employee_available_unimplemented') === -1 && engineSrc.indexOf('has not been decided') === -1,
+      'the stale stub is gone from the engine');
     check(engineSrc.indexOf("reason: 'least_loaded_available'") !== -1 && /least loaded/i.test(engineSrc),
       'the least-loaded rule is named and defined in the code where it is applied');
 
@@ -11768,6 +11770,61 @@ area = '160 a reconciliation case moves through its states, and the page can rea
     const page160 = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
     check(page160.indexOf('data-recon-inv') !== -1 && page160.indexOf('data-recon-wo') !== -1 && page160.indexOf('data-res-dsp') !== -1,
       'the page offers all three states, not only resolve', 'page');
+  }
+
+  
+area = '161 an expired assignment moves on even when nobody is available (the Dec 12 rule)';
+  {
+    const suTok161 = (await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: PW } })).j.token;
+    let db161 = openDb();
+    const sales161 = one(db161, "SELECT e.* FROM sales_employees e JOIN users u ON u.id = e.user_id WHERE u.phone = '01156379994'") || {};
+    const person161 = one(db161, 'SELECT id FROM persons LIMIT 1') || {};
+    const now161 = new Date().toISOString();
+    const second161 = 'usr_sales2_' + Date.now();
+    db161.prepare("INSERT INTO users (id,name,phone,role,status,password_salt,password_hash) VALUES (?,?,?,?,'active','s','h')")
+      .run(second161, 'موظف مبيعات ثانٍ', '01022223333', 'sales_employee');
+    db161.prepare("INSERT INTO sales_employees (id, user_id, employee_code, name_ar, name_en, email, phone, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run('emp_s161_' + Date.now(), second161, 'SLS-9002', 'موظف مبيعات ثانٍ', 'Second', 's2@miqat.test', '01022223333', now161, now161);
+    const req161 = 'req_s161_' + Date.now();
+    db161.prepare("INSERT INTO requests (id, reference, person_id, status, created_at, updated_at) VALUES (?,?,?, 'assigned', ?, ?)")
+      .run(req161, 'MQT-REQ-S161-' + Date.now(), person161.id, now161, now161);
+    const old161 = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+    db161.prepare("INSERT INTO lead_assignments (id, request_id, employee_user_id, assigned_at, reason, contact_check) VALUES (?,?,?,?, 'test','not_run')")
+      .run('las_s161_' + Date.now(), req161, sales161.user_id, old161);
+    db161.close();
+
+    const sweep161 = await call('POST', '/api/admin/requests/reassign-sweep', { token: suTok161, body: { hours: 12 } });
+    const moved161 = ((sweep161.j && sweep161.j.result && sweep161.j.result.moved) || []);
+    const mine161 = moved161.filter((m) => String(m.request).indexOf('S161-') !== -1);
+    const movedReasons = ['available_and_free', 'least_loaded_available', 'least_loaded_any_state'];
+    check(sweep161.s === 200 && mine161.length === 1 && movedReasons.indexOf(mine161[0].reason) !== -1,
+      'an expired request moves to a least-loaded sales employee', JSON.stringify(moved161).slice(0, 160));
+
+    let db161b = openDb();
+    const rows161 = db161b.prepare('SELECT employee_user_id, unassigned_at FROM lead_assignments WHERE request_id = ? ORDER BY assigned_at').all(req161);
+    db161b.close();
+    check(rows161.length === 2 && rows161[0].unassigned_at && rows161[1].employee_user_id !== sales161.user_id,
+      'the old assignment is closed and the new one names a different employee', JSON.stringify(rows161).slice(0, 160));
+
+    let db161c = openDb();
+    // every sales employee except the current holder is out, so the pool is empty
+    db161c.prepare("UPDATE sales_employees SET status = 'inactive' WHERE user_id <> ?").run(sales161.user_id);
+    db161c.close();
+    const req161b = 'req_s161b_' + Date.now();
+    let db161d = openDb();
+    db161d.prepare("INSERT INTO requests (id, reference, person_id, status, created_at, updated_at) VALUES (?,?,?, 'assigned', ?, ?)")
+      .run(req161b, 'MQT-REQ-S161B-' + Date.now(), person161.id, now161, now161);
+    db161d.prepare("INSERT INTO lead_assignments (id, request_id, employee_user_id, assigned_at, reason, contact_check) VALUES (?,?,?,?, 'test','not_run')")
+      .run('las_s161b_' + Date.now(), req161b, sales161.user_id, old161);
+    db161d.close();
+    const sweep161b = await call('POST', '/api/admin/requests/reassign-sweep', { token: suTok161, body: { hours: 12 } });
+    const skipped161 = ((sweep161b.j && sweep161b.j.result && sweep161b.j.result.skipped) || []).filter((x) => x.request.indexOf('S161B') !== -1);
+    check(skipped161.length === 1 && skipped161[0].reason === 'no_sales_employee_available',
+      'with no other sales employee the sweep says so and changes nothing', JSON.stringify(skipped161).slice(0, 140));
+    let db161e = openDb();
+    const rows161b = db161e.prepare('SELECT count(*) c FROM lead_assignments WHERE request_id = ?').get(req161b).c;
+    db161e.close();
+    check(rows161b === 1, 'the request keeps its single assignment', 'rows ' + rows161b);
   }
 
   

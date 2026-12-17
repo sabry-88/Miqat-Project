@@ -246,7 +246,7 @@
           '</div>' +
         '</section>' +
         '<section class="sls-card adm-sls-section">' +
-          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Sales Contribution by Partner Company' : 'مساهمة المبيعات حسب الشركة السياحية') +  + '</h2><p class="sls-card-desc">' + (en ? 'Counted from the company name on each customer row the sales API returns.' : 'محسوبة من اسم الشركة في صفوف العملاء اللي بترجعها واجهة المبيعات.') + '</p></div></div>' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Sales Contribution by Partner Company' : 'مساهمة المبيعات حسب الشركة السياحية') + '</h2><p class="sls-card-desc">' + (en ? 'Counted from the company name on each customer row the sales API returns.' : 'محسوبة من اسم الشركة في صفوف العملاء اللي بترجعها واجهة المبيعات.') + '</p></div></div>' +
           '<div class="adm-acc-bars">' +
             compContrib.map(function (cc) {
               return '<div class="adm-acc-bar-row"><div class="adm-acc-bar-meta"><span>' + AW.esc(en ? cc.name_en : cc.name_ar) + '</span><span>' + AW.formatNumber(cc.customers) + (en ? ' cust • ' : ' عملاء • ') + AW.formatNumber(cc.value) + '</span></div><div class="adm-acc-bar-track"><div class="adm-acc-bar-fill is-accent" style="width:' + Math.min(100, cc.customers * 28) + '%"></div></div></div>';
@@ -257,7 +257,7 @@
 
       (hidden.indexOf('live_stream') === -1 ? (
         '<section class="sls-card adm-sls-section">' +
-          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Live Employee Monitor (Click Status to Filter)' : 'المراقبة الحية لموظفي المبيعات (اضغط للتصفية)') +  + '</h2><p class="sls-card-desc">' + (en ? 'Status of each Sales account as the sales API returns it.' : 'حالة كل حساب مبيعات زي ما واجهة المبيعات بترجعها.') + '</p></div></div>' +
+          '<div class="sls-card-head"><div><h2 class="sls-card-title">' + (en ? 'Live Employee Monitor (Click Status to Filter)' : 'المراقبة الحية لموظفي المبيعات (اضغط للتصفية)') + '</h2><p class="sls-card-desc">' + (en ? 'Status of each Sales account as the sales API returns it.' : 'حالة كل حساب مبيعات زي ما واجهة المبيعات بترجعها.') + '</p></div></div>' +
           '<div class="adm-sls-status-strip">' +
             statusCounts.map(function (sc) {
               var activeCls = ui.status === sc.key ? ' is-active' : '';

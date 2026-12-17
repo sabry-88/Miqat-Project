@@ -27,12 +27,19 @@ const GROUPS={
     ['accounts','accounts-dashboard.html'],['accounts','accounts-collections.html'],['accounts','accounts-bookings.html'],
     ['accounts','accounts-refunds.html'],['accounts','accounts-cancellations.html'],['company','company-financial-overview.html']
   ],
+  rest:[
+    ['admin','admin-companies-dashboard.html'],['admin','admin-profits-compensation.html'],['admin','admin-profits-settlements.html'],
+    ['admin','admin-profits-contracts.html'],['admin','admin-profits-refunds.html'],['admin','admin-profits-expenses.html'],
+    ['admin','admin-requests-reports.html'],['admin','admin-requests-compare.html'],['admin','admin-requests-ai.html'],
+    ['sales','sales-dashboard.html'],['company','company-dashboard.html'],['accounts','accounts-customers.html'],
+    ['accounts','accounts-settlements.html'],['accounts','accounts-notifications.html']
+  ],
   counts:[
     ['admin','admin-control-center.html'],['admin','admin-accounts-dashboard.html'],['admin','admin-users-dashboard.html'],
     ['admin','admin-sales-dashboard.html'],['admin','admin-daily-requests.html'],['admin','admin-requests-distribution.html']
   ]
 };
-const CREDS={admin:'01156379995',accounts:'01156379993',company:'01156379990'};
+const CREDS={admin:'01156379995',accounts:'01156379993',company:'01156379990',sales:'01156379994'};
 function flatten(obj,prefix,out){
   if(obj===null||obj===undefined) return;
   if(Array.isArray(obj)){ obj.slice(0,3).forEach((v,i)=>flatten(v,prefix+'['+i+']',out)); return; }

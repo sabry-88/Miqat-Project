@@ -712,8 +712,12 @@
       var stageCusts = activeStage === 'all' ? custs : custs.filter(function (c) { return c.stage === activeStage; });
       var bookedOrDone = custs.filter(function (c) { return c.stage === 'booked' || c.stage === 'contract_completed'; }).length;
       var doneCount = custs.filter(function (c) { return c.stage === 'contract_completed'; }).length;
-      var convRate = custs.length ? Math.round((doneCount / custs.length) * 100) : 0;
-      var bookRate = custs.length ? Math.round((bookedOrDone / custs.length) * 100) : 0;
+      // A rate over no customers is not zero, it is unmeasured. The two pills say so
+      // instead of printing 0% beside a pipeline that has nothing in it.
+      var hasCusts = custs.length > 0;
+      var convRate = hasCusts ? Math.round((doneCount / custs.length) * 100) : null;
+      var bookRate = hasCusts ? Math.round((bookedOrDone / custs.length) * 100) : null;
+      var rateText = function (v) { return v === null ? (en ? 'Nothing to measure' : 'لا شيء لقياسه') : AW.formatNumber(v) + '%'; };
 
       wrap.innerHTML =
         '<div class="sls-card adm-lifecycle-card">' +
@@ -723,8 +727,8 @@
               '<p class="sls-card-desc">' + AW.esc(en ? 'Interactive stage pipeline, conversion velocity, and operational Payment Incomplete tracking (no monetary totals).' : 'مسار تفاعلي لمراحل العميل ومعدلات التحويل وحالة «غير مكتمل السداد» التشغيلية دون مبالغ مالية.') + '</p>' +
             '</div>' +
             '<div class="sls-prog-badges">' +
-              '<span class="status-pill status-pill-navy">' + AW.esc((en ? 'Booking Rate: ' : 'معدل الحجز: ') + AW.formatNumber(bookRate) + '%') + '</span>' +
-              '<span class="status-pill status-pill-blue">' + AW.esc((en ? 'Contract Close: ' : 'إتمام العقود: ') + AW.formatNumber(convRate) + '%') + '</span>' +
+              '<span class="status-pill status-pill-navy">' + AW.esc((en ? 'Booking Rate: ' : 'معدل الحجز: ') + rateText(bookRate)) + '</span>' +
+              '<span class="status-pill status-pill-blue">' + AW.esc((en ? 'Contract Close: ' : 'إتمام العقود: ') + rateText(convRate)) + '</span>' +
               '<span class="status-pill status-pill-amber">' + AW.esc((en ? 'Payment Incomplete (Ops): ' : 'غير مكتمل السداد (تشغيلي): ') + AW.formatNumber(incompletePayCount)) + '</span>' +
             '</div>' +
           '</header>' +

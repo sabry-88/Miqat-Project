@@ -140,6 +140,27 @@
     });
   }
 
+  // Both captions are computed from the payroll rows the total comes from. They used
+  // to state "4 employees at 5,000 EGP" whatever the table held.
+  function staffRows(state) { return (state && state.accountsStaff) || []; }
+  function compensationCaption(isEn, state, totalFixed) {
+    var staff = staffRows(state);
+    var AW = window.AdminWorkspace, SH = window.AdminProfitsShell;
+    if (!staff.length) return isEn ? 'No Accounts staff on file, so there is no salary figure to state.' : 'لا يوجد موظفو حسابات مسجلون، فلا رقم رواتب يُذكر.';
+    return isEn
+      ? staff.length + ' Accounts staff, fixed monthly salaries totalling ' + SH.formatMoney(totalFixed, true) + '. Zero commission; bonuses tracked separately.'
+      : AW.formatNumber(staff.length) + ' موظفي حسابات، إجمالي الرواتب الشهرية الثابتة ' + SH.formatMoney(totalFixed, false) + '. بدون أي عمولة، والمكافآت منفصلة.';
+  }
+  function salaryMixCaption(isEn, state) {
+    var AW = window.AdminWorkspace;
+    var staff = staffRows(state);
+    if (!staff.length) return isEn ? 'Nothing recorded' : 'غير مسجل';
+    var amounts = staff.map(function (a) { return Number(a.fixed_salary) || 0; });
+    var same = amounts.every(function (a) { return a === amounts[0]; });
+    if (!same) return isEn ? 'Fixed salaries differ per person' : 'الرواتب الثابتة مختلفة بين الأشخاص';
+    return AW.formatNumber(Math.round(amounts[0] / 100)) + (isEn ? ' EGP × ' : ' ج.م × ') + AW.formatNumber(staff.length) + (isEn ? ' employees' : ' موظفين');
+  }
+
   function renderCompensation() {
     var root = document.getElementById('prf-page-root');
     var AW = window.AdminWorkspace, D = window.AdminProfitsData, SH = window.AdminProfitsShell;
@@ -149,12 +170,12 @@
 
     root.innerHTML =
       hdr('تعويضات ورواتب موظفي الحسابات', 'Staff Compensation — Accounts Department',
-        '٤ موظفي حسابات براتب شهري ثابت ٥,٠٠٠ ج.م لكل موظف (إجمالي ٢٠,٠٠٠ ج.م شهرياً) بدون أي عمولة مع إتاحة المكافآت المنفصلة.',
-        '4 Accounts employees at 5,000 EGP fixed monthly salary each (20,000 EGP total). Zero commission; bonuses tracked separately.',
+        compensationCaption(false, st, totalFixed),
+        compensationCaption(true, st, totalFixed),
         '<a href="admin-profits-payouts.html" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open Payouts Workspace' : 'فتح صفحة صرف العمولات والمكافآت') + '</a>') +
       '<section class="sls-card"><div class="adm-usr-3col">' +
         '<div class="adm-usr-kpi-card"><div class="adm-usr-kpi-label">' + AW.esc(en ? 'Current Accounts Headcount' : 'عدد موظفي الحسابات الحالي') + '</div><div class="adm-usr-kpi-val">' + AW.formatNumber(cfg.headcount) + '</div><div class="adm-usr-kpi-sub">' + AW.esc(en ? 'Configurable & versioned' : 'قابل للتعديل والإصدار التاريخي') + '</div></div>' +
-        '<div class="adm-usr-kpi-card"><div class="adm-usr-kpi-label">' + AW.esc(en ? 'Total Monthly Fixed Salaries' : 'إجمالي الرواتب الشهرية الثابتة') + '</div><div class="adm-usr-kpi-val">' + AW.esc(SH.formatMoney(totalFixed, en)) + '</div><div class="adm-usr-kpi-sub">' + AW.esc(en ? '5,000 EGP × 4 employees' : '٥,٠٠٠ ج.م × ٤ موظفين') + '</div></div>' +
+        '<div class="adm-usr-kpi-card"><div class="adm-usr-kpi-label">' + AW.esc(en ? 'Total Monthly Fixed Salaries' : 'إجمالي الرواتب الشهرية الثابتة') + '</div><div class="adm-usr-kpi-val">' + AW.esc(SH.formatMoney(totalFixed, en)) + '</div><div class="adm-usr-kpi-sub">' + AW.esc(salaryMixCaption(en, st)) + '</div></div>' +
         '<div class="adm-usr-kpi-card"><div class="adm-usr-kpi-label">' + AW.esc(en ? 'Accounts Commission / Bonuses' : 'عمولة الحسابات / المكافآت') + '</div><div class="adm-usr-kpi-val">' + AW.esc(SH.formatMoney(0, en)) + ' / ' + AW.esc(SH.formatMoney(totalBonus, en)) + '</div><div class="adm-usr-kpi-sub">' + AW.esc(en ? 'Accounts commission permanently disabled (0%)' : 'عمولة الحسابات ملغاة تماماً (٠٪)') + '</div></div>' +
       '</div></section>' +
       '<section class="sls-card"><div class="adm-usr-table-wrap" tabindex="0" role="region" aria-label="Accounts Compensation Table"><table class="adm-usr-table">' +

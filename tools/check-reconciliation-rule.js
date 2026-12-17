@@ -54,7 +54,9 @@ function cannotCheck(reason, checks, summaryReason) {
     process.exit(2);
   }
   console.log('miqat reconciliation rule check - read only' + (asSummary ? ' (summary, aggregate counts only)' : ''));
-  console.log('database : ' + (asSummary ? (checks && checks.database_opened ? 'opened read-only' : 'NOT OPENED') : dbPath));
+  // In summary mode the "checked" block below already says whether the database opened, and the
+  // path is withheld there, so the standalone line is dropped rather than printed twice.
+  if (!asSummary) console.log('database : ' + dbPath);
   console.log('rule     : ' + RULE_LINE);
   console.log('');
   console.log('checked  :');

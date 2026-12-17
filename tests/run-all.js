@@ -4102,7 +4102,7 @@ async function main() {
     "const { newId, nowIso } = require(" + JSON.stringify(path.join(ROOT, 'server', 'database')) + ");",
     "const person = db.prepare('SELECT id FROM persons LIMIT 1').get();",
     "const id = newId('rec');",
-    "db.prepare(\"INSERT INTO reconciliation_cases (id, kind, difference_piastres, explanation, status, created_at) VALUES (?, 'payment', ?, 'probe case', 'open', ?)\").run(id, 1234567, nowIso());",
+    "db.prepare(\"INSERT INTO reconciliation_cases (id, kind, difference_piastres, explanation, status, created_at) VALUES (?, 'payment', ?, 'probe case', 'investigating', ?)\").run(id, 1234567, nowIso());",
     "console.log(JSON.stringify({ id: id }));"
   ].join('\n'));
   const reconRun = spawnSync(process.execPath, [reconProbe], { cwd: ROOT, env: ENV, encoding: 'utf8' });
@@ -5148,7 +5148,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(rec.s === 403, 'the reconciliation route refuses a sales account', 'HTTP ' + rec.s);
 
   const recBooking = rows(db, 'SELECT id, company_id FROM bookings LIMIT 1')[0];
-  db.prepare("INSERT OR REPLACE INTO reconciliation_cases (id, kind, booking_id, difference_piastres, explanation, status, created_at) VALUES ('rc_test_1', 'payment', ?, 15000, 'فرق اختبار', 'open', ?)")
+  // investigating, because the owner's ladder allows no move out of open
+  db.prepare("INSERT OR REPLACE INTO reconciliation_cases (id, kind, booking_id, difference_piastres, explanation, status, created_at) VALUES ('rc_test_1', 'payment', ?, 15000, 'فرق اختبار', 'investigating', ?)")
     .run(recBooking.id, new Date().toISOString());
   rec = await call('GET', '/api/admin/reconciliation/cases', { token: tok.admin });
   const recRow = ((rec.j && rec.j.cases) || []).find((c) => c.id === 'rc_test_1');
@@ -11781,16 +11782,25 @@ area = '160 a reconciliation case moves through its states, and the page can rea
     const accTok160 = (await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } })).j.token;
     let db160 = openDb();
     const id160 = 'rec_suite_' + Date.now();
-    db160.prepare("INSERT INTO reconciliation_cases (id, kind, difference_piastres, explanation, status, created_at) VALUES (?, 'payment', 15000, 'فرق من الاختبار', 'open', ?)")
+    // The owner's ladder allows no move out of open, and cases are created in open.
+    // A case that has to move is therefore put in investigating by the fixture, and
+    // the move out of open is asserted as the refusal it now is.
+    db160.prepare("INSERT INTO reconciliation_cases (id, kind, difference_piastres, explanation, status, created_at) VALUES (?, 'payment', 15000, 'فرق من الاختبار', 'investigating', ?)")
       .run(id160, new Date().toISOString());
     db160.close();
 
-    const inv160 = await call('POST', '/api/admin/reconciliation/cases/' + encodeURIComponent(id160) + '/status', { token: suTok160, body: { status: 'investigating', note: 'تحقيق' } });
-    check(inv160.s === 200 && inv160.j.success === true, 'a case moves to under investigation', 'HTTP ' + inv160.s);
+    const openCase160 = 'rec_suite_open_' + Date.now();
+    let db160o = openDb();
+    db160o.prepare("INSERT INTO reconciliation_cases (id, kind, difference_piastres, explanation, status, created_at) VALUES (?, 'payment', 15000, 'فرق من الاختبار', 'open', ?)")
+      .run(openCase160, new Date().toISOString());
+    db160o.close();
+    const fromOpen160 = await call('POST', '/api/admin/reconciliation/cases/' + encodeURIComponent(openCase160) + '/status', { token: suTok160, body: { status: 'investigating', note: 'تحقيق' } });
+    check(fromOpen160.s === 409 && fromOpen160.j.error === 'TRANSITION_NOT_ALLOWED',
+      'the ladder refuses any move out of open, which is where a case is created', 'HTTP ' + fromOpen160.s + ' ' + (fromOpen160.j && fromOpen160.j.error));
     let db160b = openDb();
     const st160 = one(db160b, 'SELECT status FROM reconciliation_cases WHERE id = ?', id160) || {};
     db160b.close();
-    check(st160.status === 'investigating', 'and the row says so', st160.status);
+    check(st160.status === 'investigating', 'the case the fixture put under investigation stays there', st160.status);
 
     const bad160 = await call('POST', '/api/admin/reconciliation/cases/' + encodeURIComponent(id160) + '/status', { token: suTok160, body: { status: 'closed' } });
     check(bad160.s === 400 && bad160.j.error === 'INVALID_STATUS', 'a status the record does not allow is refused', 'HTTP ' + bad160.s + ' ' + bad160.j.error);

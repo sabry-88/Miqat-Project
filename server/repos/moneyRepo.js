@@ -385,7 +385,12 @@ function writeOffReconciliation({ caseId, actorUserId = null, actorRole = null, 
   const row = db.prepare('SELECT * FROM reconciliation_cases WHERE id = ?').get(caseId);
   if (!row) return null;
   if (row.status === 'written_off') return row;
-  if (row.status === 'resolved') throw new Error('CASE_ALREADY_RESOLVED');
+  // The owner's rule: a write-off is a move out of investigating, and written off
+  // is terminal. From open, resolved or anything else it is refused, so the second
+  // writer obeys the same ladder as the status route.
+  if (row.status !== 'investigating') {
+    throw new Error(row.status === 'resolved' ? 'CASE_ALREADY_RESOLVED' : 'CASE_NOT_INVESTIGATING');
+  }
   const now = nowIso();
   db.prepare("UPDATE reconciliation_cases SET status = 'written_off', resolved_at = ?, owner_user_id = ? WHERE id = ?")
     .run(now, actorUserId, caseId);

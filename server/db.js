@@ -2947,11 +2947,28 @@ function getReconciliationCases({ status = null, limit = 100 } = {}) {
   `).all(...params);
 }
 
+// The owner's rule for the reconciliation ladder, as he stated it: from
+// investigating the only moves are resolved or written off. Written off is
+// terminal, and a later correction is a new audit entry, not a status change.
+// Every other move is refused here, in the writer, so it is the route that
+// refuses and not only the screen. Note what the rule leaves out: it allows no
+// move out of open, and cases are created in open (see docs/open-questions.md).
+const RECONCILIATION_TRANSITIONS = {
+  open: [],
+  investigating: ['resolved', 'written_off'],
+  resolved: [],
+  written_off: []
+};
+
 function setReconciliationStatus({ id, status, actorUserId = null, note = null }) {
   const before = db.prepare('SELECT * FROM reconciliation_cases WHERE id = ?').get(id);
   if (!before) return { error: 'CASE_NOT_FOUND' };
   if (!['open', 'investigating', 'resolved', 'written_off'].includes(status)) return { error: 'INVALID_STATUS' };
   if (before.status === status) return { changed: false };
+  const allowed = RECONCILIATION_TRANSITIONS[before.status] || [];
+  if (!allowed.includes(status)) {
+    return { error: 'TRANSITION_NOT_ALLOWED', from: before.status, to: status, allowed };
+  }
   const now = nowIso();
   database.tx(() => {
     db.prepare('UPDATE reconciliation_cases SET status = ?, resolved_at = ? WHERE id = ?')

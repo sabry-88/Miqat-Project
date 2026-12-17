@@ -377,7 +377,9 @@
         st.payouts.filter(function (p) { return p.status === 'awaiting_approval'; }).length,
       // The expenses list is the database's, not a prototype list: the overview
       // carries every expense row, and the approve control posts its real id.
-      expenses: (data.expenses || []).map(function (e) {
+      // It comes from the same state every other list here comes from; the name
+      // `data` was never in scope, which is what stopped the whole summary.
+      expenses: (st.expenses || []).map(function (e) {
         return {
           id: e.id,
           category_ar: e.category || '—',

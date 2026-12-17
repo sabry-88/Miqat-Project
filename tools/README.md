@@ -33,6 +33,7 @@ in the system temp folder. None of them touch `data/miqat.db`.
 | `verify-company-pages.js` | each Super Admin company page loads with the session cookie the server guards on, shows its own name, and draws the seeded company, program and onboarding application from the database. |
 | `verify-portal-kpi.js` | the company portal's KPI values are the numbers `/api/company/dashboard` returned, and no card prints a percentage when there is nothing to divide by. |
 | `proof-company-writes.js` | presses one write per company page and compares every table before and after, so a toast over an unchanged row shows up. It also records where a control cannot be reached at all. |
+| `read-payments-pages.js` | opens every payments and profits page as the administrator and records what each one draws, which API it calls and whether it throws, so an empty page is named rather than felt. |
 | `proof-gateway-flow.js` | the customer's own checkout page: server preview, booking, deposit schedule, simulated outcome, and a payment row that ends up paid with the gateway fee on its own line. |
 
 Two of these are known to be worth more than their output suggests: `click11.js`

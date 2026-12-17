@@ -113,13 +113,17 @@
         var diff = (Number(c.difference_piastres) || 0) / 100;
         return '<div class="adm-usr-dir-card"><div class="adm-usr-kpi-top"><strong>' + AW.esc(company || (en ? 'No company on the booking' : 'لا شركة على الحجز')) + '</strong>' + SH.statusPill(c.status, en) + '</div>' +
           '<div style="font-size:0.82rem;">' + AW.esc((en ? ({ booking: 'Booking', payment: 'Payment', transfer: 'Transfer', refund: 'Refund', expense: 'Expense', payroll: 'Payroll' }[c.kind] || c.kind || '') : ({ booking: 'حجز', payment: 'دفعة', transfer: 'تحويل', refund: 'مرتجع', expense: 'مصروف', payroll: 'رواتب' }[c.kind] || c.kind || '')) + ' — ' + SH.formatMoney(diff, en)) + '</div>' +
+          '<div style="font-size:0.72rem;color:var(--color-text-muted);" dir="ltr">' + AW.esc(c.id) + '</div>' +
           '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Owner: ' : 'المسؤول: ') + (c.owner_name ? (en ? (c.owner_name_en || c.owner_name) : c.owner_name) : (en ? 'unassigned' : 'غير مُسند')) + (c.created_at ? ' • ' + AW.formatDateTime(c.created_at) : '')) + '</div>' +
           (c.explanation ? '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(c.explanation) + '</div>' : '') +
+          '<div style="display:flex; gap:0.35rem; flex-wrap:wrap; margin-block-start:0.4rem;">' +
+          '<a class="acc-btn acc-btn-secondary acc-btn-sm" href="admin-reconciliation-case.html?id=' + encodeURIComponent(c.id) + '">' + AW.esc(en ? 'Open case' : 'فتح الحالة') + '</a>' +
           (c.status !== 'resolved' && c.status !== 'written_off'
             ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-res-dsp="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Mark Resolved' : 'إغلاق الحالة') + '</button>' +
               (c.status !== 'investigating' ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-recon-inv="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Under investigation' : 'تحت التحقيق') + '</button>' : '') +
               '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-recon-wo="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Write the difference off' : 'شطب الفرق') + '</button>'
             : '') +
+          '</div>' +
         '</div>';
       }).join('') + '</div>';
     }
@@ -128,7 +132,10 @@
       hdr('المطابقة المالية ومركز النزاعات', 'Reconciliation & Disputes Center',
         'حالات المطابقة المسجلة: النوع، الفرق، الشركة، المسؤول، والحالة.',
         'The recorded reconciliation cases: kind, difference, company, owner and status.') +
-      '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Open Reconciliation Cases' : 'حالات المطابقة المفتوحة') + '</h2>' + body + '</section>' +
+      '<section class="sls-card"><h2 class="sls-card-title" style="margin-bottom:0.65rem;">' + AW.esc(en ? 'Open Reconciliation Cases' : 'حالات المطابقة المفتوحة') + '</h2>' +
+        '<p class="sls-card-desc" style="margin-block-end:0.6rem;">' + AW.esc(en
+          ? 'The rules for moving a case between states are not settled: the route accepts any state from any state, and this page only hides the buttons on a closed case. That is an open question, not a rule enforced here.'
+          : 'قواعد الانتقال بين الحالات لم تُعتمد بعد: المسار يقبل أي حالة من أي حالة، وهذه الصفحة تخفي أزرار الحالة المغلقة كاحتراز عرض فقط. هذا سؤال مفتوح، وليس قاعدة مطبّقة هنا.') + '</p>' + body + '</section>' +
       disputesHtml(en);
 
     root.querySelectorAll('[data-res-dsp]').forEach(function (b) {

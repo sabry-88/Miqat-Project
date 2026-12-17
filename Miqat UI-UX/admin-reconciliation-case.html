@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>حالة مطابقة | ميقات</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./admin-pages.css">
+  <link rel="icon" type="image/png" href="./assets/Miqat Logo Transparent.png">
+</head>
+<body class="admin-workspace-page">
+  <a href="#main-content" class="skip-link">تخطي إلى المحتوى الرئيسي</a>
+  <header class="acc-header" role="banner">
+    <div class="acc-header-inner">
+      <div class="acc-header-brand-wrap"><a href="admin-payments-reconciliation.html" class="acc-brand-link"><img src="./assets/Miqat Logo Transparent.png" alt="Miqat" class="acc-brand-logo logo-light" width="40" height="40"><img src="./assets/Miqat Logo Dark.png" alt="Miqat" class="acc-brand-logo logo-dark" width="40" height="40"><div class="acc-brand-text-wrap"><span class="acc-brand-name">مركز تحكم ميقات</span></div></a></div>
+      <div class="acc-header-actions">
+        <button type="button" class="acc-icon-btn acc-lang-btn" id="adm-lang-switcher" aria-label="Switch Language"><span class="lang-btn-text">EN</span></button>
+      </div>
+    </div>
+  </header>
+
+  <div class="acc-layout-wrapper" style="display:block;">
+    <main class="acc-main-content" id="main-content" role="main" style="max-width:860px; margin-inline:auto;">
+      <section class="sls-card" style="flex-direction:row; justify-content:space-between; align-items:center;">
+        <div>
+          <h1 class="acc-page-title" id="case-title">حالة مطابقة</h1>
+          <p class="acc-page-subtitle" id="case-subtitle">الفرق والطرف والحالة، من جدول حالات المطابقة.</p>
+        </div>
+        <a href="admin-payments-reconciliation.html" class="acc-btn acc-btn-secondary acc-btn-sm">مركز المطابقة</a>
+      </section>
+
+      <section class="sls-card">
+        <p class="sls-item-meta" style="margin:0;">
+          قواعد الانتقال بين الحالات لم تُعتمد بعد: المسار يقبل أي حالة من أي حالة، والصفحة تخفي أزرار الحالة المغلقة كاحتراز عرض فقط. هذا سؤال مفتوح للمالك، وليس قاعدة أُقرّت هنا.
+        </p>
+      </section>
+
+      <section class="sls-card">
+        <h2 class="sls-card-title">بيانات الحالة</h2>
+        <div id="case-detail"><p class="sls-item-meta">جارٍ قراءة الحالة…</p></div>
+      </section>
+
+      <section class="sls-card" id="case-actions" hidden>
+        <h2 class="sls-card-title">تغيير الحالة</h2>
+        <p class="sls-item-meta" id="case-actions-note">كل تغيير يُكتب في جدول الحالة ويُسجَّل في سجل التدقيق باسم من نفّذه.</p>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-block-start:0.75rem;">
+          <button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-case-status="resolved">إغلاق الحالة</button>
+          <button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-case-status="investigating">تحت التحقيق</button>
+          <button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-case-status="open">إعادة إلى مفتوحة</button>
+        </div>
+        <div id="case-status-msg" class="sls-item-meta" role="status" hidden></div>
+      </section>
+
+      <section class="sls-card" id="case-error" hidden>
+        <p class="sls-item-meta" id="case-error-msg"></p>
+      </section>
+    </main>
+  </div>
+
+  <script src="./build-env.js"></script>
+  <script src="./dev-notice.js"></script>
+  <script src="./ui-visibility.js"></script>
+  <script src="./admin-workspace.js"></script>
+  <script>
+    // One reconciliation case, read from the same route the centre uses, with the
+    // three transitions the engine already supports. Nothing here decides which
+    // transition is legal: that rule is not settled, and the page says so.
+    (function () {
+      var AW = window.AdminWorkspace;
+      var id = new URLSearchParams(window.location.search).get('id') || '';
+      var LABELS = { open: 'مفتوحة', investigating: 'تحت التحقيق', resolved: 'مغلقة', written_off: 'مشطوبة' };
+      var KINDS = { booking: 'حجز', payment: 'دفعة', transfer: 'تحويل', refund: 'مرتجع', expense: 'مصروف', payroll: 'رواتب' };
+      function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]; }); }
+      function money(piastres) { return AW.formatNumber(Math.round((Number(piastres) || 0) / 100)) + ' ج.م'; }
+      function dt(v) { return v ? AW.formatDateTime(v) : '—'; }
+
+      function fail(msg) {
+        document.getElementById('case-error-msg').textContent = msg;
+        document.getElementById('case-error').hidden = false;
+        document.getElementById('case-detail').innerHTML = '';
+        document.getElementById('case-actions').hidden = true;
+      }
+
+      async function load() {
+        if (!id) { fail('لا يوجد رقم حالة في الرابط، فلا شيء لعرضه.'); return; }
+        var res;
+        try { res = await AW.apiFetch('/api/admin/reconciliation/cases', { method: 'GET' }); }
+        catch (e) { fail('تعذّرت قراءة الحالات: ' + (e && e.message ? e.message : '')); return; }
+        var row = ((res && res.cases) || []).filter(function (c) { return c.id === id; })[0];
+        if (!row) { fail('هذه الحالة غير موجودة في جدول حالات المطابقة.'); return; }
+        document.getElementById('case-title').textContent = 'حالة مطابقة ' + (row.id || '');
+        document.getElementById('case-subtitle').textContent = (KINDS[row.kind] || row.kind || '') + ' — ' + (LABELS[row.status] || row.status || '');
+        var rows = [
+          ['رقم الحالة', row.id],
+          ['النوع', KINDS[row.kind] || row.kind || '—'],
+          ['الحالة', LABELS[row.status] || row.status || '—'],
+          ['الفرق', money(row.difference_piastres)],
+          ['الشركة', row.company_name_ar || row.company_name_en || 'لا شركة على الحجز'],
+          ['الحجز', row.booking_id || '—'],
+          ['الدفعة', row.payment_id || '—'],
+          ['التسوية', row.settlement_id || '—'],
+          ['المسؤول', row.owner_name || 'غير مُسند'],
+          ['الشرح المسجّل', row.explanation || '—'],
+          ['تاريخ الفتح', dt(row.created_at)],
+          ['تاريخ الإغلاق', dt(row.resolved_at)]
+        ];
+        document.getElementById('case-detail').innerHTML = '<table class="adm-usr-table"><tbody>' + rows.map(function (p) {
+          return '<tr><th scope="row">' + esc(p[0]) + '</th><td>' + esc(p[1]) + '</td></tr>';
+        }).join('') + '</tbody></table>';
+        document.getElementById('case-actions').hidden = false;
+      }
+
+      document.addEventListener('DOMContentLoaded', async function () {
+        await AW.init();
+        await load();
+        document.getElementById('case-actions').addEventListener('click', async function (e) {
+          var b = e.target.closest('[data-case-status]');
+          if (!b) return;
+          var status = b.getAttribute('data-case-status');
+          var msg = document.getElementById('case-status-msg');
+          b.disabled = true;
+          try {
+            var out = await AW.apiFetch('/api/admin/reconciliation/cases/' + encodeURIComponent(id) + '/status', {
+              method: 'POST',
+              body: JSON.stringify({ status: status, note: 'تغيير حالة من صفحة الحالة' })
+            });
+            msg.textContent = out && out.changed === false
+              ? 'الحالة كانت بهذه القيمة بالفعل، فلم يتغيّر شيء.'
+              : 'تم تغيير الحالة إلى ' + (LABELS[status] || status) + ' وتوثيقه في سجل التدقيق.';
+            msg.hidden = false;
+            await load();
+          } catch (err) {
+            msg.textContent = 'لم يتم التغيير: ' + (err && err.message ? err.message : 'خطأ غير معروف');
+            msg.hidden = false;
+          }
+          b.disabled = false;
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

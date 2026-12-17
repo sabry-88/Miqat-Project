@@ -10409,7 +10409,9 @@ area = '124 the profits expenses list is the database, and its approve control d
     // The expenses card drew a prototype list, so the only ids its approve button
     // could post were prototype ids: the route answered 404 and the toast said so.
     const data124 = fs.readFileSync(path.join(UI, 'admin-profits-data.js'), 'utf8');
-    check(data124.indexOf('expenses: (data.expenses || []).map(') !== -1, 'the page state takes its expenses from the overview', 'map');
+    // The list comes from the state the overview fills. It used to read `data`,
+    // a name that was not in scope, which threw and left the page blank.
+    check(data124.indexOf('expenses: (st.expenses || []).map(') !== -1, 'the page state takes its expenses from the overview', 'map');
     check(data124.indexOf("status: e.status,") !== -1 && data124.indexOf("db_status: e.status") !== -1,
       'each row keeps the status the database gave it', 'status');
     const shell124 = fs.readFileSync(path.join(UI, 'admin-profits-shell.js'), 'utf8');

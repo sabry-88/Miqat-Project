@@ -182,6 +182,9 @@ function approveAgreement(id, { actorUserId = null, note = null } = {}) {
   if (!agreement) return null;
   if (agreement.status === 'active') return agreement;
   if (agreement.status !== 'draft') throw new Error('ONLY_A_DRAFT_AGREEMENT_CAN_BE_APPROVED');
+  // Activation is not signing. An agreement with no signature date on it has
+  // not been signed by anybody, and it may not be put in force as if it had.
+  if (!agreement.signed_at) throw new Error('AGREEMENT_NOT_SIGNED');
   db.prepare('UPDATE agreements SET status = ?, updated_at = ? WHERE id = ?').run('active', nowIso(), agreement.id);
   db.prepare(`
     INSERT INTO agreement_history (id, agreement_id, action, from_status, to_status, note, actor_user_id, created_at)

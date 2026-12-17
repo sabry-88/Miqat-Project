@@ -4055,10 +4055,12 @@ async function main() {
     "const c = require(" + JSON.stringify(path.join(ROOT, 'server', 'repos', 'companiesRepo')) + ");",
     "const fresh = c.createCompany({ nameAr: 'شركة اختبار الاعتماد', nameEn: 'Approval Probe Company' });",
     "const draft = c.createAgreement({ companyId: fresh.id, scope: 'company', title: 'draft to approve', status: 'draft', effectiveFrom: '2026-12-01', effectiveTo: '2027-11-30' });",
+    "const unsigned = c.createAgreement({ companyId: fresh.id, scope: 'company', title: 'draft nobody signed', status: 'draft', effectiveFrom: '2026-12-01', effectiveTo: '2027-11-30' });",
+    "db.prepare('UPDATE agreements SET signed_at = ? WHERE id = ?').run('2026-11-20', draft.id);",
     "const ended = c.createAgreement({ companyId: fresh.id, scope: 'company', title: 'terminated one', status: 'terminated', effectiveFrom: '2026-01-01' });",
     "const busy = db.prepare(\"SELECT company_id FROM agreements WHERE status = 'active' LIMIT 1\").get();",
-    "const clash = c.createAgreement({ companyId: busy.company_id, scope: 'company', title: 'overlapping draft', status: 'draft', effectiveFrom: '2026-01-01', effectiveTo: '2027-12-31' });",
-    "console.log(JSON.stringify({ draft: draft.id, ended: ended.id, clash: clash.id }));"
+    "const clash = c.createAgreement({ companyId: busy.company_id, scope: 'company', title: 'overlapping draft', status: 'draft', effectiveFrom: '2026-01-01', effectiveTo: '2027-12-31', signedAt: '2026-01-01' });",
+    "console.log(JSON.stringify({ draft: draft.id, unsigned: unsigned.id, ended: ended.id, clash: clash.id }));"
   ].join('\n'));
   const agrRun = spawnSync(process.execPath, [agrProbe], { cwd: ROOT, env: ENV, encoding: 'utf8' });
   let agrIds = {};
@@ -4068,8 +4070,12 @@ async function main() {
   check(r.s === 403, 'a sales employee cannot approve a contract');
   r = await call('POST', '/api/admin/companies/agreements/AGR-NOPE/approve', { token: tok.admin });
   check(r.s === 404, 'approving an unknown agreement is refused');
+  // Activation is not signing: a draft with no signature on it may not be put in force.
+  r = await call('POST', '/api/admin/companies/agreements/' + encodeURIComponent(agrIds.unsigned) + '/approve', { token: tok.admin });
+  check(r.s === 409 && r.j.error === 'AGREEMENT_NOT_SIGNED', 'a draft nobody signed cannot be activated', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+  check(rows(db, 'SELECT status FROM agreements WHERE id = ?', agrIds.unsigned)[0].status === 'draft', 'the refused unsigned draft stays a draft');
   r = await call('POST', '/api/admin/companies/agreements/' + encodeURIComponent(agrIds.draft) + '/approve', { token: tok.admin });
-  check(r.s === 200 && r.j.data && r.j.data.status === 'active', 'the administrator approves the draft and it becomes active');
+  check(r.s === 200 && r.j.data && r.j.data.status === 'active', 'the administrator activates a signed draft');
   const agrRow = rows(db, 'SELECT status FROM agreements WHERE id = ?', agrIds.draft)[0];
   check(agrRow && agrRow.status === 'active', 'the approval is written to the agreements table');
   const agrHist = rows(db, "SELECT action, from_status, to_status, actor_user_id FROM agreement_history WHERE agreement_id = ?", agrIds.draft);
@@ -4084,6 +4090,11 @@ async function main() {
   const compModules = fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'admin-companies-modules.js'), 'utf8');
   check(compModules.indexOf('data-approve-agr') !== -1 && compModules.indexOf("/approve'") !== -1, 'the approve buttons write through the route');
   check(compModules.indexOf('Only the Super Admin may approve a company contract') !== -1, 'everyone else sees why the button is off');
+  check(compModules.indexOf("c.signature_status !== 'signed'") !== -1 && compModules.indexOf("a.signature_status !== 'signed'") !== -1,
+    'a draft with no signature offers no activation button, only the words that say why');
+  const compData = fs.readFileSync(path.join(uiDir, 'admin-companies-data.js'), 'utf8');
+  check(compData.indexOf("signature_status: a.signed_at ? 'signed' : 'awaiting_signature'") !== -1,
+    'the register reads the signature from the signature date, not from the status');
   // The reconciliation write-off: no ceiling, so the audit row is the safeguard.
   const reconProbe = path.join(SCRATCH, 'recon-writeoff.js');
   fs.writeFileSync(reconProbe, [
@@ -4334,12 +4345,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // A company's document is not approved until the administrator approves it.
   check(companyUpload.review_status === 'pending', 'a company upload waits for approval', companyUpload.review_status);
-  check(miqatDoc.review_status === 'approved', 'the administrator\'s own upload is approved when it lands', miqatDoc.review_status);
+  // Putting a file in the repository is not a review of it. Every upload lands
+  // pending, the administrator's own included, and carries who uploaded it and when.
+  check(miqatDoc.review_status === 'pending', 'the administrator\'s own upload lands pending review too', miqatDoc.review_status);
+  check(miqatDoc.uploaded_by_user_id === adminUserId && miqatDoc.created_at, 'the upload records who put the file there and when', JSON.stringify({ by: miqatDoc.uploaded_by_user_id, at: Boolean(miqatDoc.created_at) }));
   r = await call('GET', '/api/company/documents', { token: tok['old company'] });
   const docPendingRow = ((r.j && r.j.data) || []).find((x) => x.id === companyUpload.id);
   check(docPendingRow && docPendingRow.review_status === 'pending', 'the company sees its own upload as pending', docPendingRow && docPendingRow.review_status);
   r = await call('GET', '/api/admin/companies/documents', { token: tok.admin });
-  check(((r.j && r.j.summary) || {}).pending === 1, 'the admin list counts what waits for approval', JSON.stringify((r.j || {}).summary || {}));
+  const pendingInDb = one(db, "SELECT count(*) c FROM documents WHERE review_status = 'pending'").c;
+  check(((r.j && r.j.summary) || {}).pending === pendingInDb, 'the admin list counts every upload waiting for review', JSON.stringify((r.j || {}).summary || {}) + ' vs SQL ' + pendingInDb);
+  r = await call('POST', '/api/admin/documents/' + encodeURIComponent(miqatDoc.id) + '/approve', { token: tok.admin });
+  check(r.s === 200 && (r.j.data || {}).reviewed_by_user_id === adminUserId && (r.j.data || {}).reviewed_at,
+    'approving the administrator\'s own upload records the approver and the time', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j.data || {}).slice(0, 140));
   r = await call('POST', '/api/admin/documents/' + encodeURIComponent(companyUpload.id) + '/approve', { token: tok.sales });
   check(r.s === 403, 'a sales employee cannot approve a document', 'HTTP ' + r.s);
   r = await call('POST', '/api/admin/documents/' + encodeURIComponent(companyUpload.id) + '/approve', { token: tok.admin });
@@ -9718,26 +9736,44 @@ area = '110 an agreement is approved through the route the contract register pos
     let r110 = await call('POST', '/api/admin/companies', { token: tok.admin, body: { name_ar: 'شركة فحص ١١٠', phone: phone110, password: PW } });
     check(r110.s === 201 && r110.j && r110.j.agreement && r110.j.agreement.id, 'creating a company creates its agreement', 'HTTP ' + r110.s);
     const agr110 = (r110.j && r110.j.agreement) || {};
-    // Creating a company activates its agreement on the spot, signed at creation,
-    // so the approve control never has a draft to act on in this system. That is
-    // a product rule nobody has stated: whether a new company's agreement should
-    // wait for the Super Admin. The route is tested against a draft inserted the
-    // way an imported agreement would arrive.
-    check(agr110.status === 'active' && agr110.signed_at, 'a company created through the route starts with an active agreement', JSON.stringify({ status: agr110.status, signed: Boolean(agr110.signed_at) }));
+    // Sabry's rule, in writing: a new agreement starts as a draft and does not
+    // become active until somebody with the authority approves it, and nothing is
+    // recorded as signed unless it was signed.
+    check(agr110.status === 'draft' && !agr110.signed_at, 'a company created through the route starts with an unsigned draft agreement', JSON.stringify({ status: agr110.status, signed: Boolean(agr110.signed_at) }));
+    // Dec 15 rule: a draft agreement must not lock an approved company out of its
+    // own portal. The company created above has nothing but a draft, and it still
+    // signs in and reaches its dashboard.
+    const login110 = await call('POST', '/api/auth/login', { body: { identifier: phone110, password: PW } });
+    check(login110.s === 200 && login110.j && (login110.j.token || (login110.j.data && login110.j.data.token)),
+      'a company whose agreement is still a draft can still sign in', 'HTTP ' + login110.s);
+    const tok110 = login110.j && (login110.j.token || (login110.j.data && login110.j.data.token));
+    const dash110r = await call('GET', '/api/company/dashboard', { token: tok110 });
+    check(dash110r.s === 200, 'and reach its own dashboard while the agreement is a draft', 'HTTP ' + dash110r.s);
     const db110 = openDb();
     const today110 = new Date().toISOString().slice(0, 10);
     // A draft on the same scope and window as the active agreement: approving it
     // would break the one-active-agreement rule the database enforces.
-    db110.prepare("INSERT INTO agreements (id, company_id, scope, title, contract_number, status, effective_from, created_at, updated_at) VALUES ('agr_overlap110', ?, 'company', 'اتفاقية مسودة ١١٠', 'MQ-CTR-110', 'draft', ?, ?, ?)")
+    // Signed, because activation refuses an unsigned draft and this case is about
+    // the overlap rule, not the signature. It hangs off the company that already
+    // has an agreement in force: a company created through the route now starts
+    // with a draft, so it has nothing to overlap with.
+    const busy110 = one(db110, "SELECT company_id FROM agreements WHERE status = 'active' LIMIT 1") || {};
+    db110.prepare("INSERT INTO agreements (id, company_id, scope, title, contract_number, status, effective_from, signed_at, created_at, updated_at) VALUES ('agr_overlap110', ?, 'company', 'اتفاقية مسودة ١١٠', 'MQ-CTR-110', 'draft', ?, '2026-01-01', ?, ?)")
+      .run(busy110.company_id || agr110.company_id || null, today110, new Date().toISOString(), new Date().toISOString());
+    db110.prepare("INSERT INTO agreements (id, company_id, scope, title, contract_number, status, effective_from, created_at, updated_at) VALUES ('agr_unsigned110', ?, 'company', 'اتفاقية بلا توقيع ١١٠', 'MQ-CTR-110-U', 'draft', ?, ?, ?)")
       .run(agr110.company_id || null, today110, new Date().toISOString(), new Date().toISOString());
     const program110 = one(db110, 'SELECT id FROM programs LIMIT 1') || {};
     // A draft on a scope with no active agreement: this one can be approved.
-    db110.prepare("INSERT INTO agreements (id, company_id, scope, program_id, title, contract_number, status, effective_from, created_at, updated_at) VALUES ('agr_press110', ?, 'program', ?, 'اتفاقية برنامج ١١٠', 'MQ-CTR-110-B', 'draft', ?, ?, ?)")
+    db110.prepare("INSERT INTO agreements (id, company_id, scope, program_id, title, contract_number, status, effective_from, signed_at, created_at, updated_at) VALUES ('agr_press110', ?, 'program', ?, 'اتفاقية برنامج ١١٠', 'MQ-CTR-110-B', 'draft', ?, '2026-01-01', ?, ?)")
       .run(agr110.company_id || null, program110.id || null, today110, new Date().toISOString(), new Date().toISOString());
     const draft110 = one(db110, "SELECT status FROM agreements WHERE id = 'agr_press110'") || {};
     db110.close();
     check(draft110.status === 'draft', 'the draft row is in the table', String(draft110.status));
     agr110.id = 'agr_press110';
+
+    r110 = await call('POST', '/api/admin/companies/agreements/agr_unsigned110/approve', { token: tok.admin });
+    check(r110.s === 409 && r110.j.error === 'AGREEMENT_NOT_SIGNED',
+      'a draft with no signature is refused before anything is put in force', 'HTTP ' + r110.s + ' ' + JSON.stringify(r110.j || {}).slice(0, 90));
 
     r110 = await call('POST', '/api/admin/companies/agreements/agr_overlap110/approve', { token: tok.admin });
     check(r110.s === 409 && r110.j.error === 'AGREEMENT_OVERLAP',

@@ -5119,6 +5119,9 @@ async function handleRequest(req, res) {
       if (raw.indexOf('overlapping active agreement') !== -1) {
         return sendJson(res, 409, { success: false, error: 'AGREEMENT_OVERLAP', message: 'توجد اتفاقية سارية لنفس النطاق في نفس الفترة' });
       }
+      if (raw.indexOf('AGREEMENT_NOT_SIGNED') !== -1) {
+        return sendJson(res, 409, { success: false, error: 'AGREEMENT_NOT_SIGNED', message: 'الاتفاقية غير موقعة، ولا يمكن تفعيلها قبل تسجيل توقيعها' });
+      }
       return sendJson(res, 409, { success: false, error: raw });
     }
   }

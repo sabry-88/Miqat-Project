@@ -145,9 +145,12 @@ function save(input) {
   const now = new Date().toISOString();
   const uploadedBy = (input && input.uploadedByUserId) || null;
 
-  // The administrator approves documents, so his own uploads are approved when
-  // they land; a company's upload waits for him.
-  const reviewStatus = (input && input.reviewStatus) === 'pending' ? 'pending' : 'approved';
+  // Every upload lands as uploaded and waits for a review, the administrator's
+  // own included. Putting a file in the repository is not a review of it, and a
+  // row that says approved with no reviewer and no reviewed_at is a record of
+  // something that never happened. The uploader and the upload time are what the
+  // row honestly carries until somebody with the review authority approves it.
+  const reviewStatus = 'pending';
   db.prepare(
     `INSERT INTO documents (id, owner_type, owner_id, kind, file_path, mime_type, byte_size, uploaded_by_user_id, review_status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`

@@ -558,6 +558,10 @@
           priority: null,
           status: status,
           db_status: a.status,
+          // Activation is not signing: the register reads the signature date
+          // the database holds, and nothing else, to say an agreement was signed.
+          signature_status: a.signed_at ? 'signed' : 'awaiting_signature',
+          signed_at: a.signed_at || null,
           published_to_accounts: a.status === 'active',
           effective_from: a.effective_from,
           effective_to: a.effective_to

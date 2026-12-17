@@ -1290,14 +1290,18 @@ function createCompanyWithContract({
     governorate, address, status, defaultDepositPercent: depositPercent, partnershipLevel
   });
   const year = new Date().getFullYear();
+  // A new company's agreement starts as a draft and carries no signature: the
+  // company was registered, not signed for. It becomes active only when someone
+  // with the approval authority activates an agreement that was actually signed.
+  // The company's portal access does not depend on this row (Dec 15 rule).
   const agreement = companiesRepo.createAgreement({
     companyId: company.id,
     scope: 'company',
     title: 'اتفاق الشركة - ' + nameAr,
     contractNumber: 'MQ-CTR-' + year + '-' + String(Math.floor(100 + Math.random() * 900)),
-    status: 'active',
+    status: 'draft',
     effectiveFrom: nowIso().slice(0, 10),
-    signedAt: nowIso()
+    signedAt: null
   });
   companiesRepo.addCommissionRule({
     agreementId: agreement.id, rateBp: commissionBp, effectiveFrom: agreement.effective_from

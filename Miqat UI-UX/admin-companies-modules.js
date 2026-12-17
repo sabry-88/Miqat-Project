@@ -758,10 +758,15 @@
           '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>ID</th><th>' + (en ? 'Title' : 'العقد') + '</th><th>' + (en ? 'Version' : 'الإصدار') + '</th><th>' + (en ? 'End Date' : 'الانتهاء') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Action' : 'إجراء') + '</th></tr></thead><tbody>' +
             st.contracts.map(function (c) {
               return '<tr><td>' + AW.esc(c.id) + '</td><td>' + AW.esc(en ? c.title_en : c.title_ar) + '</td><td>' + AW.esc(c.version) + '</td><td>' + AW.esc(AW.formatDate(c.end_date)) + '</td><td>' + SH.statusPill(c.status, en) + '</td><td>' +
-                (c.status === 'pending_approval'
+                (c.status === 'pending_approval' && c.signature_status !== 'signed'
+                  ? '<span class="status-pill status-pill-amber">' + (en ? 'Awaiting signature' : 'بانتظار التوقيع') + '</span>' +
+                    '<div class="sls-item-meta" style="margin-top:0.3rem;">' + (en
+                      ? 'A draft with no signature recorded. Activation needs the signed agreement.'
+                      : 'مسودة بلا توقيع مسجل. التفعيل يحتاج نسخة موقعة من الاتفاقية.') + '</div>'
+                  : c.status === 'pending_approval'
                   ? (canApprove
-                    ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-capability="agreements.approve" data-approve-agr="' + AW.esc(c.id) + '">' + (en ? 'Approve' : 'اعتماد') + '</button>'
-                    : '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" disabled aria-disabled="true">' + (en ? 'Approve' : 'اعتماد') + '</button>' +
+                    ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-capability="agreements.approve" data-approve-agr="' + AW.esc(c.id) + '">' + (en ? 'Approve and activate' : 'اعتماد وتفعيل') + '</button>'
+                    : '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" disabled aria-disabled="true">' + (en ? 'Approve and activate' : 'اعتماد وتفعيل') + '</button>' +
                       '<div class="sls-item-meta" style="margin-top:0.3rem;">' + (en
                         ? 'Only the Super Admin may approve a company contract.'
                         : 'الاعتماد متاح لمدير النظام الأعلى فقط.') + '</div>')
@@ -779,7 +784,12 @@
           '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>ID</th><th>' + (en ? 'Rule' : 'القاعدة') + '</th><th>' + (en ? 'Rate / Priority' : 'النسبة / الأولوية') + '</th><th>' + (en ? 'Accounts Sync' : 'ربط الحسابات') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Action' : 'إجراء') + '</th></tr></thead><tbody>' +
             st.agreements.map(function (a) {
               return '<tr><td>' + AW.esc(a.id) + '</td><td>' + AW.esc(en ? a.title_en : a.title_ar) + '</td><td class="adm-acc-num">' + ((a.rate_pct == null || a.rate_pct === '—') ? '—' : a.rate_pct + '%') + ' / ' + ((a.priority == null || a.priority === '—') ? '—' : 'P' + a.priority) + '</td><td>' + (a.published_to_accounts ? (en ? 'Published (Read-Only)' : 'منشورة للحسابات') : (en ? 'Draft' : 'مسودة')) + '</td><td>' + SH.statusPill(a.status, en) + '</td><td>' +
-                (a.status === 'pending_approval'
+                (a.status === 'pending_approval' && a.signature_status !== 'signed'
+                  ? '<span class="status-pill status-pill-amber">' + (en ? 'Awaiting signature' : 'بانتظار التوقيع') + '</span>' +
+                    '<div class="sls-item-meta" style="margin-top:0.3rem;">' + (en
+                      ? 'A draft with no signature recorded. Publishing needs the signed agreement.'
+                      : 'مسودة بلا توقيع مسجل. النشر يحتاج نسخة موقعة من الاتفاقية.') + '</div>'
+                  : a.status === 'pending_approval'
                   ? (canApprove
                     ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-capability="agreements.approve" data-approve-agr="' + AW.esc(a.id) + '">' + (en ? 'Approve & Publish' : 'اعتماد ونشر') + '</button>'
                     : '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" disabled aria-disabled="true">' + (en ? 'Approve & Publish' : 'اعتماد ونشر') + '</button>' +

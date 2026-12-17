@@ -31,6 +31,7 @@ const reportsRepo = require('./reportsRepo');
 
 // --- Rate Limiting Store (In-memory sliding window) ---
 const rateLimitBuckets = new Map();
+const { OPEN_APPLICATION_STATUSES } = require('./applicationStatuses');
 
 function getClientIp(req) {
   const xff = req && req.headers ? req.headers['x-forwarded-for'] : null;
@@ -7098,7 +7099,7 @@ async function handleRequest(req, res) {
       // A licence review is its own line in the queue, not folded into the ordinary
       // pending decision: it waits on the Super Admin and must not disappear the way
       // a row missing from a count does.
-      for (const a of sql.prepare("SELECT id, company_id, proposed_name_ar, proposed_name_en, submitted_at, status FROM company_applications WHERE status IN ('pending','pending_review','submitted','license_review') ORDER BY submitted_at DESC LIMIT 10").all()) {
+      for (const a of sql.prepare("SELECT id, company_id, proposed_name_ar, proposed_name_en, submitted_at, status FROM company_applications WHERE status IN (" + OPEN_APPLICATION_STATUSES.map((x) => "'" + x + "'").join(',') + ") ORDER BY submitted_at DESC LIMIT 10").all()) {
         const licenceReview = a.status === 'license_review';
         pushItem({ __table: 'company_applications', id: 'app:' + a.id, category: 'company_application', severity: 'high', title_ar: 'طلب انضمام شركة: ' + (a.proposed_name_ar || a.id), title_en: 'Company application: ' + (a.proposed_name_en || a.proposed_name_ar || a.id), reason_ar: licenceReview ? 'مراجعة ترخيص: الترخيص مطابق لشركة قائمة، بانتظار قرار مدير النظام الأعلى' : 'طلب بانتظار قرار الإدارة', reason_en: licenceReview ? 'Licence review: the licence matches an existing company; waiting on the Super Admin' : 'Waiting on an admin decision', impact_ar: 'فتح حساب شركة جديد', impact_en: 'Opens a new company account', owner_ar: 'المالك / الإدارة', owner_en: 'Owner / Admin', entity_type: 'company', entity_id: a.company_id || a.id, created_at: a.submitted_at });
       }

@@ -148,7 +148,7 @@
   function compensationCaption(isEn, state, totalFixed) {
     var staff = staffRows(state);
     var AW = window.AdminWorkspace, SH = window.AdminProfitsShell;
-    if (!staff.length) return isEn ? 'No Accounts staff on file, so there is no salary figure to state.' : 'لا يوجد موظفو حسابات مسجلون، فلا رقم رواتب يُذكر.';
+    if (!staff.length) return isEn ? 'No payroll row is on file for any Accounts employee, so the count and the salary total are zero: the rows are missing, not the staff.' : 'مفيش صف رواتب مسجل لأي موظف حسابات، فالعدد وإجمالي الرواتب صفر لأن الصفوف ناقصة، مش لأن الموظفين مش موجودين.';
     return isEn
       ? staff.length + ' Accounts staff, fixed monthly salaries totalling ' + SH.formatMoney(totalFixed, true) + '. Zero commission; bonuses tracked separately.'
       : AW.formatNumber(staff.length) + ' موظفي حسابات، إجمالي الرواتب الشهرية الثابتة ' + SH.formatMoney(totalFixed, false) + '. بدون أي عمولة، والمكافآت منفصلة.';
@@ -176,7 +176,10 @@
         compensationCaption(true, st, totalFixed),
         '<a href="admin-profits-payouts.html" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Open Payouts Workspace' : 'فتح صفحة صرف العمولات والمكافآت') + '</a>') +
       '<section class="sls-card"><div class="adm-usr-3col">' +
-        '<div class="adm-usr-kpi-card"><div class="adm-usr-kpi-label">' + AW.esc(en ? 'Current Accounts Headcount' : 'عدد موظفي الحسابات الحالي') + '</div><div class="adm-usr-kpi-val">' + AW.formatNumber(cfg.headcount) + '</div><div class="adm-usr-kpi-sub">' + AW.esc(en ? 'Configurable & versioned' : 'قابل للتعديل والإصدار التاريخي') + '</div></div>' +
+        // The count and the table below it are the same rows. This card used to print a
+        // configurable headcount of 4 while the table under it held none and the caption said
+        // no staff were on file: three answers to one question on one screen.
+        '<div class="adm-usr-kpi-card"><div class="adm-usr-kpi-label">' + AW.esc(en ? 'Accounts Payroll Rows' : 'صفوف رواتب موظفي الحسابات') + '</div><div class="adm-usr-kpi-val">' + AW.formatNumber(st.accountsStaff.length) + '</div><div class="adm-usr-kpi-sub">' + AW.esc(en ? 'The rows drawn in the table below' : 'نفس الصفوف المرسومة في الجدول تحت') + '</div></div>' +
         '<div class="adm-usr-kpi-card"><div class="adm-usr-kpi-label">' + AW.esc(en ? 'Total Monthly Fixed Salaries' : 'إجمالي الرواتب الشهرية الثابتة') + '</div><div class="adm-usr-kpi-val">' + AW.esc(SH.formatMoney(totalFixed, en)) + '</div><div class="adm-usr-kpi-sub">' + AW.esc(salaryMixCaption(en, st)) + '</div></div>' +
         '<div class="adm-usr-kpi-card"><div class="adm-usr-kpi-label">' + AW.esc(en ? 'Accounts Commission / Bonuses' : 'عمولة الحسابات / المكافآت') + '</div><div class="adm-usr-kpi-val">' + AW.esc(SH.formatMoney(0, en)) + ' / ' + AW.esc(SH.formatMoney(totalBonus, en)) + '</div><div class="adm-usr-kpi-sub">' + AW.esc(en ? 'Accounts commission permanently disabled (0%)' : 'عمولة الحسابات ملغاة تماماً (٠٪)') + '</div></div>' +
       '</div></section>' +

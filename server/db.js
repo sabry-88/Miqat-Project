@@ -34,6 +34,7 @@ try { gatewayFees.seedDefaultRates(); } catch (err) { /* settings table not read
 // ---------------------------------------------------------------------------
 // small helpers
 // ---------------------------------------------------------------------------
+const { OPEN_APPLICATION_STATUSES } = require('./applicationStatuses');
 function normalizePhone(raw) {
   if (!raw) return '';
   const arabicNumerals = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
@@ -2155,7 +2156,8 @@ function getCompaniesDashboard({ months = 6 } = {}) {
       companies_total: one('SELECT COUNT(*) AS c FROM companies').c,
       companies_active: one("SELECT COUNT(*) AS c FROM companies WHERE status = 'active'").c,
       companies_suspended: one("SELECT COUNT(*) AS c FROM companies WHERE status = 'suspended'").c,
-      applications_pending: one("SELECT COUNT(*) AS c FROM company_applications WHERE status NOT IN ('approved','rejected')").c,
+      // One vocabulary for the writer and the counters: see server/applicationStatuses.js.
+      applications_pending: one("SELECT COUNT(*) AS c FROM company_applications WHERE status IN (" + OPEN_APPLICATION_STATUSES.map((x) => "'" + x + "'").join(',') + ")").c,
       contracts_active: one("SELECT COUNT(*) AS c FROM contracts WHERE status IN ('active','near_renewal')").c,
       contracts_near_renewal: one("SELECT COUNT(*) AS c FROM contracts WHERE status = 'near_renewal'").c,
       programs_active: one("SELECT COUNT(*) AS c FROM programs WHERE status = 'active'").c,
@@ -2164,7 +2166,10 @@ function getCompaniesDashboard({ months = 6 } = {}) {
       capacity_reserved: reserved,
       capacity_pct: total ? Math.round((reserved / total) * 100) : null,
       capacity_seats_left: total ? total - reserved : 0,
-      approvals_pending: one("SELECT COUNT(*) AS c FROM approvals WHERE status = 'pending'").c,
+      // A pending decision is an approval row waiting, or a company application waiting:
+      // the same fact the applications card counts, so the two cards cannot disagree.
+      approvals_pending: one("SELECT COUNT(*) AS c FROM approvals WHERE status = 'pending'").c
+        + one("SELECT COUNT(*) AS c FROM company_applications WHERE status IN (" + OPEN_APPLICATION_STATUSES.map((x) => "'" + x + "'").join(',') + ")").c,
       cases_open: one("SELECT COUNT(*) AS c FROM company_cases WHERE status IN ('open','in_progress')").c,
       risks_high: one("SELECT COUNT(*) AS c FROM company_risk_ratings WHERE rating = 'high'").c,
       risks_medium: one("SELECT COUNT(*) AS c FROM company_risk_ratings WHERE rating = 'medium'").c,
@@ -2187,7 +2192,7 @@ function getCompaniesDashboard({ months = 6 } = {}) {
                               c.name_ar AS company_name_ar, c.name_en AS company_name_en
                          FROM company_applications ca
                          LEFT JOIN companies c ON c.id = ca.company_id
-                        WHERE ca.status NOT IN ('approved','rejected')
+                        WHERE ca.status IN (${OPEN_APPLICATION_STATUSES.map((x) => "'" + x + "'").join(',')})
                         ORDER BY ca.submitted_at DESC LIMIT 20`),
     contracts: all(`SELECT ct.id, ct.contract_number, ct.status, ct.signed_at, ct.created_at,
                            c.name_ar AS company_name_ar, c.name_en AS company_name_en

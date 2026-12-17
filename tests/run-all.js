@@ -10943,7 +10943,9 @@ area = '138 a licence review is its own state, never an ordinary pending review'
 area = '139 a licence review appears in the queue with its own line, not inside the pending decision';
   {
     const srv139 = fs.readFileSync(path.join(ROOT, 'server', 'server.js'), 'utf8');
-    check(srv139.indexOf("'submitted','license_review'") !== -1, 'the admin queue reads licence reviews at all', 'query');
+    // The queue used to carry its own literal status list. It now reads the one list the
+    // counter and the writer read (server/applicationStatuses.js), so the test pins that.
+    check(srv139.indexOf('OPEN_APPLICATION_STATUSES') !== -1, 'the admin queue reads the one list of open application statuses', 'query');
     check(srv139.indexOf('مراجعة ترخيص: الترخيص مطابق') !== -1, 'the queue names a licence review as one', 'reason');
     const mod139 = fs.readFileSync(path.join(UI, 'admin-companies-modules.js'), 'utf8');
     check(mod139.indexOf('value="license_review"') !== -1, 'the applications page can filter to it on its own', 'filter');
@@ -11985,6 +11987,29 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     const adapter = fs.readFileSync(path.join(UI, 'accounts-api-data.js'), 'utf8');
     check(/window\.AccountsMockData = AccountsApiData/.test(adapter),
       'the live adapter still takes the name the pages read', 'adapter swap');
+  }
+
+  area = '165 a card on a page agrees with the rows drawn under it';
+  {
+    // The third time this week a number lied: a card counted one status vocabulary while the
+    // list under it was drawn from another, so the same screen said 1 and 0 about one fact.
+    // These cases compare the counter with the rows the endpoint hands the page.
+    const co = await call('GET', '/api/admin/companies/dashboard', { token: tok.admin });
+    const kpis = (co.j && co.j.kpis) || {};
+    const apps = (co.j && co.j.applications) || [];
+    check(co.s === 200 && kpis.applications_pending === apps.length,
+      'the pending-applications card equals the application rows the page is handed', kpis.applications_pending + ' vs ' + apps.length);
+    const d165 = new DatabaseSync(DB_FILE);
+    const openAppsSql = d165.prepare("SELECT count(*) c FROM company_applications WHERE status IN ('pending','pending_review','submitted','license_review')").get().c;
+    check(kpis.applications_pending === openAppsSql,
+      'and both come from the one list of open statuses', kpis.applications_pending + ' vs ' + openAppsSql);
+    const apprSql = d165.prepare("SELECT count(*) c FROM approvals WHERE status = 'pending'").get().c;
+    d165.close();
+    check(kpis.approvals_pending === apprSql + openAppsSql,
+      'the pending-decisions card counts approvals and open applications together, the way the writer writes them',
+      kpis.approvals_pending + ' vs ' + apprSql + ' + ' + openAppsSql);
+    check(apps.every((a) => ['pending', 'pending_review', 'submitted', 'license_review'].indexOf(a.status) !== -1),
+      'and every row it draws is in that vocabulary', JSON.stringify(apps.map((a) => a.status)));
   }
 
   const readmeForTotal = path.join(ROOT, 'README.md');

@@ -12142,6 +12142,44 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     rc.close();
   }
 
+  area = '168 a clean install has every table the code uses';
+  {
+    // The failure this guards against: permission_grants was read by requireCapability and
+    // created by nothing, so every capability-gated route would have thrown on a clean install
+    // while the seeded demo and the suite (which logs in as the Super Admin, who bypasses the
+    // grant store) looked green.
+    const audit = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'audit-schema-vs-code.js')], { encoding: 'utf8' });
+    let report = null;
+    try { report = JSON.parse(audit.stdout); } catch (_) {}
+    check(Boolean(report), 'the schema audit runs and reports JSON', (audit.stdout || audit.stderr || '').slice(-200));
+    check(Boolean(report) && report.missing_tables.length === 0,
+      'no table the server code names is missing from a clean install', JSON.stringify(report && report.missing_tables));
+    check(Boolean(report) && report.missing_columns.length === 0,
+      'no column the server code writes is missing from a clean install', JSON.stringify(report && report.missing_columns));
+    check(Boolean(report) && report.created_by_the_seed_only.length === 0,
+      'and the seed creates no table a clean install does not have', JSON.stringify(report && report.created_by_the_seed_only));
+
+    // The grant store has to exist on the run's own clean database, or this is a 500 and not a 403.
+    // Area 167 granted this capability to this account earlier in the same run; revoke it so
+    // the probe below asks the question it means to ask.
+    const rv = new DatabaseSync(DB_FILE);
+    rv.prepare("UPDATE permission_grants SET revoked_at = ? WHERE capability = 'reconciliation.create' AND revoked_at IS NULL").run(new Date().toISOString());
+    rv.close();
+    const freshAcc = await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } });
+    const accToken = freshAcc.j && freshAcc.j.token;
+    // The reconciliation create route is gated on a capability and has no admin-only tier in
+    // front of it, so an accounts employee reaches the grant store itself.
+    const gated = await call('POST', '/api/accounts/portal/reconciliation/cases', { token: accToken, body: { kind: 'booking', differencePiastres: 100, explanation: 'clean install probe' } });
+    check(gated.s === 403 && (gated.j.code === 'CAPABILITY_NOT_GRANTED' || gated.j.error === 'CAPABILITY_NOT_GRANTED'),
+      'a capability-gated route answers 403 for an account with no grant, not 500 from a missing table', 'HTTP ' + gated.s + ' ' + JSON.stringify(gated.j));
+
+    // The sales workspace owns its own tables and creates them on first use: a clean install
+    // must still answer, or the schema audit would have to list them as missing.
+    const freshSales = await call('POST', '/api/auth/login', { body: { identifier: '01156379994', password: PW } });
+    const salesRead = await call('GET', '/api/sales/customers', { token: freshSales.j && freshSales.j.token });
+    check(salesRead.s === 200, 'a route that reads a table the code creates at runtime answers on a clean install', 'HTTP ' + salesRead.s);
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

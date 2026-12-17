@@ -128,6 +128,10 @@
     var qualityMeasured = n(K.quality_measured);
     var needsIntervention = suspendedCmps + highRisks + mediumRisks;
 
+    // The list is built from the same two sources the counter adds up: approval rows waiting
+    // and company applications waiting for a decision. It used to read approvals alone, so the
+    // card said 1 and the list under it said «لا توجد قرارات معلقة» on the same screen.
+    var openApplications = (L.applications || []);
     var pendingDecisions = (L.approvals || []).map(function (a) {
       return {
         kind: a.target_type || 'approval',
@@ -136,7 +140,15 @@
         sub: a.note || (en ? 'Awaiting approval' : 'بانتظار الاعتماد'),
         href: 'admin-companies-governance.html?tab=approvals'
       };
-    });
+    }).concat(openApplications.map(function (a) {
+      return {
+        kind: 'company_application',
+        id: a.id,
+        title: (en ? 'Company application: ' : 'طلب انضمام شركة: ') + (a.proposed_name_ar || a.proposed_name_en || a.id),
+        sub: (en ? 'Waiting on an admin decision' : 'بانتظار قرار الإدارة') + (a.submitted_at ? ' • ' + String(a.submitted_at).slice(0, 10) : ''),
+        href: 'admin-companies-applications.html'
+      };
+    }));
 
     // Arabic counts need their own wording per number: 0 حالات, 1 حالة, 2 حالتين,
     // 3-10 حالات, 11+ حالة. English keeps the plural.

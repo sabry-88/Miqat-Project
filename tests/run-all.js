@@ -12014,6 +12014,20 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
       kpis.approvals_pending + ' vs ' + apprSql + ' + ' + openAppsSql);
     check(apps.every((a) => ['pending', 'pending_review', 'submitted', 'license_review'].indexOf(a.status) !== -1),
       'and every row it draws is in that vocabulary', JSON.stringify(apps.map((a) => a.status)));
+    // A card can agree with the endpoint and the section under it still print «no rows»,
+    // because the section was built from a different list. That is what happened here after
+    // the counter was fixed: the card said 1 and the list said none. So the guard reads the
+    // page: the decisions list must be built from the same two sources the counter adds up,
+    // and the empty sentence must sit inside the branch that only runs when the list is empty.
+    const coPage = fs.readFileSync(path.join(UI, 'admin-companies-dashboard.js'), 'utf8');
+    const builder = coPage.slice(coPage.indexOf('var openApplications'), coPage.indexOf('var openApplications') + 1400);
+    check(builder.indexOf('L.approvals') !== -1 && builder.indexOf('L.applications') !== -1,
+      'the decisions list is built from the approvals and the open applications the counter adds up', 'builder');
+    const listBlock = coPage.slice(coPage.indexOf('pendingDecisions.length'), coPage.indexOf('pendingDecisions.length') + 400);
+    check(/pendingDecisions\.length \?/.test(listBlock) && /لا توجد قرارات معلقة|No pending decisions/.test(listBlock),
+      'and its empty sentence only draws when that list is empty', 'empty sentence');
+    check(apps.length === 0 || kpis.approvals_pending >= apps.length,
+      'with applications waiting, the decisions card can never be smaller than the list of them', kpis.approvals_pending + ' vs ' + apps.length);
   }
 
   const readmeForTotal = path.join(ROOT, 'README.md');

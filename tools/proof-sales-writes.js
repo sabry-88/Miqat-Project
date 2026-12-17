@@ -158,7 +158,14 @@ const tables=()=>q("SELECT name FROM sqlite_master WHERE type='table'").map(r=>r
      deleted=await p.evaluate(()=>{const b=document.querySelector('[data-del]');if(!b)return null;const id=b.getAttribute('data-del');b.click();return id;});
      await sleep(2000);
    }
-   return {rows,before,pressed,deleted,
+   // A notification that is not there must not report success: the route is asked
+   // for a made-up id and for the employee's own row, so the difference is visible.
+   const notFound=await p.evaluate(async()=>{
+     const g=async(u,m)=>{const r=await fetch(u,{method:m,credentials:'include'});return r.status;};
+     return {readMissing:await g('/api/sales/notifications/SNTF-DOES-NOT-EXIST/read','PATCH'),
+             deleteMissing:await g('/api/sales/notifications/SNTF-DOES-NOT-EXIST','DELETE')};
+   });
+   return {rows,before,pressed,deleted,notFound,
            deletedFlag:q('SELECT id,is_read,is_deleted FROM sales_notifications WHERE id=?',[deleted||'']),
            after:out.relevantTables.filter(t=>/notif/i.test(t)).map(t=>({[t]:count(t)})),
            readFlag:q('SELECT id,is_read,is_deleted FROM sales_notifications WHERE id=?',[pressed||''])};

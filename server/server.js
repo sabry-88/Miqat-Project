@@ -3102,7 +3102,11 @@ async function handleRequest(req, res) {
   if (salesNotifReadMatch && req.method === 'PATCH') {
     const ctx = requireSalesContext(req, res);
     if (!ctx) return;
-    db.salesRepo.markNotificationRead(ctx.employee.id, decodeURIComponent(salesNotifReadMatch[1]));
+    const notifId = decodeURIComponent(salesNotifReadMatch[1]);
+    if (!db.salesRepo.notificationExists(ctx.employee.id, notifId)) {
+      return sendJson(res, 404, { success: false, error: 'NOT_FOUND' });
+    }
+    db.salesRepo.markNotificationRead(ctx.employee.id, notifId);
     return sendJson(res, 200, { success: true });
   }
 
@@ -3110,7 +3114,11 @@ async function handleRequest(req, res) {
   if (salesNotifDelMatch && req.method === 'DELETE') {
     const ctx = requireSalesContext(req, res);
     if (!ctx) return;
-    db.salesRepo.deleteNotification(ctx.employee.id, decodeURIComponent(salesNotifDelMatch[1]));
+    const notifId = decodeURIComponent(salesNotifDelMatch[1]);
+    if (!db.salesRepo.notificationExists(ctx.employee.id, notifId)) {
+      return sendJson(res, 404, { success: false, error: 'NOT_FOUND' });
+    }
+    db.salesRepo.deleteNotification(ctx.employee.id, notifId);
     return sendJson(res, 200, { success: true });
   }
 

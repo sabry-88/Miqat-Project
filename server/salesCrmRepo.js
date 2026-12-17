@@ -1758,6 +1758,13 @@ function ensureStaffProfileForSalesEmployee(userId) {
     return db.prepare('SELECT * FROM sales_notifications WHERE employee_id = ? AND is_deleted = 0 ORDER BY created_at DESC').all(employeeId);
   }
 
+  // A notification belongs to one employee. The row is checked first so a route can
+  // answer for a notification that is not there instead of reporting success for a
+  // write that touched nothing.
+  function notificationExists(employeeId, notifId) {
+    return Boolean(db.prepare('SELECT 1 FROM sales_notifications WHERE id = ? AND employee_id = ?').get(notifId, employeeId));
+  }
+
   function markNotificationRead(employeeId, notifId) {
     db.prepare('UPDATE sales_notifications SET is_read = 1 WHERE id = ? AND employee_id = ?').run(notifId, employeeId);
   }
@@ -3654,6 +3661,7 @@ function ensureStaffProfileForSalesEmployee(userId) {
     getNotifications,
     markNotificationRead,
     deleteNotification,
+    notificationExists,
     getActivity,
     getCustomers,
     getCustomerDetails,

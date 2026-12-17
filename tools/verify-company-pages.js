@@ -53,6 +53,17 @@ const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
        showsCompany:t.includes(name),showsProgram:progTitle?t.includes(progTitle):null,
        showsApplication:appName?t.includes(appName):null,len:t.length};
    },co.name_ar,prog.title_ar||'',app.proposed_name_ar||'');
+   // On the dashboard the KPI cards are the thing a reader takes at face value,
+   // so read them back: a subtitle must not use a bullet (the Arabic-Indic zero
+   // is itself a dot) and no card may print a rate over a zero denominator.
+   if(f==='admin-companies-dashboard.html'){
+     const cards=await p.evaluate(()=>[...document.querySelectorAll('.adm-acc-kpi-card')].map(c=>({
+       label:(c.querySelector('.adm-acc-kpi-label')||{}).textContent||'',
+       value:(c.querySelector('.adm-acc-kpi-value')||{}).textContent||'',
+       trend:(c.querySelector('.adm-acc-kpi-trend')||{}).textContent||''})));
+     out.kpiCards=cards;
+     out.kpiProblems=cards.filter(c=>c.trend.includes('\u2022')||(/%/.test(c.trend)&&/^[\u0660-\u06690]+$/.test(c.value.trim())&&Number(c.value.trim().replace(/[\u0660-\u0669]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)))===0)).map(c=>c.label);
+   }
    out.pages.push(Object.assign({page:f,errs:errs.slice(0,3)},info));
    await p.screenshot({path:path.join(SHOTS,'verify-'+f.replace('.html','')+'.png')});
    await ctx.close();

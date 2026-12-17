@@ -206,7 +206,7 @@
           '<div class="sls-list">' +
             (ipAudit.length ? ipAudit.map(function (a, idx) {
               return '<div class="sls-list-item"><span>' + AW.esc(a.label) + '</span><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-unblock="' + idx + '">' + AW.esc(en ? 'Unblock' : 'فك الحظر') + '</button></div>';
-            }).join('') : '<p class="sls-item-meta">' + AW.esc(en ? 'No simulated IP blocks active.' : 'لا توجد عمليات حظر IP محاكاة حالياً.') + '</p>') +
+            }).join('') : '<p class="sls-item-meta">' + AW.esc(en ? 'There is no IP block log, because IP blocking itself is not implemented in the platform: no block table, no firewall hook. The box above only keeps what you type in this tab.' : 'مفيش سجل حظر IP، لأن الحظر نفسه مش متنفذ في المنصة: مفيش جدول حظر ولا ربط بجدار ناري. الصندوق فوق بيحفظ اللي بتكتبه في التاب ده بس.') + '</p>') +
           '</div>';
 
         document.getElementById('sh-open-ip-btn').addEventListener('click', function () {

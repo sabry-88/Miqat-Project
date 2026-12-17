@@ -119,7 +119,7 @@
       'use strict';
       var WS = window.SalesWorkspace;
       var SH = window.SalesCompaniesShared;
-      var companies = [], syncItems = [];
+      var companies = [], syncItems = [], syncConnected = false;
 
       function populateFilter() {
         var en = SH.isEn();
@@ -134,7 +134,11 @@
         var en = SH.isEn();
         var list = document.getElementById('syn-list');
         if (!syncItems.length) {
-          list.innerHTML = '<div class="sls-empty-state"><p>' + SH.esc(en ? 'No sync records available.' : 'لا توجد سجلات تزامن.') + '</p></div>';
+          // There is no company sync to record: no partner credentials are connected.
+          // The page says that rather than "no records", which would imply one exists.
+          list.innerHTML = '<div class="sls-empty-state"><p>' + SH.esc(en
+            ? 'No company sync records, because no partner credentials are connected. This page is a prototype and it does not call any partner system.'
+            : 'مفيش سجلات تزامن، لأن مفيش بيانات اعتماد لأي شريك مربوطة. الصفحة دي نموذج مبدئي ومش بتتصل بأي نظام شريك.') + '</p></div>';
           return;
         }
         list.innerHTML = syncItems.map(function (s) {
@@ -176,6 +180,7 @@
         ]);
         companies = catRes.companies || [];
         syncItems = synRes.items || [];
+        syncConnected = Boolean(synRes.connected);
         if (document.getElementById('syn-filter-company').options.length === 0) populateFilter();
         render();
       }

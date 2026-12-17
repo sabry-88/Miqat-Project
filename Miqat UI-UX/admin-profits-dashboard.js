@@ -158,7 +158,9 @@
     // the per-person amount only when every row carries the same salary.
     function accountsStaffCaption(isEn, state) {
       var staff = (state && state.accountsStaff) || [];
-      if (!staff.length) return isEn ? 'No Accounts staff on file' : 'لا يوجد موظفو حسابات مسجلون';
+      // The rows are what is missing, not the people: an empty payroll table says nothing
+      // about whether the Accounts team exists. The number above comes from these same rows.
+      if (!staff.length) return isEn ? 'No payroll rows recorded for the Accounts team' : 'مفيش صفوف رواتب مسجلة لفريق الحسابات';
       var amounts = staff.map(function (a) { return Number(a.fixed_salary) || 0; });
       var same = amounts.every(function (a) { return a === amounts[0]; });
       var count = AW.formatNumber(staff.length) + (isEn ? ' staff' : ' موظف');

@@ -547,65 +547,6 @@ const PROGRAM_CHANGELOG_SEED = [
   }
 ];
 
-const COMPANY_SYNC_HISTORY_SEED = [
-  {
-    id: 'SYN-01',
-    company_id: 'CMP-NOUR',
-    synced_at: '2026-11-26T16:30:00.000Z',
-    result: 'success',
-    success_count: 2,
-    failed_count: 0,
-    error_ar: null,
-    error_en: null,
-    data_source_ar: 'بوابة الشريك المعتمدة (نموذج تجريبي)',
-    data_source_en: 'Approved Partner Feed (Prototype Mock)',
-    affected_program_ids: ['PRG-UMR-RAJAB', 'PRG-UMR-SHABAN'],
-    is_mock: 1
-  },
-  {
-    id: 'SYN-02',
-    company_id: 'CMP-RAHMA',
-    synced_at: '2026-11-26T14:15:00.000Z',
-    result: 'partial',
-    success_count: 1,
-    failed_count: 1,
-    error_ar: 'بعض حقول عمرة الأسرة (مواعيد الطيران والمسافة) غير متوفرة في ملف المصدر.',
-    error_en: 'Some fields for Family Economy Umrah (flight times & distances) are missing in source sheet.',
-    data_source_ar: 'ملف الأسعار المعتمد للشريك (نموذج تجريبي)',
-    data_source_en: 'Approved Partner Rate Sheet (Prototype Mock)',
-    affected_program_ids: ['PRG-HAJJ-ECO', 'PRG-UMR-FAMILY'],
-    is_mock: 1
-  },
-  {
-    id: 'SYN-03',
-    company_id: 'CMP-MARWA',
-    synced_at: '2026-11-22T09:00:00.000Z',
-    result: 'success',
-    success_count: 1,
-    failed_count: 0,
-    error_ar: 'مضى أكثر من 4 أيام على آخر تحديث — يوصى بطلب تحديث من الشريك.',
-    error_en: 'Over 4 days since last update — partner refresh recommended.',
-    data_source_ar: 'نشرة برامج الشريك (نموذج تجريبي)',
-    data_source_en: 'Partner Program Sheet (Prototype Mock)',
-    affected_program_ids: ['PRG-UMR-RAMADAN'],
-    is_mock: 1
-  },
-  {
-    id: 'SYN-04',
-    company_id: 'CMP-SAFWA',
-    synced_at: '2026-11-18T11:45:00.000Z',
-    result: 'failed',
-    success_count: 0,
-    failed_count: 1,
-    error_ar: 'تعذر الاتصال بنقطة تكامل الشريك (لا توجد بيانات اعتماد API فعلية في بيئة النموذج).',
-    error_en: 'Partner integration endpoint unreachable (no live partner API credentials configured in prototype).',
-    data_source_ar: 'ربط الشريك (نموذج تجريبي)',
-    data_source_en: 'Partner Sync (Prototype Mock)',
-    affected_program_ids: ['PRG-VIP-MAKKAH'],
-    is_mock: 1
-  }
-];
-
 const SALES_SCRIPTS = [
   {
     id: 'SCR-FRESH',
@@ -709,7 +650,6 @@ module.exports = {
   COMPANIES_CATALOG,
   PROGRAMS_CATALOG,
   PROGRAM_CHANGELOG_SEED,
-  COMPANY_SYNC_HISTORY_SEED,
   SALES_SCRIPTS,
   buildSeedRecords,
   FUN_CORNER_BANK: {

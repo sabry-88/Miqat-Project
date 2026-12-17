@@ -2897,7 +2897,13 @@ async function handleRequest(req, res) {
     const ctx = requireSalesContext(req, res);
     if (!ctx) return;
     const companyId = searchParams.get('companyId') || '';
-    return sendJson(res, 200, { success: true, items: db.salesRepo.getCompanySyncHistory(companyId) });
+    // connected is false because there is no partner integration in the platform: no
+    // credentials, no endpoint, no run. The page reads it instead of guessing.
+    return sendJson(res, 200, {
+      success: true,
+      connected: false,
+      items: db.salesRepo.getCompanySyncHistory(companyId)
+    });
   }
 
   if (pathname === '/api/sales/programs/smart-search' && req.method === 'POST') {

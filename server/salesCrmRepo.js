@@ -11,7 +11,6 @@ const {
   COMPANIES_CATALOG,
   PROGRAMS_CATALOG,
   PROGRAM_CHANGELOG_SEED,
-  COMPANY_SYNC_HISTORY_SEED,
   SALES_SCRIPTS,
   buildSeedRecords,
   FUN_CORNER_BANK
@@ -3066,25 +3065,15 @@ function ensureStaffProfileForSalesEmployee(userId) {
     return { change: db.prepare('SELECT * FROM sales_program_changelog WHERE id = ?').get(id), notifiedCount };
   }
 
+  /**
+   * The company sync history. There is no company sync: no partner credentials, no
+   * endpoint, no run. The four fabricated rows that used to be returned here were
+   * removed at the owner's instruction - a page labelled "prototype" is still a page
+   * drawing invented records, and the honest answer is an empty list with the reason
+   * on the screen. Nothing creates a row here until a real sync exists.
+   */
   function getCompanySyncHistory(companyId = '') {
-    let rows = COMPANY_SYNC_HISTORY_SEED;
-    if (companyId && companyId !== 'all') {
-      rows = rows.filter(r => r.company_id === companyId);
-    }
-    return rows.map(r => {
-      const c = COMPANIES_CATALOG.find(x => x.id === r.company_id);
-      const affected = (r.affected_program_ids || []).map(pid => {
-        const p = PROGRAMS_CATALOG.find(x => x.id === pid);
-        return { id: pid, title_ar: p ? p.title_ar : pid, title_en: p ? p.title_en : pid };
-      });
-      return {
-        ...r,
-        company_name_ar: c ? c.name_ar : r.company_id,
-        company_name_en: c ? c.name_en : r.company_id,
-        freshness_state: c ? c.freshness_state : 'stale',
-        affected_programs: affected
-      };
-    });
+    return [];
   }
 
   function getProfileData(employee, { highlightPeriod = 'this_month' } = {}) {

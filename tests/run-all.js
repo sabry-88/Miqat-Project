@@ -12192,6 +12192,196 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     check(salesRead.s === 200, 'a route that reads a table the code creates at runtime answers on a clean install', 'HTTP ' + salesRead.s);
   }
 
+  area = '169 approving a cancellation creates a pending refund request and pays nothing';
+  {
+    // The owner's rule: an admin approves the cancellation, and approving creates a pending
+    // refund request that enters the existing refund flow. It does not move money, and the
+    // booking stays where it is until that refund is actually executed.
+    const freshAdmin = await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: PW } });
+    const tokAdmin = freshAdmin.j && freshAdmin.j.token;
+    const freshAcc = await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } });
+    const tokAcc = freshAcc.j && freshAcc.j.token;
+    const c = new DatabaseSync(DB_FILE);
+    const adminId = c.prepare("SELECT id FROM users WHERE phone = '01156379995'").get().id;
+    // A booking with money paid and no refund already open, so the approval has to create
+    // the request rather than adopt one that was already waiting.
+    const paidBooking = c.prepare(`SELECT p.booking_id, SUM(p.amount_piastres) AS paid
+                                     FROM payments p
+                                    WHERE p.status = 'paid'
+                                      AND NOT EXISTS (SELECT 1 FROM refunds r
+                                                       WHERE r.booking_id = p.booking_id
+                                                         AND r.status IN ('requested','approved'))
+                                    GROUP BY p.booking_id ORDER BY paid ASC LIMIT 1`).get();
+    check(Boolean(paidBooking), 'the run has a booking with money paid on it to cancel', JSON.stringify(paidBooking));
+    const bookingBefore = c.prepare('SELECT status FROM bookings WHERE id = ?').get(paidBooking.booking_id).status;
+    const paidPayments = c.prepare("SELECT * FROM payments WHERE booking_id = ? AND status = 'paid'").all(paidBooking.booking_id);
+    const expectedRefund = paidPayments.reduce((n, p) => n + Number(p.amount_piastres) + (p.fee_charged_to === 'customer' ? Number(p.gateway_fee_piastres || 0) : 0), 0);
+    const mkCancel = (id) => c.prepare("INSERT INTO booking_cancellations (id, booking_id, reason, requested_by_user_id, status, created_at, updated_at) VALUES (?,?,?,?, 'requested', ?, ?)")
+      .run(id, paidBooking.booking_id, 'العميل طلب إلغاء الحجز', null, new Date().toISOString(), new Date().toISOString());
+    const refundsFor = () => c.prepare('SELECT count(*) n FROM refunds WHERE booking_id = ?').get(paidBooking.booking_id).n;
+
+    // 1. the accounts desk cannot approve it: that decision is the administration's
+    mkCancel('can-approve-1');
+    const refundsBefore = refundsFor();
+    const ledgerBefore = c.prepare('SELECT count(*) n FROM ledger_entries').get().n;
+    let r = await call('POST', '/api/accounts/portal/cancellations/can-approve-1/approve', { token: tokAcc, body: {} });
+    check(r.s === 403, 'an accounts employee cannot approve a cancellation', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+    check(c.prepare("SELECT status FROM booking_cancellations WHERE id = 'can-approve-1'").get().status === 'requested' && refundsFor() === refundsBefore,
+      'and the refusal decides nothing and creates no refund', 'status ' + c.prepare("SELECT status FROM booking_cancellations WHERE id = 'can-approve-1'").get().status + ', refunds ' + refundsFor());
+
+    // 2. the admin approves: one pending refund request, no money moved, booking unmoved
+    r = await call('POST', '/api/accounts/portal/cancellations/can-approve-1/approve', { token: tokAdmin, body: {} });
+    const approved = c.prepare("SELECT * FROM booking_cancellations WHERE id = 'can-approve-1'").get();
+    check(r.s === 200 && approved.status === 'approved', 'the admin approval moves the cancellation out of requested', 'HTTP ' + r.s + ' -> ' + approved.status);
+    check(approved.reviewed_by_user_id === adminId && Boolean(approved.reviewed_at), 'and records who decided it and when', String(approved.reviewed_by_user_id) + ' ' + String(approved.reviewed_at));
+    const made = c.prepare("SELECT * FROM refunds WHERE booking_id = ? AND id = ?").all(paidBooking.booking_id, approved.refund_id || 'none');
+    check(made.length === 1 && made[0].status === 'requested', 'and leaves one refund request in the flow, still requested', JSON.stringify(made.map((m) => m.status)));
+    check(refundsFor() === refundsBefore + paidPayments.length, 'one request per payment the customer actually paid', refundsFor() + ' vs ' + (refundsBefore + paidPayments.length));
+    const madeAll = c.prepare("SELECT * FROM refunds WHERE booking_id = ? AND status = 'requested'").all(paidBooking.booking_id);
+    check(madeAll.reduce((n, x) => n + Number(x.amount_piastres), 0) === expectedRefund,
+      'and the request asks for exactly what the customer paid, fee included', madeAll.reduce((n, x) => n + Number(x.amount_piastres), 0) + ' vs ' + expectedRefund);
+    const pendingApprovals = c.prepare("SELECT * FROM approvals WHERE target_type = 'refund' AND target_id = ? AND status = 'pending'").all(made[0] ? made[0].id : 'x');
+    check(pendingApprovals.length === 1, 'with its own approval waiting, so the refund flow still decides it', String(pendingApprovals.length));
+    check(c.prepare('SELECT count(*) n FROM ledger_entries').get().n === ledgerBefore, 'approving a cancellation posts no ledger entry', String(c.prepare('SELECT count(*) n FROM ledger_entries').get().n));
+    check(c.prepare('SELECT status FROM bookings WHERE id = ?').get(paidBooking.booking_id).status === bookingBefore,
+      'and the booking stays ' + bookingBefore + ' until the refund is executed', c.prepare('SELECT status FROM bookings WHERE id = ?').get(paidBooking.booking_id).status);
+    const trail = c.prepare("SELECT action, actor_user_id FROM activity_events WHERE entity_type = 'cancellation' AND entity_id = 'can-approve-1'").all();
+    check(trail.length === 1 && trail[0].action === 'cancellation_approved' && trail[0].actor_user_id === adminId,
+      'and the approval leaves exactly one entry naming the actor', JSON.stringify(trail));
+
+    // 3. decided once
+    r = await call('POST', '/api/accounts/portal/cancellations/can-approve-1/approve', { token: tokAdmin, body: {} });
+    check(r.s === 409, 'a second approval of the same cancellation is refused', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 120));
+
+    // 4. rejection keeps working, with its reason recorded
+    mkCancel('can-reject-1');
+    r = await call('POST', '/api/accounts/portal/cancellations/can-reject-1/reject', { token: tokAdmin, body: { reason: 'الحجز شغال والعميل وافق يفضل' } });
+    const rejected = c.prepare("SELECT * FROM booking_cancellations WHERE id = 'can-reject-1'").get();
+    check(r.s === 200 && rejected.status === 'rejected' && /الحجز شغال/.test(rejected.rejection_reason || ''),
+      'rejecting a cancellation still records its reason', 'HTTP ' + r.s + ' ' + rejected.status + ' ' + String(rejected.rejection_reason).slice(0, 40));
+    r = await call('POST', '/api/accounts/portal/cancellations/can-reject-1/approve', { token: tokAdmin, body: {} });
+    check(r.s === 409, 'and an approved-after-rejected cancellation is refused', 'HTTP ' + r.s);
+    c.close();
+  }
+
+  area = '170 the company receipt is the last rung and it closes the settlement';
+  {
+    const freshAdmin = await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: PW } });
+    const tokAdmin = freshAdmin.j && freshAdmin.j.token;
+    const s = new DatabaseSync(DB_FILE);
+    const adminId = s.prepare("SELECT id FROM users WHERE phone = '01156379995'").get().id;
+    const accId = s.prepare("SELECT id FROM users WHERE phone = '01156379993'").get().id;
+    const free = s.prepare(`SELECT b.id AS booking_id, b.company_id FROM bookings b
+                              LEFT JOIN company_settlements st ON st.booking_id = b.id
+                             WHERE st.id IS NULL LIMIT 2`).all();
+    check(free.length === 2, 'the run has two bookings with no settlement to hang the test on', String(free.length));
+    const nowIso = new Date().toISOString();
+    const mkSettlement = (id, bookingId, companyId, status, seq) => s.prepare(`INSERT INTO company_settlements
+        (id, reference, company_id, booking_id, sequence, customer_paid_piastres, miqat_commission_piastres,
+         amount_piastres, currency, status, executed_at, bank_reference, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(id, 'MQT-SET-' + id, companyId, bookingId, seq, 100000, 20000, 80000, 'EGP', status,
+        status === 'executed' ? nowIso : null, status === 'executed' ? 'SWIFT-TEST-1' : null, nowIso, nowIso);
+    mkSettlement('stl-receipt-1', free[0].booking_id, free[0].company_id, 'executed', 1);
+    mkSettlement('stl-receipt-2', free[1].booking_id, free[1].company_id, 'prepared', 1);
+
+    // 1. only from executed
+    let r = await call('POST', '/api/accounts/portal/settlements/stl-receipt-2/confirm', { token: tokAdmin, body: {} });
+    check(r.s === 409 && (r.j.code === 'SETTLEMENT_NOT_EXECUTED' || r.j.error === 'SETTLEMENT_NOT_EXECUTED'),
+      'a settlement that was never executed cannot be confirmed', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+
+    // 2. the permission is the desk's, and it is not the admin tier
+    const freshAcc = await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } });
+    const tokAcc = freshAcc.j && freshAcc.j.token;
+    s.prepare("UPDATE permission_grants SET revoked_at = ? WHERE capability = 'settlements.confirm' AND revoked_at IS NULL").run(nowIso);
+    r = await call('POST', '/api/accounts/portal/settlements/stl-receipt-1/confirm', { token: tokAcc, body: {} });
+    check(r.s === 403 && (r.j.code === 'CAPABILITY_NOT_GRANTED' || r.j.error === 'CAPABILITY_NOT_GRANTED'),
+      'an accounts employee without the permission cannot record the receipt', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+    s.prepare(`INSERT INTO permission_grants (id, user_id, capability, granted_by_user_id, granted_at)
+               VALUES (?, ?, 'settlements.confirm', ?, ?)`).run('pg_suite_set_confirm', accId, adminId, nowIso);
+
+    // 3. the receipt closes it, once
+    const ledgerBefore = s.prepare('SELECT count(*) n FROM ledger_entries').get().n;
+    r = await call('POST', '/api/accounts/portal/settlements/stl-receipt-1/confirm', { token: tokAcc, body: {} });
+    const row = s.prepare("SELECT * FROM company_settlements WHERE id = 'stl-receipt-1'").get();
+    check(r.s === 200 && row.status === 'confirmed', 'with the permission, the receipt closes the settlement', 'HTTP ' + r.s + ' -> ' + row.status);
+    check(Boolean(row.confirmed_at) && row.confirmed_by_user_id === accId, 'and records when it was confirmed and who recorded it', String(row.confirmed_at) + ' ' + String(row.confirmed_by_user_id));
+    check(s.prepare('SELECT count(*) n FROM ledger_entries').get().n === ledgerBefore, 'confirming moves no money: no ledger entry', String(s.prepare('SELECT count(*) n FROM ledger_entries').get().n));
+    const receiptTrail = s.prepare("SELECT action, actor_user_id FROM activity_events WHERE entity_type = 'company_settlement' AND entity_id = 'stl-receipt-1' AND action = 'settlement_confirmed'").all();
+    check(receiptTrail.length === 1 && receiptTrail[0].actor_user_id === accId, 'and one entry naming who confirmed', JSON.stringify(receiptTrail));
+    r = await call('POST', '/api/accounts/portal/settlements/stl-receipt-1/confirm', { token: tokAcc, body: {} });
+    check(r.s === 409, 'and a second confirmation is refused: it is terminal', 'HTTP ' + r.s);
+
+    // 4. the page reads the confirmation instead of "not recorded in any field"
+    const detail = await call('GET', '/api/accounts/portal/settlements/stl-receipt-1', { token: tokAcc });
+    const conf = detail.j && detail.j.data && detail.j.data.company_confirmation;
+    check(detail.s === 200 && conf && conf.status === 'confirmed' && Boolean(conf.confirmed_at),
+      'the settlement detail reports the confirmation with its timestamp', JSON.stringify(conf).slice(0, 160));
+    const fresh = await call('GET', '/api/accounts/portal/settlements/stl-receipt-2', { token: tokAcc });
+    check(fresh.s === 200 && fresh.j.data.company_confirmation === null,
+      'and an unconfirmed settlement still reads as not confirmed, not as a state that was never written',
+      JSON.stringify(fresh.j.data && fresh.j.data.company_confirmation));
+    s.close();
+  }
+
+  area = '171 a booking closes when the executed refunds reach the approved amount';
+  {
+    // The owner's rule: the sum of what was executed against the amount the request approved.
+    // Not the number of instalments, not what was approved, not what is pending, and a transfer
+    // that failed counts as nothing.
+    const freshAdmin = await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: PW } });
+    const tokAdmin = freshAdmin.j && freshAdmin.j.token;
+    const c = new DatabaseSync(DB_FILE);
+    const paid = c.prepare(`SELECT p.booking_id, p.id AS payment_id, p.amount_piastres
+                              FROM payments p WHERE p.status = 'paid'
+                             GROUP BY p.booking_id ORDER BY p.amount_piastres DESC LIMIT 3`).all();
+    check(paid.length === 3, 'the run has three paid payments to build the three cases on', String(paid.length));
+    const statusOf = (bookingId) => c.prepare('SELECT status FROM bookings WHERE id = ?').get(bookingId).status;
+    const mkRefund = (id, payment, amount, type) => c.prepare(`INSERT INTO refunds
+        (id, reference, booking_id, payment_id, amount_piastres, currency, refund_type, reason, status,
+         approved_by_user_id, approved_at, created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(id, 'MQT-REF-' + id, payment.booking_id, payment.payment_id, amount, 'EGP', type,
+        'اختبار قاعدة إغلاق الحجز', 'approved', null, new Date().toISOString(), new Date().toISOString());
+
+    // Case 1: approved partial, less than the customer paid, and fully executed -> closes.
+    const p1 = paid[0];
+    const partial = Math.round(p1.amount_piastres * 0.3);
+    const before1 = statusOf(p1.booking_id);
+    mkRefund('rf-closure-1', p1, partial, 'partial');
+    let r = await call('POST', '/api/accounts/portal/refunds/rf-closure-1/transfer', { token: tokAdmin, body: { bankReference: 'TRX-C1' } });
+    check(r.s === 200, 'the partial refund records its transfer', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+    check(statusOf(p1.booking_id) === 'refunded',
+      'an approved partial amount that is fully executed closes the booking (was ' + before1 + ')', statusOf(p1.booking_id));
+
+    // Case 2: approved full and only part executed -> the booking stays where it was.
+    const p2 = paid[1];
+    const before2 = statusOf(p2.booking_id);
+    const firstHalf = Math.round(p2.amount_piastres * 0.4);
+    mkRefund('rf-closure-2a', p2, firstHalf, 'partial');
+    mkRefund('rf-closure-2b', p2, p2.amount_piastres - firstHalf, 'partial');
+    r = await call('POST', '/api/accounts/portal/refunds/rf-closure-2a/transfer', { token: tokAdmin, body: { bankReference: 'TRX-C2A' } });
+    check(r.s === 200 && statusOf(p2.booking_id) === before2,
+      'part of the approved amount executed leaves the booking ' + before2, 'HTTP ' + r.s + ' -> ' + statusOf(p2.booking_id));
+    r = await call('POST', '/api/accounts/portal/refunds/rf-closure-2b/transfer', { token: tokAdmin, body: { bankReference: 'TRX-C2B' } });
+    check(r.s === 200 && statusOf(p2.booking_id) === 'refunded',
+      'and the rest executed closes it', 'HTTP ' + r.s + ' -> ' + statusOf(p2.booking_id));
+
+    // Case 3: a transfer that fails counts as nothing, and takes back a closure it caused.
+    const p3 = paid[2];
+    const before3 = statusOf(p3.booking_id);
+    mkRefund('rf-closure-3', p3, p3.amount_piastres, 'full');
+    r = await call('POST', '/api/accounts/portal/refunds/rf-closure-3/transfer', { token: tokAdmin, body: { bankReference: 'TRX-C3' } });
+    check(r.s === 200 && statusOf(p3.booking_id) === 'refunded', 'the full refund closes the booking', 'HTTP ' + r.s + ' -> ' + statusOf(p3.booking_id));
+    r = await call('POST', '/api/accounts/portal/refunds/rf-closure-3/transfer-failed', { token: tokAdmin, body: { reason: 'البنك رفض التحويل' } });
+    check(r.s === 200 && statusOf(p3.booking_id) === before3,
+      'a failed transfer leaves the executed total at zero, so the booking goes back to ' + before3, 'HTTP ' + r.s + ' -> ' + statusOf(p3.booking_id));
+    const reopen = c.prepare("SELECT * FROM booking_status_history WHERE booking_id = ? ORDER BY created_at DESC LIMIT 1").get(p3.booking_id);
+    check(Boolean(reopen) && reopen.from_status === 'refunded' && reopen.to_status === before3 && /failed/.test(reopen.reason || ''),
+      'and the reversal is written in the booking history, not done silently', JSON.stringify(reopen && reopen.reason));
+    c.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

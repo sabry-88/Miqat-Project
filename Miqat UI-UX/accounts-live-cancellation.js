@@ -30,6 +30,22 @@
     return fetch(path, { headers: headers, credentials: 'include' }).then(function (r) { return r.json(); });
   }
 
+  function post(path, body) {
+    var xhr = new XMLHttpRequest();
+    try { xhr.open('POST', path, false); } catch (e) { return { ok: false, message: 'network' }; }
+    xhr.setRequestHeader('content-type', 'application/json');
+    var t = token();
+    if (t) xhr.setRequestHeader('authorization', 'Bearer ' + t);
+    var json = null;
+    try { xhr.send(JSON.stringify(body || {})); } catch (e) { return { ok: false, message: 'network' }; }
+    try { json = JSON.parse(xhr.responseText || '{}'); } catch (e) { json = null; }
+    return {
+      ok: xhr.status >= 200 && xhr.status < 300,
+      json: json,
+      message: (json && (json.message || json.error)) || ('HTTP ' + xhr.status)
+    };
+  }
+
   function val(v) { return (v === null || v === undefined || v === '') ? DASH : v; }
 
   function lang() {
@@ -155,6 +171,24 @@
       return map(payload.data);
     };
 
+    // The two decisions. Both had a route behind them and neither was connected:
+    // the page's buttons called the browser catalogue, so a decision toasted success
+    // and wrote nothing. Approving creates the pending refund request and pays
+    // nothing; rejecting records the reason.
+    M.approveCancellation = function (id) {
+      var res = post('/api/accounts/portal/cancellations/' + encodeURIComponent(id) + '/approve', {});
+      if (res.ok) return { success: true, data: res.json && res.json.data };
+      return { success: false, error: res.message };
+    };
+
+    M.rejectCancellation = function (id, reasonAr) {
+      var reason = String(reasonAr || '').trim();
+      if (!reason) return { success: false, error: 'A rejection needs a reason.' };
+      var res = post('/api/accounts/portal/cancellations/' + encodeURIComponent(id) + '/reject', { reason: reason });
+      if (res.ok) return { success: true, data: res.json && res.json.data };
+      return { success: false, error: res.message };
+    };
+
     M.getCancellationRequests = function () {
       // The list page is already live; this exists so the detail page's fallback
       // does not reach back into the catalogue for a record that is not there.
@@ -168,15 +202,18 @@
     var line = document.createElement('p');
     line.id = 'miqat-cancellation-notice';
     line.style.cssText = 'margin:0.75rem 0;padding:0.6rem 0.8rem;border:1px solid var(--color-border);border-radius:8px;font-size:0.8rem;color:var(--color-text-muted);background:var(--color-surface);';
-    line.textContent = 'هذه الصفحة تقرأ سجلات حقيقية من قاعدة البيانات. الأزرار غير المتصلة بعد معطّلة: الموافقة، تسجيل الاسترداد، تأكيد الاستلام، إعادة محاولة الاسترداد، الإجراء التصحيحي، وإرسال الرسائل. ' +
-      'This page reads real records. The actions not yet connected are disabled: approve, record refund, confirm receipt, retry refund, corrective action, and messaging.';
+    line.textContent = 'هذه الصفحة تقرأ سجلات حقيقية من قاعدة البيانات. الموافقة والرفض والملاحظة متصلة بالخادم: الموافقة تنشئ طلب استرداد معلّق ولا تصرف أي مبلغ، والحجز يفضل مؤكد لحد ما الاسترداد يتنفذ. ' +
+      'الأزرار غير المتصلة بعد معطّلة: تسجيل الاسترداد، تأكيد الاستلام، إعادة محاولة الاسترداد، الإجراء التصحيحي، وإرسال الرسائل. ' +
+      'This page reads real records. Approve, reject and note are connected: approving creates a pending refund request and pays nothing, and the booking stays confirmed until that refund is executed. ' +
+      'Still not connected, and disabled: record refund, confirm receipt, retry refund, corrective action, and messaging.';
     host.insertBefore(line, host.firstChild);
 
     Array.prototype.forEach.call(document.querySelectorAll('button'), function (b) {
       var label = (b.innerText || '') + ' ' + (b.getAttribute('aria-label') || '');
       if (/approve|reject|refund|receipt|retry|corrective|send|موافقة|رفض|استرداد|استلام|إعادة|تصحيحي|إرسال/i.test(label)) {
-        // Reject and note have routes behind them; the rest do not.
-        if (/reject|رفض/i.test(label)) return;
+        // Approve, reject and note have routes behind them and are wired here; the
+        // rest have none, so they stay disabled rather than toast a success.
+        if (/reject|رفض|approve|موافقة|اعتماد/i.test(label)) return;
         b.disabled = true;
         b.title = 'Not connected to the server yet';
         b.style.opacity = '0.45';

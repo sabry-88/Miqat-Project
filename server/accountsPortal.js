@@ -190,7 +190,8 @@ function getSettlement(user, id) {
            c.name_ar AS company_name_ar, c.name_en AS company_name_en,
            pr.title_ar AS program_ar, pr.title_en AS program_en,
            snap.booking_value_piastres AS booking_value_piastres,
-           preparer.name AS prepared_by_name, approver.name AS approved_by_name
+           preparer.name AS prepared_by_name, approver.name AS approved_by_name,
+           confirmer.name AS confirmed_by_name
       FROM company_settlements s
       JOIN bookings b ON b.id = s.booking_id
       LEFT JOIN persons p ON p.id = b.person_id
@@ -198,6 +199,7 @@ function getSettlement(user, id) {
       LEFT JOIN programs pr ON pr.id = b.program_id
       LEFT JOIN booking_snapshots snap ON snap.booking_id = b.id
       LEFT JOIN users preparer ON preparer.id = s.prepared_by_user_id
+      LEFT JOIN users confirmer ON confirmer.id = s.confirmed_by_user_id
       LEFT JOIN users approver ON approver.id = s.approved_by_user_id
      WHERE s.id = ? OR s.reference = ?`).get(id, id);
   if (!row) throw new AccountsError('SETTLEMENT_NOT_FOUND', 'No such settlement.', 404);
@@ -718,6 +720,36 @@ function executeSettlement(user, settlementId, body = {}) {
   });
 }
 
+/**
+ * The ladder's last rung: the company confirming it received the settlement.
+ * Only an executed settlement can be confirmed, the confirmation is terminal,
+ * and it writes one entry naming who recorded it and when. Nothing else moves:
+ * the transfer happened at execution, so this records a receipt and closes the
+ * settlement rather than sending anything.
+ */
+function confirmSettlement(user, id, body = {}) {
+  staffFor(user);
+  const row = getSettlement(user, id);
+  if (!row) throw new AccountsError('SETTLEMENT_NOT_FOUND', 'No such settlement.', 404);
+  if (row.status === 'confirmed') throw new AccountsError('SETTLEMENT_ALREADY_CONFIRMED', 'This settlement is already confirmed.', 409);
+  if (row.status !== 'executed') {
+    throw new AccountsError('SETTLEMENT_NOT_EXECUTED', 'Only an executed settlement can be confirmed; this one is ' + row.status + '.', 409, { status: row.status });
+  }
+  const note = String(body.note || body.reference || '').trim().slice(0, 500) || null;
+  const now = nowIso();
+  return tx(() => {
+    const updated = moneyRepo.confirmSettlement(row.id, { confirmedByUserId: user.id, note });
+    opsRepo.recordActivity({
+      actorUserId: user.id,
+      entityType: 'company_settlement',
+      entityId: row.id,
+      action: 'settlement_confirmed',
+      description: 'Company confirmed receipt of settlement ' + row.reference + ' at ' + now + ', recorded by ' + (user.name || user.id) + '.'
+    });
+    return { settlement: settlementDetail(user, row.id), confirmed_at: updated.confirmed_at };
+  });
+}
+
 /* ------------------------------------------ opening a reconciliation case
  *
  * The owner's rule: the accounts desk opens a case by hand, from the centre, and the
@@ -1017,6 +1049,54 @@ function resolveRefundDispute(user, refundId, body = {}) {
   return db.prepare('SELECT * FROM refund_disputes WHERE id = ?').get(dispute.id);
 }
 
+/**
+ * The owner's rule for when a booking closes: when the refunds actually executed
+ * against it reach the amount its approved refund request approved. The sum, not
+ * the number of instalments and not the number of transfers.
+ *   - approved partial (less than the customer paid) and fully executed: closes.
+ *   - approved full and only part executed: the booking stays where it is until
+ *     the rest is executed.
+ *   - a transfer that failed counts as nothing, so it can hold a booking open and
+ *     can take back a closure it caused.
+ * It changes no amount, no fee and no permission: it only decides the booking's
+ * status, and it never sends money.
+ */
+const REFUND_CLOSED_REASON = 'approved refund executed in full';
+
+function refundTotalsForBooking(bookingId) {
+  const row = db.prepare(`SELECT
+      COALESCE(SUM(CASE WHEN status IN ('approved','paid') THEN amount_piastres ELSE 0 END), 0) AS approved,
+      COALESCE(SUM(CASE WHEN status = 'paid' AND failed_at IS NULL THEN amount_piastres ELSE 0 END), 0) AS executed
+    FROM refunds WHERE booking_id = ?`).get(bookingId) || { approved: 0, executed: 0 };
+  return { approved: Number(row.approved) || 0, executed: Number(row.executed) || 0 };
+}
+
+function applyRefundClosure(bookingId, actorUserId = null) {
+  const totals = refundTotalsForBooking(bookingId);
+  const booking = db.prepare('SELECT id, status FROM bookings WHERE id = ?').get(bookingId);
+  if (!booking) return totals;
+  const reached = totals.approved > 0 && totals.executed >= totals.approved;
+  const now = nowIso();
+  if (reached && ['cancelled', 'refunded', 'disputed'].indexOf(booking.status) === -1) {
+    db.prepare('UPDATE bookings SET status = ?, updated_at = ? WHERE id = ?').run('refunded', now, bookingId);
+    db.prepare('INSERT INTO booking_status_history (id, booking_id, from_status, to_status, actor_user_id, reason, created_at) VALUES (?,?,?,?,?,?,?)')
+      .run(newId('bsh'), bookingId, booking.status, 'refunded', actorUserId, REFUND_CLOSED_REASON, now);
+  } else if (!reached && booking.status === 'refunded') {
+    // A closure this rule made is taken back when the money behind it bounces.
+    // The status it came from is read off the row that closed it, so nothing is
+    // guessed; a closure some other writer made is left alone.
+    const last = db.prepare("SELECT from_status FROM booking_status_history WHERE booking_id = ? AND to_status = 'refunded' AND reason = ? ORDER BY created_at DESC LIMIT 1")
+      .get(bookingId, REFUND_CLOSED_REASON);
+    if (last) {
+      const back = last.from_status || 'confirmed';
+      db.prepare('UPDATE bookings SET status = ?, updated_at = ? WHERE id = ?').run(back, now, bookingId);
+      db.prepare('INSERT INTO booking_status_history (id, booking_id, from_status, to_status, actor_user_id, reason, created_at) VALUES (?,?,?,?,?,?,?)')
+        .run(newId('bsh'), bookingId, 'refunded', back, actorUserId, 'refund transfer failed; executed refunds no longer reach the approved amount', now);
+    }
+  }
+  return totals;
+}
+
 function recordRefundTransfer(user, refundId, body = {}) {
   staffFor(user);
   const refund = refundRow(refundId);
@@ -1035,10 +1115,11 @@ function recordRefundTransfer(user, refundId, body = {}) {
       const fullPaid = payment.amount_piastres + (payment.fee_charged_to === 'customer' ? payment.gateway_fee_piastres : 0);
       const paymentStatus = paidSoFar >= fullPaid ? 'refunded' : 'partially_refunded';
       db.prepare('UPDATE payments SET status = ?, updated_at = ? WHERE id = ?').run(paymentStatus, nowIso(), payment.id);
-      if (paymentStatus === 'refunded') {
-        db.prepare("UPDATE bookings SET status = 'refunded', updated_at = ? WHERE id = ? AND status NOT IN ('refunded','cancelled')").run(nowIso(), refund.booking_id);
-      }
     }
+    // The booking closes on the sum of what was executed against the approved
+    // amount, not on one payment being refunded in full. The payment status above
+    // is still the payment's own fact.
+    applyRefundClosure(refund.booking_id, user.id);
   }
   opsRepo.recordActivity({ actorUserId: user.id, entityType: 'refund', entityId: refund.id, action: 'refund_transfer_recorded', description: 'Transfer recorded for ' + refund.reference });
   return db.prepare('SELECT * FROM refunds WHERE id = ?').get(refund.id);
@@ -1263,6 +1344,75 @@ function rejectCancellation(user, id, reason) {
     action: 'cancellation_rejected', description: 'Cancellation rejected: ' + text
   });
   return db.prepare('SELECT * FROM booking_cancellations WHERE id = ?').get(id);
+}
+
+/**
+ * The owner's rule: approving a cancellation is a decision, not a payment.
+ * It creates one pending refund request per payment the customer actually paid,
+ * each entering the existing refund flow with its own approval waiting, and it
+ * moves the cancellation out of requested. The booking does not move, and no
+ * money leaves: nothing here approves a refund, records a transfer or pays out.
+ * If the refund flow then needs its own approval and execution, that is exactly
+ * as it was.
+ */
+function approveCancellation(user, id) {
+  staffFor(user);
+  adminOnly(user, 'approve a cancellation');
+  const row = db.prepare('SELECT * FROM booking_cancellations WHERE id = ?').get(id);
+  if (!row) throw new AccountsError('CANCELLATION_NOT_FOUND', 'No such cancellation.', 404);
+  if (row.status !== 'requested') throw new AccountsError('CANCELLATION_ALREADY_DECIDED', 'This cancellation is ' + row.status + '.', 409);
+  const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(row.booking_id);
+  if (!booking) throw new AccountsError('BOOKING_NOT_FOUND', 'No such booking.', 404);
+  const payments = db.prepare("SELECT * FROM payments WHERE booking_id = ? AND status = 'paid' ORDER BY created_at").all(booking.id);
+  if (!payments.length) {
+    throw new AccountsError('CANCELLATION_NO_PAYMENT',
+      'Nothing was paid on ' + booking.reference + ', so approving this cancellation would create a refund of nothing. Reject the cancellation, or record the payment first.',
+      409, { booking_reference: booking.reference });
+  }
+  return tx(() => {
+    const made = [];
+    for (const payment of payments) {
+      const open = db.prepare("SELECT * FROM refunds WHERE payment_id = ? AND status IN ('requested','approved') ORDER BY created_at DESC LIMIT 1").get(payment.id);
+      if (open) { made.push({ payment_id: payment.id, refund: open, created: false }); continue; }
+      const fee = payment.fee_charged_to === 'customer' ? Number(payment.gateway_fee_piastres || 0) : 0;
+      const amount = Number(payment.amount_piastres) + fee;
+      const refund = moneyRepo.createRefund({
+        reference: 'MQT-REF-' + Date.now() + '-' + String(Math.floor(Math.random() * 9000) + 1000),
+        bookingId: booking.id,
+        paymentId: payment.id,
+        amountPiastres: amount,
+        reason: ('إلغاء حجز ' + booking.reference + ': ' + row.reason).slice(0, 500),
+        refundType: 'full',
+        requestedByUserId: user.id,
+        currency: payment.currency
+      });
+      const approval = moneyRepo.createApproval({ targetType: 'refund', targetId: refund.id, requestedByUserId: user.id });
+      db.prepare('UPDATE approvals SET note = ? WHERE id = ?')
+        .run(('Full refund ' + egp(amount) + ' EGP from approved cancellation ' + row.id + ': ' + row.reason).slice(0, 200), approval.id);
+      made.push({ payment_id: payment.id, refund, created: true });
+    }
+    const now = nowIso();
+    db.prepare("UPDATE booking_cancellations SET status = 'approved', reviewed_by_user_id = ?, reviewed_at = ?, refund_id = ?, updated_at = ? WHERE id = ?")
+      .run(user.id, now, made[0].refund.id, now, id);
+    // One entry for the approval, naming the actor and the time, and saying out
+    // loud what did not happen: the booking stays where it was until a refund is
+    // executed.
+    opsRepo.recordActivity({
+      actorUserId: user.id,
+      entityType: 'cancellation',
+      entityId: id,
+      action: 'cancellation_approved',
+      description: 'Cancellation approved by ' + (user.name || user.id) + ' at ' + now + '. Refund request(s) ' +
+        made.map((m) => m.refund.reference).join(', ') + ' are pending in the refund flow. No money moved and the booking stays ' +
+        booking.status + ' until a refund is executed.'
+    });
+    return {
+      cancellation: db.prepare('SELECT * FROM booking_cancellations WHERE id = ?').get(id),
+      refunds: made.map((m) => ({ refund: moneyRepo.getRefund(m.refund.id), created: m.created })),
+      booking_status: booking.status,
+      money_moved: false
+    };
+  });
 }
 
 function addCancellationNote(user, id, text) {
@@ -1717,8 +1867,19 @@ function settlementDetail(user, id) {
     commission_rate: value > 0 ? Math.round((Number(s.miqat_commission_piastres) / paid) * 10000) / 10000 : null,
     net_settlement: egp(s.amount_piastres),
     net_direction: 'payable_to_company',
-    // The company's own confirmation of the remainder has no column.
-    company_confirmation: null,
+    // The company's own confirmation of the remainder: recorded on the row when
+    // the desk hears from the company, and null until then so the screen shows
+    // "not confirmed yet" rather than a state that was never written.
+    company_confirmation: s.confirmed_at ? {
+      status: 'confirmed',
+      confirmed_at: s.confirmed_at,
+      confirmed_by: s.confirmed_by_name || s.confirmed_by_user_id || null,
+      confirmed_amount: Math.round(Number(s.amount_piastres || 0)) / 100,
+      company_ref: s.bank_reference || null,
+      notes_ar: s.confirmation_note || null,
+      notes_en: s.confirmation_note || null
+    } : null,
+    can_confirm: s.status === 'executed',
     status: SETTLEMENT_DISPLAY_STATUS[s.status] || s.status,
     display_status: SETTLEMENT_DISPLAY_STATUS[s.status] || s.status,
     raw_status: s.status,
@@ -3327,6 +3488,9 @@ function markRefundTransferFailed(user, refundId, body = {}) {
   const reason = String(body.reason || '').trim();
   if (!reason) throw new AccountsError('FAILURE_REASON_REQUIRED', 'Say why the transfer failed.');
   db.prepare('UPDATE refunds SET failed_at = ?, failure_reason = ? WHERE id = ?').run(nowIso(), reason.slice(0, 300), refund.id);
+  // A failed transfer is not money that reached the customer, so it stops counting
+  // toward the executed total and the booking may no longer be closed.
+  applyRefundClosure(refund.booking_id, user.id);
   opsRepo.recordActivity({
     actorUserId: user.id, entityType: 'refund', entityId: refund.id,
     action: 'refund_transfer_failed', description: 'Transfer of ' + refund.reference + ' failed: ' + reason.slice(0, 300)
@@ -3341,6 +3505,7 @@ function retryRefundTransfer(user, refundId) {
   if (!refund.failed_at) throw new AccountsError('REFUND_NOT_FAILED', 'Only a failed transfer can be retried.');
   if (refund.customer_confirmed_at) throw new AccountsError('REFUND_ALREADY_CONFIRMED', 'The customer already confirmed receiving this refund.');
   db.prepare('UPDATE refunds SET failed_at = NULL, failure_reason = NULL, transferred_at = NULL, transfer_reference = NULL WHERE id = ?').run(refund.id);
+  applyRefundClosure(refund.booking_id, user.id);
   opsRepo.recordActivity({
     actorUserId: user.id, entityType: 'refund', entityId: refund.id,
     action: 'refund_transfer_retry', description: 'Retry opened for ' + refund.reference
@@ -3499,7 +3664,7 @@ function completeChangeRequest(user, id, body = {}) {
 }
 
 module.exports = {
-  bookingHistory, tripChangeRecord, completeChangeRequest, cancellationRecord, rejectCancellation, addCancellationNote,
+  bookingHistory, tripChangeRecord, completeChangeRequest, cancellationRecord, rejectCancellation, approveCancellation, addCancellationNote,
   AccountsError,
   PARTIAL_REFUND_MIN_PIASTRES,
   partialRefundMinPiastres,
@@ -3509,7 +3674,7 @@ module.exports = {
   listRefunds, prepareRefund, decideRefund,
   getRefundDetail, addRefundNote, requestRefundAdjustment, decideRefundAdjustment,
   openRefundDispute, resolveRefundDispute, recordRefundTransfer, confirmRefundReceipt, scheduleRefundReminder,
-  listSettlements, getSettlement, prepareSettlement, approveSettlement, executeSettlement,
+  listSettlements, getSettlement, prepareSettlement, approveSettlement, executeSettlement, confirmSettlement,
   settlementDetail, prepareSettlementAgain, submitSettlementForApproval, returnSettlement, addSettlementNote,
   listLedger, ledgerBalances, listReconciliation,
   listPayroll, runPayroll, approvePayroll, periodBounds,

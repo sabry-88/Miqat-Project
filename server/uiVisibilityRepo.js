@@ -247,6 +247,7 @@ const CAPABILITIES = {
   'settlements.prepare': 'Prepare, submit, return or annotate a settlement for the administration',
   'settlements.approve': 'Approve or return a company settlement',
   'settlements.execute': 'Execute a company settlement',
+  'settlements.confirm': 'Record the company confirming it received a settlement',
   'refunds.decide': 'Approve or reject a refund',
   'expenses.approve': 'Approve or reject an operating expense',
   'refunds.transfer': 'Send, retry or flag a refund transfer',

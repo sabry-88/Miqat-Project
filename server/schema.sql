@@ -1077,6 +1077,12 @@ CREATE TABLE company_settlements (
   approved_by_user_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
   executed_at             TEXT,
   bank_reference          TEXT,
+  -- The last rung: the company saying it received the money. Recorded when the
+  -- desk hears from the company, with who recorded it and when, because the
+  -- confirmation is what closes the settlement and nothing else moves it.
+  confirmed_at            TEXT,
+  confirmed_by_user_id    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  confirmation_note       TEXT,
   notes                   TEXT,
   created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),

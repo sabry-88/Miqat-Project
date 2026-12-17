@@ -178,6 +178,21 @@ function ensureColumns() {
     db.exec('ALTER TABLE reconciliation_cases ADD COLUMN created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;');
     console.log('[database] reconciliation_cases.created_by_user_id added');
   }
+  // company_settlements: the company's own confirmation of the settlement. Three
+  // columns, added to a database that already exists so the ladder's last rung has
+  // somewhere to write instead of reading as "not recorded in any field".
+  if (tableExists('company_settlements') && !columnExists('company_settlements', 'confirmed_at')) {
+    db.exec('ALTER TABLE company_settlements ADD COLUMN confirmed_at TEXT;');
+    console.log('[database] company_settlements.confirmed_at added');
+  }
+  if (tableExists('company_settlements') && !columnExists('company_settlements', 'confirmed_by_user_id')) {
+    db.exec('ALTER TABLE company_settlements ADD COLUMN confirmed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;');
+    console.log('[database] company_settlements.confirmed_by_user_id added');
+  }
+  if (tableExists('company_settlements') && !columnExists('company_settlements', 'confirmation_note')) {
+    db.exec('ALTER TABLE company_settlements ADD COLUMN confirmation_note TEXT;');
+    console.log('[database] company_settlements.confirmation_note added');
+  }
   // contracts.signed_by_user_id: which account signed, beside the name that was typed.
   // The audit row written with the signature names the same account.
   if (tableExists('contracts') && !columnExists('contracts', 'signed_by_user_id')) {

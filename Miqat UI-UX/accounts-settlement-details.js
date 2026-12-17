@@ -225,7 +225,17 @@
       }
     }
     if (elConfAmount) elConfAmount.textContent = confObj ? formatMoney(confObj.confirmed_amount || s.direct_paid) : '—';
-    if (elConfDate) elConfDate.textContent = confObj ? (confObj.confirmed_at || (isAr ? 'لم يؤكد بعد' : 'Not yet confirmed')) : '—';
+    if (elConfDate) {
+      // The stored value is an ISO timestamp; the card shows a date a person reads.
+      let stamp = confObj ? confObj.confirmed_at : null;
+      if (stamp) {
+        const d = new Date(stamp);
+        stamp = isNaN(d.getTime()) ? stamp : d.toLocaleString(isAr ? 'ar-EG' : 'en-GB', {
+          year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+        });
+      }
+      elConfDate.textContent = confObj ? (stamp || (isAr ? 'لم يؤكد بعد' : 'Not yet confirmed')) : '—';
+    }
     if (elConfRef) elConfRef.textContent = (confObj && confObj.company_ref) || '—';
     if (elConfNotes) {
       elConfNotes.textContent = confObj
@@ -333,8 +343,17 @@
         `;
       } else if (s.status === 'awaiting_conf') {
         html += `
-          <div style="padding:12px; background:var(--color-bg); border-radius:6px; font-size:13px; text-align:center; color:var(--color-text-secondary);">
+          <div style="padding:12px; background:var(--color-bg); border-radius:6px; font-size:13px; text-align:center; color:var(--color-text-secondary); margin-bottom:8px;">
             ${isAr ? 'تم تنفيذ التحويل البنكي للتسوية وهي بانتظار تأكيد الشركة.' : 'The transfer was executed; the settlement awaits the company confirmation.'}
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-confirm-company-receipt" style="width:100%;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+            <span>${isAr ? 'تسجيل تأكيد الشركة لاستلام التسوية' : 'Record Company Receipt'}</span>
+          </button>
+          <div style="font-size:12px; color:var(--color-text-muted); margin-top:6px; text-align:center;">
+            ${isAr ? 'ده بيسجل كلمة الشركة إنها استلمت، وبيقفل التسوية. مش بيحوّل فلوس.' : 'This records the company saying it received the money and closes the settlement. It moves no money.'}
           </div>
         `;
       } else if (s.status === 'awaiting_admin') {
@@ -388,6 +407,18 @@
             <span>${isAr ? 'تنفيذ التحويل البنكي وإرفاق إشعار السويفت' : 'Execute Bank Transfer & Attach Swift'}</span>
           </button>
         `;
+      } else if (s.status === 'awaiting_conf') {
+        html += `
+          <div style="padding:12px; background:var(--color-bg); border-radius:6px; font-size:13px; text-align:center; color:var(--color-text-secondary); margin-bottom:8px;">
+            ${isAr ? 'التحويل اتنفذ. الخطوة الباقية تأكيد الشركة إنها استلمت.' : 'The transfer ran. The remaining step is the company confirming it received it.'}
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-confirm-company-receipt" style="width:100%;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+            <span>${isAr ? 'تسجيل تأكيد الشركة لاستلام التسوية' : 'Record Company Receipt'}</span>
+          </button>
+        `;
       } else if (s.status === 'completed') {
         html += `
           <div style="padding:12px; background:rgba(11,79,108,0.06); border:1px solid rgba(11,79,108,0.2); border-radius:6px; font-size:13px; font-weight:600; text-align:center; color:var(--color-primary);">
@@ -409,6 +440,25 @@
 
   function attachDynamicActionListeners() {
     const isAr = getLang() === 'ar';
+
+    // The company's receipt. Available only on an executed settlement, terminal
+    // once recorded, and it moves no money: the transfer already happened.
+    const btnReceipt = document.getElementById('btn-confirm-company-receipt');
+    if (btnReceipt) {
+      btnReceipt.addEventListener('click', function () {
+        const ask = isAr
+          ? 'تأكيد إن الشركة قالت إنها استلمت التسوية؟ التسوية هتقفل ومش هينفع يتغير بعدها.'
+          : 'Record that the company confirmed receiving the settlement? The settlement closes and cannot move after this.';
+        if (!confirm(ask)) return;
+        const res = window.AccountsMockData.confirmSettlementReceipt(currentId);
+        if (res && res.success) {
+          settlementData = res.settlement;
+          renderView();
+        } else {
+          alert((res && res.message) || (isAr ? 'مقدرتش أسجل التأكيد' : 'The confirmation was not recorded'));
+        }
+      });
+    }
 
     // Accounts Prepare
     const btnPrepare = document.getElementById('btn-accounts-prepare');

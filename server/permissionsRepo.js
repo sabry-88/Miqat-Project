@@ -178,7 +178,7 @@ const STANDARD_SETS = [
     title_en: 'Accounts employee standard',
     capabilities: ['accounts.profile.read', 'accounts.profile.write', 'accounts.profile.sessions',
       'payments.verify', 'refunds.decide', 'refunds.transfer', 'payroll.run', 'payroll.approve',
-      'settlements.prepare', 'settlements.execute']
+      'settlements.prepare', 'settlements.execute', 'settlements.confirm']
   }
 ];
 

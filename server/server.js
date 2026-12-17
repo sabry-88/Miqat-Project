@@ -4063,17 +4063,21 @@ async function handleRequest(req, res) {
     } catch (err) { return accountsFailure(res, err); }
   }
 
-  const accCancellationAction = pathname.match(/^\/api\/accounts\/portal\/cancellations\/([^/]+)\/(reject|notes)$/);
+  // Approving a cancellation is a decision, not a payment: the route creates the
+  // pending refund request and moves the cancellation out of requested. The refund
+  // then walks its own flow, with its own approval and execution, untouched here.
+  const accCancellationAction = pathname.match(/^\/api\/accounts\/portal\/cancellations\/([^/]+)\/(reject|approve|notes)$/);
   if (accCancellationAction && req.method === 'POST') {
     const user = requireAccountsContext(req, res);
     if (!user) return;
     try {
       const body = await parseJsonBody(req);
       const id = decodeURIComponent(accCancellationAction[1]);
-      const data = accCancellationAction[2] === 'reject'
-        ? accountsPortal.rejectCancellation(user, id, body && body.reason)
+      const what = accCancellationAction[2];
+      const data = what === 'reject' ? accountsPortal.rejectCancellation(user, id, body && body.reason)
+        : what === 'approve' ? accountsPortal.approveCancellation(user, id)
         : accountsPortal.addCancellationNote(user, id, body && body.text);
-      return sendJson(res, accCancellationAction[2] === 'notes' ? 201 : 200, { success: true, data });
+      return sendJson(res, what === 'notes' ? 201 : 200, { success: true, data });
     } catch (err) { return accountsFailure(res, err); }
   }
 
@@ -4481,7 +4485,7 @@ async function handleRequest(req, res) {
     } catch (err) { return accountsFailure(res, err); }
   }
 
-  const accSettlementMatch = pathname.match(/^\/api\/accounts\/portal\/settlements\/([^/]+)(?:\/(approve|execute|prepare|submit|return|notes))?$/);
+  const accSettlementMatch = pathname.match(/^\/api\/accounts\/portal\/settlements\/([^/]+)(?:\/(approve|execute|confirm|prepare|submit|return|notes))?$/);
   if (accSettlementMatch && req.method === 'GET' && !accSettlementMatch[2]) {
     const user = requireAccountsContext(req, res);
     if (!user) return;
@@ -4506,13 +4510,15 @@ async function handleRequest(req, res) {
     // mattered while a capability was allowed unless denied; now it would refuse the
     // preparer their own work.
     const settlementCapability = action === 'execute' ? 'settlements.execute'
-      : (action === 'approve' ? 'settlements.approve' : 'settlements.prepare');
+      : (action === 'approve' ? 'settlements.approve'
+        : (action === 'confirm' ? 'settlements.confirm' : 'settlements.prepare'));
     try { uiVisibilityRepo.requireCapability(user, settlementCapability); }
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);
       let data;
       if (action === 'execute') data = accountsPortal.executeSettlement(user, id, body || {});
+      else if (action === 'confirm') data = accountsPortal.confirmSettlement(user, id, body || {});
       else if (action === 'prepare') data = accountsPortal.prepareSettlementAgain(user, id);
       else if (action === 'submit') data = accountsPortal.submitSettlementForApproval(user, id);
       else if (action === 'return') data = accountsPortal.returnSettlement(user, id, body || {});

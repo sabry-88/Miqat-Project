@@ -329,6 +329,22 @@ function executeSettlement(id, { bankReference = null } = {}) {
   return getSettlement(id);
 }
 
+/**
+ * The company's confirmation that it received the settlement: the rung after
+ * executed, and the one that closes it. It records who confirmed and when and
+ * writes nothing else - the money already moved at execution, so this is a
+ * receipt, not a transfer.
+ */
+function confirmSettlement(id, { confirmedByUserId = null, note = null } = {}) {
+  const settlement = getSettlement(id);
+  if (!settlement) throw new Error('SETTLEMENT_NOT_FOUND');
+  const at = nowIso();
+  db.prepare(`UPDATE company_settlements SET status = 'confirmed', confirmed_at = ?,
+                 confirmed_by_user_id = ?, confirmation_note = ?, updated_at = ? WHERE id = ?`)
+    .run(at, confirmedByUserId, note, at, id);
+  return getSettlement(id);
+}
+
 function createExpense({ category, description, amountPiastres, spentOn, paidByUserId = null }) {
   const id = newId('exp');
   db.prepare(`
@@ -431,7 +447,7 @@ module.exports = {
   postEntry, postGroup, listLedger, accountBalance,
   createRefund, getRefund, getRefundByPayment, listRefunds, decideRefund, markRefundPaid, recordRefundTransfer,
   getDispute, resolveDispute, listDisputes,
-  prepareSettlement, getSettlement, listSettlements, approveSettlement, executeSettlement,
+  prepareSettlement, getSettlement, listSettlements, approveSettlement, executeSettlement, confirmSettlement,
   createExpense, getExpense, listExpenses, decideExpense,
   createApproval, decideApproval, listApprovals
 };

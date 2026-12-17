@@ -12093,6 +12093,13 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     check(checkerText.status === 0 && /findings : 0/.test(checkerText.stdout || '')
           && checkerJson.status === 0 && /"findings": \[\]/.test(checkerJson.stdout || ''),
       'the read-only checker finds nothing wrong with the rows this area wrote, in its readable output and in its JSON', (checkerText.stdout || '').slice(-300));
+    // The shareable mode is what leaves us for a report, so it is checked for the things that
+    // must never be in it: a case id, a user id, an amount, a date, a login number, a path.
+    const checkerSummary = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'check-reconciliation-rule.js'), '--db', DB_FILE, '--summary'], { encoding: 'utf8' });
+    check(checkerSummary.status === 0
+          && /checks   :/.test(checkerSummary.stdout || '')
+          && !/rc-|usr_|piastres|\d{4}-\d{2}-\d{2}|01\d{9}|\.db/.test(checkerSummary.stdout || ''),
+      'the shareable summary carries no case id, user id, amount, date, phone or path', (checkerSummary.stdout || '').slice(-300));
     rc.close();
   }
 

@@ -11,8 +11,8 @@
 // server keeps its database by default.
 //
 // --summary prints aggregate counts only: how many cases, the status distribution, how many
-// conflicts, and which checks ran. No case ids, no amounts, no dates. That is the form to
-// paste into a report. The default output is the detailed one, for the operator's own screen.
+// conflicts, and which checks ran. No case ids, no amounts, no dates, no login numbers and no
+// database path, including in its exit-2 messages. That is the form to paste into a report. The default output is the detailed one, for the operator's own screen.
 //
 // A clean result only ever means "checked and found nothing". If the check could not be
 // completed - no database, no reconciliation_cases table, no audit_log table, or history rows
@@ -45,13 +45,16 @@ const asSummary = process.argv.includes('--summary');
 const dbPath = arg('db', path.resolve(__dirname, '..', 'data', 'miqat.db'));
 
 // One exit-2 path, so every "could not check" answer looks the same and carries why.
-function cannotCheck(reason, checks) {
+function cannotCheck(reason, checks, summaryReason) {
+  // In summary mode the reason is the aggregate one: no path, no case id, no audit row id, no
+  // OS message that could quote a path. The detailed reason stays for the operator's screen.
+  const shown = asSummary ? (summaryReason || 'the check could not be completed.') : reason;
   if (asJson) {
-    console.log(JSON.stringify({ database: dbPath, completed: false, exit_code: 2, reason, checks: checks || {} }, null, 1));
+    console.log(JSON.stringify({ database: asSummary ? null : dbPath, completed: false, exit_code: 2, reason: shown, checks: checks || {} }, null, 1));
     process.exit(2);
   }
-  console.log('miqat reconciliation rule check - read only' + (asSummary ? ' (summary)' : ''));
-  console.log('database : ' + dbPath);
+  console.log('miqat reconciliation rule check - read only' + (asSummary ? ' (summary, aggregate counts only)' : ''));
+  console.log('database : ' + (asSummary ? (checks && checks.database_opened ? 'opened read-only' : 'NOT OPENED') : dbPath));
   console.log('rule     : ' + RULE_LINE);
   console.log('');
   console.log('checked  :');
@@ -65,7 +68,7 @@ function cannotCheck(reason, checks) {
   console.log('  status-in-rule             : ' + (c.status_check_ran ? 'ran' : 'did not run'));
   console.log('  history-in-rule            : ' + (c.history_check_ran ? 'ran' : 'did not run'));
   console.log('');
-  console.log('result   : the check could not be completed: ' + reason + ' Nothing was changed. Exit 2.');
+  console.log('result   : the check could not be completed: ' + shown + ' Nothing was changed. Exit 2.');
   process.exit(2);
 }
 
@@ -75,7 +78,8 @@ try {
   // tries one, and this makes that a property of the connection rather than a promise.
   db = new DatabaseSync(dbPath, { readOnly: true });
 } catch (e) {
-  cannotCheck('cannot open the database read-only (' + e.message + '). Pass the path with --db /path/to/miqat.db.', { database_opened: false });
+  cannotCheck('cannot open the database read-only (' + e.message + '). Pass the path with --db /path/to/miqat.db.', { database_opened: false },
+    'the database could not be opened read-only, so nothing was checked. Pass the path with --db /path/to/miqat.db.');
 }
 
 function hasTable(name) {
@@ -88,7 +92,8 @@ const checks = { database_opened: true, table_present: false, cases_read: 0, aud
 checks.table_present = hasTable('reconciliation_cases');
 if (!checks.table_present) {
   db.close();
-  cannotCheck('this database has no reconciliation_cases table, so no case and no transition was checked.', checks);
+  cannotCheck('this database has no reconciliation_cases table, so no case and no transition was checked.', checks,
+    'this database has no reconciliation_cases table, so no case and no transition was checked.');
 }
 
 let cases;
@@ -96,7 +101,8 @@ try {
   cases = db.prepare('SELECT id, status, difference_piastres, explanation, created_at, resolved_at FROM reconciliation_cases ORDER BY created_at').all();
 } catch (e) {
   db.close();
-  cannotCheck('the reconciliation_cases table could not be read (' + e.message + ').', checks);
+  cannotCheck('the reconciliation_cases table could not be read (' + e.message + ').', checks,
+    'the reconciliation_cases table could not be read, so no case was checked.');
 }
 checks.cases_read = cases.length;
 checks.status_check_ran = true;
@@ -115,7 +121,8 @@ for (const c of cases) {
 checks.audit_present = hasTable('audit_log');
 if (!checks.audit_present) {
   db.close();
-  cannotCheck('this database has no audit_log table, so no transition history could be read. ' + cases.length + ' cases were read but their history was not verified.', checks);
+  cannotCheck('this database has no audit_log table, so no transition history could be read. ' + cases.length + ' cases were read but their history was not verified.', checks,
+    'this database has no audit_log table, so no transition history could be read. ' + cases.length + ' cases were read but their history was not verified.');
 }
 
 let rows;
@@ -127,7 +134,8 @@ try {
                       ORDER BY created_at`).all();
 } catch (e) {
   db.close();
-  cannotCheck('the audit_log rows for reconciliation cases could not be read (' + e.message + ').', checks);
+  cannotCheck('the audit_log rows for reconciliation cases could not be read (' + e.message + ').', checks,
+    'the audit_log rows for reconciliation cases could not be read, so no transition was checked.');
 }
 checks.history_rows = rows.length;
 checks.history_check_ran = true;
@@ -182,14 +190,15 @@ db.close();
 
 if (unreadable.length) {
   const detail = unreadable.map((u) => u.id + ' on ' + u.case_id + ' (' + u.action + ' at ' + u.at + ')').join('; ');
-  cannotCheck(unreadable.length + (unreadable.length === 1 ? ' audit row' : ' audit rows') + ' for reconciliation cases could not be read as a status change (' + detail + '), so the history is not verified.', checks);
+  cannotCheck(unreadable.length + (unreadable.length === 1 ? ' audit row' : ' audit rows') + ' for reconciliation cases could not be read as a status change (' + detail + '), so the history is not verified.', checks,
+    unreadable.length + (unreadable.length === 1 ? ' audit row' : ' audit rows') + ' for reconciliation cases could not be read as a status change, so the history is not verified.');
 }
 
 const kinds = findings.reduce((acc, f) => Object.assign(acc, { [f.kind]: (acc[f.kind] || 0) + 1 }), {});
 
 if (asJson) {
   const base = {
-    database: dbPath,
+    database: asSummary ? null : dbPath,
     completed: true,
     rule: RULE,
     checks,
@@ -204,6 +213,7 @@ if (asJson) {
 if (asSummary) {
   // Aggregates only: what a report can carry without moving a case id or an amount out.
   console.log('miqat reconciliation rule check - read only (summary, aggregate counts only)');
+  console.log('database : opened read-only (path withheld: this mode carries no path, id, amount or date)');
   console.log('checks   : reconciliation_cases present, audit_log present, status-in-rule ran, history-in-rule ran');
   console.log('cases    : ' + cases.length + (unknown_statuses ? ' (' + unknown_statuses + ' in a status the rule does not know)' : ''));
   console.log('by status: ' + STATUSES.map((s) => s + ' ' + by_status[s]).join(', '));

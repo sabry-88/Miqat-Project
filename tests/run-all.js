@@ -7166,7 +7166,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       'the register is read once and the page issues no request of its own', String(readCalls));
 
     // Money: a value the table does not carry stays null on the way out.
-    check(/var paidOut = executed \? amount : null;/.test(apiSrc) &&
+    // The source check follows the model: what left is the executed total when the rows
+    // carry one, and the old "executed ? amount : null" only when they do not.
+    check(/var paidOut = executedFromRows !== null \? executedFromRows : \(executed \? amount : null\);/.test(apiSrc) &&
       /var approved = \(row\.status === 'approved' \|\| row\.status === 'paid'\) \? amount : null;/.test(apiSrc),
       'an unapproved or unexecuted refund maps to null, not zero');
     check(/value === null \|\| value === undefined\) \? '—' : formatCurrency\(value\)/.test(refundsJs),

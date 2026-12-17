@@ -356,8 +356,21 @@
     var root = document.getElementById('prf-page-root');
     var AW = window.AdminWorkspace, D = window.AdminProfitsData, SH = window.AdminProfitsShell;
     var en = AW.isEn(), st = D.getState(), qs = new URLSearchParams(window.location.search);
-    var recId = qs.get('id') || st.contracts[0].id;
-    var c = st.contracts.find(function (x) { return x.id === recId || x.booking_id === recId; }) || st.contracts[0];
+    // With no contract in the state there is no journey to draw, and reading
+    // [0].id off an empty list is what threw and left the page blank.
+    var rows = st.contracts || [];
+    if (!rows.length) {
+      root.innerHTML = hdr('الرحلة المالية الكاملة للحجز والعقد', 'Booking & Contract Financial Journey',
+        'تتبع مراحل التحصيل، استلام عمولة ميقات، التحويل للشركة، إسناد الموظفين، وشروط استحقاق عمولة المبيعات الثلاثة.',
+        'End-to-end financial milestones: collection, Miqat commission receipt, company transfer, employee attribution, and 3-condition payout eligibility.',
+        '<a href="admin-profits-dashboard.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Back to Dashboard' : 'العودة للوحة الأرباح') + '</a>') +
+        '<section class="sls-card"><p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+          ? 'No contract is recorded yet, so there is no financial journey to open.'
+          : 'لا يوجد عقد مسجل بعد، فلا توجد رحلة مالية لعرضها.') + '</p></section>';
+      return;
+    }
+    var recId = qs.get('id') || rows[0].id;
+    var c = rows.find(function (x) { return x.id === recId || x.booking_id === recId; }) || rows[0];
     var com = st.commissions.find(function (x) { return x.contract_id === c.id; });
     var elig = com ? D.isCommissionPayoutEligible(com) : false;
 

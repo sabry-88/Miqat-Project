@@ -154,8 +154,21 @@
     var root = document.getElementById('pay-page-root');
     var AW = window.AdminWorkspace, D = window.AdminPaymentsData, SH = window.AdminPaymentsShell;
     var en = AW.isEn(), st = D.getState(), qs = new URLSearchParams(window.location.search);
-    var tid = qs.get('id') || st.transactions[0].id;
-    var t = st.transactions.find(function (x) { return x.id === tid; }) || st.transactions[0];
+    // The page needs a receipt to show. With no ledger rows there is nothing to
+    // read, and reaching into an empty list is what threw and left the page blank.
+    var rows = st.transactions || [];
+    if (!rows.length) {
+      root.innerHTML = hdr((en ? 'Receipt: ' : 'تفاصيل السند المالي: '), 'Transaction Details',
+        'عرض السند المالي والعملة الأصلية وسعر الصرف والأقساط وإنشاء قيد تصحيحي مرتبط دون حذف السجل الأصلي.',
+        'Receipt preview, original currency & FX rate, installments, and Super Admin linked correction workflow.',
+        '<a href="admin-payments-ledger.html" class="acc-btn acc-btn-secondary acc-btn-sm">' + AW.esc(en ? 'Back to Ledger' : 'العودة للدفتر') + '</a>') +
+        '<section class="sls-card"><p class="sls-card-desc" style="margin:0;">' + AW.esc(en
+          ? 'No payment is recorded in the ledger yet, so there is no receipt to open.'
+          : 'لا توجد دفعة مسجلة في الدفتر بعد، فلا يوجد سند لعرضه.') + '</p></section>';
+      return;
+    }
+    var tid = qs.get('id') || rows[0].id;
+    var t = rows.find(function (x) { return x.id === tid; }) || rows[0];
 
     root.innerHTML =
       hdr((en ? 'Receipt: ' : 'تفاصيل السند المالي: ') + t.ref, 'Transaction Details: ' + t.ref,

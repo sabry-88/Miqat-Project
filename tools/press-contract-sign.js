@@ -138,6 +138,11 @@ const q = (sql, args = []) => { const { DatabaseSync } = require('node:sqlite');
   check(versionsAfter.length === versionsBefore + 1, 'signing writes one contract version', versionsBefore + ' -> ' + versionsAfter.length);
   const audit = q("SELECT action, actor_user_id, actor_role, created_at FROM audit_log WHERE entity_type = 'contract' AND entity_id = ?", [form.id]);
   console.log('  audit rows for this contract: ' + JSON.stringify(audit));
+  const signedBy = q('SELECT signed_by_user_id FROM contracts WHERE id = ?', [form.id])[0];
+  const customerUser = q("SELECT id FROM users WHERE phone = '01156379992'")[0];
+  check(audit.length === 1 && audit[0].action === 'contract.signed', 'signing writes one audit entry', JSON.stringify(audit));
+  check(audit.length === 1 && audit[0].actor_user_id === customerUser.id, 'the audit entry names the account that signed', JSON.stringify(audit));
+  check(signedBy && signedBy.signed_by_user_id === customerUser.id, 'the contract row names the account that signed, beside the typed name', JSON.stringify(signedBy));
   const actorOnRow = (() => { try { const t = JSON.parse(after.terms_json || '{}'); return t.signed_by || null; } catch (_) { return null; } })();
   console.log('  signed_by on the row (typed name only): ' + JSON.stringify(actorOnRow));
   const screenSaysSigned = await p.evaluate((id) => {

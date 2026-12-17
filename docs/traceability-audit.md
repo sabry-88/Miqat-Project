@@ -124,6 +124,8 @@ MIQAT_DB_PATH=/tmp/life.db node server/seed-life.js
 - `accounts-settlements.html`: الاسم ده نفسه مش صفحة، ومردود 404. مفيش صفحة قائمة للتسويات في بوابة الحسابات؛ التسوية بتتفتح من صف في `accounts-collections.js` على `accounts-settlement-details.html?id=…`.
 - `admin-users-dashboard`: ٦ أعداد محسوبة في الصفحة من طول مصفوفة `/api/admin/users`، فمفيش حقل واحد يربطها بيه. الأعداد نفسها صح، بس مصدرها حساب في الواجهة مش حقل من الخادم.
 
+- **توقيع العقد**: اللي بيقول «مين وقّع» بقى له مصدرين في القاعدة مش مصدر واحد: `contracts.signed_by_user_id` (الحساب) و`contracts.terms_json.signed_by` (الاسم اللي اتكتب)، و`audit_log` بيحمل صف `contract.signed` بنفس الحساب ودوره. قبل كده مكانش فيه غير الاسم المكتوب.
+
 ### اللي فضل غير مُثبت بعد التلات جولات، وليه
 
 - `admin-profits-contracts`: رقم واحد جوه خلية فيها كسر مطبوع، الأداة مش بتفصله. اتقرا بالعين.

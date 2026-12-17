@@ -3607,6 +3607,32 @@ async function main() {
   const ctrERow = rows(db, "SELECT status, signature_method FROM contracts WHERE id = ?", ctr2.id);
   check(ctrERow[0].status === 'signed' && ctrERow[0].signature_method === 'electronic', 'the database agrees the contract is signed electronically');
 
+  // A signature has to be attributable. The row names the account that signed, beside the
+  // name typed into the box, and the append-only ledger carries the act with the same
+  // account. The repository refuses a signature with no account behind it, so a signing
+  // path added later fails loudly instead of writing an anonymous signature.
+  const ctrClientUserId = rows(db, "SELECT id FROM users WHERE phone = '01156379992'")[0].id;
+  const ctrAdminUserId = rows(db, "SELECT id FROM users WHERE phone = '01156379995'")[0].id;
+  const ctr2SignedRow = rows(db, 'SELECT signed_by_user_id FROM contracts WHERE id = ?', ctr2.id)[0];
+  check(ctr2SignedRow.signed_by_user_id === ctrClientUserId,
+    'the electronically signed contract names the customer account that signed it', String(ctr2SignedRow.signed_by_user_id));
+  const ctr2Audit = rows(db, "SELECT actor_user_id, action FROM audit_log WHERE entity_type = 'contract' AND entity_id = ?", ctr2.id);
+  check(ctr2Audit.length === 1 && ctr2Audit[0].action === 'contract.signed' && ctr2Audit[0].actor_user_id === ctrClientUserId,
+    'and the ledger records who signed it, once, with that account', JSON.stringify(ctr2Audit));
+  const ctr1SignedRow = rows(db, 'SELECT signed_by_user_id FROM contracts WHERE id = ?', ctr1.id)[0];
+  check(ctr1SignedRow.signed_by_user_id === ctrAdminUserId,
+    'a contract signed by an uploaded scan names the administrator who signed it', String(ctr1SignedRow.signed_by_user_id));
+  const ctr1Audit = rows(db, "SELECT actor_user_id FROM audit_log WHERE entity_type = 'contract' AND entity_id = ?", ctr1.id);
+  check(ctr1Audit.length >= 1 && ctr1Audit.every((a) => a.actor_user_id === ctrAdminUserId),
+    'and the scan signing is in the ledger under that administrator', JSON.stringify(ctr1Audit));
+  const contractsRepoSrc = fs.readFileSync(path.join(ROOT, 'server', 'repos', 'contractsRepo.js'), 'utf8');
+  check(contractsRepoSrc.indexOf("SIGNER_REQUIRED") !== -1 && contractsRepoSrc.indexOf('signed_by_user_id = ?') !== -1,
+    'the signature path refuses a signature with no account behind it', 'guard');
+  const signCallers = ['server/clientPortal.js', 'server/server.js']
+    .map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'));
+  check(signCallers.every((src) => /signContract\([\s\S]{0,400}?actorUserId/.test(src)),
+    'every signing route names the account it is signing as', 'caller without actorUserId');
+
   r = await call('GET', '/api/client/bookings/bkg_does_not_exist/contract', { token: tok.client });
   check(r.s === 404, 'a booking that is not the customer\'s answers not found');
   r = await call('GET', '/api/client/contracts/' + ctr1.id + '/sign', { token: tok.client });

@@ -756,7 +756,10 @@ function signContractAsClient(user, contractId, payload = {}) {
     method: 'electronic',
     signature_name: name,
     terms_accepted: true,
-    document_path: payload.document_path || null
+    document_path: payload.document_path || null,
+    // The account that signed, so the contract row and the audit row both name it.
+    actorUserId: user.id,
+    actorRole: user.role || null
   });
   // The contract is the second half of the closing condition: with the money in,
   // the administrator hears about it as soon as this lands.

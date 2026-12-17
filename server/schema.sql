@@ -766,6 +766,9 @@ CREATE TABLE contracts (
   -- Both ways are allowed (decision 6): an uploaded signed scan, or an
   -- electronic signature inside the app.
   signature_method TEXT CHECK (signature_method IN ('scanned_upload','electronic')),
+  -- The account that signed, not only the name typed into the box. A signature the
+  -- platform cannot attribute to a user is a signature it cannot stand behind.
+  signed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   document_path   TEXT,
   terms_json      TEXT,                     -- the terms as printed on this contract
   created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),

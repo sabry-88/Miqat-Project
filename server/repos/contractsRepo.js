@@ -231,11 +231,26 @@ function markSent(contractId) {
 
 /**
  * Sign the contract, by uploaded scan or by electronic signature.
- * Both write a version row; only the electronic path carries a signer name.
+ * Both write a version row and both name the account that signed: the row carries
+ * signed_by_user_id and the append-only ledger gets a contract.signed entry. A
+ * signature with no account behind it is refused here rather than recorded
+ * anonymously, so a future signing path cannot quietly skip the ledger.
  */
 function signContract(contractId, payload = {}) {
   const c = getContract(contractId);
   if (!c) { const e = new Error('CONTRACT_NOT_FOUND'); e.status = 404; throw e; }
+  const actorUserId = payload.actorUserId || payload.actor_user_id || null;
+  if (!actorUserId) { const e = new Error('SIGNER_REQUIRED'); e.status = 400; throw e; }
+  const actorRole = payload.actorRole || payload.actor_role || null;
+  const auditSignature = (after) => {
+    db.prepare(`INSERT INTO audit_log (id, actor_user_id, actor_role, action, entity_type, entity_id,
+                                        before_json, after_json, reason, created_at)
+      VALUES (?, ?, ?, 'contract.signed', 'contract', ?, ?, ?, ?, ?)`).run(
+      newId('aud'), actorUserId, actorRole, contractId,
+      JSON.stringify({ status: c.status, signed_at: c.signed_at || null, signature_method: c.signature_method || null }),
+      JSON.stringify(after),
+      after.reason || null, nowIso());
+  };
   if (c.status === 'signed') { const e = new Error('ALREADY_SIGNED'); e.status = 409; throw e; }
   if (c.status === 'cancelled') { const e = new Error('CONTRACT_CANCELLED'); e.status = 409; throw e; }
   const method = String(payload.method || '').trim();
@@ -245,9 +260,10 @@ function signContract(contractId, payload = {}) {
     if (!path) { const e = new Error('DOCUMENT_REQUIRED'); e.status = 400; throw e; }
     const at = payload.signed_at || nowIso();
     db.prepare(
-      "UPDATE contracts SET status = 'signed', signed_at = ?, signature_method = 'scanned_upload', document_path = ?, updated_at = ? WHERE id = ?"
-    ).run(at, path, nowIso(), contractId);
+      "UPDATE contracts SET status = 'signed', signed_at = ?, signature_method = 'scanned_upload', signed_by_user_id = ?, document_path = ?, updated_at = ? WHERE id = ?"
+    ).run(at, actorUserId, path, nowIso(), contractId);
     writeVersion(contractId, path, 'signed scan uploaded');
+    auditSignature({ status: 'signed', signed_at: at, signature_method: 'scanned_upload', document_path: path, signed_by_user_id: actorUserId, reason: 'signed scan uploaded' });
     notifyContract(contractId, 'signed');
     return getContract(contractId);
   }
@@ -261,9 +277,10 @@ function signContract(contractId, payload = {}) {
     signature_method: 'electronic'
   }) : { signed_by: signer, signed_at: at, signature_method: 'electronic' };
   db.prepare(
-    "UPDATE contracts SET status = 'signed', signed_at = ?, signature_method = 'electronic', terms_json = ?, updated_at = ? WHERE id = ?"
-  ).run(at, JSON.stringify(terms), nowIso(), contractId);
+    "UPDATE contracts SET status = 'signed', signed_at = ?, signature_method = 'electronic', signed_by_user_id = ?, terms_json = ?, updated_at = ? WHERE id = ?"
+  ).run(at, actorUserId, JSON.stringify(terms), nowIso(), contractId);
   writeVersion(contractId, payload.document_path || c.document_path || null, 'signed in the app by ' + signer);
+  auditSignature({ status: 'signed', signed_at: at, signature_method: 'electronic', signed_by_user_id: actorUserId, signature_name: signer, reason: 'signed in the app by ' + signer });
   notifyContract(contractId, 'signed');
   return getContract(contractId);
 }

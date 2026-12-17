@@ -153,6 +153,12 @@ function ensureColumns() {
     db.exec('ALTER TABLE agreement_history ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0;');
     console.log('[database] agreement_history.is_demo added');
   }
+  // contracts.signed_by_user_id: which account signed, beside the name that was typed.
+  // The audit row written with the signature names the same account.
+  if (tableExists('contracts') && !columnExists('contracts', 'signed_by_user_id')) {
+    db.exec('ALTER TABLE contracts ADD COLUMN signed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;');
+    console.log('[database] contracts.signed_by_user_id added');
+  }
   if (tableExists('company_cases') && !columnExists('company_cases', 'assigned_to_user_id')) {
     db.exec('ALTER TABLE company_cases ADD COLUMN assigned_to_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;');
     console.log('[database] company_cases.assigned_to_user_id added');

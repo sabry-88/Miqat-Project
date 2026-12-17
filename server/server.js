@@ -5360,7 +5360,8 @@ async function handleRequest(req, res) {
     catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
     try {
       const body = await parseJsonBody(req);
-      const contract = db.contractsRepo.signContract(decodeURIComponent(adminContractSignMatch[1]), body || {});
+      const contract = db.contractsRepo.signContract(decodeURIComponent(adminContractSignMatch[1]),
+        Object.assign({}, body || {}, { actorUserId: adminUser.id, actorRole: adminUser.role || null }));
       return sendJson(res, 200, { success: true, contract });
     } catch (err) {
       const status = err && err.status ? err.status : 400;

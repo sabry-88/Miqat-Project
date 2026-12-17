@@ -157,8 +157,16 @@
                           '<td>' + AW.esc(w.conversion_percent == null ? '—' : w.conversion_percent + '%') + '</td></tr>';
                       }).join('')
                     : '<tr><td colspan="5">' + AW.esc(en ? 'No sales employee on the desk yet.' : 'لا يوجد موظفو مبيعات بعد.') + '</td></tr>')))
-              : st.leads.map(function (l) { return '<tr><td><strong>' + AW.esc(en ? l.name_en : l.name_ar) + '</strong></td><td>' + AW.esc(D.getSourceLabel(l.source, en)) + '</td><td>' + AW.esc(en ? l.program_en : l.program_ar) + '</td><td>' + SH.statusPill(l.status, en) + '</td><td>' + AW.esc(l.potential_value == null ? '—' : SH.formatMoney(l.potential_value, en)) + '</td></tr>'; }).join(''))) +
+              : st.leads.map(function (l) { return '<tr><td><strong>' + AW.esc(en ? l.name_en : l.name_ar) + '</strong></td><td>' + AW.esc(D.getSourceLabel(l.source, en)) + '</td><td>' + AW.esc(en ? l.program_en : l.program_ar) + '</td><td>' + SH.statusPill(l.status, en) + '</td><td>' + AW.esc(l.potential_value == null ? (en ? 'not recorded' : 'غير مسجّل') : SH.formatMoney(l.potential_value, en)) + '</td></tr>'; }).join(''))) +
         '</tbody></table></div>' +
+        // The register has no column for what a request is worth: a request names
+        // a program, and the program's price lives on its offers. So the column
+        // says not recorded instead of showing a figure nothing stores.
+        (repType === 'leads'
+          ? '<p class="sls-card-desc">' + AW.esc(en
+            ? 'The value column is empty because no table stores what a single request is worth: the request names a program, and the program is priced on its offers, not on the request.'
+            : 'خانة القيمة فاضية لأن مفيش جدول بيحفظ قيمة الطلب نفسه: الطلب بيسمّي البرنامج، وسعر البرنامج على عروضه مش على الطلب.') + '</p>'
+          : '') +
       '</section>';
 
     if (repType === 'sla' && !liveDesk.loaded && !liveDesk.loading) {

@@ -71,16 +71,53 @@
 
   function loadDetails() {
     const params = new URLSearchParams(window.location.search);
-    currentId = params.get('id') || 'SET-2026-0301';
+    // No id means no settlement. The page used to fall back to a prototype id
+    // (SET-2026-0301), which drew a row that does not exist.
+    currentId = params.get('id') || '';
 
-    if (!window.AccountsMockData || !window.AccountsMockData.getSettlementDetails) return;
+    if (!window.AccountsMockData || !window.AccountsMockData.getSettlementDetails) {
+      renderUnavailable('لم يتم تحميل بيانات التسويات.', 'The settlement data did not load.');
+      return;
+    }
+    if (!currentId) {
+      renderUnavailable('مفيش تسوية محددة: الصفحة بتفتح من صف في سجل التحصيلات، والصف بيحمل رقم التسوية.',
+        'No settlement is selected: this page opens from a row in the collections register, and the row carries the settlement id.');
+      return;
+    }
     settlementData = window.AccountsMockData.getSettlementDetails(currentId);
     if (!settlementData) {
-      settlementData = window.AccountsMockData.getSettlementDetails('SET-2026-0301');
-      if (settlementData) currentId = settlementData.id;
+      renderUnavailable('مفيش تسوية بالرقم ' + currentId + ' في قاعدة البيانات.',
+        'There is no settlement ' + currentId + ' in the database.');
+      return;
     }
-
     renderView();
+  }
+
+  // Nothing to show: every figure on the page is cleared rather than left holding
+  // the last prototype number, and the reason is written where the reader looks.
+  function renderUnavailable(ar, en) {
+    const isAr = getLang() === 'ar';
+    ['sd-calc-prog-total', 'sd-calc-deposit', 'sd-calc-direct', 'sd-calc-commission', 'sd-calc-net-total']
+      .forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = '—'; });
+    ['sd-calc-deposit-note', 'sd-calc-comm-note']
+      .forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = '—'; });
+    const ref = document.getElementById('sd-title-ref');
+    if (ref) ref.textContent = currentId || '—';
+    const crumb = document.getElementById('sd-breadcrumb-id');
+    if (crumb) crumb.textContent = currentId || '—';
+    const badge = document.getElementById('sd-badge-status');
+    if (badge) { badge.className = 'acc-badge is-neutral'; badge.textContent = isAr ? 'غير متاحة' : 'Not available'; }
+    const actions = document.getElementById('role-actions-container');
+    if (actions) actions.innerHTML = '<div style="padding:12px;background:var(--color-bg);border-radius:6px;font-size:13px;">' +
+      (isAr ? ar : en) + '</div>';
+    ['sd-conf-badge', 'sd-conf-amount', 'sd-conf-date', 'sd-conf-ref', 'sd-conf-notes', 'sd-field-booking', 'sd-field-company', 'sd-field-customer', 'sd-field-program']
+      .forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = '—'; });
+    const notes = document.getElementById('sd-notes-list');
+    if (notes) notes.innerHTML = '';
+    const history = document.getElementById('sd-version-list');
+    if (history) history.innerHTML = '';
+    const flow = document.getElementById('sd-workflow-list');
+    if (flow) flow.innerHTML = '';
   }
 
   function renderView() {
@@ -142,12 +179,24 @@
       }
     }
 
+    // Both notes are read off the row: the share of the program value that was
+    // actually collected, and the commission over what was collected. With no
+    // collection there is no share and no rate, so they say so instead of
+    // printing a 30% and a 20% that belong to no settlement.
     if (elDepositNote) {
-      elDepositNote.textContent = isAr ? '~30% دفعة مقدمة استرشادية محصلة إلكترونياً' : '~30% provisional deposit collected electronically';
+      const collectedShare = Number(s.program_total) > 0 ? Number(s.deposit_paid) / Number(s.program_total) : null;
+      elDepositNote.textContent = collectedShare === null
+        ? (isAr ? 'مفيش قيمة برنامج مسجلة، فمفيش نسبة تتحسب' : 'No program value is recorded, so no share can be computed')
+        : (isAr
+          ? `محصل إلكترونياً: ${Math.round(collectedShare * 100)}% من قيمة البرنامج (${formatMoney(s.deposit_paid)} من ${formatMoney(s.program_total)})`
+          : `Collected electronically: ${Math.round(collectedShare * 100)}% of the program value (${formatMoney(s.deposit_paid)} of ${formatMoney(s.program_total)})`);
     }
     if (elCommNote) {
-      const commPct = Math.round((s.commission_rate || 0.2) * 100);
-      elCommNote.textContent = isAr ? `نسبة العمولة: ${commPct}% استرشادية` : `Commission rate: ${commPct}% provisional`;
+      elCommNote.textContent = (s.commission_rate === null || s.commission_rate === undefined)
+        ? (isAr ? 'نسبة العمولة غير قابلة للحساب: مفيش مبلغ محصل تسند إليه' : 'The commission rate cannot be computed: nothing was collected to charge it against')
+        : (isAr
+          ? `نسبة العمولة: ${(s.commission_rate * 100).toFixed(1)}% من المحصل (${formatMoney(s.commission_amount)} من ${formatMoney(s.deposit_paid)})`
+          : `Commission rate: ${(s.commission_rate * 100).toFixed(1)}% of what was collected (${formatMoney(s.commission_amount)} of ${formatMoney(s.deposit_paid)})`);
     }
 
     // Section B: Company Confirmation Card

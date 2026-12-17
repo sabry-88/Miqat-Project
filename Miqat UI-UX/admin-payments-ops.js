@@ -251,7 +251,36 @@
         '<select id="p7-rep-type" class="adm-usr-select"><option value="ledger">' + AW.esc(en ? 'Central Ledger' : 'الدفتر المالي المركزي') + '</option><option value="companies">' + AW.esc(en ? 'Company Balances' : 'أرصدة الشركات') + '</option></select>' +
         '<select id="p7-rep-range" class="adm-usr-select"><option value="monthly">' + AW.esc(en ? 'Monthly' : 'شهري') + '</option><option value="quarterly">' + AW.esc(en ? 'Quarterly' : 'ربع سنوي') + '</option><option value="all">' + AW.esc(en ? 'All Records' : 'كل السجلات') + '</option></select>' +
         '<div class="adm-acc-row-actions"><button type="button" class="acc-btn acc-btn-primary acc-btn-sm" id="p7-rep-csv">' + AW.esc(en ? 'Simulated CSV Export' : 'تصدير CSV (محاكاة)') + '</button><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" id="p7-rep-pdf">' + AW.esc(en ? 'Print PDF' : 'طباعة PDF') + '</button></div>' +
-      '</div><div class="adm-usr-feed-item"><strong>' + AW.esc(en ? 'Report Preview Summary' : 'ملخص معاينة التقرير') + '</strong><p class="sls-card-desc">' + AW.esc(en ? (st.transactions.length + ' ledger movements ready for export.') : (AW.formatNumber(st.transactions.length) + ' حركة مالية جاهزة للتصدير.')) + '</p></div></section>';
+      '</div><div class="adm-usr-feed-item"><strong>' + AW.esc(en ? 'Report Preview Summary' : 'ملخص معاينة التقرير') + '</strong><p class="sls-card-desc">' + AW.esc(en ? (st.transactions.length + ' ledger movements ready for export.') : (AW.formatNumber(st.transactions.length) + ' حركة مالية جاهزة للتصدير.')) + '</p></div>' +
+      // The card is called a preview, so it shows the rows it would export and the
+      // total those rows add up to. Both are the same list the CSV writes.
+      (function () {
+        if (!st.transactions.length) {
+          return '<p class="sls-card-desc">' + AW.esc(en ? 'No movement is recorded yet, so there is nothing to preview.' : 'مفيش حركة مسجلة، فمفيش حاجة تتعرض في المعاينة.') + '</p>';
+        }
+        var shown = st.transactions.slice(0, 25);
+        var total = st.transactions.reduce(function (n, t) { return n + (Number(t.amount_egp) || 0); }, 0);
+        return '<div class="adm-pay-compact-table-wrap"><table class="adm-pay-compact-table"><thead><tr>' +
+          '<th>' + AW.esc(en ? 'Reference' : 'المرجع') + '</th>' +
+          '<th>' + AW.esc(en ? 'Customer' : 'العميل') + '</th>' +
+          '<th>' + AW.esc(en ? 'Company' : 'الشركة') + '</th>' +
+          '<th>' + AW.esc(en ? 'Amount (EGP)' : 'المبلغ بالجنيه') + '</th>' +
+          '<th>' + AW.esc(en ? 'Status' : 'الحالة') + '</th></tr></thead><tbody>' +
+          shown.map(function (t) {
+            return '<tr><td><strong>' + AW.esc(t.ref || '—') + '</strong></td>' +
+              '<td>' + AW.esc(en ? (t.customer_en || t.customer_ar || '—') : (t.customer_ar || t.customer_en || '—')) + '</td>' +
+              '<td>' + AW.esc(en ? (t.company_en || t.company_ar || '—') : (t.company_ar || t.company_en || '—')) + '</td>' +
+              '<td>' + AW.esc(SH.formatMoney(t.amount_egp, en)) + '</td>' +
+              '<td>' + SH.statusPill(t.status || 'pending', en) + '</td></tr>';
+          }).join('') +
+          '<tr><td colspan="3"><strong>' + AW.esc(en ? 'Total of the rows shown' : 'إجمالي الصفوف المعروضة') + '</strong></td>' +
+          '<td><strong>' + AW.esc(SH.formatMoney(total, en)) + '</strong></td><td></td></tr>' +
+          '</tbody></table></div>' +
+          '<p class="sls-card-desc">' + AW.esc(en
+            ? ('Showing ' + shown.length + ' of ' + st.transactions.length + ' movements; the CSV carries all of them.')
+            : ('المعروض ' + AW.formatNumber(shown.length) + ' من ' + AW.formatNumber(st.transactions.length) + ' حركة، والـCSV بيحملهم كلهم.')) + '</p>';
+      })() +
+      '</section>';
 
     document.getElementById('p7-rep-csv').addEventListener('click', function () {
       SH.downloadCsv('miqat-payment-records.csv', [(en

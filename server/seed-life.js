@@ -345,8 +345,10 @@ step('contracts in draft, sent and signed', () => {
 step('settlement prepared', () => {
   const bid = bookingIds.completed;
   if (!bid) throw new Error('no completed booking');
+  // A fixed id, so a trace or a link can name this settlement without reading the
+  // database first.
   db.prepare(`INSERT INTO company_settlements (id, reference, company_id, booking_id, sequence, customer_paid_piastres, miqat_commission_piastres, amount_piastres, currency, status, prepared_by_user_id, created_at, updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id('stl'), 'MQT-LIFESTL-1', company.id, bid, 1, Math.round(price * 0.3), 25000,
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run('stl-life-0001', 'MQT-LIFESTL-1', company.id, bid, 1, Math.round(price * 0.3), 25000,
     Math.round(price * 0.3) - 25000, 'EGP', 'prepared', accountsUser ? accountsUser.id : null, now(), now());
   return 1;
 });

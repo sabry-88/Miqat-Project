@@ -4119,7 +4119,7 @@ function getAdminProfitsOverview() {
            (SELECT coalesce(sum(x.amount_piastres), 0) FROM payments x
              WHERE x.booking_id = ct.booking_id AND x.status = 'paid') AS collected_piastres,
            (SELECT coalesce(sum(x.amount_piastres), 0) FROM refunds x
-             WHERE x.booking_id = ct.booking_id AND x.status IN ('executed','transferred')) AS refunded_piastres
+             WHERE x.booking_id = ct.booking_id AND x.status = 'paid') AS refunded_piastres
     FROM contracts ct
     LEFT JOIN bookings b ON b.id = ct.booking_id
     LEFT JOIN companies c ON c.id = b.company_id
@@ -4232,10 +4232,18 @@ function getAdminProfitsOverview() {
 
   const sum = (list, key) => list.reduce((n, x) => n + Number(x[key] || 0), 0);
   const collected = revenues.filter((p) => p.status === 'paid');
-  const refundedOut = refunds.filter((r) => r.status === 'executed' || r.status === 'transferred');
+  // The refunds table allows requested, approved, rejected and paid. Only paid
+  // means the money left, so that is the status this total counts; 'executed' and
+  // 'transferred' are not values the table can hold, and counting them meant a
+  // refund could never appear here however far it had got. moneyRepo already
+  // reads a refund the same way when it prepares a settlement.
+  const refundedOut = refunds.filter((r) => r.status === 'paid');
   const expensesApproved = expenses.filter((e) => e.status !== 'rejected' && e.status !== 'pending_approval');
   const payrollPaid = accountsStaff.filter((r) => r.status === 'paid');
-  const settledOut = settlements.filter((s) => s.status === 'executed' || s.status === 'completed');
+  // The settlement ladder is eligible, prepared, returned, approved, executed,
+  // confirmed, cancelled. 'completed' is not one of them, so this counted executed
+  // settlements only and dropped the ones the company had confirmed.
+  const settledOut = settlements.filter((s) => s.status === 'executed' || s.status === 'confirmed');
 
   const totals = {
     revenue_piastres: sum(contracts, 'signed_value_piastres'),

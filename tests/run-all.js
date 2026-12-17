@@ -11822,9 +11822,15 @@ area = '160 a reconciliation case moves through its states, and the page can rea
     db160o.prepare("INSERT INTO reconciliation_cases (id, kind, difference_piastres, explanation, status, created_at) VALUES (?, 'payment', 15000, 'فرق من الاختبار', 'open', ?)")
       .run(openCase160, new Date().toISOString());
     db160o.close();
+    // This case encoded the old reading of the rule, which allowed no move out of open and so
+    // left every case stuck where it was created. The owner confirmed open -> investigating is
+    // part of the rule, so the case now encodes that: the move is allowed and the row moves.
     const fromOpen160 = await call('POST', '/api/admin/reconciliation/cases/' + encodeURIComponent(openCase160) + '/status', { token: suTok160, body: { status: 'investigating', note: 'تحقيق' } });
-    check(fromOpen160.s === 409 && fromOpen160.j.error === 'TRANSITION_NOT_ALLOWED',
-      'the ladder refuses any move out of open, which is where a case is created', 'HTTP ' + fromOpen160.s + ' ' + (fromOpen160.j && fromOpen160.j.error));
+    check(fromOpen160.s === 200, 'a case created in open moves to investigating, the one move out of open the rule allows', 'HTTP ' + fromOpen160.s + ' ' + (fromOpen160.j && fromOpen160.j.error));
+    let db160oAfter = openDb();
+    const openAfter160 = one(db160oAfter, 'SELECT status FROM reconciliation_cases WHERE id = ?', openCase160) || {};
+    db160oAfter.close();
+    check(openAfter160.status === 'investigating', 'and the row is investigating afterwards', openAfter160.status);
     let db160b = openDb();
     const st160 = one(db160b, 'SELECT status FROM reconciliation_cases WHERE id = ?', id160) || {};
     db160b.close();
@@ -12028,6 +12034,61 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
       'and its empty sentence only draws when that list is empty', 'empty sentence');
     check(apps.length === 0 || kpis.approvals_pending >= apps.length,
       'with applications waiting, the decisions card can never be smaller than the list of them', kpis.approvals_pending + ' vs ' + apps.length);
+  }
+
+  area = '166 the reconciliation ladder, pressed rather than read';
+  {
+    // The owner's rule as he stated it: open -> investigating, investigating -> resolved or
+    // written off, both terminal, a correction after a terminal state is a new audit entry and
+    // never a status rewrite. These are the eight presses, over the route, on fresh rows.
+    const rc = new DatabaseSync(DB_FILE);
+    const adminId = rc.prepare("SELECT id FROM users WHERE phone = '01156379995'").get().id;
+    let seq = 0;
+    const make = (status) => {
+      const id = 'rc_suite_rule_' + (++seq);
+      rc.prepare(`INSERT INTO reconciliation_cases (id, kind, booking_id, difference_piastres, explanation, status, owner_user_id, created_at)
+                  VALUES (?, 'booking', NULL, 125050, 'suite fixture', ?, ?, ?)`).run(id, status, adminId, new Date().toISOString());
+      return id;
+    };
+    const auditCount = (id) => rc.prepare("SELECT count(*) c FROM audit_log WHERE entity_type = 'reconciliation_case' AND entity_id = ?").get(id).c;
+    const statusOf = (id) => rc.prepare('SELECT status FROM reconciliation_cases WHERE id = ?').get(id).status;
+    const press = async (id, to, route) => {
+      const url = route === 'write-off'
+        ? '/api/admin/profits/reconciliation/' + id + '/write-off'
+        : '/api/admin/reconciliation/cases/' + id + '/status';
+      return call('POST', url, { token: tok.admin, body: route === 'write-off' ? { note: 'suite' } : { status: to, note: 'suite' } });
+    };
+    const allowed = async (from, to, route, label) => {
+      const id = make(from);
+      const r = await press(id, to, route);
+      check(r.s === 200 && statusOf(id) === to, label + ' is allowed and moves the row', 'HTTP ' + r.s + ' row ' + statusOf(id));
+      check(auditCount(id) === 1, label + ' leaves one audit entry', String(auditCount(id)));
+    };
+    const refused = async (from, to, route, label) => {
+      const id = make(from);
+      const r = await press(id, to, route);
+      check(r.s === 409, label + ' is refused with 409', 'HTTP ' + r.s);
+      check(statusOf(id) === from, label + ' leaves the row where it was', statusOf(id));
+      check(auditCount(id) === 0, label + ' writes no audit entry', String(auditCount(id)));
+    };
+    await allowed('open', 'investigating', null, 'open -> investigating');
+    await allowed('investigating', 'resolved', null, 'investigating -> resolved');
+    await allowed('investigating', 'written_off', 'write-off', 'investigating -> written off');
+    await refused('open', 'resolved', null, 'open -> resolved directly');
+    await refused('open', 'written_off', 'write-off', 'open -> written off directly');
+    await refused('resolved', 'investigating', null, 'resolved -> investigating');
+    await refused('written_off', 'investigating', null, 'written off -> investigating');
+    await refused('written_off', 'resolved', null, 'written off -> resolved');
+    // A correction after a terminal state is a new audit entry, not a status rewrite.
+    const term = make('written_off');
+    const before = auditCount(term);
+    const r = await press(term, 'investigating');
+    check(r.s === 409 && statusOf(term) === 'written_off', 'a correction after a terminal state does not rewrite the status', 'HTTP ' + r.s);
+    check(auditCount(term) === before, 'and it writes no status entry of its own', String(auditCount(term)));
+    // The read-only checker agrees with the route on the same rows.
+    const checker = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'check-reconciliation-rule.js'), '--db', DB_FILE], { encoding: 'utf8' });
+    check(checker.status === 0 && /"findings": \[\]/.test(checker.stdout || ''), 'the read-only checker finds nothing wrong with the rows this area wrote', (checker.stdout || '').slice(-200));
+    rc.close();
   }
 
   const readmeForTotal = path.join(ROOT, 'README.md');

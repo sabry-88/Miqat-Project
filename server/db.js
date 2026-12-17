@@ -2952,14 +2952,18 @@ function getReconciliationCases({ status = null, limit = 100 } = {}) {
   `).all(...params);
 }
 
-// The owner's rule for the reconciliation ladder, as he stated it: from
-// investigating the only moves are resolved or written off. Written off is
-// terminal, and a later correction is a new audit entry, not a status change.
-// Every other move is refused here, in the writer, so it is the route that
-// refuses and not only the screen. Note what the rule leaves out: it allows no
-// move out of open, and cases are created in open (see docs/open-questions.md).
+// The owner's rule for the reconciliation ladder, as he stated it: a case starts
+// open, open moves to investigating, investigating moves to resolved or written
+// off, and both of those are terminal. A later correction is a new audit entry,
+// never a status rewrite of the row. Every other move is refused here, in the
+// writer, so it is the route that refuses and not only the screen.
+//
+// open -> investigating was the edge the rule was missing when it was first
+// implemented: with no move out of open, and every case created in open, no case
+// could ever move. Pressed, refused with 409 and allowed: [] before this line
+// existed; see tools/press-reconciliation-rule.js.
 const RECONCILIATION_TRANSITIONS = {
-  open: [],
+  open: ['investigating'],
   investigating: ['resolved', 'written_off'],
   resolved: [],
   written_off: []

@@ -6785,13 +6785,14 @@ async function handleRequest(req, res) {
       });
       if (out.error === 'CASE_NOT_FOUND') return sendJson(res, 404, { success: false, error: 'CASE_NOT_FOUND' });
       if (out.error === 'INVALID_STATUS') return sendJson(res, 400, { success: false, error: 'INVALID_STATUS' });
-      // The ladder is the owner's rule: investigating is the only state that moves,
-      // and it moves only to resolved or written off. The refusal names both ends.
+      // The ladder is the owner's rule: open moves to investigating, investigating
+      // moves to resolved or written off, and those two are terminal. The refusal
+      // names both ends and the moves that were available.
       if (out.error === 'TRANSITION_NOT_ALLOWED') {
         return sendJson(res, 409, {
           success: false, error: 'TRANSITION_NOT_ALLOWED',
           from: out.from, to: out.to, allowed: out.allowed,
-          message: 'A reconciliation case moves only from investigating, and only to resolved or written off.'
+          message: 'A reconciliation case moves open -> investigating, and investigating -> resolved or written off. Both of those are terminal.'
         });
       }
       return sendJson(res, 200, { success: true, changed: out.changed });

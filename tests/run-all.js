@@ -11865,6 +11865,23 @@ area = '161 an expired assignment moves on even when nobody is available (the De
     check(rows161b === 1, 'the request keeps its single assignment', 'rows ' + rows161b);
   }
 
+area = '162 the customer script carries no second copy of an admin page';
+  {
+    // payments.js used to hold a whole administrator transactions controller that
+    // no page could reach: admin-transactions.html loads admin-payments-dashboard.js
+    // and carries data-pay-route, never data-page-id="admin-transactions". The
+    // section is gone; these cases keep a second copy from growing back.
+    const paySrc = fs.readFileSync(path.join(UI, 'payments.js'), 'utf8');
+    check(paySrc.indexOf('initAdminTransactionsPage') === -1, 'the dead administrator controller is gone from the customer script', 'still there');
+    check(paySrc.indexOf('adminRefundModal') === -1 && paySrc.indexOf('submitRefundBtn') === -1,
+      'and the refund modal that nothing hosted went with it', 'still there');
+    const adminTxHtml = fs.readFileSync(path.join(UI, 'admin-transactions.html'), 'utf8');
+    check(adminTxHtml.indexOf('data-page-id="admin-transactions"') === -1 && adminTxHtml.indexOf('admin-payments-dashboard.js') !== -1,
+      'the administrator transactions page is served by its own script', 'script');
+    const adminPayDash = fs.readFileSync(path.join(UI, 'admin-payments-dashboard.js'), 'utf8');
+    check(adminPayDash.length > 1000, 'and that script is the live one', String(adminPayDash.length));
+  }
+
   
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {

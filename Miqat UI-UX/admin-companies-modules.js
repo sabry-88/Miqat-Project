@@ -611,6 +611,11 @@
           }).then(function () {
             toast(en ? 'Document uploaded and recorded.' : 'تم رفع المستند وتسجيله.');
             renderLiveCompanyDocs(el, AW, SH, en);
+            // The page lists documents twice: this panel, and the repository list in
+            // the branches section. Only the panel was refreshed, so the repository
+            // still said "no documents recorded" right after a successful upload.
+            var pageRoot = document.getElementById('cmp-page-root');
+            if (pageRoot) loadBranchesDocs(pageRoot, en);
           }).catch(function (err) {
             submit.disabled = false;
             var code = err && err.message ? err.message : '';

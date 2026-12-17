@@ -1,12 +1,12 @@
 /**
  * MIQAT JOURNEYHUB — WHATSAPP NOTIFICATION ENGINE
  * 
- * Target Receiving Number: 01203340116
- * Official E.164 International Format: +201203340116 (Egypt country code +20)
+ * Target receiving number: taken from MIQAT_WHATSAPP_RECEIVER at boot. It is a
+ * real person's number, so it lives in the environment, not in this file.
  * 
  * Technical Architecture:
  * 1. Client-assisted direct dispatch:
- *    Generates safe, encoded universal WhatsApp URLs (https://wa.me/201203340116?text=...)
+ *    Generates safe, encoded universal WhatsApp URLs (https://wa.me/<receiver>?text=...)
  *    Pre-fills the official Arabic notification template.
  *    Customer clicks 'Send' in WhatsApp to initiate direct chat.
  * 
@@ -19,8 +19,14 @@
  *    Reports status honestly if tokens are unconfigured (does not fake delivery).
  */
 
-const WHATSAPP_RECEIVER_PHONE_LOCAL = '01203340116';
-const WHATSAPP_RECEIVER_PHONE_INTL = '201203340116'; // Country code +20, without leading zero
+// The receiving number comes from the environment, not from the code: it is a
+// real person's phone number and a repository is not where it belongs. With no
+// value set the platform still works, it just has no WhatsApp target, and the
+// boot line says so instead of printing a number.
+const WHATSAPP_RECEIVER_PHONE_LOCAL = String(process.env.MIQAT_WHATSAPP_RECEIVER || '').trim();
+const WHATSAPP_RECEIVER_PHONE_INTL = WHATSAPP_RECEIVER_PHONE_LOCAL
+  ? (WHATSAPP_RECEIVER_PHONE_LOCAL.startsWith('0') ? '20' + WHATSAPP_RECEIVER_PHONE_LOCAL.slice(1) : WHATSAPP_RECEIVER_PHONE_LOCAL)
+  : '';
 
 /**
  * Format timestamp in friendly Arabic / Egyptian local time
@@ -99,7 +105,7 @@ function getOfficialApiStatus() {
   return {
     isConfigured: false,
     mode: 'prefilled_universal_link',
-    message: 'Official WhatsApp Cloud API credentials not configured. Using verified pre-filled WhatsApp link with direct operator number (+201203340116).'
+    message: 'Official WhatsApp Cloud API credentials are not configured. The pre-filled WhatsApp link uses the receiver configured in MIQAT_WHATSAPP_RECEIVER.'
   };
 }
 

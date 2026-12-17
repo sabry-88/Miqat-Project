@@ -2319,6 +2319,42 @@ async function handleRequest(req, res) {
     return sendJson(res, status, { success: false, error: err.message, code: err.code || 'ERROR' });
   }
 
+  // --- the employee's own requests: filed by the employee, decided by an admin
+  if (pathname === '/api/sales/employee-requests' && req.method === 'GET') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    try {
+      const rows = db.salesRepo.listMyEmployeeRequests(ctx.employee.id);
+      return sendJson(res, 200, { success: true, count: rows.length, data: rows });
+    } catch (err) { return salesFailure(res, err); }
+  }
+
+  if (pathname === '/api/sales/employee-requests' && req.method === 'POST') {
+    const ctx = requireSalesContext(req, res);
+    if (!ctx) return;
+    let body = {};
+    try { body = (await parseJsonBody(req)) || {}; } catch (_) { body = {}; }
+    try {
+      // The employee is the session's employee. A body that names someone else is
+      // ignored, not honoured: filing for another person is not this route's job.
+      const row = db.salesRepo.createEmployeeRequest({
+        employeeId: ctx.employee.id,
+        kind: body.kind,
+        titleAr: body.title_ar,
+        titleEn: body.title_en || null
+      });
+      db.recordAuditLog({
+        actorUserId: ctx.user.id, actorRole: ctx.user.role, action: 'EMPLOYEE_REQUEST_FILED',
+        details: { request_id: row.id, employee_id: row.employee_id, kind: row.kind }
+      });
+      return sendJson(res, 201, { success: true, request: row });
+    } catch (err) {
+      if (err.code === 'KIND_INVALID') return sendJson(res, 400, { success: false, error: 'KIND_INVALID' });
+      if (err.code === 'TITLE_REQUIRED') return sendJson(res, 400, { success: false, error: 'TITLE_REQUIRED' });
+      return salesFailure(res, err);
+    }
+  }
+
   if (pathname === '/api/sales/portal/requests' && req.method === 'GET') {
     const ctx = requireSalesContext(req, res);
     if (!ctx) return;
@@ -7302,6 +7338,9 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`  Local URL: http://127.0.0.1:${PORT}/                 `);
   console.log(`  Programs API: http://127.0.0.1:${PORT}/api/programs `);
   console.log(`  Requests API: http://127.0.0.1:${PORT}/api/requests `);
-  console.log(`  WhatsApp Receiver: +${whatsapp.WHATSAPP_RECEIVER_PHONE_INTL} (${whatsapp.WHATSAPP_RECEIVER_PHONE_LOCAL})`);
+  // No number in the log. If none is configured, say that rather than print one.
+  console.log(whatsapp.WHATSAPP_RECEIVER_PHONE_LOCAL
+    ? '  WhatsApp receiver: configured from MIQAT_WHATSAPP_RECEIVER'
+    : '  WhatsApp receiver: not configured (set MIQAT_WHATSAPP_RECEIVER to enable)');
   console.log(`=======================================================`);
 });

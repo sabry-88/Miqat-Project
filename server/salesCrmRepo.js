@@ -504,7 +504,42 @@ function seedBadgesCatalog(db) {
 function createSalesRepository({ db, normalizePhone, hashPassword }) {
   initSalesSchema(db);
 
-  function getEmployeeByUserId(userId) {
+  /**
+ * An employee files a request of their own: leave, a shift swap, an objection to
+ * a commission figure, or a correction to their own data. The employee is taken
+ * from the session, never from the request body, so nobody can file for someone
+ * else. Filing is not deciding: the row starts pending and an administrator
+ * decides it on the other side.
+ */
+const EMPLOYEE_REQUEST_KINDS = ['leave', 'shift_swap', 'commission_objection', 'data_update'];
+
+function createEmployeeRequest({ employeeId, kind, titleAr, titleEn = null }) {
+  const cleanKind = String(kind || '').trim();
+  if (EMPLOYEE_REQUEST_KINDS.indexOf(cleanKind) === -1) {
+    const err = new Error('KIND_INVALID');
+    err.code = 'KIND_INVALID';
+    throw err;
+  }
+  const title = String(titleAr || '').trim();
+  if (!title) {
+    const err = new Error('TITLE_REQUIRED');
+    err.code = 'TITLE_REQUIRED';
+    throw err;
+  }
+  const id = 'erq_' + Date.now().toString(36) + '_' + crypto.randomBytes(4).toString('hex');
+  const at = new Date().toISOString();
+  db.prepare(`INSERT INTO employee_requests (id, employee_id, kind, title_ar, title_en, status, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`)
+    .run(id, employeeId, cleanKind, title.slice(0, 300), titleEn ? String(titleEn).slice(0, 300) : null, at, at);
+  return db.prepare('SELECT * FROM employee_requests WHERE id = ?').get(id);
+}
+
+/** The employee's own requests, newest first. No filter can widen it. */
+function listMyEmployeeRequests(employeeId) {
+  return db.prepare('SELECT id, kind, title_ar, title_en, status, decided_at, decision_note, created_at FROM employee_requests WHERE employee_id = ? ORDER BY created_at DESC LIMIT 100').all(employeeId);
+}
+
+function getEmployeeByUserId(userId) {
     if (!userId) return null;
     return db.prepare('SELECT * FROM sales_employees WHERE user_id = ?').get(userId) || null;
   }
@@ -3660,7 +3695,10 @@ function ensureStaffProfileForSalesEmployee(userId) {
     submitPermissionRequest,
     markCelebratedAchievements,
     terminateOtherSessions,
-    submitFunActivity
+    submitFunActivity,
+    EMPLOYEE_REQUEST_KINDS,
+    createEmployeeRequest,
+    listMyEmployeeRequests
   };
 }
 

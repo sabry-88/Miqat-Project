@@ -788,7 +788,7 @@ function createRequest({ customerId, customerName, customerPhone, customerEmail,
     // A date the admin typed wins; an empty field lets the two-day default fill it.
     dueAt: dueAt || null
   });
-  crm.updateRequest(request.id, { whatsappStatus: 'ready_to_send', whatsappRecipient: '201203340116' });
+  crm.updateRequest(request.id, { whatsappStatus: 'ready_to_send', whatsappRecipient: require('./whatsapp').WHATSAPP_RECEIVER_PHONE_INTL || null });
   identity.recordAudit({
     actorRole: customerName || person.full_name, action: 'REQUEST_CREATED', entityType: 'request', entityId: request.id,
     reason: 'Customer submitted program details inquiry via Miqat JourneyHub'
@@ -866,7 +866,7 @@ function recordWhatsAppDispatched(id, { mode = 'prefilled_link_opened' } = {}) {
   crm.updateRequest(req.request_id, { whatsappStatus: 'link_opened' });
   identity.recordAudit({
     actorRole: 'Customer', action: 'WHATSAPP_DISPATCHED', entityType: 'request', entityId: req.request_id,
-    reason: 'Customer opened WhatsApp conversation targeting receiver +201203340116 (' + mode + ')'
+    reason: 'Customer opened the WhatsApp conversation with the configured receiver (' + mode + ')'
   });
   return getRequestById(req.request_id);
 }

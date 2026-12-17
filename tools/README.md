@@ -1,0 +1,35 @@
+# tools/
+
+The scripts used to prove things about this product. They are not part of the
+server or the front end; nothing here runs on boot.
+
+They need two things that the product itself does not: `puppeteer-core` and a
+Chrome. Either install it (`npm i puppeteer-core`) or point at an existing copy:
+
+```
+export PUPPETEER_MODULE=/path/to/node_modules/puppeteer-core
+export CHROME_PATH=/usr/bin/google-chrome
+export SHOT_DIR=/tmp        # where screenshots land
+```
+
+Every script starts its own server on a random port against a scratch database
+in the system temp folder. None of them touch `data/miqat.db`.
+
+| script | what it proves |
+|--------|----------------|
+| `accept.js` | loads every page against an empty or seeded database and records each page's top-level blocks and their text, so an invented value shows up. Resumes where it stopped: run it repeatedly until it says done. |
+| `report.js`, `md.js` | the page inventory: pages, the scripts they load, the routes their own script calls. |
+| `audit2.js` | compares what a page renders against what the database holds. |
+| `click4.js` | the accounts task form creates and edits a task; database read before and after. |
+| `click5.js` | a refused task save leaves the form open with an error instead of a success toast. |
+| `click6.js` | a real server refusal on the task form, and the completion toast when the status route fails. |
+| `click9.js` | the refund money path: approve, then record the transfer. |
+| `click10.js` | the trip-change page approves an additional payment against the real route. |
+| `click11.js` | the settlement approve and transfer page (reports what it finds; the action buttons do not render today). |
+| `click12.js` | an administrator decides an employee request, plus the server's refusal. |
+| `click13.js` | an employee files a request on their own page and an administrator decides it. |
+| `proof-complete.js` | the change-request completion rules at the API, branch by branch. |
+
+Two of these are known to be worth more than their output suggests: `click11.js`
+currently reports a page that draws no action buttons, and `accept.js` is what
+caught a package that was green in the repository and red once unpacked.

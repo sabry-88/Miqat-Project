@@ -11692,6 +11692,49 @@ area = '158 a change request is completed as executed or rejected, by the three 
   }
 
   
+area = '159 an employee files their own request, and an admin decides it';
+  {
+    const salesTok159 = (await call('POST', '/api/auth/login', { body: { identifier: '01156379994', password: PW } })).j.token;
+    const suTok159 = (await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: PW } })).j.token;
+    const accTok159 = (await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } })).j.token;
+    const marker159 = 'طلب إجازة من الاختبار ' + Date.now();
+
+    const filed159 = await call('POST', '/api/sales/employee-requests', { token: salesTok159, body: { kind: 'leave', title_ar: marker159 } });
+    check(filed159.s === 201 && filed159.j.success === true, 'the employee files a request of their own', 'HTTP ' + filed159.s);
+    const filedRow159 = (filed159.j && filed159.j.request) || {};
+    check(filedRow159.status === 'pending' && filedRow159.kind === 'leave', 'it is stored pending, with the kind it named', filedRow159.status + '/' + filedRow159.kind);
+
+    let db159 = openDb();
+    const empOf159 = one(db159, "SELECT e.id AS emp_id FROM sales_employees e JOIN users u ON u.id = e.user_id WHERE u.phone = '01156379994'") || {};
+    const stored159 = one(db159, 'SELECT employee_id, title_ar, status FROM employee_requests WHERE id = ?', filedRow159.id) || {};
+    db159.close();
+    check(stored159.employee_id === empOf159.emp_id, 'the employee is the session, not the request body', 'employee ' + stored159.employee_id);
+
+    const myList159 = await call('GET', '/api/sales/employee-requests', { token: salesTok159 });
+    const mine159 = ((myList159.j && myList159.j.data) || []).some((r) => r.id === filedRow159.id);
+    check(myList159.s === 200 && mine159, 'the employee sees it in their own list', 'HTTP ' + myList159.s);
+
+    const badKind159 = await call('POST', '/api/sales/employee-requests', { token: salesTok159, body: { kind: 'holiday', title_ar: 'x' } });
+    check(badKind159.s === 400 && badKind159.j.error === 'KIND_INVALID', 'a kind that is not one of the four is refused', 'HTTP ' + badKind159.s + ' ' + badKind159.j.error);
+    const noTitle159 = await call('POST', '/api/sales/employee-requests', { token: salesTok159, body: { kind: 'leave', title_ar: '   ' } });
+    check(noTitle159.s === 400 && noTitle159.j.error === 'TITLE_REQUIRED', 'a request with no words is refused', 'HTTP ' + noTitle159.s + ' ' + noTitle159.j.error);
+    const notSales159 = await call('POST', '/api/sales/employee-requests', { token: accTok159, body: { kind: 'leave', title_ar: 'x' } });
+    check(notSales159.s === 403, 'an accounts employee cannot file a sales employee request', 'HTTP ' + notSales159.s);
+
+    const decided159 = await call('POST', '/api/admin/employee-requests/' + encodeURIComponent(filedRow159.id) + '/decide', { token: suTok159, body: { decision: 'approved', note: 'موافق' } });
+    check(decided159.s === 200, 'the administrator decides the request the employee filed', 'HTTP ' + decided159.s);
+    let db159b = openDb();
+    const after159 = one(db159b, 'SELECT status, decided_by_user_id, decision_note FROM employee_requests WHERE id = ?', filedRow159.id) || {};
+    db159b.close();
+    check(after159.status === 'approved' && Boolean(after159.decided_by_user_id) && after159.decision_note === 'موافق',
+      'and the row carries the decision, who made it, and the note', after159.status + '/' + after159.decided_by_user_id);
+
+    const page159 = fs.readFileSync(path.join(UI, 'sales-employee-requests.html'), 'utf8');
+    check(page159.indexOf('/api/sales/employee-requests') !== -1 && page159.indexOf('erq-form') !== -1,
+      'the employee page posts to that route from its own form', 'page');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

@@ -7,7 +7,7 @@
  * 3. Verified Programs Catalog loader with dynamic filtering & live search
  * 4. Customer Authentication state detection & session binding
  * 5. Request Details submission workflow with backend SQLite persistence
- * 6. Official WhatsApp (+201203340116) universal link dispatch & audit tracking
+ * 6. Official WhatsApp universal link dispatch (receiver configured by the server) & audit tracking
  * 7. Accessible modals & responsive keyboard navigation
  */
 
@@ -932,7 +932,7 @@
         successCustomerName.textContent = clientDisplayName;
       }
 
-      // Prepare WhatsApp Link with target 201203340116
+      // Prepare the WhatsApp link for the configured receiver
       if (openWhatsAppBtn && result.whatsapp && result.whatsapp.waLink) {
         openWhatsAppBtn.href = result.whatsapp.waLink;
         openWhatsAppBtn.onclick = () => {

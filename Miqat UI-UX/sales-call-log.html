@@ -221,10 +221,23 @@
         sel.addEventListener('change', loadRequests);
         await loadRequests();
 
-        var now = new Date();
-        document.getElementById('ext-end').value = fmtCallTime(now);
-        document.getElementById('ext-start').value = fmtCallTime(new Date(now.getTime() - 180000));
-        updateExtDuration();
+        // The external-call fields open on the shared date field's own shape, with
+        // the machine value filled into the hidden input beside each one. There is
+        // no local formatter here: the product has exactly one, in date-field.js,
+        // and calling a second one that does not exist used to throw here and take
+        // every control below this line down with it.
+        (function seedExternalTimes() {
+          var DF = window.MiqatDateField;
+          if (!DF) return;
+          var now = new Date();
+          [['ext-end', now], ['ext-start', new Date(now.getTime() - 180000)]].forEach(function (pair) {
+            var el = document.getElementById(pair[0]);
+            if (!el) return;
+            el.value = DF.format(pair[1], true);
+            DF.read(pair[0]);
+          });
+          updateExtDuration();
+        })();
 
         document.getElementById('call-mode-tabs').addEventListener('click', function (e) {
           var btn = e.target.closest('[data-mode]');

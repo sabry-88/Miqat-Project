@@ -38,7 +38,10 @@
     if (!v) return null;
     var iso = v.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
     if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), Number(iso[4] || 0), Number(iso[5] || 0));
-    var human = v.match(/^(\d{1,2})\s+([A-Za-z\u0600-\u06FF]+)\s+(\d{4})(?:[,\s]+(\d{1,2}):(\d{2}))?/);
+    // The Arabic form prints an Arabic comma before the time (17 ديسمبر 2026، 10:07),
+    // so the separator has to accept it as well as the Latin one, or the time is
+    // dropped and the field reads back midnight.
+    var human = v.match(/^(\d{1,2})\s+([A-Za-z\u0600-\u06FF]+)\s+(\d{4})(?:[,\s\u060C]+(\d{1,2}):(\d{2}))?/);
     if (human) {
       var key = human[2].slice(0, 3).toLowerCase();
       var idx = EN_MONTHS.indexOf(key);

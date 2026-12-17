@@ -413,7 +413,10 @@
       WS.apiFetch('/api/sales/customers', { method: 'GET' })
     ]);
     state.program = progRes.program;
-    state.customers = custRes.customers || [];
+    // The customers route answers {items: [...]}, not {customers: [...]}. Reading a
+    // field the route never sends left the recommendation picker empty, so the
+    // control could not be used at all.
+    state.customers = custRes.items || [];
     renderHeader();
     renderTabsContent();
   }

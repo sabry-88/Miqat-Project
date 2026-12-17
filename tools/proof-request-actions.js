@@ -81,7 +81,42 @@ const q=(sql,args=[])=>{const db=new DatabaseSync(DB,{readOnly:true});let r=[];t
      out.shiftSave=writes.slice(before);
      out.shiftRuleRows=q("SELECT * FROM staff_shift_windows");
      out.capabilityControls=await p.evaluate(()=>[...document.querySelectorAll('[data-capability]')].map(e=>e.getAttribute('data-capability')));
+     // The assignment rule: flip the automatic-distribution switch and set a
+     // capacity, submit the panel's own form, then read the rule back from its GET.
+     out.assignPanel=await p.evaluate(()=>Boolean(document.querySelector('#adm-assign-form')));
+     if(out.assignPanel){
+       await p.evaluate(()=>{const a=document.querySelector('#adm-assign-auto');if(a)a.checked=!a.checked;const c=document.querySelector('#adm-assign-cap');if(c)c.value='7';});
+       const b2=writes.length;
+       await p.evaluate(()=>{const s=document.querySelector('#adm-assign-save');if(s)s.click();});
+       await sleep(2200);
+       out.assignSave=writes.slice(b2);
+       out.assignReadBack=await p.evaluate(async()=>{const r=await fetch('/api/admin/requests/assignment-rule',{credentials:'include'});return (await r.json());});
+     }
+     // The SLA targets panel: change both targets, submit, read them back.
+     out.slaPanel=await p.evaluate(()=>Boolean(document.querySelector('#adm-sla-form')));
+     if(out.slaPanel){
+       await p.evaluate(()=>{const f=document.querySelector('#adm-sla-form input[name=first]');const r=document.querySelector('#adm-sla-form input[name=reassign]');if(f)f.value='90';if(r)r.value='30';});
+       const b3=writes.length;
+       await p.evaluate(()=>{const f=document.querySelector('#adm-sla-form');if(f)f.requestSubmit?f.requestSubmit():f.dispatchEvent(new Event('submit',{cancelable:true,bubbles:true}));});
+       await sleep(2200);
+       out.slaSave=writes.slice(b3);
+       out.slaReadBack=await p.evaluate(async()=>{const r=await fetch('/api/admin/sla/settings',{credentials:'include'});return (await r.json());});
+     }
    }
+   // The reports and compare pages: they are read-only views, so what matters is
+   // that they render with the requests this run created and say plainly when a
+   // panel has nothing to measure yet, instead of drawing a zero.
+   const pageErrors=[]; p.on('pageerror',e=>pageErrors.push(String(e&&e.message||e).slice(0,120)));
+   out.readOnlyPages={};
+   for(const page of ['admin-requests-reports.html','admin-requests-compare.html']){
+     await p.goto(BASE+'/'+page,{waitUntil:'domcontentloaded'}); await sleep(3000);
+     out.readOnlyPages[page]=await p.evaluate(()=>({
+       textLength:document.body.innerText.trim().length,
+       emptyState:/لا توجد|لا يوجد|لا بيانات|فارغ|No data|Nothing|no requests/i.test(document.body.innerText),
+       head:document.body.innerText.replace(/\s+/g,' ').trim().slice(0,220)
+     }));
+   }
+   out.pageErrors=pageErrors;
  }
  out.screenshot='/downloads/req-actions.png';
  await p.screenshot({path:out.screenshot,fullPage:false}).catch(()=>{});

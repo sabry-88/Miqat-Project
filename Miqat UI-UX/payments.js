@@ -1344,6 +1344,19 @@
         }
         if (totalEl) totalEl.textContent = formatMoney(payment.total_amount, payment.currency, currentLang);
 
+        // The gateway fee is charged to the customer, and it is its own line here
+        // exactly as it is on the review step. A receipt showing only the package
+        // amount under-reports what left the customer's card.
+        const feePiastres = Number(payment.gateway_fee_piastres || 0);
+        if (feePiastres > 0) {
+          const feeRow = document.getElementById('receiptFeeRow');
+          const feeVal = document.getElementById('receiptFeeVal');
+          if (feeRow) feeRow.style.display = '';
+          if (feeVal) feeVal.textContent = formatMoney(feePiastres / 100, payment.currency, currentLang);
+          if (totalEl) totalEl.textContent = formatMoney(Number(payment.total_amount || 0) + feePiastres / 100, payment.currency, currentLang);
+          if (amountLabelEl) amountLabelEl.textContent = isAr ? 'إجمالي المخصوم من وسيلة السداد:' : 'Total charged to the payment method:';
+        }
+
         const statusLower = (payment.status || '').toLowerCase();
 
         if (iconRing) {

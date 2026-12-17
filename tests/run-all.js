@@ -12086,8 +12086,13 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     check(r.s === 409 && statusOf(term) === 'written_off', 'a correction after a terminal state does not rewrite the status', 'HTTP ' + r.s);
     check(auditCount(term) === before, 'and it writes no status entry of its own', String(auditCount(term)));
     // The read-only checker agrees with the route on the same rows.
-    const checker = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'check-reconciliation-rule.js'), '--db', DB_FILE], { encoding: 'utf8' });
-    check(checker.status === 0 && /"findings": \[\]/.test(checker.stdout || ''), 'the read-only checker finds nothing wrong with the rows this area wrote', (checker.stdout || '').slice(-200));
+    // Both outputs are checked because the checker is run by another team now: the readable
+    // text is what they read, the JSON is what a script reads.
+    const checkerText = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'check-reconciliation-rule.js'), '--db', DB_FILE], { encoding: 'utf8' });
+    const checkerJson = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'check-reconciliation-rule.js'), '--db', DB_FILE, '--json'], { encoding: 'utf8' });
+    check(checkerText.status === 0 && /findings : 0/.test(checkerText.stdout || '')
+          && checkerJson.status === 0 && /"findings": \[\]/.test(checkerJson.stdout || ''),
+      'the read-only checker finds nothing wrong with the rows this area wrote, in its readable output and in its JSON', (checkerText.stdout || '').slice(-300));
     rc.close();
   }
 

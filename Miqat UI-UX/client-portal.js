@@ -157,6 +157,7 @@
              أوافق على شروط العقد وأقرّ بصحتها.
            </label>
            <button type="button" class="btn btn-primary" data-contract-sign="${contract.id}">توقيع العقد إلكترونياً</button>
+           <p class="client-error" data-contract-error="${contract.id}" style="display:none;"></p>
            <span class="client-contract-hint">أو وقّع النسخة المطبوعة وارفعها للإدارة.</span>
          </div>`
       : '';
@@ -197,14 +198,29 @@
     const nameInput = listEl.querySelector('[data-contract-name="' + contractId + '"]');
     const termsBox = listEl.querySelector('[data-contract-terms="' + contractId + '"]');
     const name = nameInput ? nameInput.value.trim() : '';
+    // The refusal belongs where the person pressed, not in the section error line far above
+    // the list: a message they have to scroll up to find reads as nothing happening at all.
+    const inlineEl = listEl.querySelector('[data-contract-error="' + contractId + '"]');
+    const say = (msg) => {
+      if (inlineEl) {
+        inlineEl.style.display = 'block';
+        inlineEl.textContent = msg;
+        inlineEl.scrollIntoView({ block: 'center' });
+      } else if (errorEl) {
+        errorEl.style.display = 'block';
+        errorEl.textContent = msg;
+        errorEl.scrollIntoView({ block: 'center' });
+      }
+    };
     if (!name) {
-      if (errorEl) { errorEl.style.display = 'block'; errorEl.textContent = 'اكتب اسمك الكامل قبل التوقيع.'; }
+      say('اكتب اسمك الكامل قبل التوقيع.');
       return;
     }
     if (!termsBox || !termsBox.checked) {
-      if (errorEl) { errorEl.style.display = 'block'; errorEl.textContent = 'يجب الموافقة على شروط العقد قبل التوقيع.'; }
+      say('يجب الموافقة على شروط العقد قبل التوقيع.');
       return;
     }
+    if (inlineEl) { inlineEl.style.display = 'none'; inlineEl.textContent = ''; }
     btn.disabled = true;
     const res = await api('/api/client/contracts/' + encodeURIComponent(contractId) + '/sign', {
       method: 'POST',
@@ -215,7 +231,7 @@
       await load();
     } else {
       btn.disabled = false;
-      if (errorEl) { errorEl.style.display = 'block'; errorEl.textContent = (res.body && (res.body.error || res.body.code)) || 'تعذر توقيع العقد.'; }
+      say((res.body && (res.body.error || res.body.code)) || 'تعذر توقيع العقد.');
     }
   });
 

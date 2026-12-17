@@ -299,6 +299,33 @@
     container.innerHTML = html;
   }
 
+  // A refusal the server sent has to be readable on the screen. This button used to
+  // confirm, send the request, fail, and leave the page exactly as it was, so the press
+  // read as nothing happening.
+  const APPROVE_REFUSAL = {
+    PAYMENT_ALREADY_VERIFIED: 'هذا التحصيل معتمد بالفعل.',
+    PAYMENT_FLAGGED: 'هذا التحصيل مرفوض سابقاً، ولا يمكن اعتماده.',
+    PAYMENT_SCHEDULE_MISSING: 'لا يوجد جدول سداد لهذا الحجز لقيّد المبلغ عليه.',
+    PAYMENT_NOT_FOUND: 'هذا التحصيل غير موجود.'
+  };
+  function sayRefusal(res) {
+    const host = document.getElementById('actions-decision-card');
+    if (!host) return;
+    let el = document.getElementById('collection-approve-error');
+    if (!el) {
+      el = document.createElement('p');
+      el.id = 'collection-approve-error';
+      el.className = 'client-error';
+      el.setAttribute('role', 'alert');
+      el.style.cssText = 'display:none;margin:12px 0 0;color:#b3261e;font-size:13px;font-weight:600;';
+      host.appendChild(el);
+    }
+    const code = res && res.code;
+    el.textContent = (code && APPROVE_REFUSAL[code]) || (res && res.message) || (getLang() === 'ar' ? 'تعذر اعتماد التحصيل.' : 'The collection could not be approved.');
+    el.style.display = 'block';
+    el.scrollIntoView({ block: 'center' });
+  }
+
   function setupActions() {
     // Approve Button
     const btnApprove = document.getElementById('btn-approve-collection');
@@ -312,7 +339,9 @@
         if (res.success) {
           collectionData = res.collection;
           renderView();
+          return;
         }
+        sayRefusal(res);
       });
     }
 

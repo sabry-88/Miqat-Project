@@ -11893,7 +11893,34 @@ area = '162 the customer script carries no second copy of an admin page';
   }
 
   
-const readmeForTotal = path.join(ROOT, 'README.md');
+area = '163 the three money decisions answer on the screen, and the seed can be operated';
+  {
+    // Pressing these three controls (tools/press-collections.js, tools/press-refunds.js,
+    // tools/press-contract-sign.js) found the same shape three times: the write was right
+    // and the person at the screen was told nothing. These cases keep the answers in place.
+    const refundPage = fs.readFileSync(path.join(UI, 'accounts-refund-details.js'), 'utf8');
+    check(/r === 'admin' \|\| r === 'super_admin'/.test(refundPage),
+      'the refund page offers its decision controls to the super administrator the server accepts', 'role gate');
+    check(refundPage.indexOf('refund_rejected:') !== -1,
+      'and a rejected refund has a label instead of «غير محدد»', 'pill map');
+    const apiData = fs.readFileSync(path.join(UI, 'accounts-api-data.js'), 'utf8');
+    check(/if \(refund\.status === 'rejected'\) return 'refund_rejected'/.test(apiData),
+      'a rejected refund reads rejected, not returned for review', 'detailStatus');
+    const css = fs.readFileSync(path.join(UI, 'accounts-pages.css'), 'utf8');
+    check(/\.acc-modal-backdrop \{[^}]*position: fixed/.test(css),
+      'the accounts dialogs are fixed overlays, not blocks in the page flow below the fold', 'css');
+    const collectionPage = fs.readFileSync(path.join(UI, 'accounts-collection-details.js'), 'utf8');
+    check(collectionPage.indexOf('sayRefusal(res)') !== -1,
+      'the collection approve control says why it refused instead of going quiet', 'refusal');
+    const clientPortal = fs.readFileSync(path.join(UI, 'client-portal.js'), 'utf8');
+    check(clientPortal.indexOf('data-contract-error') !== -1,
+      'the contract signature refusal lands in the contract card, where the person pressed', 'refusal');
+    const seed = fs.readFileSync(path.join(ROOT, 'server', 'seed-life.js'), 'utf8');
+    check(seed.indexOf("step('a payment plan for every booking'") !== -1,
+      'every seeded booking carries the payment plan the product creates with it', 'seed');
+  }
+
+  const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');
     const stated = (readmeText.match(/TOTAL:\s*(\d+) cases/) || [])[1];

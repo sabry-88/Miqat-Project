@@ -1571,6 +1571,34 @@ body.acc-modal-locked {
   z-index: 10000;
 }
 
+/* The dialogs on the accounts pages are marked with this class and it had no rule at
+   all, so they rendered in the page flow at the very bottom of the document. Pressing
+   a control that opens one appeared to do nothing, because the form opened below the
+   fold and the page did not move. Fixed and centred, the way every other dialog here is. */
+.acc-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background-color: rgba(11, 19, 29, 0.55);
+  overflow-y: auto;
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.acc-modal-backdrop > .acc-modal-card {
+  position: relative;
+  z-index: 10001;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.25);
+  width: 100%;
+  max-width: 560px;
+  margin: 8vh auto;
+  padding: 24px;
+  box-sizing: border-box;
+}
+
 .acc-modal-dialog {
   position: relative;
   z-index: 10001;

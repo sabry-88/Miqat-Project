@@ -79,7 +79,21 @@ const company2 = one('SELECT id, name_ar FROM companies ORDER BY rowid LIMIT 1 O
 // The programs table carries no price column: the price lives on the offer the
 // program is sold through, so the life set prices its own bookings.
 const program = one('SELECT id, title_ar FROM programs ORDER BY rowid LIMIT 1');
-const person = one('SELECT id, full_name, phone FROM persons ORDER BY rowid LIMIT 1');
+// The demo customer's own person row, so the bookings this script writes are the ones
+// the customer account sees in the client portal. Falling back to the first person row
+// put every booking on the administrator's person, and the customer's own portal showed
+// an empty list with nothing to sign.
+const person = (function () {
+  try {
+    const cust = one('SELECT person_id FROM users WHERE phone = ? LIMIT 1', [process.env.MIQAT_TEST_CUSTOMER_PHONE || '01156379992'])
+      || one("SELECT person_id FROM users WHERE role = 'customer' ORDER BY rowid LIMIT 1");
+    if (cust && cust.person_id) {
+      const p = one('SELECT id, full_name, phone FROM persons WHERE id = ? LIMIT 1', [cust.person_id]);
+      if (p) return p;
+    }
+  } catch (_) { /* fall through to the first person */ }
+  return one('SELECT id, full_name, phone FROM persons ORDER BY rowid LIMIT 1');
+})();
 const salesUser = one("SELECT id, name FROM users WHERE role IN ('sales_employee','sales_agent') LIMIT 1");
 const adminUser = one("SELECT id, name FROM users WHERE role = 'super_admin' LIMIT 1");
 const accountsUser = one("SELECT id, name FROM users WHERE role = 'accounts_employee' LIMIT 1") || adminUser;
@@ -178,6 +192,26 @@ step('instalment plan with one paid and one overdue', () => {
     VALUES (?,?,?,?,?,?,?,?,?,?)`).run(second, planId, 2, 'balance', day(-3), price - deposit, 0, 'overdue', now(), now());
   return 2;
 });
+
+// Every other booking gets the plan the product would have created with it. A
+// booking with no payment schedule is a state the product never produces, and it
+// makes the collection desk unable to verify the payment: the approve route needs
+// a schedule line to allocate against and answers PAYMENT_SCHEDULE_MISSING.
+step('a payment plan for every booking', () => {
+  const have = new Set(db.prepare('SELECT booking_id FROM payment_plans').all().map((r) => r.booking_id));
+  let n = 0;
+  for (const bid of Object.values(bookingIds)) {
+    if (have.has(bid)) continue;
+    const planId = id('pln');
+    db.prepare(`INSERT INTO payment_plans (id, booking_id, plan_type, currency, deposit_piastres, balance_piastres, installments_count, created_at)
+      VALUES (?,?,?,?,?,?,?,?)`).run(planId, bid, 'full', 'EGP', 0, price, 0, now());
+    db.prepare(`INSERT INTO payment_schedule (id, payment_plan_id, sequence, kind, due_date, amount_piastres, paid_piastres, status, status_changed_at, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id('sch'), planId, 1, 'balance', day(-15), price, 0, 'due', now(), now());
+    n++;
+  }
+  return n;
+});
+
 
 const paymentIds = {};
 step('payments in every state', () => {

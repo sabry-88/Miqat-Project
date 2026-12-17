@@ -354,7 +354,9 @@
     if (openDispute) return 'refund_dispute';
     if (refund.status === 'requested') return 'pending_admin_approval';
     if (refund.status === 'approved') return 'approved_for_refund';
-    if (refund.status === 'rejected') return 'returned_for_review';
+    // A rejected refund is refused, not sent back. The screen said «مُعاد للمراجعة»
+    // (returned for review) over a decision that ends the request.
+    if (refund.status === 'rejected') return 'refund_rejected';
     if (refund.status === 'paid') return 'refund_completed';
     return 'under_review';
   }

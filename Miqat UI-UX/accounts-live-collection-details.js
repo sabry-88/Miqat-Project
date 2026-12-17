@@ -46,7 +46,10 @@
     return {
       ok: xhr.status >= 200 && xhr.status < 300,
       json: json,
-      message: json && (json.error || (json.data && json.data.message)) || ('HTTP ' + xhr.status)
+      // The server answers a refusal with { success:false, code, message }. Reading only
+      // json.error threw that away and the page could only say "HTTP 400".
+      code: (json && (json.code || (json.error && json.error.code))) || null,
+      message: json && (json.message || json.error || (json.data && json.data.message)) || ('HTTP ' + xhr.status)
     };
   }
 
@@ -63,21 +66,21 @@
   MOCK.approveCollection = function (id, noteText) {
     var res = request('POST', path(id, 'approve'), { note: noteText || null });
     if (res.ok && res.json && res.json.data) return { success: true, collection: res.json.data.collection };
-    return { success: false, message: res.message };
+    return { success: false, message: res.message, code: res.code };
   };
 
   MOCK.rejectCollection = function (id, reasonText) {
     if (!String(reasonText || '').trim()) return { success: false, message: lang() === 'ar' ? 'لازم سبب مكتوب للرفض' : 'A written reason is required' };
     var res = request('POST', path(id, 'reject'), { reason: reasonText });
     if (res.ok && res.json && res.json.data) return { success: true, collection: res.json.data.collection };
-    return { success: false, message: res.message };
+    return { success: false, message: res.message, code: res.code };
   };
 
   MOCK.requestCollectionReupload = function (id, reasonText) {
     if (!String(reasonText || '').trim()) return { success: false, message: lang() === 'ar' ? 'اكتب المطلوب رفعه' : 'Say what has to be re-uploaded' };
     var res = request('POST', path(id, 'reupload'), { reason: reasonText });
     if (res.ok && res.json && res.json.data) return { success: true, collection: res.json.data.collection };
-    return { success: false, message: res.message };
+    return { success: false, message: res.message, code: res.code };
   };
 
   MOCK.addCollectionNote = function (id, text) {

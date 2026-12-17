@@ -14,7 +14,10 @@
   function currentRole() {
     try { return (JSON.parse(localStorage.getItem('miqat_user') || '{}').role) || ''; } catch (e) { return ''; }
   }
-  function isAdmin() { return currentRole() === 'admin'; }
+  // The server's admin gate accepts 'admin' and 'super_admin'. Testing only 'admin' here hid
+  // every decision control from the super administrator, which is the account the product
+  // creates for the owner: the buttons existed, were rendered, and were switched off again.
+  function isAdmin() { const r = currentRole(); return r === 'admin' || r === 'super_admin'; }
 
   function applyRoleVisibility() {
     const admin = isAdmin();
@@ -71,7 +74,10 @@
       partially_refunded: { pillClass: 'status-pill-amber', ar: 'مسترد جزئياً', en: 'Partially Refunded' },
       awaiting_customer_confirmation: { pillClass: 'status-pill-amber', ar: 'بانتظار تأكيد العميل', en: 'Awaiting Customer Confirmation' },
       refund_dispute: { pillClass: 'status-pill-slate', ar: 'نزاع مالي مفتوح', en: 'Refund Dispute' },
-      refund_completed: { pillClass: 'status-pill-navy', ar: 'استرداد مكتمل ومؤكد', en: 'Refund Completed' }
+      refund_completed: { pillClass: 'status-pill-navy', ar: 'استرداد مكتمل ومؤكد', en: 'Refund Completed' },
+      // The database has a rejected state and the mapping already produced it; without this
+      // label the page showed «غير محدد» over a refund the administrator had just refused.
+      refund_rejected: { pillClass: 'status-pill-slate', ar: 'مرفوض', en: 'Rejected' }
     };
     return map[status] || { pillClass: 'status-pill-slate', ar: 'غير محدد', en: 'Not recorded' };
   }

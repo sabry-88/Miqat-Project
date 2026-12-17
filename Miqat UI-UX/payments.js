@@ -1264,7 +1264,10 @@
     const reference = params.get('ref');
 
     const loadingState = document.getElementById('resultLoadingState');
-    const voucherWrap = document.getElementById('resultVoucherWrap');
+    // The receipt card is `receiptVoucherCard` in the page. The old name is kept
+    // as a fallback so the lookup cannot go quiet again: the show call below is
+    // guarded, so a missing id hides the whole receipt without an error.
+    const voucherWrap = document.getElementById('receiptVoucherCard') || document.getElementById('resultVoucherWrap');
     const errorState = document.getElementById('resultErrorState');
 
     if (!reference) {

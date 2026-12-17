@@ -45,10 +45,14 @@ function money(){
  await p.evaluate(()=>{const b=document.querySelector('.btn-select-program');if(b)b.click();}); await sleep(2500);
  await p.evaluate(()=>{const b=document.getElementById('btnProceedToCheckout');if(b)b.click();}); await sleep(3500);
  const summary=await p.evaluate(()=>(document.body.innerText||'').replace(/\n+/g,' | ').slice(0,700));
- await p.evaluate(()=>{const b=document.getElementById('submitPaymentBtn');if(b)b.click();}); await sleep(4500);
- await p.screenshot({path:path.join(SHOTS,'gateway-checkout.png')});
+ await p.evaluate(()=>{const b=document.getElementById('submitPaymentBtn');if(b)b.click();}); await sleep(7000);
+ // What the customer is left looking at after the outcome is processed.
+ const afterScreen=await p.evaluate(()=>({url:location.pathname+location.search,
+   text:(document.body.innerText||'').replace(/\n+/g,' | ').slice(0,600),
+   visibleBlocks:document.querySelectorAll('main *, section').length}));
+ await p.screenshot({path:path.join(SHOTS,'gateway-checkout.png'),fullPage:true});
  const after=money();
- console.log(JSON.stringify({port:PORT,simulationBanner:banner,reviewStep:summary,before,after,net},null,1));
+ console.log(JSON.stringify({port:PORT,simulationBanner:banner,reviewStep:summary,afterScreen,before,after,net},null,1));
  await browser.close(); srv.kill('SIGKILL');
  const paid=after.rows.some(r=>r.status==='paid');
  if(!paid||after.payments<=before.payments) process.exit(2);

@@ -55,8 +55,9 @@ function pagesLoading(file) {
 
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const sessions = {};
-  const session = async (phone) => {
-    if (sessions[phone]) return sessions[phone];
+  const session = async (phone, fresh) => {
+    if (sessions[phone] && !fresh) return sessions[phone];
+    if (sessions[phone] && fresh) { try { await sessions[phone].ctx.close(); } catch (_) {} delete sessions[phone]; }
     const ctx = await browser.createBrowserContext();
     const p = await ctx.newPage();
     await p.setViewport({ width: 1400, height: 1000 });
@@ -76,7 +77,8 @@ function pagesLoading(file) {
     const pages = pagesLoading(c.file);
     if (!phone || !pages.length) { results.push({ ...c, verdict: 'not reachable from a page' }); console.log('-- ' + c.file + ' :: ' + c.fn + ' -> not reachable'); continue; }
     const page = pages[0];
-    let { p } = await session(phone);
+    // A page that dies takes its browser context with it, so every candidate gets a clean one.
+    let { p } = await session(phone, true);
     if (p.isClosed()) { delete sessions[phone]; ({ p } = await session(phone)); }
     try {
       await p.evaluateOnNewDocument(() => {

@@ -79,6 +79,12 @@ const exec=(sql,a=[])=>{const db=new DatabaseSync(DB);try{db.prepare(sql).run(..
  }
  out.steps.walk=walk;
  out.steps.auditAfter=q("SELECT action,before_json,after_json FROM audit_log WHERE entity_type='reconciliation_case' ORDER BY rowid DESC LIMIT 4");
+ // the case page shows that path back to the person reading it
+ await p.goto(BASE+'/admin-reconciliation-case.html?id='+encodeURIComponent(caseId),{waitUntil:'domcontentloaded'}); await sleep(2600);
+ out.steps.historyOnPage=await p.evaluate(()=>{
+   const box=document.getElementById('case-history');
+   return {text:box?box.innerText.replace(/\s+/g,' ').trim().slice(0,300):null,rows:box?box.querySelectorAll('tbody tr').length:0};
+ });
 
  // 3. what the route allows from a closed case: the open question, recorded, not fixed
  const closed=out.cases[1].id;

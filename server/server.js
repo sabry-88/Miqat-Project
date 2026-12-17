@@ -6787,6 +6787,28 @@ async function handleRequest(req, res) {
     } catch (err) { return sendJson(res, 400, { success: false, error: 'RECONCILIATION_STATUS_FAILED', message: err.message }); }
   }
 
+  // The path a case took, read from the audit rows every status change already
+  // writes. Read-only, and only this case's own rows.
+  const reconHistory = pathname.match(/^\/api\/admin\/reconciliation\/cases\/([^/]+)\/history$/);
+  if (reconHistory && req.method === 'GET') {
+    const adminUser = requireAdminContext(req, res);
+    if (!adminUser) return;
+    try {
+      const id = decodeURIComponent(reconHistory[1]);
+      // db is the module here, not the handle: the raw statements go through db.db.
+      const rows = db.db.prepare(`
+        SELECT a.id, a.action, a.before_json, a.after_json, a.reason, a.created_at, u.name AS actor_name
+          FROM audit_log a
+          LEFT JOIN users u ON u.id = a.actor_user_id
+         WHERE a.entity_type = 'reconciliation_case' AND a.entity_id = ?
+         ORDER BY a.created_at ASC
+      `).all(id);
+      return sendJson(res, 200, { success: true, history: rows });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: 'RECONCILIATION_HISTORY_FAILED', message: err.message });
+    }
+  }
+
   if (pathname === '/api/admin/create-account/pending' && req.method === 'GET') {
     const adminUser = requireAdminContext(req, res);
     if (!adminUser) return;

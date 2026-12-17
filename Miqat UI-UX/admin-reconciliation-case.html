@@ -43,6 +43,12 @@
         <div id="case-detail"><p class="sls-item-meta">جارٍ قراءة الحالة…</p></div>
       </section>
 
+      <section class="sls-card" id="case-history-card">
+        <h2 class="sls-card-title">مسار الحالة</h2>
+        <p class="sls-item-meta">كل تغيير حالة مسجَّل في سجل التدقيق، من الأقدم إلى الأحدث.</p>
+        <div id="case-history"><p class="sls-item-meta">جارٍ قراءة السجل…</p></div>
+      </section>
+
       <section class="sls-card" id="case-actions" hidden>
         <h2 class="sls-card-title">تغيير الحالة</h2>
         <p class="sls-item-meta" id="case-actions-note">كل تغيير يُكتب في جدول الحالة ويُسجَّل في سجل التدقيق باسم من نفّذه.</p>
@@ -111,6 +117,24 @@
           return '<tr><th scope="row">' + esc(p[0]) + '</th><td>' + esc(p[1]) + '</td></tr>';
         }).join('') + '</tbody></table>';
         document.getElementById('case-actions').hidden = false;
+        await loadHistory();
+      }
+
+      // The path the case took: the audit rows its own status changes wrote.
+      async function loadHistory() {
+        var box = document.getElementById('case-history');
+        var res;
+        try { res = await AW.apiFetch('/api/admin/reconciliation/cases/' + encodeURIComponent(id) + '/history', { method: 'GET' }); }
+        catch (e) { box.innerHTML = '<p class="sls-item-meta">تعذّرت قراءة السجل: ' + esc(e && e.message ? e.message : '') + '</p>'; return; }
+        var rows = (res && res.history) || [];
+        if (!rows.length) { box.innerHTML = '<p class="sls-item-meta">لا يوجد تغيير حالة مسجَّل لهذه الحالة بعد.</p>'; return; }
+        box.innerHTML = '<table class="adm-usr-table"><thead><tr><th>الوقت</th><th>من</th><th>إلى</th><th>بواسطة</th><th>ملاحظة</th></tr></thead><tbody>' +
+          rows.map(function (h) {
+            var from = '', to = '';
+            try { from = (JSON.parse(h.before_json || '{}').status) || ''; } catch (e) {}
+            try { to = (JSON.parse(h.after_json || '{}').status) || ''; } catch (e) {}
+            return '<tr><td>' + esc(dt(h.created_at)) + '</td><td>' + esc(LABELS[from] || from || '—') + '</td><td>' + esc(LABELS[to] || to || '—') + '</td><td>' + esc(h.actor_name || '—') + '</td><td>' + esc(h.reason || '—') + '</td></tr>';
+          }).join('') + '</tbody></table>';
       }
 
       document.addEventListener('DOMContentLoaded', async function () {

@@ -12382,6 +12382,73 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     c.close();
   }
 
+  area = '172 the account that approved a refund cannot record its transfer';
+  {
+    // Sabry's rule, per request: the approver of a refund request cannot record or execute the
+    // transfer for that same request, even holding both refunds.decide and refunds.transfer.
+    // It is a guard on one request: an approver may still transfer a request somebody else
+    // approved, and the reject path is untouched.
+    const freshAdmin = await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: PW } });
+    const tokAdmin = freshAdmin.j && freshAdmin.j.token;
+    const freshAcc = await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } });
+    const tokAcc = freshAcc.j && freshAcc.j.token;
+    const c = new DatabaseSync(DB_FILE);
+    const adminId = c.prepare("SELECT id FROM users WHERE phone = '01156379995'").get().id;
+    const accId = c.prepare("SELECT id FROM users WHERE phone = '01156379993'").get().id;
+    const nowIso = new Date().toISOString();
+    c.prepare("UPDATE permission_grants SET revoked_at = ? WHERE capability = 'refunds.transfer' AND revoked_at IS NULL").run(nowIso);
+    c.prepare(`INSERT INTO permission_grants (id, user_id, capability, granted_by_user_id, granted_at)
+               VALUES (?, ?, 'refunds.transfer', ?, ?)`).run('pg_suite_refund_transfer', accId, adminId, nowIso);
+
+    const pay = c.prepare("SELECT id, booking_id, amount_piastres FROM payments WHERE status = 'paid' ORDER BY amount_piastres DESC LIMIT 3").all();
+    check(pay.length === 3, 'the run has three paid payments to build the guard cases on', String(pay.length));
+    const mkRefund = (id, payment, approvedBy) => c.prepare(`INSERT INTO refunds
+        (id, reference, booking_id, payment_id, amount_piastres, currency, refund_type, reason, status,
+         approved_by_user_id, approved_at, created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(id, 'MQT-REF-' + id, payment.booking_id, payment.id, Math.round(payment.amount_piastres * 0.2), 'EGP', 'partial',
+        'اختبار فصل المهام', 'approved', approvedBy, nowIso, nowIso);
+
+    // 1. the approver cannot record the transfer, even with the transfer capability
+    mkRefund('rf-sod-1', pay[0], adminId);
+    let r = await call('POST', '/api/accounts/portal/refunds/rf-sod-1/transfer', { token: tokAdmin, body: { bankReference: 'SOD-1' } });
+    check(r.s === 403 && (r.j.code === 'SEPARATION_OF_DUTIES' || r.j.error === 'SEPARATION_OF_DUTIES'),
+      'the account that approved a refund cannot record its transfer', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+    const untouched = c.prepare("SELECT transferred_at, status FROM refunds WHERE id = 'rf-sod-1'").get();
+    check(untouched.transferred_at === null && untouched.status === 'approved', 'and the refusal records no transfer and moves nothing', JSON.stringify(untouched));
+
+    // 2. a different account with the capability records it
+    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-1/transfer', { token: tokAcc, body: { bankReference: 'SOD-1B' } });
+    check(r.s === 200, 'a second account holding the transfer capability records it', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+
+    // 3. it is one request, not a ban: an approver may transfer a request someone else approved
+    mkRefund('rf-sod-2', pay[1], accId);
+    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-2/transfer', { token: tokAdmin, body: { bankReference: 'SOD-2' } });
+    check(r.s === 200, 'the guard is per request: another account\'s approval can be transferred by the admin', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+
+    // 4. the retry path carries the same guard
+    mkRefund('rf-sod-3', pay[2], adminId);
+    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-3/transfer', { token: tokAcc, body: { bankReference: 'SOD-3' } });
+    check(r.s === 200, 'the second account records the third transfer', 'HTTP ' + r.s);
+    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-3/transfer-failed', { token: tokAcc, body: { reason: 'البنك رفض' } });
+    check(r.s === 200, 'and can mark it failed when the bank refuses', 'HTTP ' + r.s);
+    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-3/retry-transfer', { token: tokAdmin, body: {} });
+    check(r.s === 403 && (r.j.code === 'SEPARATION_OF_DUTIES' || r.j.error === 'SEPARATION_OF_DUTIES'),
+      'and the approver cannot retry the transfer of the request it approved', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+
+    // 5. the reject path is not a transfer and is untouched
+    c.prepare(`INSERT INTO refunds (id, reference, booking_id, payment_id, amount_piastres, currency,
+                 refund_type, reason, status, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?)`)
+      .run('rf-sod-4', 'MQT-REF-rf-sod-4', pay[0].booking_id, pay[0].id, Math.round(pay[0].amount_piastres * 0.1),
+        'EGP', 'partial', 'طلب للرفض', 'requested', nowIso);
+    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-4/decision', { token: tokAdmin, body: { approved: false, note: 'مرفوض' } });
+    check(r.s === 200 && c.prepare("SELECT status FROM refunds WHERE id = 'rf-sod-4'").get().status === 'rejected',
+      'rejecting a refund is untouched by the guard', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+    c.prepare("UPDATE permission_grants SET revoked_at = ? WHERE capability = 'refunds.transfer' AND revoked_at IS NULL").run(new Date().toISOString());
+    c.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

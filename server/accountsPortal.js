@@ -1097,9 +1097,25 @@ function applyRefundClosure(bookingId, actorUserId = null) {
   return totals;
 }
 
+/**
+ * Separation of duties, per request: the account that approved this refund request
+ * cannot record or execute a transfer for that same request, even holding both
+ * refunds.decide and refunds.transfer. It is a guard on one request, not a change
+ * to anyone's grants, and it authorises no payout. The rule that the preparer
+ * cannot approve is separate and stays as it is.
+ */
+function assertNotOwnApproval(user, refund, what) {
+  if (refund && refund.approved_by_user_id && refund.approved_by_user_id === user.id) {
+    throw new AccountsError('SEPARATION_OF_DUTIES',
+      'The account that approved this refund cannot ' + what + ' it. A second account has to record the transfer.',
+      403, { refund_id: refund.id, approved_by_user_id: refund.approved_by_user_id });
+  }
+}
+
 function recordRefundTransfer(user, refundId, body = {}) {
   staffFor(user);
   const refund = refundRow(refundId);
+  assertNotOwnApproval(user, refund, 'record the transfer of');
   if (refund.status === 'rejected') throw new AccountsError('REFUND_REJECTED', 'A rejected refund cannot be transferred.');
   if (refund.transferred_at) throw new AccountsError('TRANSFER_ALREADY_RECORDED', 'A transfer is already recorded for this refund.');
   const reference = body.bankReference ? String(body.bankReference).slice(0, 120) : null;
@@ -3502,6 +3518,7 @@ function markRefundTransferFailed(user, refundId, body = {}) {
 function retryRefundTransfer(user, refundId) {
   staffFor(user);
   const refund = refundRow(refundId);
+  assertNotOwnApproval(user, refund, 'retry the transfer of');
   if (!refund.failed_at) throw new AccountsError('REFUND_NOT_FAILED', 'Only a failed transfer can be retried.');
   if (refund.customer_confirmed_at) throw new AccountsError('REFUND_ALREADY_CONFIRMED', 'The customer already confirmed receiving this refund.');
   db.prepare('UPDATE refunds SET failed_at = NULL, failure_reason = NULL, transferred_at = NULL, transfer_reference = NULL WHERE id = ?').run(refund.id);

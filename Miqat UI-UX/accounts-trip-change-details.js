@@ -27,7 +27,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  let currentRequestId = 'MOD-2026-101';
+  let currentRequestId = '';
   let requestData = null;
   let pendingApprovePaymentId = null;
 
@@ -78,8 +78,14 @@
   function init() {
     const urlParams = new URLSearchParams(window.location.search);
     const paramId = urlParams.get('id');
-    if (paramId) {
-      currentRequestId = paramId;
+    currentRequestId = paramId || '';
+    // No id means no record: the page used to read a prototype id (MOD-2026-101),
+    // which is not in the database, so every visit asked for a record that does not
+    // exist. It says a request has to be selected instead.
+    if (!currentRequestId) {
+      window.__miqatTripChangeNoSelection = true;
+      paintNoRecord();
+      return;
     }
 
     if (!window.AccountsMockData) {
@@ -113,7 +119,9 @@
     line.id = 'trip-change-no-record';
     line.setAttribute('role', 'status');
     line.style.cssText = 'margin:1rem 0;padding:0.9rem 1rem;border:1px solid var(--color-border);border-radius:10px;font-size:0.9rem;color:var(--color-text-muted);background:var(--color-surface);';
-    line.textContent = window.__miqatTripChangeMissing
+    line.textContent = window.__miqatTripChangeNoSelection
+      ? (lang === 'ar' ? 'مفيش طلب تغيير محدد: الصفحة بتفتح من صف في سجل تعديلات البرامج والرحلات، والصف بيحمل رقم الطلب.' : 'No change request is selected: this page opens from a row in the trip changes register, and the row carries the request id.')
+      : window.__miqatTripChangeMissing
       ? (lang === 'ar' ? 'طلب التغيير غير موجود.' : 'This change request does not exist.')
       : (window.__miqatTripChangeReadFailed
         ? (lang === 'ar' ? 'تعذّرت قراءة البيانات، ولم يُعرض شيء بدلاً منها.' : 'The data could not be read. Nothing was shown in its place.')

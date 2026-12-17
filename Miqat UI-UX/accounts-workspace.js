@@ -1603,12 +1603,20 @@
       return;
     }
 
+    // Only the fields the row actually carries are drawn. The live queue returns a
+    // title, a customer, a reference and a status; it has no priority, no amount and
+    // no SLA figure, and the card used to print "أولوية معيارية undefined" and
+    // "القيمة: ج.م" for them.
+    const notRecorded = lang === 'ar' ? 'غير مسجّل' : 'Not recorded';
     list.innerHTML = actions.map(act => {
-      const title = lang === 'ar' ? act.title_ar : act.title_en;
-      const desc = lang === 'ar' ? act.desc_ar : act.desc_en;
-      const source = lang === 'ar' ? act.source_name_ar : act.source_name_en;
+      const title = act.title_ar || act.title_en || notRecorded;
+      const desc = (lang === 'ar' ? (act.desc_ar || act.status_ar) : (act.desc_en || act.status_en)) || '';
+      const source = (lang === 'ar' ? (act.source_name_ar || act.customer_name_ar) : (act.source_name_en || act.customer_name_en)) || act.ref_id || notRecorded;
+      const hasPriority = act.priority === 'high' || act.priority === 'normal';
       const priorityClass = act.priority === 'high' ? 'priority-high' : 'priority-medium';
       const priorityText = act.priority === 'high' ? (lang === 'ar' ? 'أولوية عاجلة' : 'High Priority') : (lang === 'ar' ? 'أولوية معيارية' : 'Normal Priority');
+      const hasAmount = act.amount !== null && act.amount !== undefined && act.amount !== '';
+      const hasSla = act.sla_hours !== null && act.sla_hours !== undefined && act.sla_hours !== '';
 
       return '<div class="acc-pending-item ' + priorityClass + '">' +
                '<div class="acc-pending-icon-wrap">' +
@@ -1619,20 +1627,20 @@
                '<div class="acc-pending-content">' +
                  '<div class="acc-pending-header">' +
                    '<h4 class="acc-pending-title">' + title + '</h4>' +
-                   '<span class="acc-priority-badge ' + priorityClass + '">' + priorityText + '</span>' +
+                   (hasPriority ? '<span class="acc-priority-badge ' + priorityClass + '">' + priorityText + '</span>' : '') +
                  '</div>' +
                  '<p class="acc-pending-desc">' + desc + '</p>' +
                  '<div class="acc-pending-meta">' +
                    '<span class="acc-meta-item">' +
                      '<strong>' + (lang === 'ar' ? 'الطرف المعني:' : 'Party:') + '</strong> ' + source +
                    '</span>' +
-                   '<span class="acc-meta-item">' +
+                   (hasAmount ? '<span class="acc-meta-item">' +
                      '<strong>' + (lang === 'ar' ? 'القيمة:' : 'Amount:') + '</strong> ' + formatCurrency(act.amount, lang) +
-                   '</span>' +
-                   '<span class="acc-meta-item sla-item">' +
+                   '</span>' : '') +
+                   (hasSla ? '<span class="acc-meta-item sla-item">' +
                      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>' +
                      (lang === 'ar' ? 'مهلة المعالجة:' : 'SLA Limit:') + ' ' + formatNumber(act.sla_hours, lang) + ' ' + (lang === 'ar' ? 'ساعة' : 'hrs') +
-                   '</span>' +
+                   '</span>' : '') +
                  '</div>' +
                '</div>' +
                '<div class="acc-pending-actions">' +

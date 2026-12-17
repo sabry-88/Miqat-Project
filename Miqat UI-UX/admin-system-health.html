@@ -139,6 +139,9 @@
       }
 
       function badge(text) {
+        // This returned nothing, so every heading it was appended to printed the
+        // word undefined next to its own title.
+        return '<span class="acc-badge" style="margin-inline-start:8px;font-size:0.7rem;font-weight:700;padding:2px 8px;border-radius:999px;border:1px solid var(--color-border);color:var(--color-text-muted);vertical-align:middle;">' + AW.esc(text) + '</span>';
       }
 
       function row(label, value) {

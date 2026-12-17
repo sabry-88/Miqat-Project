@@ -79,15 +79,40 @@
     return map[method] || method;
   }
 
+  // A page with no record to show says so and shows nothing in its place.
+  function paintNoRecord() {
+    const lang = getLang();
+    const host = document.querySelector('.acc-main-content') || document.body;
+    if (!host || document.getElementById('collection-no-record')) return;
+    const line = document.createElement('div');
+    line.id = 'collection-no-record';
+    line.setAttribute('role', 'status');
+    line.style.cssText = 'margin:1rem 0;padding:0.9rem 1rem;border:1px solid var(--color-border);border-radius:10px;font-size:0.9rem;color:var(--color-text-muted);background:var(--color-surface);';
+    line.textContent = window.__miqatCollectionNoSelection
+      ? (lang === 'ar' ? 'مفيش تحصيل محدد: الصفحة بتفتح من صف في سجل التحصيلات، والصف بيحمل رقم التحصيل.' : 'No collection is selected: this page opens from a row in the collections register, and the row carries the collection id.')
+      : (lang === 'ar' ? 'التحصيل رقم ' + currentId + ' مش موجود في قاعدة البيانات.' : 'Collection ' + currentId + ' is not in the database.');
+    if (host.firstChild) host.insertBefore(line, host.firstChild); else host.appendChild(line);
+    Array.prototype.slice.call(host.children).forEach(function (child) {
+      if (child && child.id !== 'collection-no-record') child.style.display = 'none';
+    });
+  }
+
   function loadDetails() {
     const params = new URLSearchParams(window.location.search);
-    currentId = params.get('id') || 'COL-2026-0501';
+    // No id means no record. This used to fall back to a prototype id (COL-2026-0501)
+    // that is not in the database, so the page asked for a record that does not exist.
+    currentId = params.get('id') || '';
+    if (!currentId) {
+      window.__miqatCollectionNoSelection = true;
+      paintNoRecord();
+      return;
+    }
 
     if (!window.AccountsMockData || !window.AccountsMockData.getCollectionDetails) return;
     collectionData = window.AccountsMockData.getCollectionDetails(currentId);
     if (!collectionData) {
-      collectionData = window.AccountsMockData.getCollectionDetails('COL-2026-0501');
-      if (collectionData) currentId = collectionData.id;
+      paintNoRecord();
+      return;
     }
 
     renderView();

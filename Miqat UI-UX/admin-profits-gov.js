@@ -382,7 +382,7 @@
       '<section class="sls-card">' +
         '<h2 class="sls-card-title" style="margin-bottom:0.75rem;">' + AW.esc((en ? c.customer_en : c.customer_ar) + ' — ' + (en ? c.program_en : c.program_ar)) + '</h2>' +
         '<div class="adm-usr-3col" style="margin-bottom:0.9rem;">' +
-          '<div class="adm-det-kv"><span class="sls-card-desc">' + AW.esc(en ? 'Partner Company & Offer' : 'الشركة الشريكة والعرض') + '</span><strong>' + AW.esc((en ? c.company_en : c.company_ar) + ' • ' + (en ? c.offer_en : c.offer_ar)) + '</strong></div>' +
+          '<div class="adm-det-kv"><span class="sls-card-desc">' + AW.esc(en ? 'Partner Company & Offer' : 'الشركة الشريكة والعرض') + '</span><strong>' + AW.esc((en ? c.company_en : c.company_ar) + ' • ' + ((en ? c.offer_en : c.offer_ar) || (en ? c.program_en : c.program_ar) || (en ? 'Not recorded' : 'غير مسجّل'))) + '</strong></div>' +
           '<div class="adm-det-kv"><span class="sls-card-desc">' + AW.esc(en ? 'Responsible & Closing Employee' : 'موظف المبيعات المسؤول والإغلاق') + '</span><strong>' + AW.esc(en ? c.employee_en : c.employee_ar) + '</strong></div>' +
           '<div class="adm-det-kv"><span class="sls-card-desc">' + AW.esc(en ? 'Booking Execution Status' : 'حالة تنفيذ الحجز') + '</span><div>' + SH.statusPill(c.execution_status, en) + '</div></div>' +
         '</div>' +

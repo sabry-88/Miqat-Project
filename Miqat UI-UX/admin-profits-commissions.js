@@ -41,7 +41,9 @@
           st.commissions.map(function (c) {
             var eligible = D.isCommissionPayoutEligible(c);
             return '<tr>' +
-              '<td data-label="' + AW.esc(en ? 'Employee' : 'الموظف') + '"><strong>' + AW.esc(en ? c.employee_en : c.employee_ar) + '</strong><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc((en ? c.source_en : c.source_ar) + ' • ' + (en ? c.closing_en : c.closing_ar)) + '</div></td>' +
+              '<td data-label="' + AW.esc(en ? 'Employee' : 'الموظف') + '"><strong>' + AW.esc(en ? c.employee_en : c.employee_ar) + '</strong><div style="font-size:0.75rem;color:var(--color-text-muted);">' + AW.esc((en ? c.source_en : c.source_ar) && (en ? c.closing_en : c.closing_ar)
+                ? (en ? c.source_en : c.source_ar) + ' • ' + (en ? c.closing_en : c.closing_ar)
+                : (c.booking_reference || (en ? 'Not recorded' : 'غير مسجّل'))) + '</div></td>' +
               '<td data-label="' + AW.esc(en ? 'Amounts' : 'المبالغ') + '">' + AW.esc(SH.formatMoney(c.miqat_comm, en)) + ' / <strong>' + AW.esc(SH.formatMoney(c.sales_comm, en)) + '</strong></td>' +
               '<td data-label="' + AW.esc(en ? 'Completed' : 'الاكتمال') + '">' + SH.statusPill(c.booking_completed ? 'verified' : 'pending', en) + '</td>' +
               '<td data-label="' + AW.esc(en ? 'Miqat Received' : 'استلام ميقات') + '">' + SH.statusPill(c.miqat_commission_received ? 'verified' : 'pending', en) + '</td>' +

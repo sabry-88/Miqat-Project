@@ -2139,7 +2139,7 @@
     // Helper to get active booking
     function getActiveBooking() {
       const params = new URLSearchParams(window.location.search);
-      const targetIdOrRef = params.get('id') || params.get('ref') || 'bkg_1000';
+      const targetIdOrRef = params.get('id') || params.get('ref') || '';
       return window.MiqatCompanyMockData ? window.MiqatCompanyMockData.getBookingById(targetIdOrRef) : null;
     }
 
@@ -2562,7 +2562,7 @@
     if (typeof window.MiqatCompanyMockData === 'undefined') return;
 
     const params = new URLSearchParams(window.location.search);
-    const targetIdOrRef = params.get('id') || params.get('ref') || 'bkg_1000';
+    const targetIdOrRef = params.get('id') || params.get('ref') || '';
 
     const booking = window.MiqatCompanyMockData.getBookingById(targetIdOrRef);
 
@@ -2790,7 +2790,9 @@
           const recordedByLabel = pay.recordedBy === 'gateway' ? (currentLang === 'ar' ? 'بوابة الدفع الإلكتروني' : 'Payment Gateway')
             : pay.recordedBy === 'company' ? (currentLang === 'ar' ? 'إدارة الشركة (الفرع)' : 'Company Branch')
             : pay.recordedBy === 'finance' ? (currentLang === 'ar' ? 'مالية ميقات' : 'Miqat Finance')
-            : pay.recordedBy;
+            // The row carries no recorder for a payment the platform took, so the
+            // cell says the value is not recorded instead of printing undefined.
+            : (pay.recordedBy || (currentLang === 'ar' ? 'غير مسجّل' : 'Not recorded'));
 
           tr.innerHTML = `
             <td class="font-numeric" style="font-weight: 700;">${pay.ref || '--'}</td>
@@ -3826,7 +3828,10 @@
         const sourceText = tx.source === 'platform'
           ? (currentLang === 'ar' ? 'منصة ميقات' : 'Miqat Platform')
           : (currentLang === 'ar' ? 'فرع الشركة' : 'Company Branch');
-        const recordedBy = currentLang === 'ar' ? tx.recordedBy_ar : tx.recordedBy_en;
+        // The financial-overview row carries no recordedBy field, so the cell says the
+        // value is not recorded instead of printing the word undefined.
+        const recordedBy = (currentLang === 'ar' ? tx.recordedBy_ar : tx.recordedBy_en)
+          || (currentLang === 'ar' ? 'غير مسجّل' : 'Not recorded');
 
         const isVerified = tx.verifiedByMiqat;
         const verifClass = isVerified ? 'verif-approved' : 'verif-pending';
@@ -3925,7 +3930,10 @@
         const sourceText = tx.source === 'platform'
           ? (currentLang === 'ar' ? 'منصة ميقات' : 'Miqat Platform')
           : (currentLang === 'ar' ? 'فرع الشركة' : 'Company Branch');
-        const recordedBy = currentLang === 'ar' ? tx.recordedBy_ar : tx.recordedBy_en;
+        // The financial-overview row carries no recordedBy field, so the cell says the
+        // value is not recorded instead of printing the word undefined.
+        const recordedBy = (currentLang === 'ar' ? tx.recordedBy_ar : tx.recordedBy_en)
+          || (currentLang === 'ar' ? 'غير مسجّل' : 'Not recorded');
 
         const isVerified = tx.verifiedByMiqat;
         const verifClass = isVerified ? 'verif-approved' : 'verif-pending';

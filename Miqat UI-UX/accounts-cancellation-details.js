@@ -76,6 +76,24 @@
       .replace(/'/g, '&#039;');
   }
 
+  // A page with no record to show says so and shows nothing in its place.
+  function paintNoRecord() {
+    const lang = getLang();
+    const host = document.querySelector('.acc-main-content') || document.body;
+    if (!host || document.getElementById('cancellation-no-record')) return;
+    const line = document.createElement('div');
+    line.id = 'cancellation-no-record';
+    line.setAttribute('role', 'status');
+    line.style.cssText = 'margin:1rem 0;padding:0.9rem 1rem;border:1px solid var(--color-border);border-radius:10px;font-size:0.9rem;color:var(--color-text-muted);background:var(--color-surface);';
+    line.textContent = window.__miqatCancellationNoSelection
+      ? (lang === 'ar' ? 'مفيش إلغاء محدد: الصفحة بتفتح من صف في سجل الإلغاءات، والصف بيحمل رقم الإلغاء.' : 'No cancellation is selected: this page opens from a row in the cancellations register, and the row carries the cancellation id.')
+      : (lang === 'ar' ? 'الإلغاء رقم ' + currentId + ' مش موجود في قاعدة البيانات.' : 'Cancellation ' + currentId + ' is not in the database.');
+    if (host.firstChild) host.insertBefore(line, host.firstChild); else host.appendChild(line);
+    Array.prototype.slice.call(host.children).forEach(function (child) {
+      if (child && child.id !== 'cancellation-no-record') child.style.display = 'none';
+    });
+  }
+
   function init() {
     if (!window.AccountsMockData || typeof window.AccountsMockData.getCancellationDetails !== 'function') {
       console.warn('AccountsMockData service not ready for Details page');
@@ -84,7 +102,14 @@
     }
 
     const params = new URLSearchParams(window.location.search);
-    currentId = params.get('id') || 'CAN-2026-001';
+    // No id means no record. This used to fall back to a prototype id (CAN-2026-001)
+    // that is not in the database, so the page asked for a record that does not exist.
+    currentId = params.get('id') || '';
+    if (!currentId) {
+      window.__miqatCancellationNoSelection = true;
+      paintNoRecord();
+      return;
+    }
 
     loadData();
     bindTabs();
@@ -103,16 +128,12 @@
 
   function loadData() {
     recordData = window.AccountsMockData.getCancellationDetails(currentId);
+    // No substitute record: drawing the first cancellation in the register under a
+    // link that asked for a different one is worse than drawing nothing.
     if (!recordData) {
-      // Fallback to first available
-      const all = window.AccountsMockData.getCancellationRequests({ section: 'all' });
-      if (all.length > 0) {
-        recordData = all[0];
-        currentId = recordData.id;
-      }
+      paintNoRecord();
+      return;
     }
-
-    if (!recordData) return;
 
     renderStickyHeader();
     renderTabOverview();

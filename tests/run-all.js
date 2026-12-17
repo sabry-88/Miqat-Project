@@ -11954,6 +11954,37 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
       'and the dialog buttons are bound once, so one press sends one request', 'double bind');
   }
 
+  area = '164 a live boot cannot quietly serve prototype data';
+  {
+    // accounts-api-data.js replaces window.AccountsMockData with the live adapter, and the
+    // accounts-live-*.js files override single names on it. A page that reads a name through
+    // AccountsMockData without loading either gets the prototype object instead, which is how
+    // the settlement page once showed mock rows on a live database. This ratchet fails if a
+    // page is added that reads the object with no live source behind it.
+    const KNOWN_WITHOUT_LIVE = ['accounts-manual-backup.html', 'accounts-report-details.html', 'accounts-report-export.html'];
+    const pages = fs.readdirSync(UI).filter((f) => f.endsWith('.html'));
+    const offenders = [];
+    for (const h of pages) {
+      const src = fs.readFileSync(path.join(UI, h), 'utf8');
+      const scripts = Array.from(src.matchAll(/<script[^>]+src="\.\/([\w.-]+\.js)"/g)).map((m) => m[1]);
+      if (!scripts.length) continue;
+      const usesMock = scripts.some((sc) => {
+        const f = path.join(UI, sc);
+        return fs.existsSync(f) && /AccountsMockData\.\w+\s*\(/.test(fs.readFileSync(f, 'utf8'));
+      });
+      if (!usesMock) continue;
+      const hasLive = scripts.includes('accounts-api-data.js') || scripts.some((sc) => /-live-/.test(sc));
+      if (!hasLive) offenders.push(h);
+    }
+    check(offenders.every((o) => KNOWN_WITHOUT_LIVE.indexOf(o) !== -1),
+      'no new page reads AccountsMockData with no live source behind it', offenders.filter((o) => KNOWN_WITHOUT_LIVE.indexOf(o) === -1).join(', '));
+    check(offenders.length <= KNOWN_WITHOUT_LIVE.length,
+      'and the list of pages still served prototype reads only shrinks', offenders.length + ' now, ' + KNOWN_WITHOUT_LIVE.length + ' recorded');
+    const adapter = fs.readFileSync(path.join(UI, 'accounts-api-data.js'), 'utf8');
+    check(/window\.AccountsMockData = AccountsApiData/.test(adapter),
+      'the live adapter still takes the name the pages read', 'adapter swap');
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

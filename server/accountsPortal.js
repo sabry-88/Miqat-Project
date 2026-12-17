@@ -1380,11 +1380,10 @@ function approveCancellation(user, id) {
   const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(row.booking_id);
   if (!booking) throw new AccountsError('BOOKING_NOT_FOUND', 'No such booking.', 404);
   const payments = db.prepare("SELECT * FROM payments WHERE booking_id = ? AND status = 'paid' ORDER BY created_at").all(booking.id);
-  if (!payments.length) {
-    throw new AccountsError('CANCELLATION_NO_PAYMENT',
-      'Nothing was paid on ' + booking.reference + ', so approving this cancellation would create a refund of nothing. Reject the cancellation, or record the payment first.',
-      409, { booking_reference: booking.reference });
-  }
+  // The owner's rule for a booking with nothing paid: approving the cancellation
+  // closes the booking and creates no refund, and the record says so. No refusal,
+  // and no zero-value refund row pretending money moved.
+  const nothingPaid = payments.length === 0;
   return tx(() => {
     const made = [];
     for (const payment of payments) {
@@ -1409,23 +1408,36 @@ function approveCancellation(user, id) {
     }
     const now = nowIso();
     db.prepare("UPDATE booking_cancellations SET status = 'approved', reviewed_by_user_id = ?, reviewed_at = ?, refund_id = ?, updated_at = ? WHERE id = ?")
-      .run(user.id, now, made[0].refund.id, now, id);
+      .run(user.id, now, made.length ? made[0].refund.id : null, now, id);
+    // Nothing paid: the approval closes the booking itself. The history row names the
+    // reason so the closure is not a silent status change, and the trail entry says
+    // in words that no money was involved.
+    let closedBooking = null;
+    if (nothingPaid && ['cancelled', 'refunded'].indexOf(booking.status) === -1) {
+      db.prepare('UPDATE bookings SET status = ?, cancelled_at = ?, updated_at = ? WHERE id = ?').run('cancelled', now, now, booking.id);
+      db.prepare('INSERT INTO booking_status_history (id, booking_id, from_status, to_status, actor_user_id, reason, created_at) VALUES (?,?,?,?,?,?,?)')
+        .run(newId('bsh'), booking.id, booking.status, 'cancelled', user.id,
+          'cancellation approved; nothing was paid on this booking, so there is no refund to make', now);
+      closedBooking = 'cancelled';
+    }
     // One entry for the approval, naming the actor and the time, and saying out
-    // loud what did not happen: the booking stays where it was until a refund is
-    // executed.
+    // loud what did not happen.
     opsRepo.recordActivity({
       actorUserId: user.id,
       entityType: 'cancellation',
       entityId: id,
       action: 'cancellation_approved',
-      description: 'Cancellation approved by ' + (user.name || user.id) + ' at ' + now + '. Refund request(s) ' +
-        made.map((m) => m.refund.reference).join(', ') + ' are pending in the refund flow. No money moved and the booking stays ' +
-        booking.status + ' until a refund is executed.'
+      description: nothingPaid
+        ? 'Cancellation approved by ' + (user.name || user.id) + ' at ' + now + '. Nothing was paid on this booking, so it is closed as cancelled and no refund was created.'
+        : 'Cancellation approved by ' + (user.name || user.id) + ' at ' + now + '. Refund request(s) ' +
+          made.map((m) => m.refund.reference).join(', ') + ' are pending in the refund flow. No money moved and the booking stays ' +
+          booking.status + ' until a refund is executed.'
     });
     return {
       cancellation: db.prepare('SELECT * FROM booking_cancellations WHERE id = ?').get(id),
       refunds: made.map((m) => ({ refund: moneyRepo.getRefund(m.refund.id), created: m.created })),
-      booking_status: booking.status,
+      booking_status: closedBooking || booking.status,
+      nothing_paid: nothingPaid,
       money_moved: false
     };
   });

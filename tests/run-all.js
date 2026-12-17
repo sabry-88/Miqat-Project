@@ -12261,6 +12261,32 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
       'rejecting a cancellation still records its reason', 'HTTP ' + r.s + ' ' + rejected.status + ' ' + String(rejected.rejection_reason).slice(0, 40));
     r = await call('POST', '/api/accounts/portal/cancellations/can-reject-1/approve', { token: tokAdmin, body: {} });
     check(r.s === 409, 'and an approved-after-rejected cancellation is refused', 'HTTP ' + r.s);
+
+    // 5. a booking with nothing paid: the approval closes the booking and creates no refund
+    const unpaid = c.prepare(`SELECT b.id, b.status FROM bookings b
+                               WHERE NOT EXISTS (SELECT 1 FROM payments p WHERE p.booking_id = b.id AND p.status = 'paid')
+                                 AND b.status NOT IN ('cancelled','refunded') LIMIT 1`).get();
+    check(Boolean(unpaid), 'the run has a booking with nothing paid on it', JSON.stringify(unpaid));
+    c.prepare("INSERT INTO booking_cancellations (id, booking_id, reason, status, created_at, updated_at) VALUES (?,?,?, 'requested', ?, ?)")
+      .run('can-unpaid-1', unpaid.id, 'إلغاء على حجز ماتدفعش عليه', new Date().toISOString(), new Date().toISOString());
+    const refundsAllBefore = c.prepare('SELECT count(*) n FROM refunds').get().n;
+    const ledgerBeforeUnpaid = c.prepare('SELECT count(*) n FROM ledger_entries').get().n;
+    r = await call('POST', '/api/accounts/portal/cancellations/can-unpaid-1/approve', { token: tokAdmin, body: {} });
+    const approvedUnpaid = c.prepare("SELECT * FROM booking_cancellations WHERE id = 'can-unpaid-1'").get();
+    check(r.s === 200 && approvedUnpaid.status === 'approved' && approvedUnpaid.refund_id === null,
+      'an unpaid booking is approved, not refused, and points at no refund', 'HTTP ' + r.s + ' ' + approvedUnpaid.status + ' refund_id=' + String(approvedUnpaid.refund_id));
+    check(c.prepare('SELECT count(*) n FROM refunds').get().n === refundsAllBefore,
+      'and no refund row is created for money that was never paid', String(c.prepare('SELECT count(*) n FROM refunds').get().n));
+    check(c.prepare('SELECT status FROM bookings WHERE id = ?').get(unpaid.id).status === 'cancelled',
+      'and the booking is closed as cancelled', c.prepare('SELECT status FROM bookings WHERE id = ?').get(unpaid.id).status);
+    check(c.prepare('SELECT count(*) n FROM ledger_entries').get().n === ledgerBeforeUnpaid,
+      'and nothing is posted to the ledger', String(c.prepare('SELECT count(*) n FROM ledger_entries').get().n));
+    const unpaidTrail = c.prepare("SELECT description FROM activity_events WHERE entity_type = 'cancellation' AND entity_id = 'can-unpaid-1'").all();
+    check(unpaidTrail.length === 1 && /Nothing was paid/i.test(unpaidTrail[0].description || ''),
+      'and the record says that nothing had been paid', String(unpaidTrail.length) + ' ' + (unpaidTrail[0] || {}).description);
+    const unpaidHistory = c.prepare('SELECT * FROM booking_status_history WHERE booking_id = ? ORDER BY created_at DESC LIMIT 1').get(unpaid.id);
+    check(Boolean(unpaidHistory) && unpaidHistory.to_status === 'cancelled' && /nothing was paid/i.test(unpaidHistory.reason || ''),
+      'and the closure is written in the booking history with its reason', JSON.stringify(unpaidHistory && unpaidHistory.reason));
     c.close();
   }
 

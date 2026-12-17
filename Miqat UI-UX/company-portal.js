@@ -342,29 +342,48 @@
     if (elCollected) elCollected.textContent = formatNumber(kpi.amountCollected);
     if (elRemaining) elRemaining.textContent = formatNumber(kpi.remainingAmount);
 
-    // Dynamic Meta Rates
+    // The shares under the cards. A percentage needs something to divide by: with
+    // no bookings, "0% of total" is a rate computed from an empty set, which reads
+    // as data and is not. Those lines say there is nothing to measure instead.
+    const ar = currentLang === 'ar';
     const newShareEl = document.getElementById('kpiNewShare');
     if (newShareEl) {
-      const share = kpi.totalBookings > 0 ? Math.round((kpi.newBookings / kpi.totalBookings) * 100) : 0;
-      newShareEl.textContent = currentLang === 'ar' ? `${share}% من الإجمالي` : `${share}% of total`;
+      if (kpi.totalBookings > 0) {
+        const share = Math.round((kpi.newBookings / kpi.totalBookings) * 100);
+        newShareEl.textContent = ar ? `${share}% من الإجمالي` : `${share}% of total`;
+      } else {
+        newShareEl.textContent = ar ? 'لا توجد حجوزات بعد' : 'No bookings yet';
+      }
     }
 
     const confirmedShareEl = document.getElementById('kpiConfirmedShare');
     if (confirmedShareEl) {
-      const share = kpi.totalBookings > 0 ? Math.round((kpi.confirmedBookings / kpi.totalBookings) * 100) : 0;
-      confirmedShareEl.textContent = currentLang === 'ar' ? `${share}% نسبة التأكيد` : `${share}% confirmation rate`;
+      if (kpi.totalBookings > 0) {
+        const share = Math.round((kpi.confirmedBookings / kpi.totalBookings) * 100);
+        confirmedShareEl.textContent = ar ? `${share}% نسبة التأكيد` : `${share}% confirmation rate`;
+      } else {
+        confirmedShareEl.textContent = ar ? 'لا توجد حجوزات بعد' : 'No bookings yet';
+      }
     }
 
     const collectedRateEl = document.getElementById('kpiCollectedRate');
     if (collectedRateEl) {
-      const rate = kpi.totalBookingValue > 0 ? ((kpi.amountCollected / kpi.totalBookingValue) * 100).toFixed(1) : 0;
-      collectedRateEl.textContent = currentLang === 'ar' ? `${rate}% من إجمالي القيمة` : `${rate}% of total value`;
+      if (kpi.totalBookingValue > 0) {
+        const rate = ((kpi.amountCollected / kpi.totalBookingValue) * 100).toFixed(1);
+        collectedRateEl.textContent = ar ? `${rate}% من إجمالي القيمة` : `${rate}% of total value`;
+      } else {
+        collectedRateEl.textContent = ar ? 'لا توجد قيمة مسجلة بعد' : 'No value recorded yet';
+      }
     }
 
     const remainingRateEl = document.getElementById('kpiRemainingRate');
     if (remainingRateEl) {
-      const rate = kpi.totalBookingValue > 0 ? ((kpi.remainingAmount / kpi.totalBookingValue) * 100).toFixed(1) : 0;
-      remainingRateEl.textContent = currentLang === 'ar' ? `${rate}% مستحقات مؤجلة` : `${rate}% remaining balance`;
+      if (kpi.totalBookingValue > 0) {
+        const rate = ((kpi.remainingAmount / kpi.totalBookingValue) * 100).toFixed(1);
+        remainingRateEl.textContent = ar ? `${rate}% مستحقات مؤجلة` : `${rate}% remaining balance`;
+      } else {
+        remainingRateEl.textContent = ar ? 'لا توجد قيمة مسجلة بعد' : 'No value recorded yet';
+      }
     }
   }
 

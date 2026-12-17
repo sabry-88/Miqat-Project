@@ -29,6 +29,9 @@ in the system temp folder. None of them touch `data/miqat.db`.
 | `click12.js` | an administrator decides an employee request, plus the server's refusal. |
 | `click13.js` | an employee files a request on their own page and an administrator decides it. |
 | `proof-complete.js` | the change-request completion rules at the API, branch by branch. |
+| `proof-reassign.js` | Sabry's Dec 12 rule: an expired assignment moves on with nobody available, and the sweep says so when the pool is empty. |
+| `verify-company-pages.js` | each Super Admin company page loads with the session cookie the server guards on, shows its own name, and draws the seeded company, program and onboarding application from the database. |
+| `verify-portal-kpi.js` | the company portal's KPI values are the numbers `/api/company/dashboard` returned, and no card prints a percentage when there is nothing to divide by. |
 
 Two of these are known to be worth more than their output suggests: `click11.js`
 currently reports a page that draws no action buttons, and `accept.js` is what

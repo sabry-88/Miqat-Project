@@ -11944,6 +11944,14 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     const seed = fs.readFileSync(path.join(ROOT, 'server', 'seed-life.js'), 'utf8');
     check(seed.indexOf("step('a payment plan for every booking'") !== -1,
       'every seeded booking carries the payment plan the product creates with it', 'seed');
+    // Pressing the settlement ladder found three more of the same shape.
+    const settlePage = fs.readFileSync(path.join(UI, 'accounts-settlement-details.js'), 'utf8');
+    check(settlePage.indexOf('signedInRole') !== -1 && settlePage.indexOf('toolbar.style.display') !== -1,
+      'the settlement page takes its view from the signed-in role, not from a toggle a person flips', 'role');
+    check(settlePage.indexOf('bank_reference: bankRef') !== -1 && settlePage.indexOf('bank_ref: bankRef') === -1,
+      'the transfer dialog sends the bank reference under the name the adapter reads', 'execute field');
+    check(settlePage.indexOf("dataset.bound !== '1'") !== -1,
+      'and the dialog buttons are bound once, so one press sends one request', 'double bind');
   }
 
   const readmeForTotal = path.join(ROOT, 'README.md');

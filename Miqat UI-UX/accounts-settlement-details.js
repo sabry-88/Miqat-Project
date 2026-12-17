@@ -8,7 +8,15 @@
 
   let currentId = null;
   let settlementData = null;
-  let currentSimRole = 'accounts'; // 'accounts' or 'admin'
+  // Which half of the ladder this person may see is the server's answer, not a choice made
+  // on the page. The page used to open in the accounts view for everybody, including the
+  // administrator, and offered a toggle that switched an accounts employee into the admin
+  // view: the buttons appeared, the server refused them, and the screen said nothing.
+  function signedInRole() {
+    try { return (JSON.parse(localStorage.getItem('miqat_user') || '{}').role) || ''; } catch (e) { return ''; }
+  }
+  function mayApprove() { const r = signedInRole(); return r === 'admin' || r === 'super_admin'; }
+  let currentSimRole = mayApprove() ? 'admin' : 'accounts'; // 'accounts' or 'admin'
 
   function getLang() {
     return document.documentElement.getAttribute('lang') || 'ar';
@@ -483,7 +491,8 @@
       btnCancelReturnX.addEventListener('click', closeReturnModal);
     }
 
-    if (btnConfirmReturn && returnBackdrop) {
+    if (btnConfirmReturn && returnBackdrop && btnConfirmReturn.dataset.bound !== '1') {
+      btnConfirmReturn.dataset.bound = '1';
       btnConfirmReturn.addEventListener('click', function () {
         const reason = returnReasonInput ? returnReasonInput.value.trim() : '';
         if (!reason) {
@@ -529,7 +538,11 @@
       btnCancelTransferX.addEventListener('click', closeTransferModal);
     }
 
-    if (btnConfirmTransfer && transferBackdrop) {
+    // The dialog buttons are in the page once and this function runs on every re-render, so
+    // each render added another listener: one press sent the execute request twice. The first
+    // was accepted and the second refused, which is luck, not safety.
+    if (btnConfirmTransfer && transferBackdrop && btnConfirmTransfer.dataset.bound !== '1') {
+      btnConfirmTransfer.dataset.bound = '1';
       btnConfirmTransfer.addEventListener('click', function () {
         const bankRef = transferRefInput ? transferRefInput.value.trim() : '';
         const senderBank = transferBankInput ? transferBankInput.value.trim() : '';
@@ -538,8 +551,11 @@
           return;
         }
 
+        // The adapter reads bank_reference / transfer_ref / reference. This sent bank_ref, which
+        // it does not read, so the call came back refused and the dialog stayed open with no
+        // word on the screen: the rung could not be walked by a person at all.
         const res = window.AccountsMockData.adminExecuteTransfer(currentId, {
-          bank_ref: bankRef,
+          bank_reference: bankRef,
           sender_bank: senderBank
         });
 
@@ -547,6 +563,14 @@
           transferBackdrop.style.display = 'none';
           settlementData = res.settlement;
           renderView();
+          return;
+        }
+        const err = document.getElementById('sd-execute-error');
+        if (err) {
+          err.textContent = (res && res.message) || (isAr ? 'تعذر تنفيذ التحويل.' : 'The transfer could not be executed.');
+          err.style.display = 'block';
+        } else {
+          alert((res && res.message) || (isAr ? 'تعذر تنفيذ التحويل.' : 'The transfer could not be executed.'));
         }
       });
     }
@@ -643,6 +667,14 @@
   function setupRoleSimulation() {
     const btnAcc = document.getElementById('role-toggle-accounts');
     const btnAdm = document.getElementById('role-toggle-admin');
+
+    // The toolbar is hidden: the two halves of this page are two different authorities and
+    // the signed-in account decides which one applies. An employee offered the admin half is
+    // a control that looks alive and answers 403 when pressed.
+    const toolbar = btnAcc ? btnAcc.closest('.acc-card.can-card') : null;
+    if (toolbar) toolbar.style.display = 'none';
+    if (btnAcc) btnAcc.className = 'btn btn-sm' + (currentSimRole === 'accounts' ? ' is-active' : ' btn-ghost');
+    if (btnAdm) btnAdm.className = 'btn btn-sm' + (currentSimRole === 'admin' ? ' is-active' : ' btn-ghost');
 
     if (btnAcc && btnAdm) {
       btnAcc.addEventListener('click', function () {

@@ -975,6 +975,34 @@ CREATE TABLE refunds (
   created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
+-- One row per actual transfer against a refund request. A request can be paid in
+-- parts: the request is closed when the sum of its non-failed executions reaches
+-- the amount the request approved. The row is append-only in spirit: a failed
+-- execution keeps its row and gains failed_at, it is never deleted.
+CREATE TABLE IF NOT EXISTS refund_executions (
+  id                  TEXT PRIMARY KEY,
+  refund_id           TEXT NOT NULL REFERENCES refunds(id) ON DELETE CASCADE,
+  amount_piastres     INTEGER NOT NULL CHECK (amount_piastres > 0),
+  -- Who recorded this transfer. NULL only on rows backfilled from a refund that
+  -- was already marked paid before executions existed: nothing recorded the
+  -- actor then, and inventing one would be a lie in an audit trail.
+  executed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  executed_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  bank_reference      TEXT,
+  method              TEXT,
+  -- What the caller sent, so a double press records one execution and not two.
+  idempotency_key     TEXT,
+  failed_at           TEXT,
+  failure_reason      TEXT,
+  -- operator: entered by a person on the refund page. backfill: reconstructed
+  -- from a refund row that was already paid before this table existed.
+  source              TEXT NOT NULL DEFAULT 'operator',
+  note                TEXT,
+  UNIQUE (refund_id, idempotency_key)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_refund_executions_refund ON refund_executions(refund_id, executed_at);
+
 -- Internal notes on a refund: append-only, who wrote it and when.
 CREATE TABLE IF NOT EXISTS refund_notes (
   id             TEXT PRIMARY KEY,

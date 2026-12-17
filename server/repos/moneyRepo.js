@@ -329,6 +329,48 @@ function executeSettlement(id, { bankReference = null } = {}) {
   return getSettlement(id);
 }
 
+/* ------------------------------------------------- refund executions
+ *
+ * A refund request can be paid in parts. One row per actual transfer, and the
+ * request is closed when the sum of its non-failed executions reaches the amount
+ * the request approved. Nothing here decides closure on its own: the caller asks
+ * executedTotal() and compares it with the request's amount.
+ */
+
+function executionsFor(refundId) {
+  return db.prepare('SELECT * FROM refund_executions WHERE refund_id = ? ORDER BY executed_at, id').all(refundId);
+}
+
+/** The sum that counts: executions that were not marked failed. */
+function executedTotal(refundId) {
+  const row = db.prepare(`SELECT COALESCE(SUM(amount_piastres), 0) AS s FROM refund_executions
+                           WHERE refund_id = ? AND failed_at IS NULL`).get(refundId);
+  return Number(row ? row.s : 0) || 0;
+}
+
+function executionByIdempotencyKey(refundId, key) {
+  if (!key) return null;
+  return db.prepare('SELECT * FROM refund_executions WHERE refund_id = ? AND idempotency_key = ?').get(refundId, key) || null;
+}
+
+function recordExecution({ refundId, amountPiastres, executedByUserId = null, bankReference = null,
+                           method = null, idempotencyKey = null, note = null, source = 'operator' }) {
+  const id = newId('rexe');
+  db.prepare(`INSERT INTO refund_executions
+      (id, refund_id, amount_piastres, executed_by_user_id, executed_at, bank_reference, method,
+       idempotency_key, source, note)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`)
+    .run(id, refundId, amountPiastres, executedByUserId, nowIso(), bankReference, method,
+      idempotencyKey, source, note);
+  return db.prepare('SELECT * FROM refund_executions WHERE id = ?').get(id);
+}
+
+function failExecution(executionId, { reason = null } = {}) {
+  db.prepare('UPDATE refund_executions SET failed_at = ?, failure_reason = ? WHERE id = ? AND failed_at IS NULL')
+    .run(nowIso(), reason, executionId);
+  return db.prepare('SELECT * FROM refund_executions WHERE id = ?').get(executionId);
+}
+
 /**
  * The company's confirmation that it received the settlement: the rung after
  * executed, and the one that closes it. It records who confirmed and when and
@@ -448,6 +490,7 @@ module.exports = {
   createRefund, getRefund, getRefundByPayment, listRefunds, decideRefund, markRefundPaid, recordRefundTransfer,
   getDispute, resolveDispute, listDisputes,
   prepareSettlement, getSettlement, listSettlements, approveSettlement, executeSettlement, confirmSettlement,
+  executionsFor, executedTotal, recordExecution, failExecution, executionByIdempotencyKey,
   createExpense, getExpense, listExpenses, decideExpense,
   createApproval, decideApproval, listApprovals
 };

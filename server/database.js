@@ -178,6 +178,51 @@ function ensureColumns() {
     db.exec('ALTER TABLE reconciliation_cases ADD COLUMN created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;');
     console.log('[database] reconciliation_cases.created_by_user_id added');
   }
+  // refund_executions: one row per actual transfer against a refund request, so a
+  // request can be paid in parts. The table is created here for databases that
+  // already exist; schema.sql has it for a clean install.
+  //
+  // Backfill, and exactly what it leaves unknown: every refund already marked paid
+  // gets one execution carrying its amount and the bank reference and date the row
+  // holds. executed_by_user_id stays NULL because nothing on the row records who
+  // recorded that transfer (there is no such column, and the activity trail only
+  // has it for transfers recorded after the trail existed). method stays NULL for
+  // the same reason. Those two nulls are the honest answer, not a gap to fill in
+  // by guessing. Reversal: DROP TABLE refund_executions - the refund rows are not
+  // touched by this migration, so dropping the table restores the old shape
+  // exactly.
+  if (tableExists('refunds')) {
+    db.exec(`CREATE TABLE IF NOT EXISTS refund_executions (
+      id                  TEXT PRIMARY KEY,
+      refund_id           TEXT NOT NULL REFERENCES refunds(id) ON DELETE CASCADE,
+      amount_piastres     INTEGER NOT NULL CHECK (amount_piastres > 0),
+      executed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      executed_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      bank_reference      TEXT,
+      method              TEXT,
+      idempotency_key     TEXT,
+      failed_at           TEXT,
+      failure_reason      TEXT,
+      source              TEXT NOT NULL DEFAULT 'operator',
+      note                TEXT,
+      UNIQUE (refund_id, idempotency_key)
+    )`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_refund_executions_refund ON refund_executions(refund_id, executed_at)');
+    const missing = db.prepare(`SELECT r.* FROM refunds r
+                                 WHERE r.status = 'paid'
+                                   AND NOT EXISTS (SELECT 1 FROM refund_executions e WHERE e.refund_id = r.id)`).all();
+    let backfilled = 0;
+    for (const r of missing) {
+      db.prepare(`INSERT INTO refund_executions
+          (id, refund_id, amount_piastres, executed_by_user_id, executed_at, bank_reference, method, source, note)
+          VALUES (?,?,?,?,?,?,?, 'backfill', ?)`)
+        .run('rexe-bf-' + r.id, r.id, r.amount_piastres, null,
+          r.executed_at || r.transferred_at || r.created_at, r.transfer_reference || null, null,
+          'backfilled from a refund already marked paid; the actor and method were never recorded');
+      backfilled += 1;
+    }
+    if (backfilled) console.log('[database] refund_executions backfilled for ' + backfilled + ' paid refund(s)');
+  }
   // company_settlements: the company's own confirmation of the settlement. Three
   // columns, added to a database that already exists so the ladder's last rung has
   // somewhere to write instead of reading as "not recorded in any field".

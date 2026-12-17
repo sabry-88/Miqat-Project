@@ -940,13 +940,23 @@ function getRefundDetail(user, refundId) {
       sent: Boolean(refund.transferred_at),
       confirmed: Boolean(refund.customer_confirmed_at)
     },
-    transfers: refund.transferred_at ? [{
-      id: refund.reference,
-      transfer_reference: refund.transfer_reference || null,
-      transferred_at: refund.transferred_at,
-      amount_piastres: refund.amount_piastres,
+    // Every actual transfer, in order. The old shape was one pair of columns on the
+    // refund row, so a split payment could only ever show one line.
+    transfers: moneyRepo.executionsFor(refund.id).map((e) => ({
+      id: e.id,
+      transfer_reference: e.bank_reference || null,
+      transferred_at: e.executed_at,
+      amount_piastres: e.amount_piastres,
+      amount_egp: egp(e.amount_piastres),
+      method: e.method || null,
+      recorded_by: e.executed_by_user_id || null,
+      failed_at: e.failed_at || null,
+      failure_reason: e.failure_reason || null,
+      source: e.source,
       customer_confirmed_at: refund.customer_confirmed_at || null
-    }] : [],
+    })),
+    executions: moneyRepo.executionsFor(refund.id),
+    request_totals: refundRequestTotals(refund.id),
     reminder: { due_at: refund.reminder_due_at || null, waiting_on: refund.reminder_waiting_on || null }
   };
 }
@@ -1063,19 +1073,47 @@ function resolveRefundDispute(user, refundId, body = {}) {
  */
 const REFUND_CLOSED_REASON = 'approved refund executed in full';
 
+/**
+ * A request's own numbers: the amount it approved, and the sum of its executions
+ * that were not marked failed. The closure test is per request, never against
+ * another request on the same booking.
+ */
+function refundRequestTotals(refundId) {
+  const row = db.prepare('SELECT id, amount_piastres, status FROM refunds WHERE id = ?').get(refundId);
+  if (!row) return null;
+  const executed = moneyRepo.executedTotal(refundId);
+  return {
+    refund_id: row.id,
+    status: row.status,
+    approved: Number(row.amount_piastres) || 0,
+    executed,
+    remaining: Math.max(0, (Number(row.amount_piastres) || 0) - executed),
+    closed: executed >= (Number(row.amount_piastres) || 0)
+  };
+}
+
+/**
+ * A booking's own picture, built from its requests: every request that was
+ * approved or paid, and whether each one has been executed in full. The booking
+ * closes when it has at least one such request and every one of them is closed.
+ * A rejected request is not counted at all.
+ */
 function refundTotalsForBooking(bookingId) {
-  const row = db.prepare(`SELECT
-      COALESCE(SUM(CASE WHEN status IN ('approved','paid') THEN amount_piastres ELSE 0 END), 0) AS approved,
-      COALESCE(SUM(CASE WHEN status = 'paid' AND failed_at IS NULL THEN amount_piastres ELSE 0 END), 0) AS executed
-    FROM refunds WHERE booking_id = ?`).get(bookingId) || { approved: 0, executed: 0 };
-  return { approved: Number(row.approved) || 0, executed: Number(row.executed) || 0 };
+  const reqs = db.prepare("SELECT id FROM refunds WHERE booking_id = ? AND status IN ('approved','paid') ORDER BY created_at").all(bookingId);
+  const requests = reqs.map((r) => refundRequestTotals(r.id)).filter(Boolean);
+  return {
+    requests,
+    approved: requests.reduce((n, r) => n + r.approved, 0),
+    executed: requests.reduce((n, r) => n + r.executed, 0),
+    all_closed: requests.length > 0 && requests.every((r) => r.closed)
+  };
 }
 
 function applyRefundClosure(bookingId, actorUserId = null) {
   const totals = refundTotalsForBooking(bookingId);
   const booking = db.prepare('SELECT id, status FROM bookings WHERE id = ?').get(bookingId);
   if (!booking) return totals;
-  const reached = totals.approved > 0 && totals.executed >= totals.approved;
+  const reached = totals.all_closed;
   const now = nowIso();
   if (reached && ['cancelled', 'refunded', 'disputed'].indexOf(booking.status) === -1) {
     db.prepare('UPDATE bookings SET status = ?, updated_at = ? WHERE id = ?').run('refunded', now, bookingId);
@@ -1112,33 +1150,91 @@ function assertNotOwnApproval(user, refund, what) {
   }
 }
 
+/**
+ * Record one actual transfer against an approved refund request. The amount the
+ * operator entered is the amount that is written; it is never replaced by the
+ * request's own amount. Zero, negative, or more than what is left on the request
+ * is refused before anything is written, and the request closes only when the sum
+ * of its non-failed executions reaches the amount it approved.
+ *
+ * The same press twice: with an idempotencyKey the second press returns the first
+ * execution instead of writing a second one; without it the remaining-balance
+ * check refuses the duplicate when it would overrun, and the whole read-check-write
+ * runs inside one transaction so two presses cannot both pass the check.
+ */
 function recordRefundTransfer(user, refundId, body = {}) {
   staffFor(user);
   const refund = refundRow(refundId);
   assertNotOwnApproval(user, refund, 'record the transfer of');
   if (refund.status === 'rejected') throw new AccountsError('REFUND_REJECTED', 'A rejected refund cannot be transferred.');
-  if (refund.transferred_at) throw new AccountsError('TRANSFER_ALREADY_RECORDED', 'A transfer is already recorded for this refund.');
-  const reference = body.bankReference ? String(body.bankReference).slice(0, 120) : null;
-  moneyRepo.recordRefundTransfer(refund.id, { reference });
-  // An approved refund that has now been transferred is the moment it is
-  // executed: the transfer is recorded first, and only then is executed_at set
-  // and the payment and the booking move.
-  if (refund.status === 'approved') {
-    moneyRepo.markRefundPaid(refund.id, { executedAt: nowIso() });
-    const payment = db.prepare('SELECT * FROM payments WHERE id = ?').get(refund.payment_id);
-    if (payment) {
-      const paidSoFar = db.prepare("SELECT COALESCE(SUM(amount_piastres),0) AS s FROM refunds WHERE payment_id = ? AND status = 'paid'").get(payment.id).s;
-      const fullPaid = payment.amount_piastres + (payment.fee_charged_to === 'customer' ? payment.gateway_fee_piastres : 0);
-      const paymentStatus = paidSoFar >= fullPaid ? 'refunded' : 'partially_refunded';
-      db.prepare('UPDATE payments SET status = ?, updated_at = ? WHERE id = ?').run(paymentStatus, nowIso(), payment.id);
-    }
-    // The booking closes on the sum of what was executed against the approved
-    // amount, not on one payment being refunded in full. The payment status above
-    // is still the payment's own fact.
-    applyRefundClosure(refund.booking_id, user.id);
+  if (refund.status !== 'approved') {
+    throw new AccountsError('REFUND_NOT_APPROVED', 'Only an approved refund request can be executed; this one is ' + refund.status + '.', 409, { status: refund.status });
   }
-  opsRepo.recordActivity({ actorUserId: user.id, entityType: 'refund', entityId: refund.id, action: 'refund_transfer_recorded', description: 'Transfer recorded for ' + refund.reference });
-  return db.prepare('SELECT * FROM refunds WHERE id = ?').get(refund.id);
+  const raw = body.amountPiastres !== undefined && body.amountPiastres !== null
+    ? Number(body.amountPiastres)
+    : (body.amount !== undefined && body.amount !== null ? Math.round(Number(body.amount) * 100) : null);
+  if (raw === null || !Number.isFinite(raw) || Math.round(raw) <= 0) {
+    throw new AccountsError('EXECUTION_AMOUNT_REQUIRED', 'A transfer needs the amount that was actually sent, above zero.', 400);
+  }
+  const amount = Math.round(raw);
+  const idempotencyKey = body.idempotencyKey ? String(body.idempotencyKey).slice(0, 120) : null;
+  const bankReference = body.bankReference ? String(body.bankReference).slice(0, 120) : null;
+  const method = body.method ? String(body.method).slice(0, 40) : null;
+
+  return tx(() => {
+    // Read again inside the transaction: the balance check has to see the other press.
+    const fresh = refundRow(refund.id);
+    if (idempotencyKey) {
+      const already = moneyRepo.executionByIdempotencyKey(fresh.id, idempotencyKey);
+      if (already) {
+        return { refund: fresh, execution: already, executions: moneyRepo.executionsFor(fresh.id), idempotent: true, request: refundRequestTotals(fresh.id) };
+      }
+    }
+    const before = refundRequestTotals(fresh.id);
+    if (amount > before.remaining) {
+      throw new AccountsError('EXECUTION_EXCEEDS_REMAINING',
+        'That is more than what is left on this request: ' + egp(before.remaining) + ' EGP of ' + egp(before.approved) + ' EGP approved.',
+        409, { approved_piastres: before.approved, executed_piastres: before.executed, remaining_piastres: before.remaining });
+    }
+    if (fresh.failed_at) db.prepare('UPDATE refunds SET failed_at = NULL, failure_reason = NULL WHERE id = ?').run(fresh.id);
+    const execution = moneyRepo.recordExecution({
+      refundId: fresh.id, amountPiastres: amount, executedByUserId: user.id,
+      bankReference, method, idempotencyKey,
+      note: body.note ? String(body.note).slice(0, 500) : null
+    });
+    const after = refundRequestTotals(fresh.id);
+    if (after.closed) {
+      // The request is now paid in full: keep the legacy pair on the row honest by
+      // naming the last transfer, then let markRefundPaid move the request, the
+      // payment and (through the closure rule) the booking.
+      moneyRepo.recordRefundTransfer(fresh.id, { reference: bankReference });
+      moneyRepo.markRefundPaid(fresh.id, { executedAt: nowIso() });
+      const payment = db.prepare('SELECT * FROM payments WHERE id = ?').get(fresh.payment_id);
+      if (payment) {
+        const paidSoFar = db.prepare("SELECT COALESCE(SUM(amount_piastres),0) AS s FROM refunds WHERE payment_id = ? AND status = 'paid'").get(payment.id).s;
+        const fullPaid = payment.amount_piastres + (payment.fee_charged_to === 'customer' ? payment.gateway_fee_piastres : 0);
+        db.prepare('UPDATE payments SET status = ?, updated_at = ? WHERE id = ?')
+          .run(paidSoFar >= fullPaid ? 'refunded' : 'partially_refunded', nowIso(), payment.id);
+      }
+    }
+    const bookingTotals = applyRefundClosure(fresh.booking_id, user.id);
+    opsRepo.recordActivity({
+      actorUserId: user.id, entityType: 'refund', entityId: fresh.id,
+      action: 'refund_transfer_recorded',
+      description: 'Transfer of ' + egp(amount) + ' EGP recorded for ' + fresh.reference +
+        ' (execution ' + execution.id + '). Executed ' + egp(after.executed) + ' of ' + egp(after.approved) + ' EGP approved' +
+        (after.closed ? '; the request is closed.' : '; the request stays open.')
+    });
+    // The refund's own fields stay at the top level so every existing reader of this
+    // response keeps working, and the execution detail sits beside them.
+    return Object.assign({}, db.prepare('SELECT * FROM refunds WHERE id = ?').get(fresh.id), {
+      refund: db.prepare('SELECT * FROM refunds WHERE id = ?').get(fresh.id),
+      execution,
+      executions: moneyRepo.executionsFor(fresh.id),
+      request: after,
+      booking_requests: bookingTotals
+    });
+  });
 }
 
 function confirmRefundReceipt(user, refundId, body = {}) {
@@ -3507,18 +3603,50 @@ function cancellationSummary(user) {
 }
 
 /** The bank refused the wire: record it, keep the approval that sent it. */
+/**
+ * A bank can refuse a transfer. The execution keeps its row and gains failed_at, so
+ * the history of the attempt survives, and it stops counting toward the request's
+ * executed total. If that leaves the request short of its approved amount, the
+ * request goes back to approved rather than staying paid.
+ */
 function markRefundTransferFailed(user, refundId, body = {}) {
   staffFor(user);
   const refund = refundRow(refundId);
   if (refund.status === 'rejected') throw new AccountsError('REFUND_REJECTED', 'A rejected refund cannot fail a transfer.');
   if (refund.customer_confirmed_at) throw new AccountsError('REFUND_ALREADY_CONFIRMED', 'The customer already confirmed receiving this refund.');
-  if (!refund.transferred_at) throw new AccountsError('TRANSFER_NOT_RECORDED', 'Record the transfer before the bank can refuse it.');
   const reason = String(body.reason || '').trim();
   if (!reason) throw new AccountsError('FAILURE_REASON_REQUIRED', 'Say why the transfer failed.');
-  db.prepare('UPDATE refunds SET failed_at = ?, failure_reason = ? WHERE id = ?').run(nowIso(), reason.slice(0, 300), refund.id);
-  // A failed transfer is not money that reached the customer, so it stops counting
-  // toward the executed total and the booking may no longer be closed.
-  applyRefundClosure(refund.booking_id, user.id);
+  const open = moneyRepo.executionsFor(refund.id).filter((e) => !e.failed_at);
+  const target = body.executionId
+    ? open.filter((e) => e.id === body.executionId)[0]
+    : open.slice(-1)[0];
+  if (!target) throw new AccountsError('NO_TRANSFER_TO_FAIL', 'There is no recorded transfer on this request to mark as failed.', 409);
+  return tx(() => {
+    moneyRepo.failExecution(target.id, { reason: reason.slice(0, 300) });
+    // The refund pages read the request row for the "متعثر" state, so the failure is
+    // mirrored there. The execution row stays the record of what happened; this pair
+    // is the request's own flag and is cleared when a new transfer is recorded.
+    db.prepare('UPDATE refunds SET failed_at = ?, failure_reason = ? WHERE id = ?').run(nowIso(), reason.slice(0, 300), refund.id);
+    const totals = refundRequestTotals(refund.id);
+    if (!totals.closed && refund.status === 'paid') {
+      db.prepare("UPDATE refunds SET status = 'approved', executed_at = NULL, transferred_at = NULL WHERE id = ?").run(refund.id);
+    }
+    // A failed transfer is not money that reached the customer, so it stops counting
+    // toward the executed total and the booking may no longer be closed.
+    const bookingTotals = applyRefundClosure(refund.booking_id, user.id);
+    opsRepo.recordActivity({
+      actorUserId: user.id, entityType: 'refund', entityId: refund.id,
+      action: 'refund_transfer_failed',
+      description: 'Transfer of ' + egp(target.amount_piastres) + ' EGP on ' + refund.reference + ' failed: ' + reason.slice(0, 300) +
+        '. Executed ' + egp(totals.executed) + ' of ' + egp(totals.approved) + ' EGP approved.'
+    });
+    return {
+      refund: db.prepare('SELECT * FROM refunds WHERE id = ?').get(refund.id),
+      execution: moneyRepo.executionsFor(refund.id).filter((e) => e.id === target.id)[0],
+      request: refundRequestTotals(refund.id),
+      booking_requests: bookingTotals
+    };
+  });
   opsRepo.recordActivity({
     actorUserId: user.id, entityType: 'refund', entityId: refund.id,
     action: 'refund_transfer_failed', description: 'Transfer of ' + refund.reference + ' failed: ' + reason.slice(0, 300)
@@ -3533,12 +3661,20 @@ function retryRefundTransfer(user, refundId) {
   assertNotOwnApproval(user, refund, 'retry the transfer of');
   if (!refund.failed_at) throw new AccountsError('REFUND_NOT_FAILED', 'Only a failed transfer can be retried.');
   if (refund.customer_confirmed_at) throw new AccountsError('REFUND_ALREADY_CONFIRMED', 'The customer already confirmed receiving this refund.');
-  db.prepare('UPDATE refunds SET failed_at = NULL, failure_reason = NULL, transferred_at = NULL, transfer_reference = NULL WHERE id = ?').run(refund.id);
+  // A retry clears the request's failure flag so a new transfer can be recorded.
+  // The failed execution keeps its own row: the attempt stays in the history, and
+  // only the flag on the request is cleared.
+  db.prepare('UPDATE refunds SET failed_at = NULL, failure_reason = NULL WHERE id = ?').run(refund.id);
   applyRefundClosure(refund.booking_id, user.id);
   opsRepo.recordActivity({
     actorUserId: user.id, entityType: 'refund', entityId: refund.id,
-    action: 'refund_transfer_retry', description: 'Retry opened for ' + refund.reference
+    action: 'refund_transfer_retry',
+    description: 'Retry opened for ' + refund.reference + '; the failed execution stays on the record and a new transfer needs its own amount.'
   });
+  return {
+    refund: db.prepare('SELECT * FROM refunds WHERE id = ?').get(refund.id),
+    executions: moneyRepo.executionsFor(refund.id)
+  };
   return db.prepare('SELECT * FROM refunds WHERE id = ?').get(refund.id);
 }
 

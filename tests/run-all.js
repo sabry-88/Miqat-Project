@@ -1183,7 +1183,8 @@ async function main() {
 
   // The transfer is the moment the refund is executed: recorded first, and only
   // then does executed_at get a value.
-  r = await call('POST', accBase + '/refunds/' + refundId + '/transfer', { token: tok.accounts, body: { bankReference: 'BNK-REF-13' } });
+  const amount13 = (one(db, 'SELECT amount_piastres a FROM refunds WHERE id = ?', refundId) || {}).a;
+  r = await call('POST', accBase + '/refunds/' + refundId + '/transfer', { token: tok.accounts, body: { bankReference: 'BNK-REF-13', amountPiastres: amount13 } });
   check(r.s === 200, 'the transfer is recorded on the approved refund', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j || {}).slice(0, 140));
   db.close(); db = openDb();
   const paidRow = one(db, 'SELECT status, executed_at, transferred_at, transfer_reference FROM refunds WHERE id = ?', refundId) || {};
@@ -1844,7 +1845,7 @@ async function main() {
 
   r = await call('POST', accBase + '/refunds/ref_can_1/transfer-failed', { token: tok.accounts, body: { reason: 'البنك رفض الحوالة' } });
   check(r.s >= 400, 'a transfer that was never recorded cannot fail', 'HTTP ' + r.s);
-  r = await call('POST', accBase + '/refunds/ref_can_1/transfer', { token: tok.accounts, body: { bankReference: 'BNK-9001' } });
+  r = await call('POST', accBase + '/refunds/ref_can_1/transfer', { token: tok.accounts, body: { bankReference: 'BNK-9001', amountPiastres: 600000 } });
   check(r.s === 200, 'the transfer is recorded', 'HTTP ' + r.s);
   r = await call('GET', accBase + '/cancellations', { token: tok.accounts });
   // The transfer is what executes a refund, so a transferred refund reads
@@ -1868,7 +1869,7 @@ async function main() {
   const retried = one(db, 'SELECT failed_at f, transferred_at t FROM refunds WHERE id = ?', 'ref_can_1');
   check(r.s === 200 && retried.f === null && retried.t === null,
     'a retry clears the failure and the old transfer so it can be sent again');
-  await call('POST', accBase + '/refunds/ref_can_1/transfer', { token: tok.accounts, body: { bankReference: 'BNK-9002' } });
+  await call('POST', accBase + '/refunds/ref_can_1/transfer', { token: tok.accounts, body: { bankReference: 'BNK-9002', amountPiastres: 600000 } });
   r = await call('POST', accBase + '/refunds/ref_can_1/confirm-receipt', { token: tok.accounts, body: {} });
   check(r.s === 200, 'the customer confirming the receipt is recorded', 'HTTP ' + r.s);
   r = await call('GET', accBase + '/cancellations', { token: tok.accounts });
@@ -2917,9 +2918,13 @@ async function main() {
   r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/disputes/resolve', { token: tok.admin, body: { resolution: 'تم الاتفاق على المبلغ النهائي' } });
   check(r.s === 200 && r.j.data.status === 'resolved' && r.j.data.resolution, 'the admin resolves it with a written resolution', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
 
+  // The decision changed with the executions model: a transfer is an execution against an
+  // approved request, so the request is approved here before one is recorded.
+  await call('POST', accBase + '/refunds/' + wfRefund.id + '/decision', { token: tok.admin, body: { approved: true, note: 'موافق' } });
   r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/confirm-receipt', { token: tok.accounts, body: {} });
   check(r.s === 400 && String(r.j.code) === 'TRANSFER_NOT_RECORDED', 'receipt cannot be confirmed before the transfer is recorded', 'HTTP ' + r.s);
-  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/transfer', { token: tok.accounts, body: { bankReference: 'TRX-9911' } });
+  const amountWf = (one(db, 'SELECT amount_piastres a FROM refunds WHERE id = ?', wfRefund.id) || {}).a;
+  r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/transfer', { token: tok.accounts, body: { bankReference: 'TRX-9911', amountPiastres: amountWf } });
   check(r.s === 200 && r.j.data && r.j.data.transferred_at && r.j.data.transfer_reference === 'TRX-9911', 'the transfer is recorded with its bank reference', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
   const transferredAt = r.j.data && r.j.data.transferred_at;
   r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/confirm-receipt', { token: tok.accounts, body: {} });
@@ -2937,7 +2942,12 @@ async function main() {
   check(wf.transfer && wf.transfer.sent === true && wf.transfer.confirmed === true && wf.transfer.transferred_at === transferredAt,
     'the detail keeps "sent" and "received" apart, with the transfer timestamp');
   check(wf.reminder && wf.reminder.due_at === '2026-12-20' && wf.reminder.waiting_on === 'البنك', 'the detail shows the scheduled reminder');
-  check(wf.refund && wf.refund.amount_piastres === 55000 && wf.refund.can_be_approved === true, 'the detail shows the adjusted amount and that it may now be approved');
+  // The old expectation here was that a recorded transfer left the request approvable.
+  // Under the executions model the transfer is an execution, and a request whose
+  // executions reach its approved amount is closed: it reads paid, not approvable.
+  check(wf.refund && wf.refund.amount_piastres === 55000 && wf.refund.status === 'paid',
+    'the detail shows the adjusted amount, and the request reads paid because its execution closed it',
+    JSON.stringify({ amount: wf.refund && wf.refund.amount_piastres, status: wf.refund && wf.refund.status }));
   db.close(); db = openDb();
 
   // --- the refund detail page reads those numbers, and they match the rows
@@ -10177,7 +10187,8 @@ area = '117 a refund that was transferred draws its transfer, and a refund with 
     check(r117.s === 200 && Array.isArray((r117.j.data || {}).transfers) && r117.j.data.transfers.length === 0,
       'an approved refund with no transfer answers with an empty transfer list', 'HTTP ' + r117.s);
     check(((r117.j.data || {}).cancellation === null), 'that refund has no cancellation behind it, which is the null the screen threw on', JSON.stringify((r117.j.data || {}).cancellation));
-    await call('POST', '/api/accounts/portal/refunds/' + encodeURIComponent(rid117) + '/transfer', { token: acc117.j && acc117.j.token, body: { bankReference: 'BNK-117' } });
+    const amount117 = ((made117.j && made117.j.data && made117.j.data.refund && made117.j.data.refund.amount_piastres) || 0);
+    await call('POST', '/api/accounts/portal/refunds/' + encodeURIComponent(rid117) + '/transfer', { token: acc117.j && acc117.j.token, body: { bankReference: 'BNK-117', amountPiastres: amount117 } });
     r117 = await call('GET', '/api/accounts/portal/refunds/' + encodeURIComponent(rid117), { token: acc117.j && acc117.j.token });
     const tr117 = (((r117.j.data || {}).transfers) || [])[0] || {};
     check(tr117.transfer_reference === 'BNK-117' && Number(tr117.amount_piastres) > 0,
@@ -12350,11 +12361,11 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     s.close();
   }
 
-  area = '171 a booking closes when the executed refunds reach the approved amount';
+  area = '171 a refund request closes on its own executions, and the booking follows its requests';
   {
-    // The owner's rule: the sum of what was executed against the amount the request approved.
-    // Not the number of instalments, not what was approved, not what is pending, and a transfer
-    // that failed counts as nothing.
+    // The owner's rule, per request: a request closes when the sum of its non-failed
+    // executions reaches the amount that request approved. The booking closes when every
+    // approved request on it is closed. Nothing here compares one request with another.
     const freshAdmin = await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: PW } });
     const tokAdmin = freshAdmin.j && freshAdmin.j.token;
     const c = new DatabaseSync(DB_FILE);
@@ -12363,48 +12374,104 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
                              GROUP BY p.booking_id ORDER BY p.amount_piastres DESC LIMIT 3`).all();
     check(paid.length === 3, 'the run has three paid payments to build the three cases on', String(paid.length));
     const statusOf = (bookingId) => c.prepare('SELECT status FROM bookings WHERE id = ?').get(bookingId).status;
+    const refundOf = (id) => c.prepare('SELECT * FROM refunds WHERE id = ?').get(id);
+    const executionsOf = (id) => c.prepare('SELECT * FROM refund_executions WHERE refund_id = ? ORDER BY executed_at').all(id);
     const mkRefund = (id, payment, amount, type) => c.prepare(`INSERT INTO refunds
         (id, reference, booking_id, payment_id, amount_piastres, currency, refund_type, reason, status,
          approved_by_user_id, approved_at, created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(id, 'MQT-REF-' + id, payment.booking_id, payment.payment_id, amount, 'EGP', type,
-        'اختبار قاعدة إغلاق الحجز', 'approved', null, new Date().toISOString(), new Date().toISOString());
+        'اختبار قاعدة إغلاق الطلب', 'approved', null, new Date().toISOString(), new Date().toISOString());
 
-    // Case 1: approved partial, less than the customer paid, and fully executed -> closes.
+    // Case 1: approved partial, executed in one transfer -> the request closes, and the
+    // booking follows it.
     const p1 = paid[0];
     const partial = Math.round(p1.amount_piastres * 0.3);
     const before1 = statusOf(p1.booking_id);
     mkRefund('rf-closure-1', p1, partial, 'partial');
-    let r = await call('POST', '/api/accounts/portal/refunds/rf-closure-1/transfer', { token: tokAdmin, body: { bankReference: 'TRX-C1' } });
-    check(r.s === 200, 'the partial refund records its transfer', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+    let r = await call('POST', '/api/accounts/portal/refunds/rf-closure-1/transfer', { token: tokAdmin, body: { bankReference: 'TRX-C1', amountPiastres: partial } });
+    check(r.s === 200, 'the partial request records its transfer', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+    check(refundOf('rf-closure-1').status === 'paid', 'and the request closes on that one execution', refundOf('rf-closure-1').status);
     check(statusOf(p1.booking_id) === 'refunded',
-      'an approved partial amount that is fully executed closes the booking (was ' + before1 + ')', statusOf(p1.booking_id));
+      'so the booking closes too (was ' + before1 + ')', statusOf(p1.booking_id));
+    const ex1 = executionsOf('rf-closure-1');
+    check(ex1.length === 1 && ex1[0].amount_piastres === partial && Boolean(ex1[0].executed_by_user_id),
+      'the execution row holds the amount that was entered and who recorded it', JSON.stringify(ex1.map((e) => [e.amount_piastres, e.executed_by_user_id])));
 
-    // Case 2: approved full and only part executed -> the booking stays where it was.
+    // Case 2: two executions that together reach the approved amount: the request and the
+    // booking close only on the second.
     const p2 = paid[1];
     const before2 = statusOf(p2.booking_id);
-    const firstHalf = Math.round(p2.amount_piastres * 0.4);
-    mkRefund('rf-closure-2a', p2, firstHalf, 'partial');
-    mkRefund('rf-closure-2b', p2, p2.amount_piastres - firstHalf, 'partial');
-    r = await call('POST', '/api/accounts/portal/refunds/rf-closure-2a/transfer', { token: tokAdmin, body: { bankReference: 'TRX-C2A' } });
-    check(r.s === 200 && statusOf(p2.booking_id) === before2,
-      'part of the approved amount executed leaves the booking ' + before2, 'HTTP ' + r.s + ' -> ' + statusOf(p2.booking_id));
-    r = await call('POST', '/api/accounts/portal/refunds/rf-closure-2b/transfer', { token: tokAdmin, body: { bankReference: 'TRX-C2B' } });
-    check(r.s === 200 && statusOf(p2.booking_id) === 'refunded',
-      'and the rest executed closes it', 'HTTP ' + r.s + ' -> ' + statusOf(p2.booking_id));
+    const approved2 = Math.round(p2.amount_piastres * 0.8);
+    const firstPart = Math.round(approved2 * 0.4);
+    mkRefund('rf-closure-2', p2, approved2, 'partial');
+    r = await call('POST', '/api/accounts/portal/refunds/rf-closure-2/transfer', { token: tokAdmin, body: { bankReference: 'TRX-C2A', amountPiastres: firstPart } });
+    check(r.s === 200 && refundOf('rf-closure-2').status === 'approved',
+      'the first execution leaves the request approved', 'HTTP ' + r.s + ' -> ' + refundOf('rf-closure-2').status);
+    check(statusOf(p2.booking_id) === before2, 'and the booking stays ' + before2, statusOf(p2.booking_id));
+    const mid = await call('GET', '/api/accounts/portal/refunds/rf-closure-2', { token: tokAdmin });
+    const midTotals = mid.j && mid.j.data && mid.j.data.request_totals;
+    check(Boolean(midTotals) && midTotals.executed === firstPart && midTotals.remaining === approved2 - firstPart,
+      'and the record shows what was executed and what is left', JSON.stringify(midTotals));
+    r = await call('POST', '/api/accounts/portal/refunds/rf-closure-2/transfer', { token: tokAdmin, body: { bankReference: 'TRX-C2B', amountPiastres: approved2 - firstPart } });
+    check(r.s === 200 && refundOf('rf-closure-2').status === 'paid', 'the second execution closes the request', 'HTTP ' + r.s + ' -> ' + refundOf('rf-closure-2').status);
+    check(statusOf(p2.booking_id) === 'refunded', 'and the booking closes only then', statusOf(p2.booking_id));
+    check(executionsOf('rf-closure-2').length === 2, 'with two executions on the one request', String(executionsOf('rf-closure-2').length));
 
-    // Case 3: a transfer that fails counts as nothing, and takes back a closure it caused.
+    // Case 3: a failed execution stops counting, the request reopens, and the booking
+    // goes back to where it was.
     const p3 = paid[2];
     const before3 = statusOf(p3.booking_id);
-    mkRefund('rf-closure-3', p3, p3.amount_piastres, 'full');
-    r = await call('POST', '/api/accounts/portal/refunds/rf-closure-3/transfer', { token: tokAdmin, body: { bankReference: 'TRX-C3' } });
-    check(r.s === 200 && statusOf(p3.booking_id) === 'refunded', 'the full refund closes the booking', 'HTTP ' + r.s + ' -> ' + statusOf(p3.booking_id));
-    r = await call('POST', '/api/accounts/portal/refunds/rf-closure-3/transfer-failed', { token: tokAdmin, body: { reason: 'البنك رفض التحويل' } });
-    check(r.s === 200 && statusOf(p3.booking_id) === before3,
-      'a failed transfer leaves the executed total at zero, so the booking goes back to ' + before3, 'HTTP ' + r.s + ' -> ' + statusOf(p3.booking_id));
+    const approved3 = Math.round(p3.amount_piastres * 0.5);
+    mkRefund('rf-closure-3', p3, approved3, 'partial');
+    r = await call('POST', '/api/accounts/portal/refunds/rf-closure-3/transfer', { token: tokAdmin, body: { bankReference: 'TRX-C3', amountPiastres: approved3 } });
+    check(r.s === 200 && statusOf(p3.booking_id) === 'refunded', 'the full approved amount closes the request and the booking', 'HTTP ' + r.s + ' -> ' + statusOf(p3.booking_id));
+    const failedId = executionsOf('rf-closure-3')[0].id;
+    r = await call('POST', '/api/accounts/portal/refunds/rf-closure-3/transfer-failed', { token: tokAdmin, body: { reason: 'البنك رفض التحويل', executionId: failedId } });
+    check(r.s === 200 && refundOf('rf-closure-3').status === 'approved',
+      'a failed execution takes the request back to approved', 'HTTP ' + r.s + ' -> ' + refundOf('rf-closure-3').status);
+    check(statusOf(p3.booking_id) === before3, 'and the booking goes back to ' + before3, statusOf(p3.booking_id));
+    const failedRow = executionsOf('rf-closure-3')[0];
+    check(Boolean(failedRow.failed_at) && failedRow.amount_piastres === approved3,
+      'the failed execution keeps its row, its amount and the reason', JSON.stringify({ failed_at: failedRow.failed_at, amount: failedRow.amount_piastres, reason: failedRow.failure_reason }));
     const reopen = c.prepare("SELECT * FROM booking_status_history WHERE booking_id = ? ORDER BY created_at DESC LIMIT 1").get(p3.booking_id);
-    check(Boolean(reopen) && reopen.from_status === 'refunded' && reopen.to_status === before3 && /failed/.test(reopen.reason || ''),
-      'and the reversal is written in the booking history, not done silently', JSON.stringify(reopen && reopen.reason));
+    check(Boolean(reopen) && reopen.from_status === 'refunded' && reopen.to_status === before3,
+      'and the reversal is written in the booking history', JSON.stringify(reopen && reopen.reason));
+
+    // Case 4: more than what is left is refused before any write, on a request that is
+    // still open.
+    const openAmount = Math.round(p2.amount_piastres * 0.2);
+    mkRefund('rf-closure-5', p2, openAmount, 'partial');
+    const over = await call('POST', '/api/accounts/portal/refunds/rf-closure-5/transfer', { token: tokAdmin, body: { bankReference: 'TRX-OVER', amountPiastres: openAmount + 1000 } });
+    check(over.s === 409 && (over.j.code === 'EXECUTION_EXCEEDS_REMAINING' || over.j.error === 'EXECUTION_EXCEEDS_REMAINING'),
+      'an execution above the remaining balance is refused', 'HTTP ' + over.s + ' ' + JSON.stringify(over.j).slice(0, 140));
+    check(executionsOf('rf-closure-5').length === 0, 'and nothing is written for it', String(executionsOf('rf-closure-5').length));
+
+    // Case 5: zero and a missing amount are refused rather than substituted.
+    mkRefund('rf-closure-4', p1, Math.round(p1.amount_piastres * 0.2), 'partial');
+    const zero = await call('POST', '/api/accounts/portal/refunds/rf-closure-4/transfer', { token: tokAdmin, body: { bankReference: 'TRX-Z', amountPiastres: 0 } });
+    check(zero.s === 400 && (zero.j.code === 'EXECUTION_AMOUNT_REQUIRED' || zero.j.error === 'EXECUTION_AMOUNT_REQUIRED'),
+      'a zero amount is refused', 'HTTP ' + zero.s + ' ' + JSON.stringify(zero.j).slice(0, 120));
+    const none = await call('POST', '/api/accounts/portal/refunds/rf-closure-4/transfer', { token: tokAdmin, body: { bankReference: 'TRX-N' } });
+    check(none.s === 400 && (none.j.code === 'EXECUTION_AMOUNT_REQUIRED' || none.j.error === 'EXECUTION_AMOUNT_REQUIRED'),
+      'and so is a transfer with no amount at all, instead of recording the request amount', 'HTTP ' + none.s + ' ' + JSON.stringify(none.j).slice(0, 120));
+    check(executionsOf('rf-closure-4').length === 0, 'neither refusal writes an execution', String(executionsOf('rf-closure-4').length));
+
+    // Case 6: the same press twice. With a key, one execution; without one, the second
+    // press cannot overrun the balance.
+    const keyed = { bankReference: 'TRX-K', amountPiastres: Math.round(p1.amount_piastres * 0.1), idempotencyKey: 'press-once' };
+    const k1 = await call('POST', '/api/accounts/portal/refunds/rf-closure-4/transfer', { token: tokAdmin, body: keyed });
+    const k2 = await call('POST', '/api/accounts/portal/refunds/rf-closure-4/transfer', { token: tokAdmin, body: keyed });
+    check(k1.s === 200 && k2.s === 200 && executionsOf('rf-closure-4').length === 1,
+      'the same press twice with one key records one execution', JSON.stringify({ first: k1.s, second: k2.s, rows: executionsOf('rf-closure-4').length }));
+    const racing = await Promise.all([
+      call('POST', '/api/accounts/portal/refunds/rf-closure-4/transfer', { token: tokAdmin, body: { bankReference: 'TRX-R1', amountPiastres: Math.round(p1.amount_piastres * 0.1) } }),
+      call('POST', '/api/accounts/portal/refunds/rf-closure-4/transfer', { token: tokAdmin, body: { bankReference: 'TRX-R2', amountPiastres: Math.round(p1.amount_piastres * 0.1) } })
+    ]);
+    const racingRows = executionsOf('rf-closure-4');
+    const racingTotal = racingRows.filter((e) => !e.failed_at).reduce((n, e) => n + e.amount_piastres, 0);
+    check(racingTotal <= refundOf('rf-closure-4').amount_piastres,
+      'two executions racing cannot together exceed the approved amount', racingTotal + ' of ' + refundOf('rf-closure-4').amount_piastres + ' in ' + racingRows.length + ' rows');
     c.close();
   }
 
@@ -12436,31 +12503,35 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
         'اختبار فصل المهام', 'approved', approvedBy, nowIso, nowIso);
 
     // 1. the approver cannot record the transfer, even with the transfer capability
+    const sodAmount = (p) => Math.round(p.amount_piastres * 0.2);
     mkRefund('rf-sod-1', pay[0], adminId);
-    let r = await call('POST', '/api/accounts/portal/refunds/rf-sod-1/transfer', { token: tokAdmin, body: { bankReference: 'SOD-1' } });
+    let r = await call('POST', '/api/accounts/portal/refunds/rf-sod-1/transfer', { token: tokAdmin, body: { bankReference: 'SOD-1', amountPiastres: sodAmount(pay[0]) } });
     check(r.s === 403 && (r.j.code === 'SEPARATION_OF_DUTIES' || r.j.error === 'SEPARATION_OF_DUTIES'),
       'the account that approved a refund cannot record its transfer', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
     const untouched = c.prepare("SELECT transferred_at, status FROM refunds WHERE id = 'rf-sod-1'").get();
     check(untouched.transferred_at === null && untouched.status === 'approved', 'and the refusal records no transfer and moves nothing', JSON.stringify(untouched));
 
     // 2. a different account with the capability records it
-    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-1/transfer', { token: tokAcc, body: { bankReference: 'SOD-1B' } });
+    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-1/transfer', { token: tokAcc, body: { bankReference: 'SOD-1B', amountPiastres: sodAmount(pay[0]) } });
     check(r.s === 200, 'a second account holding the transfer capability records it', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
 
     // 3. it is one request, not a ban: an approver may transfer a request someone else approved
     mkRefund('rf-sod-2', pay[1], accId);
-    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-2/transfer', { token: tokAdmin, body: { bankReference: 'SOD-2' } });
+    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-2/transfer', { token: tokAdmin, body: { bankReference: 'SOD-2', amountPiastres: sodAmount(pay[1]) } });
     check(r.s === 200, 'the guard is per request: another account\'s approval can be transferred by the admin', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
 
     // 4. the retry path carries the same guard
     mkRefund('rf-sod-3', pay[2], adminId);
-    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-3/transfer', { token: tokAcc, body: { bankReference: 'SOD-3' } });
+    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-3/transfer', { token: tokAcc, body: { bankReference: 'SOD-3', amountPiastres: sodAmount(pay[2]) } });
     check(r.s === 200, 'the second account records the third transfer', 'HTTP ' + r.s);
     r = await call('POST', '/api/accounts/portal/refunds/rf-sod-3/transfer-failed', { token: tokAcc, body: { reason: 'البنك رفض' } });
     check(r.s === 200, 'and can mark it failed when the bank refuses', 'HTTP ' + r.s);
     r = await call('POST', '/api/accounts/portal/refunds/rf-sod-3/retry-transfer', { token: tokAdmin, body: {} });
     check(r.s === 403 && (r.j.code === 'SEPARATION_OF_DUTIES' || r.j.error === 'SEPARATION_OF_DUTIES'),
       'and the approver cannot retry the transfer of the request it approved', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
+    r = await call('POST', '/api/accounts/portal/refunds/rf-sod-3/retry-transfer', { token: tokAcc, body: {} });
+    check(r.s === 200 && c.prepare("SELECT count(*) n FROM refund_executions WHERE refund_id = 'rf-sod-3' AND failed_at IS NOT NULL").get().n === 1,
+      'a retry clears the request flag and keeps the failed execution on the record', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 140));
 
     // 5. the reject path is not a transfer and is untouched
     c.prepare(`INSERT INTO refunds (id, reference, booking_id, payment_id, amount_piastres, currency,

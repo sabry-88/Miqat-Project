@@ -758,7 +758,7 @@
           '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>ID</th><th>' + (en ? 'Title' : 'العقد') + '</th><th>' + (en ? 'Version' : 'الإصدار') + '</th><th>' + (en ? 'End Date' : 'الانتهاء') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Action' : 'إجراء') + '</th></tr></thead><tbody>' +
             st.contracts.map(function (c) {
               return '<tr><td>' + AW.esc(c.id) + '</td><td>' + AW.esc(en ? c.title_en : c.title_ar) + '</td><td>' + AW.esc(c.version) + '</td><td>' + AW.esc(AW.formatDate(c.end_date)) + '</td><td>' + SH.statusPill(c.status, en) + '</td><td>' +
-                (c.status === 'pending_approval' && c.signature_status !== 'signed'
+                ((c.status === 'pending_approval' || c.status === 'draft') && c.signature_status !== 'signed'
                   ? '<span class="status-pill status-pill-amber">' + (en ? 'Awaiting signature' : 'بانتظار التوقيع') + '</span>' +
                     '<div class="sls-item-meta" style="margin-top:0.3rem;">' + (en
                       ? 'A draft with no signature recorded. Activation needs the signed agreement.'
@@ -784,7 +784,7 @@
           '<div class="adm-acc-table-wrap"><table class="adm-acc-table"><thead><tr><th>ID</th><th>' + (en ? 'Rule' : 'القاعدة') + '</th><th>' + (en ? 'Rate / Priority' : 'النسبة / الأولوية') + '</th><th>' + (en ? 'Accounts Sync' : 'ربط الحسابات') + '</th><th>' + (en ? 'Status' : 'الحالة') + '</th><th>' + (en ? 'Action' : 'إجراء') + '</th></tr></thead><tbody>' +
             st.agreements.map(function (a) {
               return '<tr><td>' + AW.esc(a.id) + '</td><td>' + AW.esc(en ? a.title_en : a.title_ar) + '</td><td class="adm-acc-num">' + ((a.rate_pct == null || a.rate_pct === '—') ? '—' : a.rate_pct + '%') + ' / ' + ((a.priority == null || a.priority === '—') ? '—' : 'P' + a.priority) + '</td><td>' + (a.published_to_accounts ? (en ? 'Published (Read-Only)' : 'منشورة للحسابات') : (en ? 'Draft' : 'مسودة')) + '</td><td>' + SH.statusPill(a.status, en) + '</td><td>' +
-                (a.status === 'pending_approval' && a.signature_status !== 'signed'
+                ((a.status === 'pending_approval' || a.status === 'draft') && a.signature_status !== 'signed'
                   ? '<span class="status-pill status-pill-amber">' + (en ? 'Awaiting signature' : 'بانتظار التوقيع') + '</span>' +
                     '<div class="sls-item-meta" style="margin-top:0.3rem;">' + (en
                       ? 'A draft with no signature recorded. Publishing needs the signed agreement.'

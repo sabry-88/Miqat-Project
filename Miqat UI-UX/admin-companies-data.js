@@ -519,7 +519,9 @@
       st.contracts = (data.agreements || []).map(function (a) {
         var status = a.status;
         if (status === 'active' && a.effective_to && a.effective_to >= todayIso && a.effective_to <= renewalCut) status = 'near_renewal';
-        if (status === 'draft') status = 'pending_approval';
+        // A draft with no signature is not waiting for approval; it is waiting for
+        // the signature that approval would put in force. The register says which.
+        if (status === 'draft') status = a.signed_at ? 'pending_approval' : 'draft';
         return {
           id: a.id,
           company_id: a.company_id,
@@ -545,7 +547,8 @@
       var rateByCompanyId = {};
       (data.companies || []).forEach(function (c) { rateByCompanyId[c.id] = c.commission_rate_percent; });
       st.agreements = (data.agreements || []).map(function (a) {
-        var status = a.status === 'active' ? 'approved' : (a.status === 'draft' ? 'pending_approval' : a.status);
+        var status = a.status === 'active' ? 'approved'
+          : (a.status === 'draft' ? (a.signed_at ? 'pending_approval' : 'draft') : a.status);
         return {
           id: a.id,
           company_id: a.company_id,

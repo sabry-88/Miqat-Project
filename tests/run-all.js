@@ -11735,6 +11735,42 @@ area = '159 an employee files their own request, and an admin decides it';
   }
 
   
+area = '160 a reconciliation case moves through its states, and the page can reach all three';
+  {
+    const suTok160 = (await call('POST', '/api/auth/login', { body: { identifier: '01156379995', password: PW } })).j.token;
+    const accTok160 = (await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } })).j.token;
+    let db160 = openDb();
+    const id160 = 'rec_suite_' + Date.now();
+    db160.prepare("INSERT INTO reconciliation_cases (id, kind, difference_piastres, explanation, status, created_at) VALUES (?, 'payment', 15000, 'فرق من الاختبار', 'open', ?)")
+      .run(id160, new Date().toISOString());
+    db160.close();
+
+    const inv160 = await call('POST', '/api/admin/reconciliation/cases/' + encodeURIComponent(id160) + '/status', { token: suTok160, body: { status: 'investigating', note: 'تحقيق' } });
+    check(inv160.s === 200 && inv160.j.success === true, 'a case moves to under investigation', 'HTTP ' + inv160.s);
+    let db160b = openDb();
+    const st160 = one(db160b, 'SELECT status FROM reconciliation_cases WHERE id = ?', id160) || {};
+    db160b.close();
+    check(st160.status === 'investigating', 'and the row says so', st160.status);
+
+    const bad160 = await call('POST', '/api/admin/reconciliation/cases/' + encodeURIComponent(id160) + '/status', { token: suTok160, body: { status: 'closed' } });
+    check(bad160.s === 400 && bad160.j.error === 'INVALID_STATUS', 'a status the record does not allow is refused', 'HTTP ' + bad160.s + ' ' + bad160.j.error);
+
+    const wo160 = await call('POST', '/api/admin/profits/reconciliation/' + encodeURIComponent(id160) + '/write-off', { token: suTok160, body: { note: 'شطب' } });
+    check(wo160.s === 200 && wo160.j.success === true, 'the Super Admin writes the difference off', 'HTTP ' + wo160.s);
+    let db160c = openDb();
+    const woRow160 = one(db160c, 'SELECT status, resolved_at FROM reconciliation_cases WHERE id = ?', id160) || {};
+    db160c.close();
+    check(woRow160.status === 'written_off' && Boolean(woRow160.resolved_at), 'and the row records the write-off with its time', woRow160.status);
+
+    const woDenied160 = await call('POST', '/api/admin/profits/reconciliation/' + encodeURIComponent(id160) + '/write-off', { token: accTok160, body: {} });
+    check(woDenied160.s === 403 || woDenied160.s === 400, 'an accounts employee cannot write a difference off', 'HTTP ' + woDenied160.s);
+
+    const page160 = fs.readFileSync(path.join(UI, 'admin-payments-ops.js'), 'utf8');
+    check(page160.indexOf('data-recon-inv') !== -1 && page160.indexOf('data-recon-wo') !== -1 && page160.indexOf('data-res-dsp') !== -1,
+      'the page offers all three states, not only resolve', 'page');
+  }
+
+  
 const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

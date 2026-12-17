@@ -115,7 +115,11 @@
           '<div style="font-size:0.82rem;">' + AW.esc((en ? ({ booking: 'Booking', payment: 'Payment', transfer: 'Transfer', refund: 'Refund', expense: 'Expense', payroll: 'Payroll' }[c.kind] || c.kind || '') : ({ booking: 'حجز', payment: 'دفعة', transfer: 'تحويل', refund: 'مرتجع', expense: 'مصروف', payroll: 'رواتب' }[c.kind] || c.kind || '')) + ' — ' + SH.formatMoney(diff, en)) + '</div>' +
           '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc((en ? 'Owner: ' : 'المسؤول: ') + (c.owner_name ? (en ? (c.owner_name_en || c.owner_name) : c.owner_name) : (en ? 'unassigned' : 'غير مُسند')) + (c.created_at ? ' • ' + AW.formatDateTime(c.created_at) : '')) + '</div>' +
           (c.explanation ? '<div style="font-size:0.76rem;color:var(--color-text-muted);">' + AW.esc(c.explanation) + '</div>' : '') +
-          (c.status !== 'resolved' && c.status !== 'written_off' ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-res-dsp="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Mark Resolved' : 'إغلاق الحالة') + '</button>' : '') +
+          (c.status !== 'resolved' && c.status !== 'written_off'
+            ? '<button type="button" class="acc-btn acc-btn-primary acc-btn-sm" data-res-dsp="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Mark Resolved' : 'إغلاق الحالة') + '</button>' +
+              (c.status !== 'investigating' ? '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-recon-inv="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Under investigation' : 'تحت التحقيق') + '</button>' : '') +
+              '<button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-recon-wo="' + AW.esc(c.id) + '">' + AW.esc(en ? 'Write the difference off' : 'شطب الفرق') + '</button>'
+            : '') +
         '</div>';
       }).join('') + '</div>';
     }
@@ -143,6 +147,51 @@
           });
       });
     });
+    // The two other states the record allows. Both answer from the server: the
+    // write-off is the Super Admin's decision and the server refuses it for
+    // anyone else, so the button shows the refusal rather than hiding.
+    root.querySelectorAll('[data-recon-inv]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        b.disabled = true;
+        AW.apiFetch('/api/admin/reconciliation/cases/' + encodeURIComponent(b.getAttribute('data-recon-inv')) + '/status',
+          { method: 'POST', body: JSON.stringify({ status: 'investigating', note: en ? 'Investigation opened from the reconciliation centre' : 'فتح تحقيق من مركز المطابقة' }) })
+          .then(function (res) { return res.ok ? res.json() : Promise.reject(res); })
+          .then(function (j) {
+            if (!j || j.success !== true) throw new Error('refused');
+            AW.showToast(en ? 'The case is under investigation.' : 'الحالة تحت التحقيق.');
+            liveRecon.loaded = false;
+            renderReconciliation();
+          })
+          .catch(function () {
+            b.disabled = false;
+            AW.showToast(en ? 'The case could not be moved.' : 'تعذّر تغيير حالة الحالة.', 'error');
+          });
+      });
+    });
+    root.querySelectorAll('[data-recon-wo]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        b.disabled = true;
+        AW.apiFetch('/api/admin/profits/reconciliation/' + encodeURIComponent(b.getAttribute('data-recon-wo')) + '/write-off',
+          { method: 'POST', body: JSON.stringify({ note: en ? 'Written off from the reconciliation centre' : 'شطب من مركز المطابقة' }) })
+          .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, j: j }; }); })
+          .then(function (out) {
+            if (!out.ok || !out.j || out.j.success !== true) {
+              b.disabled = false;
+              var msg = (out.j && (out.j.message || out.j.error)) || 'refused';
+              AW.showToast((en ? 'Not written off: ' : 'لم يُشطب: ') + msg, 'error');
+              return;
+            }
+            AW.showToast(en ? 'The difference was written off and audited.' : 'تم شطب الفرق وتوثيقه في سجل التدقيق.');
+            liveRecon.loaded = false;
+            renderReconciliation();
+          })
+          .catch(function () {
+            b.disabled = false;
+            AW.showToast(en ? 'Not written off.' : 'لم يُشطب الفرق.', 'error');
+          });
+      });
+    });
+
     root.querySelectorAll('[data-res-dsp-dispute]').forEach(function (b) {
       b.addEventListener('click', function () {
         SH.openModal(en ? 'Resolve the financial dispute' : 'إغلاق النزاع المالي',

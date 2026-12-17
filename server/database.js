@@ -153,6 +153,31 @@ function ensureColumns() {
     db.exec('ALTER TABLE agreement_history ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0;');
     console.log('[database] agreement_history.is_demo added');
   }
+  // permission_grants: the grants requireCapability reads. The table was never in the
+  // schema and nothing created it, so on a database built without the demo seed every
+  // capability-gated route threw "no such table: permission_grants" - the refunds decision,
+  // the settlements steps, payroll, the write-off. The seeded database only had it because
+  // an older build made it. Created here so a fresh product database has it.
+  if (tableExists('users') && !tableExists('permission_grants')) {
+    db.exec(`CREATE TABLE IF NOT EXISTS permission_grants (
+      id                   TEXT PRIMARY KEY,
+      user_id              TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      capability           TEXT NOT NULL,
+      capability_scope     TEXT,
+      granted_by_user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+      granted_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      revoked_by_user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+      revoked_at           TEXT,
+      source_set_id        TEXT
+    )`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_pgrants_user ON permission_grants(user_id, capability)');
+    console.log('[database] permission_grants created');
+  }
+  // reconciliation_cases.created_by_user_id: who opened the case, beside who owns it.
+  if (tableExists('reconciliation_cases') && !columnExists('reconciliation_cases', 'created_by_user_id')) {
+    db.exec('ALTER TABLE reconciliation_cases ADD COLUMN created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;');
+    console.log('[database] reconciliation_cases.created_by_user_id added');
+  }
   // contracts.signed_by_user_id: which account signed, beside the name that was typed.
   // The audit row written with the signature names the same account.
   if (tableExists('contracts') && !columnExists('contracts', 'signed_by_user_id')) {

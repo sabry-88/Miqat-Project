@@ -4522,6 +4522,20 @@ async function handleRequest(req, res) {
     } catch (err) { return accountsFailure(res, err); }
   }
 
+  // Opening a reconciliation case by hand, from the accounts centre. The permission is its
+  // own capability (reconciliation.create) so an accounts account that should not open cases
+  // cannot, and no import or detector opens one on its own.
+  if (pathname === '/api/accounts/portal/reconciliation/cases' && req.method === 'POST') {
+    const user = requireAccountsContext(req, res);
+    if (!user) return;
+    try { uiVisibilityRepo.requireCapability(user, 'reconciliation.create'); }
+    catch (err) { return sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message }); }
+    try {
+      const body = await parseJsonBody(req);
+      return sendJson(res, 201, { success: true, data: accountsPortal.createReconciliationCase(user, body || {}) });
+    } catch (err) { return accountsFailure(res, err); }
+  }
+
   if (pathname === '/api/accounts/portal/ledger' && req.method === 'GET') {
     const user = requireAccountsContext(req, res);
     if (!user) return;

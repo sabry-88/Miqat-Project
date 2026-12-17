@@ -718,6 +718,67 @@ function executeSettlement(user, settlementId, body = {}) {
   });
 }
 
+/* ------------------------------------------ opening a reconciliation case
+ *
+ * The owner's rule: the accounts desk opens a case by hand, from the centre, and the
+ * permission to do it is one a person holds deliberately (reconciliation.create). Nothing
+ * creates a case on its own: no import, no detector, no seed inside the product.
+ */
+
+function createReconciliationCase(user, body = {}) {
+  staffFor(user);
+  const kind = String(body.kind || '').trim();
+  const KINDS = ['booking', 'payment', 'transfer', 'refund', 'expense', 'payroll'];
+  if (KINDS.indexOf(kind) === -1) {
+    throw new AccountsError('CASE_KIND_REQUIRED', 'Say what the difference is against: ' + KINDS.join(', ') + '.');
+  }
+  const difference = Number(body.differencePiastres !== undefined ? body.differencePiastres : body.difference_piastres);
+  if (!Number.isFinite(difference) || Math.round(difference) === 0) {
+    throw new AccountsError('CASE_DIFFERENCE_REQUIRED', 'A reconciliation case needs a difference that is not zero.');
+  }
+  const explanation = String(body.explanation || body.reason || '').trim();
+  if (!explanation) {
+    throw new AccountsError('CASE_EXPLANATION_REQUIRED', 'A reconciliation case needs a written explanation.');
+  }
+  const bookingId = body.bookingId || body.booking_id || null;
+  if (bookingId && !db.prepare('SELECT id FROM bookings WHERE id = ?').get(bookingId)) {
+    throw new AccountsError('BOOKING_NOT_FOUND', 'No booking with that id.', 404);
+  }
+  const paymentId = body.paymentId || body.payment_id || null;
+  if (paymentId && !db.prepare('SELECT id FROM payments WHERE id = ?').get(paymentId)) {
+    throw new AccountsError('PAYMENT_NOT_FOUND', 'No payment with that id.', 404);
+  }
+  const settlementId = body.settlementId || body.settlement_id || null;
+  if (settlementId && !db.prepare('SELECT id FROM company_settlements WHERE id = ?').get(settlementId)) {
+    throw new AccountsError('SETTLEMENT_NOT_FOUND', 'No settlement with that id.', 404);
+  }
+
+  return tx(() => {
+    const id = newId('rc');
+    const now = nowIso();
+    db.prepare(`INSERT INTO reconciliation_cases
+        (id, kind, booking_id, payment_id, settlement_id, difference_piastres, explanation,
+         status, owner_user_id, created_by_user_id, created_at)
+      VALUES (?,?,?,?,?,?,?,'open',?,?,?)`).run(
+      id, kind, bookingId, paymentId, settlementId, Math.round(difference), explanation.slice(0, 2000),
+      user.id, user.id, now);
+    // The append-only ledger, the same one the status writer writes to: opening a case is an
+    // act, and who opened it has to be answerable from the ledger and not only from a column.
+    db.prepare(`INSERT INTO audit_log (id, actor_user_id, actor_role, action, entity_type, entity_id,
+                                        before_json, after_json, reason, created_at)
+      VALUES (?, ?, ?, 'reconciliation_case.created', 'reconciliation_case', ?, NULL, ?, ?, ?)`).run(
+      newId('aud'), user.id, user.role || null, id,
+      JSON.stringify({ status: 'open', kind, difference_piastres: Math.round(difference), booking_id: bookingId, payment_id: paymentId, settlement_id: settlementId, created_by_user_id: user.id }),
+      explanation.slice(0, 500), now);
+    opsRepo.recordActivity({
+      actorUserId: user.id, entityType: 'reconciliation_case', entityId: id,
+      action: 'reconciliation_case.created',
+      description: 'Case opened by hand: ' + kind + ' difference ' + Math.round(difference) + ' piastres — ' + explanation.slice(0, 200)
+    });
+    return { case: db.prepare('SELECT * FROM reconciliation_cases WHERE id = ?').get(id) };
+  });
+}
+
 /* ------------------------------------------ the refund workflow, step by step
  *
  * The detail page offers ten actions. Each one is a real rule here, not a UI
@@ -3444,6 +3505,7 @@ module.exports = {
   partialRefundMinPiastres,
   staffFor,
   listVerificationQueue, verifyPayment, rejectPayment,
+  createReconciliationCase,
   listRefunds, prepareRefund, decideRefund,
   getRefundDetail, addRefundNote, requestRefundAdjustment, decideRefundAdjustment,
   openRefundDispute, resolveRefundDispute, recordRefundTransfer, confirmRefundReceipt, scheduleRefundReminder,

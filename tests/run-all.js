@@ -12091,6 +12091,57 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     rc.close();
   }
 
+  area = '167 the accounts desk opens a reconciliation case by hand, and only with the permission';
+  {
+    // The owner's rule: creation is manual, from the centre, behind a permission a person
+    // holds deliberately. Nothing opens a case on its own, and a role that should not open
+    // cases must not be able to.
+    // A fresh login for the accounts desk: an earlier area ends other sessions, so a token
+    // taken at the top of the run can be dead by the time this area uses it.
+    const freshAcc = await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } });
+    const tokAccounts = freshAcc.j && freshAcc.j.token;
+    const rc = new DatabaseSync(DB_FILE);
+    const accId = rc.prepare("SELECT id FROM users WHERE phone = '01156379993'").get().id;
+    const adminId = rc.prepare("SELECT id FROM users WHERE phone = '01156379995'").get().id;
+    const booking = rc.prepare('SELECT id FROM bookings LIMIT 1').get();
+    const casesBefore = rc.prepare('SELECT count(*) c FROM reconciliation_cases').get().c;
+
+    const body = { kind: 'booking', bookingId: booking ? booking.id : null, differencePiastres: 125050, explanation: 'فرق بين المحصل والمسجل — فتح يدوي' };
+
+    // 1. the accounts employee holds no grant: refused, nothing written
+    let r = await call('POST', '/api/accounts/portal/reconciliation/cases', { token: tokAccounts, body });
+    check(r.s === 403 && (r.j.code === 'CAPABILITY_NOT_GRANTED' || r.j.error === 'CAPABILITY_NOT_GRANTED'),
+      'an accounts employee without the permission cannot open a case', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j));
+    check(rc.prepare('SELECT count(*) c FROM reconciliation_cases').get().c === casesBefore,
+      'and nothing is written when it is refused', String(rc.prepare('SELECT count(*) c FROM reconciliation_cases').get().c));
+
+    // 2. grant it deliberately, and the same account can open one
+    // Written straight into the run's database: requiring the repository here would open the
+    // product database, not the suite's.
+    rc.prepare(`INSERT INTO permission_grants (id, user_id, capability, granted_by_user_id, granted_at)
+                VALUES (?, ?, 'reconciliation.create', ?, ?)`).run('pg_suite_rc_create', accId, adminId, new Date().toISOString());
+    r = await call('POST', '/api/accounts/portal/reconciliation/cases', { token: tokAccounts, body });
+    const created = r.j && r.j.data && r.j.data.case;
+    check(r.s === 201 && created && created.status === 'open', 'with the permission granted, the case is created and starts open', 'HTTP ' + r.s + ' ' + JSON.stringify(created && created.status));
+    check(Boolean(created) && created.created_by_user_id === accId, 'the row records who opened it', String(created && created.created_by_user_id));
+    check(Boolean(created) && Boolean(created.created_at), 'and when', String(created && created.created_at));
+    const createdAudit = rc.prepare("SELECT action, actor_user_id FROM audit_log WHERE entity_type = 'reconciliation_case' AND entity_id = ?").all(created ? created.id : 'x');
+    check(createdAudit.length === 1 && createdAudit[0].action === 'reconciliation_case.created' && createdAudit[0].actor_user_id === accId,
+      'and the creation leaves exactly one audit entry naming the actor', JSON.stringify(createdAudit));
+
+    // 3. a created case moves open -> investigating, and nowhere else
+    const toInvest = await call('POST', '/api/admin/reconciliation/cases/' + encodeURIComponent(created.id) + '/status', { token: tok.admin, body: { status: 'investigating', note: 'بدء التحقيق' } });
+    check(toInvest.s === 200 && rc.prepare('SELECT status FROM reconciliation_cases WHERE id = ?').get(created.id).status === 'investigating',
+      'a case opened by hand moves to investigating', 'HTTP ' + toInvest.s);
+    const direct = await call('POST', '/api/admin/reconciliation/cases/' + encodeURIComponent(created.id) + '/status', { token: tok.admin, body: { status: 'open' } });
+    check(direct.s === 409, 'and it cannot go back to open from investigating', 'HTTP ' + direct.s);
+
+    // 4. a role with no business opening cases is refused even though it can read the centre
+    const salesTry = await call('POST', '/api/accounts/portal/reconciliation/cases', { token: tok.sales, body });
+    check(salesTry.s === 403 || salesTry.s === 401, 'a sales account cannot open a reconciliation case', 'HTTP ' + salesTry.s);
+    rc.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

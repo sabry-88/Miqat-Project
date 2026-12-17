@@ -1201,6 +1201,9 @@ CREATE TABLE reconciliation_cases (
   status             TEXT NOT NULL DEFAULT 'open'
                      CHECK (status IN ('open','investigating','resolved','written_off')),
   owner_user_id      TEXT REFERENCES users(id) ON DELETE SET NULL,
+  -- Who opened the case, beside who owns it now: the owner can change hands, the
+  -- person who opened it cannot.
+  created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   resolved_at        TEXT,
   created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;

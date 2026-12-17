@@ -255,6 +255,7 @@ const CAPABILITIES = {
   'payroll.run': 'Run a payroll cycle',
   'payroll.approve': 'Approve a payroll cycle',
   'reconciliation.writeoff': 'Write off a reconciliation case',
+  'reconciliation.create': 'Open a reconciliation case from the accounts centre',
   'users.create': 'Create an account',
   'users.status': 'Change an account\'s status',
   'users.role': 'Change an account\'s role',

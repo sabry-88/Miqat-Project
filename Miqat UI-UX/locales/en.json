@@ -4493,7 +4493,6 @@
     "ai_send_btn": "Send",
     "back_to_cc": "Back to Control Center",
     "sh_page_title": "System Health & Security Details",
-    "sh_ip_dlg_title": "Confirm IP Block",
     "sh_ip_dlg_desc": "No IP is ever blocked automatically. Choose duration and log to prototype audit trail."
   }
 }

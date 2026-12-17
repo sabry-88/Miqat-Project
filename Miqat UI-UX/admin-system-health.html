@@ -75,28 +75,7 @@
     </main>
   </div>
 
-  <dialog id="sh-ip-dialog" class="sls-dialog adm-confirm-modal" aria-labelledby="sh-ip-dlg-title">
-    <div class="adm-dialog-head">
-      <div class="adm-dialog-title-wrap">
-        <span class="adm-dialog-icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-        </span>
-        <h2 id="sh-ip-dlg-title" class="sls-card-title" data-i18n="admin_cc.sh_ip_dlg_title">تأكيد حظر IP</h2>
-      </div>
-    </div>
-    <div class="adm-dialog-body">
-      <p class="sls-card-desc" data-i18n="admin_cc.sh_ip_dlg_desc">لا يتم حظر أي عنوان IP تلقائياً. حدد المدة وسجل الإجراء في سجل التدقيق.</p>
-      <select id="sh-ip-duration" class="acc-filter-select">
-        <option value="1h">1 Hour / ساعة واحدة</option>
-        <option value="24h">24 Hours / ٢٤ ساعة</option>
-        <option value="manual">Manual Unblock / حتى الإلغاء اليدوي</option>
-      </select>
-    </div>
-    <form method="dialog" class="adm-dialog-actions">
-      <button type="submit" value="cancel" class="acc-btn acc-btn-secondary" autofocus data-i18n="admin_cc.btn_cancel">إلغاء</button>
-      <button type="submit" value="confirm" class="acc-btn acc-btn-primary" data-i18n="admin_cc.btn_confirm">تأكيد التنفيذ</button>
-    </form>
-  </dialog>
+
 
   <dialog id="adm-logout-dialog" class="sls-dialog adm-confirm-modal" aria-labelledby="adm-logout-title">
     <div class="adm-dialog-head">
@@ -124,7 +103,6 @@
     (function () {
       'use strict';
       var AW = window.AdminWorkspace;
-      var ipAudit = [];
       var live = null;
       var loadError = null;
 
@@ -197,24 +175,16 @@
                 : '<p class="sls-item-meta">' + AW.esc(en ? 'No failed backup, no failed report and no refused action in the last 24 hours.' : 'مفيش نسخة احتياطية فاشلة ولا تقرير فاشل ولا فعل مرفوض في آخر ٢٤ ساعة.') + '</p>')) +
           '</div>';
 
+        // There is no IP blocking in this build. The card says that and stops: the
+        // tab-local control and its list were removed at the owner's instruction, because
+        // a control that writes to the page and nothing else reads as a feature.
         document.getElementById('sh-ip-policy-card').innerHTML =
           '<header class="sls-card-head">' +
-            '<div><h2 class="sls-card-title">' + AW.esc(en ? 'IP Block & Allowlist Controls (Not Implemented)' : 'ضوابط حظر IP والقائمة البيضاء (مش متنفذة)') + badge(en ? 'Demo data' : 'بيانات تجريبية') + '</h2>' +
-            '<p class="sls-card-desc">' + AW.esc(en ? 'This page does not block any address: the platform has no IP block table and no firewall hook. The controls below only record what you type, in this tab.' : 'الصفحة دي مش بتحظر أي عنوان: مفيش جدول حظر ولا ربط بجدار ناري. الضوابط تحت بتسجل اللي بتكتبه في التاب ده بس.') + '</p></div>' +
-            '<button type="button" id="sh-open-ip-btn" class="acc-btn acc-btn-primary acc-btn-sm">' + AW.esc(en ? 'Simulate IP Block (With Confirm)' : 'محاكاة حظر IP (بتأكيد)') + '</button>' +
-          '</header>' +
-          '<div class="sls-list">' +
-            (ipAudit.length ? ipAudit.map(function (a, idx) {
-              return '<div class="sls-list-item"><span>' + AW.esc(a.label) + '</span><button type="button" class="acc-btn acc-btn-secondary acc-btn-sm" data-unblock="' + idx + '">' + AW.esc(en ? 'Unblock' : 'فك الحظر') + '</button></div>';
-            }).join('') : '<p class="sls-item-meta">' + AW.esc(en ? 'There is no IP block log, because IP blocking itself is not implemented in the platform: no block table, no firewall hook. The box above only keeps what you type in this tab.' : 'مفيش سجل حظر IP، لأن الحظر نفسه مش متنفذ في المنصة: مفيش جدول حظر ولا ربط بجدار ناري. الصندوق فوق بيحفظ اللي بتكتبه في التاب ده بس.') + '</p>') +
-          '</div>';
-
-        document.getElementById('sh-open-ip-btn').addEventListener('click', function () {
-          var dlg = document.getElementById('sh-ip-dialog');
-          dlg.returnValue = '';
-          dlg.showModal();
-        });
-      }
+            '<div><h2 class="sls-card-title">' + AW.esc(en ? 'IP Blocking' : 'حظر عناوين IP') + '</h2>' +
+            '<p class="sls-card-desc">' + AW.esc(en
+              ? 'This build does not block any address. There is no block table, no firewall hook and no control here that pretends otherwise.'
+              : 'البناء ده مش بيحظر أي عنوان. مفيش جدول حظر ولا ربط بجدار ناري، ومفيش هنا أي زر بيدّعي غير كده.') + '</p></div>' +
+          '</header>';
 
       async function load() {
         try {
@@ -231,21 +201,6 @@
       document.addEventListener('DOMContentLoaded', async function () {
         try { await AW.init(); } catch (_) { return; }
         await load();
-        document.getElementById('sh-ip-dialog').addEventListener('close', function () {
-          var rv = this.returnValue; this.returnValue = '';
-          if (rv === 'confirm') {
-            var dur = document.getElementById('sh-ip-duration').value;
-            ipAudit.push({ label: '192.0.2.44 (Simulated) — Duration: ' + dur });
-            render();
-            AW.showToast(AW.isEn() ? 'Simulated IP block logged.' : 'تم تسجيل محاكاة حظر IP.');
-          }
-        });
-        document.getElementById('sh-ip-policy-card').addEventListener('click', function (e) {
-          var ub = e.target.closest('[data-unblock]');
-          if (!ub) return;
-          ipAudit.splice(Number(ub.getAttribute('data-unblock')), 1);
-          render();
-        });
         AW.onRefresh(load);
       });
     })();

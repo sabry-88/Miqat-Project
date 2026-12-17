@@ -2444,8 +2444,13 @@ async function main() {
   const healthPage = fs.readFileSync(path.join(UI, 'admin-system-health.html'), 'utf8');
   check(healthPage.indexOf('/api/admin/control-center') !== -1 && healthPage.indexOf('AdminControlData') === -1,
     'the system-health page reads the control-center route and no longer draws the prototype health object', 'page source');
-  check(healthPage.indexOf('data-proto-page') === -1 && healthPage.indexOf('مش متنفذة') !== -1,
-    'the page carries no all-prototype marker and says the IP card is not implemented', 'page source');
+  // The card's wording changed when the mock control was removed: it now says the build
+  // does not block any address, and there is no control on it at all.
+  check(healthPage.indexOf('data-proto-page') === -1
+      && healthPage.indexOf('مش بيحظر أي عنوان') !== -1
+      && healthPage.indexOf('sh-open-ip-btn') === -1
+      && healthPage.indexOf('data-unblock') === -1,
+    'the page carries no all-prototype marker, says the build blocks no address, and has no control that pretends to', 'page source');
 
   r = await call('GET', '/api/admin/control-center', { token: tok.accounts });
   check(r.s === 403, 'the health read is refused to an accounts employee', 'HTTP ' + r.s);

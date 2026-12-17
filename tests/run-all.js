@@ -12210,6 +12210,23 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     check(salesRead.s === 200, 'a route that reads a table the code creates at runtime answers on a clean install', 'HTTP ' + salesRead.s);
   }
 
+  area = '168b every page\'s inline script parses';
+  {
+    // A page whose script does not parse loads and then does nothing, and every string
+    // check on the file still passes. That happened once tonight when a control was removed
+    // and the function around it lost a brace, so the class is guarded here.
+    const pages = fs.readdirSync(UI).filter((f) => f.endsWith('.html'));
+    const broken = [];
+    for (const file of pages) {
+      const html = fs.readFileSync(path.join(UI, file), 'utf8');
+      const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+      for (const src of inline) {
+        try { new Function(src); } catch (e) { broken.push(file + ': ' + e.message); }
+      }
+    }
+    check(broken.length === 0, 'every page\'s inline script parses', broken.slice(0, 3).join(' | ') + (broken.length ? ' (' + broken.length + ' broken)' : ''));
+  }
+
   area = '169 approving a cancellation creates a pending refund request and pays nothing';
   {
     // The owner's rule: an admin approves the cancellation, and approving creates a pending

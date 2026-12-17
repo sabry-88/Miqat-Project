@@ -56,6 +56,14 @@ function diff(a,b){const c=[];Object.keys(b).forEach(k=>{if(!a[k]||a[k].h!==b[k]
      const skip=/^(إغلاق|إلغاء|رجوع|طباعة|تصدير|بحث|مسح|Close|Cancel|Back|Print|Export|Search|Clear)/i;
      // Only the page's own content: the shell's sidebar, header and dialogs are
      // not the page, and their controls write nothing.
+     // A row action that decides a row is the write this page really has, so it
+     // comes before the buttons that only open things.
+     const rowAction=document.querySelector('[data-approve-payout], [data-exp-app], [data-dec], [data-doc-approve], [data-recon-wo], [data-res-dsp], [data-res-dsp-dispute], [data-rst-bkp]');
+     if(rowAction && !rowAction.disabled){
+       const label=(rowAction.innerText||'').trim().slice(0,60);
+       rowAction.click();
+       return label;
+     }
      const roots=[...document.querySelectorAll('main, #pay-page-root, #prf-page-root')];
      const inRoot=(b)=>roots.some(r=>r.contains(b));
      const cands=[...document.querySelectorAll('button, [role="button"]')].filter(b=>{

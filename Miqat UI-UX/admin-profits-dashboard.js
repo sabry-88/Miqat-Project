@@ -144,8 +144,27 @@
       { key: 'earned', icon: 'profit', label: en ? 'Earned Miqat Commission' : 'عمولة ميقات المكتسبة', num: sum.earnedMiqat, suffix: curSuffix, pct: 78, sub: en ? 'Completed & received only' : 'للحجوزات المكتملة والمحصلة فقط', trend: en ? 'Earned' : 'مكتسب', warn: false, tip: en ? 'Recognized only when booking is completed and Miqat commission is received.' : 'تُحتسب مكتسبة فقط عند اكتمال الحجز واستلام عمولة ميقات فعلياً.', href: 'admin-profits-commissions.html' },
       { key: 'outstanding', icon: 'alert', label: en ? 'Outstanding Receivables' : 'المبالغ المتبقية للتحصيل', num: sum.outstanding, suffix: curSuffix, pct: Math.min(100, 100 - colRate), sub: en ? 'Uncollected on signed contracts' : 'متبقي على عقود موقعة', trend: sum.outstanding > 0 ? (en ? 'Follow-up' : 'متابعة') : '0', warn: sum.outstanding > 0, tip: en ? 'Remaining customer installments not yet collected.' : 'أقساط ومبالغ متبقية على العملاء لم تُحصّل بعد.', href: 'admin-profits-contracts.html' },
       { key: 'company_dues', icon: 'cash', label: en ? 'Pending Company Dues' : 'مستحقات الشركات المتبقية', num: sum.companyDues, suffix: curSuffix, pct: 45, sub: en ? (sum.pendingSettlementsCount + ' pending approval') : (AW.formatNumber(sum.pendingSettlementsCount) + ' تسوية بانتظار الاعتماد'), trend: en ? 'Super Admin' : 'اعتماد المشرف', warn: sum.companyDues > 0, tip: en ? 'Remaining amounts owed to partner companies requiring Super Admin transfer approval.' : 'مستحقات الشركات الشريكة التي تتطلب مراجعة واعتماد مدير النظام الأعلى للتحويل.', href: 'admin-profits-settlements.html' },
-      { key: 'accounts_comp', icon: 'users', label: en ? 'Accounts Fixed Salaries' : 'رواتب الحسابات الثابتة', num: sum.accountsFixed, suffix: curSuffix, pct: 100, sub: en ? '4 staff × 5,000 EGP (0% comm)' : '٤ موظفين × ٥,٠٠٠ ج.م (٠٪ عمولة)', trend: en ? 'Fixed' : 'ثابت شهري', warn: false, tip: en ? 'Approved fixed compensation: 4 Accounts employees at 5,000 EGP/month, zero commission.' : '٤ موظفي حسابات براتب ثابت ٥,٠٠٠ ج.م لكل موظف شهرياً بدون أي عمولة.', href: 'admin-profits-compensation.html' }
+      // The headcount and the per-person figure are read from the payroll rows that
+      // produced the total, not written into the caption. The old caption said four
+      // staff at five thousand each whatever the table held.
+      { key: 'accounts_comp', icon: 'users', label: en ? 'Accounts Fixed Salaries' : 'رواتب الحسابات الثابتة', num: sum.accountsFixed, suffix: curSuffix, pct: 100,
+        sub: accountsStaffCaption(en, st),
+        trend: en ? 'Fixed' : 'ثابت شهري', warn: false,
+        tip: en ? 'Sum of the fixed salaries recorded for the Accounts team.' : 'مجموع الرواتب الثابتة المسجلة لفريق الحسابات.',
+        href: 'admin-profits-compensation.html' }
     ];
+
+    // One caption, computed from the same rows the total comes from: the count always,
+    // the per-person amount only when every row carries the same salary.
+    function accountsStaffCaption(isEn, state) {
+      var staff = (state && state.accountsStaff) || [];
+      if (!staff.length) return isEn ? 'No Accounts staff on file' : 'لا يوجد موظفو حسابات مسجلون';
+      var amounts = staff.map(function (a) { return Number(a.fixed_salary) || 0; });
+      var same = amounts.every(function (a) { return a === amounts[0]; });
+      var count = AW.formatNumber(staff.length) + (isEn ? ' staff' : ' موظف');
+      if (!same) return count + (isEn ? ' — fixed salaries differ per person' : ' — الرواتب الثابتة مختلفة بين الأشخاص');
+      return count + ' × ' + AW.formatNumber(Math.round(amounts[0] / 100)) + (isEn ? ' EGP' : ' ج.م');
+    }
 
     var methodDonut = [
       { key: 'bank_transfer', label: en ? 'Bank Transfer' : 'تحويل بنكي', val: sum.methodBuckets.bank_transfer || 0, color: 'var(--color-primary)' },
@@ -314,7 +333,7 @@
           '<article class="adm-prf-chart-card" id="prf-chart-area-card">' +
             '<div class="adm-prf-chart-top">' +
               '<div>' +
-                '<h2 class="adm-acc-chart-title">' + AW.esc(en ? 'Financial Performance Trend' : 'اتجاه الأداء المالي') +  + '</h2>' +
+                '<h2 class="adm-acc-chart-title">' + AW.esc(en ? 'Financial Performance Trend' : 'اتجاه الأداء المالي') + '</h2>' +
                 '<p class="sls-card-desc" style="margin:0.2rem 0 0;">' + AW.esc(en ? am.desc_en : am.desc_ar) + '</p>' +
               '</div>' +
               '<select id="ca-metric" class="adm-usr-select" aria-label="Area Metric">' +

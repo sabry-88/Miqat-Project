@@ -12570,6 +12570,65 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     c.close();
   }
 
+  area = '173 the accounts centre has a door to open a reconciliation case, and it writes only through the route';
+  {
+    // The route and the writer existed before this area: area 167 proves them. What was
+    // missing was the door, so the desk could not open a case from the centre at all. These
+    // cases pin the door to the route and to nothing else.
+    const pageFile = path.join(ROOT, 'Miqat UI-UX', 'accounts-collections.html');
+    const doorFile = path.join(ROOT, 'Miqat UI-UX', 'accounts-live-reconciliation-cases.js');
+    const page = fs.readFileSync(pageFile, 'utf8');
+    const door = fs.readFileSync(doorFile, 'utf8');
+
+    check(page.indexOf('id="recon-open-case-btn"') !== -1 && page.indexOf('id="recon-cases-tbody"') !== -1,
+      'the accounts centre carries the control and the list it fills');
+    check(page.indexOf('./accounts-live-reconciliation-cases.js') !== -1,
+      'and the page loads the script that wires them');
+    check(door.indexOf("'/api/accounts/portal/reconciliation/cases'") !== -1 && /request\('POST'/.test(door),
+      'the door posts to the accounts route instead of writing anything itself');
+    check(door.indexOf("'/api/accounts/portal/reconciliation'") !== -1,
+      'the list it shows comes from the read route, not from an array in the page');
+    check(door.indexOf('localStorage.setItem') === -1 && door.indexOf('AccountsMockData') === -1,
+      'it writes nothing to local storage and reads no prototype data');
+    check(/differencePiastres/.test(door) && /explanation/.test(door) && /kind: kind/.test(door),
+      'it sends the three fields the route requires');
+    check(/if \(!res\.ok\)/.test(door) && /showError\(/.test(door),
+      'a refusal is shown as the server stated it, never as a success');
+
+    const arL = JSON.parse(fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'locales', 'ar.json'), 'utf8'));
+    const enL = JSON.parse(fs.readFileSync(path.join(ROOT, 'Miqat UI-UX', 'locales', 'en.json'), 'utf8'));
+    const used = Array.from(new Set((page.match(/accounts_workspace\.recon_[a-z_]+/g) || [])));
+    const missing = used.filter((k) => {
+      const leaf = k.replace('accounts_workspace.', '');
+      return !(arL.accounts_workspace && arL.accounts_workspace[leaf]) || !(enL.accounts_workspace && enL.accounts_workspace[leaf]);
+    });
+    check(used.length >= 20 && missing.length === 0,
+      'every label on the new card exists in both languages', used.length + ' keys, missing: ' + missing.join(','));
+
+    // The request the door builds is the request the route accepts, and the permission is
+    // still the thing that decides. The amount is typed in pounds and stored in piastres.
+    const freshDoor = await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } });
+    const tokDoor = freshDoor.j && freshDoor.j.token;
+    const dc = new DatabaseSync(DB_FILE);
+    const accDoor = dc.prepare("SELECT id FROM users WHERE phone = '01156379993'").get().id;
+    const adminDoor = dc.prepare("SELECT id FROM users WHERE phone = '01156379995'").get().id;
+    dc.prepare("UPDATE permission_grants SET revoked_at = ? WHERE capability = 'reconciliation.create' AND revoked_at IS NULL").run(new Date().toISOString());
+    const doorBody = { kind: 'booking', differencePiastres: Math.round(1250.5 * 100), explanation: 'فرق بين المحصل والمسجل — من بوابة المركز' };
+    let rd = await call('POST', '/api/accounts/portal/reconciliation/cases', { token: tokDoor, body: doorBody });
+    check(rd.s === 403, 'the door cannot be used without the grant', 'HTTP ' + rd.s + ' ' + JSON.stringify(rd.j).slice(0, 140));
+    dc.prepare(`INSERT INTO permission_grants (id, user_id, capability, granted_by_user_id, granted_at)
+                VALUES (?, ?, 'reconciliation.create', ?, ?)`).run('pg_suite_door', accDoor, adminDoor, new Date().toISOString());
+    rd = await call('POST', '/api/accounts/portal/reconciliation/cases', { token: tokDoor, body: doorBody });
+    const made = rd.j && rd.j.data && rd.j.data.case;
+    check(rd.s === 201 && made && made.difference_piastres === 125050 && made.status === 'open',
+      'the amount typed in pounds is stored as piastres and the case starts open', 'HTTP ' + rd.s + ' ' + JSON.stringify(made && made.difference_piastres));
+    const doorRead = await call('GET', '/api/accounts/portal/reconciliation', { token: tokDoor });
+    check(doorRead.s === 200 && Array.isArray(doorRead.j.data) && doorRead.j.data.some((x) => made && x.id === made.id),
+      'and the case the door opened is the one the list route returns', 'HTTP ' + doorRead.s);
+    dc.prepare("UPDATE permission_grants SET revoked_at = ? WHERE id = 'pg_suite_door'").run(new Date().toISOString());
+    dc.close();
+  }
+
   const readmeForTotal = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmeForTotal)) {
     const readmeText = fs.readFileSync(readmeForTotal, 'utf8');

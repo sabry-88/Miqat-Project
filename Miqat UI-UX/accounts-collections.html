@@ -688,7 +688,45 @@
         <!-- TAB PANE 4: REPORTS & RECONCILIATION                             -->
         <!-- ================================================================= -->
         <section class="tab-pane" id="pane-reconciliation" role="tabpanel" aria-labelledby="tab-btn-reconciliation" style="display:none;">
-          
+
+          <!-- ============================================================== -->
+          <!-- RECONCILIATION CASES: opened by hand, behind a permission      -->
+          <!-- Every row here comes from GET /api/accounts/portal/reconciliation.
+               The only way a case appears is POST .../reconciliation/cases.  -->
+          <!-- ============================================================== -->
+          <div class="can-toolbar-card" id="recon-cases-card">
+            <div class="can-toolbar-row" style="align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+              <div>
+                <h3 class="acc-card-title" style="margin:0;" data-i18n="accounts_workspace.recon_cases_title">حالات المطابقة المسجلة</h3>
+                <p class="acc-empty-text" style="margin:4px 0 0;" data-i18n="accounts_workspace.recon_cases_sub">
+                  الحالات تُفتح يدوياً من هنا بصلاحية مخصصة، ولا يفتحها أي استيراد أو كاشف تلقائي.
+                </p>
+                <p class="acc-empty-text" id="recon-cases-count-line" style="margin:2px 0 0;"></p>
+              </div>
+              <button type="button" class="btn btn-primary" id="recon-open-case-btn" data-i18n="accounts_workspace.recon_open_case">فتح حالة مطابقة</button>
+            </div>
+            <p class="acc-empty-text" id="recon-cases-note" style="display:none; margin:8px 0 0;"></p>
+            <p class="acc-empty-text" id="recon-case-result" style="display:none; margin:8px 0 0; font-weight:700;"></p>
+            <div class="acc-table-responsive" style="margin-top:12px;">
+              <table class="acc-table can-table" id="recon-cases-table" aria-label="جدول حالات المطابقة المسجلة">
+                <thead>
+                  <tr>
+                    <th scope="col" data-i18n="accounts_workspace.recon_th_id">معرّف الحالة</th>
+                    <th scope="col" data-i18n="accounts_workspace.recon_th_kind">الفرق مقابل</th>
+                    <th scope="col" data-i18n="accounts_workspace.recon_th_difference">الفرق</th>
+                    <th scope="col" data-i18n="accounts_workspace.recon_th_explanation">الشرح</th>
+                    <th scope="col" data-i18n="accounts_workspace.recon_th_status">الحالة</th>
+                    <th scope="col" data-i18n="accounts_workspace.recon_th_created">تاريخ الفتح</th>
+                  </tr>
+                </thead>
+                <tbody id="recon-cases-tbody"></tbody>
+              </table>
+            </div>
+            <p class="acc-empty-text" id="recon-cases-empty" style="display:none; margin:12px 0 0;" data-i18n="accounts_workspace.recon_cases_empty">
+              لا توجد حالات مطابقة مسجلة بعد. افتح حالة من الزر أعلاه.
+            </p>
+          </div>
+
           <!-- 3 Distinct Financial Streams Cards -->
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 24px;">
             
@@ -810,6 +848,52 @@
   <!-- Reusable Confirmation/Prompt Dialog Backdrop -->
   <div class="can-modal-backdrop" id="col-modal-backdrop" style="display:none;" aria-hidden="true"></div>
 
+  <!-- Opening a reconciliation case by hand. The fields are the ones the route
+       requires: what the difference is against, the difference itself, and a
+       written explanation. The reference is optional and the server says so when
+       an id does not exist. -->
+  <div class="acc-modal-backdrop" id="recon-case-modal" role="dialog" aria-modal="true" aria-labelledby="recon-case-title" style="display:none;">
+    <div class="acc-modal-card">
+      <div class="acc-modal-header">
+        <h3 class="acc-modal-title" id="recon-case-title" data-i18n="accounts_workspace.recon_dlg_title">فتح حالة مطابقة</h3>
+      </div>
+      <div class="acc-modal-body">
+        <label class="can-filter-label" for="recon-kind" data-i18n="accounts_workspace.recon_dlg_kind">الفرق مقابل</label>
+        <select class="can-select" id="recon-kind" style="width:100%; margin-bottom:12px;">
+          <option value="booking" data-i18n="accounts_workspace.recon_kind_booking">حجز</option>
+          <option value="payment" data-i18n="accounts_workspace.recon_kind_payment">دفعة</option>
+          <option value="transfer" data-i18n="accounts_workspace.recon_kind_transfer">تحويل</option>
+          <option value="refund" data-i18n="accounts_workspace.recon_kind_refund">استرداد</option>
+          <option value="expense" data-i18n="accounts_workspace.recon_kind_expense">مصروف</option>
+          <option value="payroll" data-i18n="accounts_workspace.recon_kind_payroll">رواتب</option>
+        </select>
+
+        <label class="can-filter-label" for="recon-difference" data-i18n="accounts_workspace.recon_dlg_difference">قيمة الفرق (بالجنيه)</label>
+        <input type="number" class="can-search-input" id="recon-difference" min="0.01" step="0.01" style="width:100%; margin-bottom:12px;" data-i18n-placeholder="accounts_workspace.recon_dlg_difference_ph" placeholder="مثال: 1250.50">
+
+        <label class="can-filter-label" for="recon-explanation" data-i18n="accounts_workspace.recon_dlg_explanation">شرح الفرق</label>
+        <textarea class="can-search-input" id="recon-explanation" rows="3" style="width:100%; height:auto; padding:8px 12px; margin-bottom:12px;" data-i18n-placeholder="accounts_workspace.recon_dlg_explanation_ph" placeholder="اكتب من أين جاء الفرق ومن راجعه"></textarea>
+
+        <label class="can-filter-label" for="recon-ref-type" data-i18n="accounts_workspace.recon_dlg_ref">مرجع (اختياري)</label>
+        <div style="display:flex; gap:8px; margin-bottom:8px;">
+          <select class="can-select" id="recon-ref-type" style="flex:0 0 40%;">
+            <option value="" data-i18n="accounts_workspace.recon_ref_none">بدون مرجع</option>
+            <option value="booking" data-i18n="accounts_workspace.recon_kind_booking">حجز</option>
+            <option value="payment" data-i18n="accounts_workspace.recon_kind_payment">دفعة</option>
+            <option value="settlement" data-i18n="accounts_workspace.recon_kind_settlement">تسوية</option>
+          </select>
+          <input type="text" class="can-search-input" id="recon-ref-id" style="flex:1;" data-i18n-placeholder="accounts_workspace.recon_dlg_ref_ph" placeholder="معرّف المرجع">
+        </div>
+
+        <p class="acc-empty-text" id="recon-case-error" style="display:none; margin:0; font-weight:700;"></p>
+      </div>
+      <div class="acc-modal-footer">
+        <button type="button" class="btn btn-secondary" id="recon-case-cancel" data-i18n="accounts_workspace.dlg_btn_cancel">إلغاء</button>
+        <button type="button" class="btn btn-primary" id="recon-case-submit" data-i18n="accounts_workspace.recon_dlg_submit">فتح الحالة</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Shared Safe Logout Protective Dialog -->
   <div class="acc-modal-backdrop" id="acc-logout-modal" role="dialog" aria-modal="true" aria-labelledby="acc-logout-title" style="display: none;">
     <div class="acc-modal-card">
@@ -830,6 +914,7 @@
   <script src="./assets/xlsx.full.min.js"></script>
   <script src="./accounts-mock-data.js"></script>
   <script src="./accounts-live-collections.js"></script>
+  <script src="./accounts-live-reconciliation-cases.js"></script>
   <script src="./build-env.js"></script>
   <script src="./dev-notice.js"></script>
   <script src="./ui-visibility.js"></script>

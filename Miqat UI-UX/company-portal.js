@@ -4380,32 +4380,31 @@
       const placeholder = document.getElementById('uploadPlaceholder');
       const imgInput = document.getElementById('formImageUrl');
 
-      if (previewImg) previewImg.src = base64Data;
-      if (filenameEl) filenameEl.textContent = file.name;
-      if (previewContainer) previewContainer.style.display = 'flex';
-      if (placeholder) placeholder.style.display = 'none';
-
-      // Attempt server persistence upload
+      let errorCode = null;
       try {
         const uploadRes = await apiFetch('/api/company/upload', {
           method: 'POST',
           body: JSON.stringify({ image: base64Data, filename: file.name })
         });
-        if (uploadRes.ok) {
-          const json = await uploadRes.json();
-          if (json.success && json.url) {
-            if (imgInput) imgInput.value = json.url;
-            isProgramFormDirty = true;
-            return;
-          }
+        const json = await uploadRes.json();
+        if (uploadRes.ok && json.success && json.url) {
+          if (imgInput) imgInput.value = json.url;
+          if (previewImg) previewImg.src = json.url;
+          if (filenameEl) filenameEl.textContent = file.name;
+          if (previewContainer) previewContainer.style.display = 'flex';
+          if (placeholder) placeholder.style.display = 'none';
+          isProgramFormDirty = true;
+          return;
         }
-      } catch (err) {
-        console.warn('Server image upload endpoint unavailable, storing local data URL:', err);
-      }
+        errorCode = json.error;
+      } catch (_) { /* Keep the previous image and report failure below. */ }
 
-      // Fallback: save data URL directly
-      if (imgInput) imgInput.value = base64Data;
-      isProgramFormDirty = true;
+      const storageError = typeof errorCode === 'string' && errorCode.startsWith('UPLOAD_STORAGE_');
+      const msg = currentLang === 'ar'
+        ? (storageError ? 'مكان تخزين الصور غير متاح. لم تُرفع الصورة.' : 'تعذّر رفع الصورة. لم تتغيّر الصورة المحفوظة.')
+        : (storageError ? 'Image storage is unavailable. The image was not uploaded.' : 'Upload failed. The saved image was not changed.');
+      if (errEl) errEl.textContent = msg;
+      showCompanyToast(msg, 'error');
     };
     reader.readAsDataURL(file);
   }

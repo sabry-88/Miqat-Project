@@ -27,6 +27,7 @@ const clientPortal = require('./clientPortal');
 const salesPortal = require('./salesPortal');
 const clientAddress = require('./clientAddress');
 const ipBlocksRepo = require('./repos/ipBlocksRepo');
+const uploadStore = require('./uploadStore');
 const accountsPortal = require('./accountsPortal');
 const uiVisibilityRepo = require('./uiVisibilityRepo');
 const reportsRepo = require('./reportsRepo');
@@ -453,6 +454,47 @@ async function handleRequest(req, res) {
     // A resolver or lookup that fails must never turn into a block: the request
     // continues, exactly as it would have before this feature existed.
     console.log('[ip-block] enforcement skipped: ' + err.message);
+  }
+
+  // Uploaded URLs keep their existing shape, but never fall through to release assets.
+  let uploadPath;
+  try { uploadPath = path.posix.normalize(decodeURIComponent(pathname)); }
+  catch (_) { return sendJson(res, 400, { success: false, error: 'INVALID_PATH' }); }
+  if (uploadPath === uploadStore.PREFIX || uploadPath.startsWith(uploadStore.PREFIX + '/')) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return sendJson(res, 405, { success: false, error: 'METHOD_NOT_ALLOWED' }, { Allow: 'GET, HEAD' });
+    }
+    const parts = uploadPath.slice(uploadStore.PREFIX.length + 1).split('/');
+    const contract = parts.length === 2 && parts[0] === 'contracts';
+    const name = parts[contract ? 1 : 0];
+    if (!name || (!contract && parts.length !== 1)) return sendJson(res, 404, { success: false, error: 'UPLOAD_NOT_FOUND' });
+    if (contract) {
+      const user = getSessionUser(req);
+      if (!user) return sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED' });
+      if (!isAdministrator(user) || (user.status || 'active') !== 'active') {
+        // Match the existing customer contract reader's booking ownership check.
+        const ref = uploadStore.PREFIX + '/contracts/' + name;
+        const own = user.role === 'customer' && user.person_id && (user.status || 'active') === 'active' &&
+          db.db.prepare(`SELECT 1 FROM contracts c JOIN bookings b ON b.id = c.booking_id
+                         WHERE b.person_id = ? AND (c.document_path IN (?, ?) OR EXISTS (
+                           SELECT 1 FROM contract_versions v WHERE v.contract_id = c.id AND v.document_path IN (?, ?))) LIMIT 1`)
+            .get(user.person_id, ref, '.' + ref, ref, '.' + ref);
+        if (!own) return sendJson(res, 404, { success: false, error: 'UPLOAD_NOT_FOUND' });
+      }
+    }
+    try {
+      const file = uploadStore.read(contract ? 'contract' : 'image', name);
+      res.writeHead(200, {
+        'Content-Type': file.type,
+        'Content-Length': file.bytes.length,
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': contract ? 'private, no-store' : 'public, max-age=3600',
+        ...(contract ? { 'Content-Disposition': 'attachment' } : {})
+      });
+      return res.end(req.method === 'HEAD' ? undefined : file.bytes);
+    } catch (err) {
+      return sendJson(res, err.status || 503, { success: false, error: err.status ? err.code : 'UPLOAD_STORAGE_UNAVAILABLE' });
+    }
   }
 
   // ==================== REST APIS ====================
@@ -1552,23 +1594,10 @@ async function handleRequest(req, res) {
         return sendJson(res, 400, { success: false, error: 'Unsupported image type. Allowed: JPG, PNG, WebP' });
       }
 
-      const safeBaseName = (filename || 'program-img').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const uniqueName = `upload_${Date.now()}_${safeBaseName}${ext}`;
-      const uploadDir = path.join(ROOT_DIR, 'assets', 'uploads');
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
-      }
-
-      const filePath = path.join(uploadDir, uniqueName);
-      fs.writeFileSync(filePath, buffer);
-
-      return sendJson(res, 200, {
-        success: true,
-        url: `./assets/uploads/${uniqueName}`,
-        filename: uniqueName,
-        size: buffer.length
-      });
+      const file = uploadStore.save('image', filename || 'program-img', ext, buffer);
+      return sendJson(res, 200, { success: true, ...file });
     } catch (err) {
+      if (err.status && String(err.code).startsWith('UPLOAD_')) return sendJson(res, err.status, { success: false, error: err.code });
       console.error('Image upload error:', err);
       return sendJson(res, 500, { success: false, error: 'Failed to process image upload' });
     }
@@ -5312,13 +5341,10 @@ async function handleRequest(req, res) {
       const buffer = Buffer.from(matches[2], 'base64');
       if (!buffer.length) return sendJson(res, 400, { success: false, error: 'EMPTY_FILE' });
       if (buffer.length > 10 * 1024 * 1024) return sendJson(res, 400, { success: false, error: 'FILE_TOO_LARGE' });
-      const base = String((body && body.filename) || 'contract-scan').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60);
-      const name = 'contract_' + Date.now() + '_' + base + ext;
-      const dir = path.join(ROOT_DIR, 'assets', 'uploads', 'contracts');
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, name), buffer);
-      return sendJson(res, 201, { success: true, url: './assets/uploads/contracts/' + name, filename: name, size: buffer.length });
+      const file = uploadStore.save('contract', (body && body.filename) || 'contract-scan', ext, buffer);
+      return sendJson(res, 201, { success: true, ...file });
     } catch (err) {
+      if (err.status && String(err.code).startsWith('UPLOAD_')) return sendJson(res, err.status, { success: false, error: err.code });
       return sendJson(res, 500, { success: false, error: err.message });
     }
   }

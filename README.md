@@ -44,7 +44,10 @@ node server/purge-demo.js --confirm  # بيمسح صفوف is_demo = 1 بس
 node tests/run-all.js
 ```
 
-النتيجة المتوقعة: `TOTAL: 3450 cases, 3450 PASS, 0 FAIL`.
+النتيجة المتوقعة: `TOTAL: 3463 cases, 3463 PASS, 0 FAIL`.
+
+رفع صور البرامج ونسخ العقود يحتاج `MIQAT_UPLOADS_DIR`: مسار مطلق موجود خارج شجرة الإصدارات، يملكه مستخدم الخدمة وصلاحيته `0700`. لو الإعداد ناقص، المسار بيرفض الرفع باسم الخطأ `UPLOAD_STORAGE_NOT_CONFIGURED` ومفيش حفظ داخل الإصدار. راجع `ops/README.md` ودليل الجرد `ops/upload-inventory.md` قبل تشغيله على ملفات قديمة.
+
 
 ## الحزمة دي فيها إيه، ومفيش فيها إيه
 

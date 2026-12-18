@@ -18,6 +18,7 @@ const PW = 'Miqat@Test1234';
 
 const ENV = Object.assign({}, process.env, {
   MIQAT_DB_PATH: DB_FILE, PORT,
+  MIQAT_UPLOADS_DIR: '',
   TEST_CUSTOMER_PASSWORD: PW, TEST_COMPANY_PASSWORD: PW, TEST_NEW_COMPANY_PASSWORD: PW,
   TEST_ACCOUNTS_EMPLOYEE_PASSWORD: PW, MIQAT_SALES_PASSWORD: PW, MIQAT_ADMIN_PASSWORD: PW,
   MIQAT_DOCUMENTS_DIR: path.join(SCRATCH, 'documents'),
@@ -12781,6 +12782,81 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
     check(/enforcement/.test(shScript) && /configured/.test(shScript),
       'and it reads the enforcement status, so it cannot show a block as working when it is not');
     ipDb.close();
+  }
+
+  area = '175 uploaded images and contracts live outside the release';
+  {
+    const pImage = '/api/company/upload', pContract = '/api/admin/contracts/upload';
+    const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW1sAAAAASUVORK5CYII=', 'base64');
+    const contractBytes = Buffer.from('%PDF-1.4\n% synthetic upload fixture\n%%EOF\n');
+    const image = { filename: 'fixture-image', image: 'data:image/png;base64,' + imageBytes.toString('base64') };
+    const contract = { filename: 'fixture-contract', data: 'data:application/pdf;base64,' + contractBytes.toString('base64') };
+    const out = path.join(SCRATCH, 'uploads');
+    fs.mkdirSync(out, { mode: 0o700 });
+    const releaseUploads = path.join(UI, 'assets', 'uploads');
+    function files(dir) {
+      if (!fs.existsSync(dir)) return [];
+      return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? files(path.join(dir, e.name)) : [path.join(dir, e.name)]).sort();
+    }
+    const beforeUploads = files(releaseUploads);
+    const fresh = async (base, identifier) => (await call('POST', '/api/auth/login', { base, body: { identifier, password: PW } })).j.token;
+    let company = await fresh(BASE, '01156379990');
+    let admin = await fresh(BASE, '01156379995');
+    const mi = await call('POST', pImage, { token: company, body: image });
+    const mc = await call('POST', pContract, { token: admin, body: contract });
+    check(mi.s === 503 && mi.j.error === 'UPLOAD_STORAGE_NOT_CONFIGURED', 'company image upload refuses an unset directory', JSON.stringify(mi));
+    check(mc.s === 503 && mc.j.error === 'UPLOAD_STORAGE_NOT_CONFIGURED', 'contract upload refuses an unset directory', JSON.stringify(mc));
+    const existingUrl = '/assets/uploads/' + (beforeUploads.find(p => path.dirname(p) === releaseUploads) ? path.basename(beforeUploads.find(p => path.dirname(p) === releaseUploads)) : 'fixture-image.png');
+    const mr = await call('GET', existingUrl);
+    check(mr.s === 503 && mr.j.error === 'UPLOAD_STORAGE_NOT_CONFIGURED', 'the reader does not fall back to release files when storage is unset');
+
+    const chosen = String(35000 + Math.floor(Math.random() * 5000));
+    const base = 'http://127.0.0.1:' + chosen;
+    const child = spawn(process.execPath, ['server/server.js'], { cwd: ROOT,
+      env: { ...ENV, PORT: chosen, MIQAT_UPLOADS_DIR: out }, stdio: 'ignore' });
+    try {
+      let ready = false;
+      for (let i = 0; i < 80; i++) {
+        if (child.exitCode !== null) break;
+        try { if ((await fetch(base + '/api/health')).ok && child.exitCode === null) { ready = true; break; } } catch (_) {}
+        await sleep(150);
+      }
+      if (!ready) throw new Error('configured upload fixture did not start');
+      company = await fresh(base, '01156379990');
+      admin = await fresh(base, '01156379995');
+      const iu = await call('POST', pImage, { base, token: company, body: image });
+      const cu = await call('POST', pContract, { base, token: admin, body: contract });
+      check(iu.s === 200 && iu.j.url === './assets/uploads/' + iu.j.filename && fs.readFileSync(path.join(out, iu.j.filename)).equals(imageBytes),
+        'company writer stores the exact image bytes in the configured directory', JSON.stringify(iu));
+      check(cu.s === 201 && cu.j.url === './assets/uploads/contracts/' + cu.j.filename && fs.readFileSync(path.join(out, 'contracts', cu.j.filename)).equals(contractBytes),
+        'contract writer stores the exact scan bytes in the configured directory', JSON.stringify(cu));
+      const imageRead = await fetch(new URL(iu.j.url, base));
+      check(imageRead.status === 200 && imageRead.headers.get('content-type') === 'image/png' && Buffer.from(await imageRead.arrayBuffer()).equals(imageBytes),
+        'program image reads back through its returned URL');
+      const contractUrl = new URL(cu.j.url, base);
+      const scan = await fetch(contractUrl, { headers: { authorization: 'Bearer ' + admin } });
+      check(scan.status === 200 && scan.headers.get('cache-control') === 'private, no-store' && Buffer.from(await scan.arrayBuffer()).equals(contractBytes),
+        'administrator reads the exact contract bytes without shared caching');
+      const anonScan = await fetch(contractUrl);
+      check(anonScan.status === 401, 'an unauthenticated reader cannot fetch the contract scan');
+      const other = await fetch(contractUrl, { headers: { authorization: 'Bearer ' + company } });
+      check(other.status === 404, 'an unrelated company cannot fetch the contract scan');
+      const customer = await fresh(base, '01156379992');
+      const unlinked = await fetch(contractUrl, { headers: { authorization: 'Bearer ' + customer } });
+      check(unlinked.status === 404, 'the customer cannot read an unlinked contract scan');
+      const ownerFixture = new DatabaseSync(DB_FILE);
+      try {
+        const ownContract = ownerFixture.prepare(`SELECT c.id FROM contracts c JOIN bookings b ON b.id = c.booking_id
+          JOIN users u ON u.person_id = b.person_id WHERE u.phone = '01156379992' LIMIT 1`).get();
+        if (!ownContract) throw new Error('missing customer contract fixture');
+        ownerFixture.prepare('UPDATE contracts SET document_path = ? WHERE id = ?').run(cu.j.url, ownContract.id);
+        const linked = await fetch(contractUrl, { headers: { authorization: 'Bearer ' + customer } });
+        check(linked.status === 200 && Buffer.from(await linked.arrayBuffer()).equals(contractBytes), 'the booking owner reads back a linked contract scan');
+      } finally { ownerFixture.close(); }
+      const missed = await call('GET', existingUrl, { base });
+      check(missed.s === 404 && missed.j.error === 'UPLOAD_NOT_FOUND', 'legacy URLs with no bytes in the configured store do not read the release');
+      check(JSON.stringify(files(releaseUploads)) === JSON.stringify(beforeUploads), 'neither writer added a file in the release');
+    } finally { child.kill(); }
   }
 
   const readmeForTotal = path.join(ROOT, 'README.md');

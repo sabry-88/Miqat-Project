@@ -12,8 +12,9 @@ WorkingDirectory=@CURRENT_PATH@
 # Absolute path to the supported Node binary on this host.
 ExecStart=@NODE_PATH@ server/server.js
 # Absolute path to the operator-owned runtime env file, outside releases and Git.
-# Set PORT, MIQAT_DB_PATH, MIQAT_DOCUMENTS_DIR, MIQAT_BACKUPS_DIR and
-# MIQAT_REPORTS_DIR there. Keep all writable application paths below DATA_DIR.
+# Set PORT, MIQAT_DB_PATH, MIQAT_DOCUMENTS_DIR, MIQAT_BACKUPS_DIR,
+# MIQAT_REPORTS_DIR and MIQAT_UPLOADS_DIR there. Precreate the upload directory
+# (service-user owned, 0700) inside DATA_DIR and outside the release tree.
 EnvironmentFile=@RUNTIME_ENV_FILE@
 # Do not remove this guard until the ingress contract is verified and the
 # application verifies the trusted ingress. This keeps IP enforcement off.

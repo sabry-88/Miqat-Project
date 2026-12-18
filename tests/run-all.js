@@ -2935,9 +2935,12 @@ async function main() {
   const amountWf = (one(db, 'SELECT amount_piastres a FROM refunds WHERE id = ?', wfRefund.id) || {}).a;
   r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/transfer', { token: tok.accounts, body: { bankReference: 'TRX-9911', amountPiastres: amountWf } });
   check(r.s === 200 && r.j.data && r.j.data.transferred_at && r.j.data.transfer_reference === 'TRX-9911', 'the transfer is recorded with its bank reference', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
-  const transferredAt = r.j.data && r.j.data.transferred_at;
+  // Detail reads the execution timestamp, not the legacy refund-row timestamp.
+  // The two are written by separate calls and need not land in the same millisecond.
+  const transferExecution = r.j.data && r.j.data.execution;
   r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/confirm-receipt', { token: tok.accounts, body: {} });
   check(r.s === 200 && r.j.data && r.j.data.customer_confirmed_at, 'the customer confirmation is a second, separate timestamp', 'HTTP ' + r.s + ' ' + JSON.stringify(r.j).slice(0, 160));
+  const confirmedAt = r.j.data && r.j.data.customer_confirmed_at;
 
   r = await call('POST', accBase + '/refunds/' + wfRefund.id + '/reminder', { token: tok.accounts, body: { dueAt: '2026-12-20' } });
   check(r.s === 400 && String(r.j.code) === 'REMINDER_TARGET_REQUIRED', 'a reminder without a target is refused', 'HTTP ' + r.s);
@@ -2948,8 +2951,11 @@ async function main() {
   const wf = r.j.data || {};
   check(r.s === 200 && (wf.notes || []).length === 2 && (wf.adjustments || []).length === 2 && (wf.disputes || []).length === 1,
     'the detail shows the two notes, the two adjustments and the dispute', JSON.stringify({ n: (wf.notes || []).length, a: (wf.adjustments || []).length, d: (wf.disputes || []).length }));
-  check(wf.transfer && wf.transfer.sent === true && wf.transfer.confirmed === true && wf.transfer.transferred_at === transferredAt,
-    'the detail keeps "sent" and "received" apart, with the transfer timestamp');
+  check(wf.transfer && wf.transfer.sent === true && wf.transfer.confirmed === true &&
+    transferExecution && transferExecution.bank_reference === 'TRX-9911' && transferExecution.executed_at && confirmedAt &&
+    wf.transfer.transferred_at === transferExecution.executed_at && wf.transfer.customer_confirmed_at === confirmedAt,
+    'the detail keeps "sent" and "received" apart, with the transfer timestamp',
+    JSON.stringify({ executionAt: transferExecution && transferExecution.executed_at, confirmedAt, detail: wf.transfer }));
   check(wf.reminder && wf.reminder.due_at === '2026-12-20' && wf.reminder.waiting_on === 'البنك', 'the detail shows the scheduled reminder');
   // The old expectation here was that a recorded transfer left the request approvable.
   // Under the executions model the transfer is an execution, and a request whose

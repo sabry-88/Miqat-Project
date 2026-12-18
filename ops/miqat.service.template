@@ -1,0 +1,32 @@
+[Unit]
+Description=Miqat backend
+After=network.target
+
+[Service]
+Type=simple
+# Dedicated system user and group, not root, with no write access to releases.
+User=@SERVICE_USER@
+Group=@SERVICE_GROUP@
+# Absolute path to the root-owned activation symlink (under the release root).
+WorkingDirectory=@CURRENT_PATH@
+# Absolute path to the supported Node binary on this host.
+ExecStart=@NODE_PATH@ server/server.js
+# Absolute path to the operator-owned runtime env file, outside releases and Git.
+# Set PORT, MIQAT_DB_PATH, MIQAT_DOCUMENTS_DIR, MIQAT_BACKUPS_DIR and
+# MIQAT_REPORTS_DIR there. Keep all writable application paths below DATA_DIR.
+EnvironmentFile=@RUNTIME_ENV_FILE@
+# Do not remove this guard until the ingress contract is verified and the
+# application verifies the trusted ingress. This keeps IP enforcement off.
+UnsetEnvironment=MIQAT_CLIENT_ADDRESS_SOURCE MIQAT_TRUSTED_PROXY_HOPS
+Restart=always
+# Give a failed process five seconds before trying again; avoid a hot loop.
+RestartSec=5s
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+# Absolute path on persistent storage. Create it with service-user permissions first.
+ReadWritePaths=@DATA_DIR@
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

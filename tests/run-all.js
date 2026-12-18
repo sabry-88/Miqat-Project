@@ -47,10 +47,10 @@ function check(ok, name, detail) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let srv = null;
 
-async function call(method, p, { token, body } = {}) {
-  const r = await fetch(BASE + p, {
+async function call(method, p, { token, body, headers, base } = {}) {
+  const r = await fetch((base || BASE) + p, {
     method,
-    headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : {}),
+    headers: Object.assign({ 'content-type': 'application/json' }, headers || {}, token ? { authorization: 'Bearer ' + token } : {}),
     body: body ? JSON.stringify(body) : undefined
   });
   let j = null;
@@ -2444,13 +2444,17 @@ async function main() {
   const healthPage = fs.readFileSync(path.join(UI, 'admin-system-health.html'), 'utf8');
   check(healthPage.indexOf('/api/admin/control-center') !== -1 && healthPage.indexOf('AdminControlData') === -1,
     'the system-health page reads the control-center route and no longer draws the prototype health object', 'page source');
-  // The card's wording changed when the mock control was removed: it now says the build
-  // does not block any address, and there is no control on it at all.
+  // The card changed twice. It first said the build blocks no address, when the mock
+  // control was removed. It now carries the real one, owned by admin-ip-blocks.js, which
+  // states the enforcement status it reads from the server - so the page can no longer
+  // promise a block, and it cannot claim one is working when the address is not vouched
+  // for. The two things this case has always protected are kept: no all-prototype marker,
+  // and no control that writes to a list on the page and nothing else reads.
   check(healthPage.indexOf('data-proto-page') === -1
-      && healthPage.indexOf('مش بيحظر أي عنوان') !== -1
+      && healthPage.indexOf('./admin-ip-blocks.js') !== -1
       && healthPage.indexOf('sh-open-ip-btn') === -1
       && healthPage.indexOf('data-unblock') === -1,
-    'the page carries no all-prototype marker, says the build blocks no address, and has no control that pretends to', 'page source');
+    'the page carries no all-prototype marker and its IP card is the live one, not a control that pretends', 'page source');
 
   r = await call('GET', '/api/admin/control-center', { token: tok.accounts });
   check(r.s === 403, 'the health read is refused to an accounts employee', 'HTTP ' + r.s);
@@ -12627,6 +12631,150 @@ area = '163 the three money decisions answer on the screen, and the seed can be 
       'and the case the door opened is the one the list route returns', 'HTTP ' + doorRead.s);
     dc.prepare("UPDATE permission_grants SET revoked_at = ? WHERE id = 'pg_suite_door'").run(new Date().toISOString());
     dc.close();
+  }
+
+  area = '174 an IP block is a recorded decision, and it enforces nothing on an address the app cannot vouch for';
+  {
+    // The gate Sabry named: the enforcement path must not trust X-Forwarded-For by default.
+    // These cases prove three things separately - the resolver refuses to produce an address
+    // when no source is configured, the recorded block is inert in that state, and only when a
+    // source is configured does a blocked address get refused (and then only the address the
+    // configuration points at, not the left-most value a client can write).
+    const resolver = require(path.join(ROOT, 'server', 'clientAddress.js'));
+    const fakeReq = (xff, remote) => ({
+      headers: xff === undefined ? {} : { 'x-forwarded-for': xff },
+      socket: { remoteAddress: remote || '10.0.0.9' }
+    });
+
+    let res0 = resolver.resolve(fakeReq('6.6.6.6, 9.9.9.9'), {});
+    check(res0.trusted === false && res0.address === null && res0.reason === 'NOT_CONFIGURED',
+      'with no configured source the resolver produces no address at all', JSON.stringify(res0));
+
+    res0 = resolver.resolve(fakeReq('6.6.6.6, 9.9.9.9'), { MIQAT_CLIENT_ADDRESS_SOURCE: 'xff', MIQAT_TRUSTED_PROXY_HOPS: '1' });
+    check(res0.trusted === true && res0.address === '9.9.9.9',
+      'with one trusted hop the right-most value is the client, never the left-most a client can write', JSON.stringify(res0));
+
+    res0 = resolver.resolve(fakeReq('6.6.6.6, 7.7.7.7, 9.9.9.9'), { MIQAT_CLIENT_ADDRESS_SOURCE: 'xff', MIQAT_TRUSTED_PROXY_HOPS: '2' });
+    check(res0.trusted === true && res0.address === '7.7.7.7', 'two hops reads the second from the right', JSON.stringify(res0));
+
+    res0 = resolver.resolve(fakeReq('9.9.9.9'), { MIQAT_CLIENT_ADDRESS_SOURCE: 'xff' });
+    check(res0.trusted === false && res0.reason === 'HOP_COUNT_INVALID',
+      'naming the header without a hop count is refused rather than guessed', JSON.stringify(res0));
+
+    res0 = resolver.resolve(fakeReq(undefined, '::ffff:198.51.100.4'), { MIQAT_CLIENT_ADDRESS_SOURCE: 'socket' });
+    check(res0.trusted === true && res0.address === '198.51.100.4',
+      'the socket source is used as it is, and a dual-stack IPv4 client is normalised to one form', JSON.stringify(res0));
+
+    const status0 = resolver.status({});
+    check(status0.configured === false && status0.reason === 'NOT_CONFIGURED',
+      'the status says enforcement is not configured on this deployment', JSON.stringify(status0));
+
+    // ---- the recorded decision, through the routes ----
+    const freshIp = await call('POST', '/api/auth/login', { body: { identifier: '01156379993', password: PW } });
+    const tokIp = freshIp.j && freshIp.j.token;
+    const ipDb = new DatabaseSync(DB_FILE);
+    const ipAcc = ipDb.prepare("SELECT id FROM users WHERE phone = '01156379993'").get().id;
+    const ipAdmin = ipDb.prepare("SELECT id FROM users WHERE phone = '01156379995'").get().id;
+    ipDb.prepare("UPDATE permission_grants SET revoked_at = ? WHERE capability = 'security.ipblock' AND revoked_at IS NULL").run(new Date().toISOString());
+    const blocksBefore = ipDb.prepare('SELECT count(*) c FROM ip_blocks').get().c;
+
+    let ri = await call('POST', '/api/admin/security/ip-blocks', { token: tokIp, body: { address: '198.51.100.7', reason: 'محاولات دخول متكررة' } });
+    check(ri.s === 403 && ipDb.prepare('SELECT count(*) c FROM ip_blocks').get().c === blocksBefore,
+      'without the permission nothing is recorded', 'HTTP ' + ri.s + ' ' + JSON.stringify(ri.j).slice(0, 140));
+
+    ipDb.prepare(`INSERT INTO permission_grants (id, user_id, capability, granted_by_user_id, granted_at)
+                  VALUES (?, ?, 'security.ipblock', ?, ?)`).run('pg_suite_ipblock', ipAcc, ipAdmin, new Date().toISOString());
+
+    ri = await call('POST', '/api/admin/security/ip-blocks', { token: tokIp, body: { address: '198.51.100.7', reason: 'محاولات دخول متكررة' } });
+    const madeBlock = ri.j && ri.j.data;
+    check(ri.s === 201 && madeBlock && madeBlock.address === '198.51.100.7' && madeBlock.active === true,
+      'with the permission the decision is recorded and starts active', 'HTTP ' + ri.s + ' ' + JSON.stringify(madeBlock));
+    check(Boolean(madeBlock) && madeBlock.blocked_by_user_id === ipAcc && Boolean(madeBlock.blocked_at) && madeBlock.reason === 'محاولات دخول متكررة',
+      'the row carries the reason, who decided it and when');
+    check(Boolean(ri.j && ri.j.enforcement) && ri.j.enforcement.configured === false,
+      'and the answer says out loud that this deployment is not enforcing it', JSON.stringify(ri.j && ri.j.enforcement));
+    const ipAudit = ipDb.prepare("SELECT action, actor_user_id FROM audit_log WHERE entity_type = 'ip_block' AND entity_id = ?").all(madeBlock ? madeBlock.id : 'x');
+    check(ipAudit.length === 1 && ipAudit[0].action === 'ip_block.created' && ipAudit[0].actor_user_id === ipAcc,
+      'one audit row names the action and the account', JSON.stringify(ipAudit));
+
+    ri = await call('POST', '/api/admin/security/ip-blocks', { token: tokIp, body: { address: '198.51.100.7', reason: 'مرة تانية' } });
+    check(ri.s === 409 && ri.j.error === 'ALREADY_BLOCKED', 'the same address cannot be blocked twice at once', 'HTTP ' + ri.s + ' ' + JSON.stringify(ri.j).slice(0, 120));
+
+    ri = await call('POST', '/api/admin/security/ip-blocks', { token: tokIp, body: { address: 'not-an-address', reason: 'سبب' } });
+    check(ri.s === 400 && ri.j.error === 'IP_INVALID', 'an address that is not an address is refused', 'HTTP ' + ri.s + ' ' + JSON.stringify(ri.j).slice(0, 120));
+
+    ri = await call('POST', '/api/admin/security/ip-blocks', { token: tokIp, body: { address: '203.0.113.9' } });
+    check(ri.s === 400 && ri.j.error === 'REASON_REQUIRED', 'a block with no written reason is refused', 'HTTP ' + ri.s + ' ' + JSON.stringify(ri.j).slice(0, 120));
+
+    ri = await call('GET', '/api/admin/security/ip-blocks', { token: tokIp });
+    check(ri.s === 200 && Array.isArray(ri.j.data) && ri.j.data.some((b) => b.address === '198.51.100.7'),
+      'the list returns the recorded block', 'HTTP ' + ri.s);
+    ri = await call('GET', '/api/admin/security/ip-blocks/status', { token: tokIp });
+    check(ri.s === 200 && ri.j.data && ri.j.data.enforcement && ri.j.data.enforcement.configured === false,
+      'the status route reports the truth: no source configured, nothing enforced', JSON.stringify(ri.j && ri.j.data));
+
+    // ---- the block is inert until the address can be vouched for ----
+    // A row exists for this address, and the request even claims that address in the header
+    // the old derivation would have believed. Nothing is refused, because nothing is configured.
+    const inert = await call('GET', '/api/health', { headers: { 'x-forwarded-for': '198.51.100.7' } });
+    check(inert.s === 200, 'a recorded block refuses nothing while no address source is configured', 'HTTP ' + inert.s);
+
+    // ---- lifting ----
+    ri = await call('POST', '/api/admin/security/ip-blocks/' + encodeURIComponent(madeBlock ? madeBlock.id : 'x') + '/lift', { token: tokIp, body: {} });
+    check(ri.s === 400 && ri.j.error === 'LIFT_REASON_REQUIRED', 'lifting without a written reason is refused', 'HTTP ' + ri.s + ' ' + JSON.stringify(ri.j).slice(0, 120));
+    ri = await call('POST', '/api/admin/security/ip-blocks/' + encodeURIComponent(madeBlock ? madeBlock.id : 'x') + '/lift', { token: tokIp, body: { reason: 'اتضح أنه عميلنا' } });
+    const lifted = ri.j && ri.j.data;
+    check(ri.s === 200 && lifted && lifted.active === false && lifted.lifted_by_user_id === ipAcc && Boolean(lifted.lifted_at) && lifted.lift_reason === 'اتضح أنه عميلنا',
+      'lifting records who lifted it, when and why, and keeps the row', 'HTTP ' + ri.s + ' ' + JSON.stringify(lifted));
+    const liftAudit = ipDb.prepare("SELECT count(*) n FROM audit_log WHERE entity_type = 'ip_block' AND entity_id = ? AND action = 'ip_block.lifted'").get(madeBlock ? madeBlock.id : 'x').n;
+    check(liftAudit === 1, 'and writes its own audit row', String(liftAudit));
+    ri = await call('POST', '/api/admin/security/ip-blocks/' + encodeURIComponent(madeBlock ? madeBlock.id : 'x') + '/lift', { token: tokIp, body: { reason: 'تاني' } });
+    check(ri.s === 409 && ri.j.error === 'ALREADY_LIFTED', 'a lifted block cannot be lifted twice', 'HTTP ' + ri.s + ' ' + JSON.stringify(ri.j).slice(0, 120));
+    ipDb.prepare("UPDATE permission_grants SET revoked_at = ? WHERE id = 'pg_suite_ipblock'").run(new Date().toISOString());
+
+    // ---- and with a source configured, only the address the configuration points at is refused ----
+    const blockedAddr = '203.0.113.44';
+    ipDb.prepare(`INSERT INTO ip_blocks (id, address, family, reason, blocked_by_user_id, blocked_at)
+                  VALUES ('ipb_suite_enforced', ?, 'v4', 'اختبار التنفيذ', ?, ?)`).run(blockedAddr, ipAdmin, new Date().toISOString());
+    const port2 = String(30000 + Math.floor(Math.random() * 5000));
+    const base2 = 'http://127.0.0.1:' + port2;
+    const srv2 = require('child_process').spawn(process.execPath, ['server/server.js'], {
+      cwd: ROOT,
+      env: Object.assign({}, process.env, {
+        PORT: port2, MIQAT_DB_PATH: DB_FILE,
+        MIQAT_CLIENT_ADDRESS_SOURCE: 'xff', MIQAT_TRUSTED_PROXY_HOPS: '1'
+      }),
+      stdio: 'ignore'
+    });
+    let up2 = false;
+    for (let i = 0; i < 120; i++) {
+      try { const h = await fetch(base2 + '/api/health'); if (h.ok) { up2 = true; break; } } catch (_) {}
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    check(up2, 'a second instance starts with the address source configured');
+    if (up2) {
+      const hit = await call('GET', '/api/health', { base: base2, headers: { 'x-forwarded-for': blockedAddr } });
+      check(hit.s === 200, 'health stays reachable for a blocked address, so the operator is not blinded', 'HTTP ' + hit.s);
+      const refused = await call('POST', '/api/auth/login', { base: base2, headers: { 'x-forwarded-for': blockedAddr }, body: { identifier: '01156379993', password: PW } });
+      check(refused.s === 403 && refused.j.error === 'IP_BLOCKED', 'a configured deployment refuses the blocked address on a real route', 'HTTP ' + refused.s + ' ' + JSON.stringify(refused.j).slice(0, 140));
+      const other = await call('POST', '/api/auth/login', { base: base2, headers: { 'x-forwarded-for': '203.0.113.45' }, body: { identifier: '01156379993', password: PW } });
+      check(other.s !== 403, 'and serves a different address', 'HTTP ' + other.s);
+      const spoof = await call('POST', '/api/auth/login', { base: base2, headers: { 'x-forwarded-for': blockedAddr + ', 203.0.113.46' }, body: { identifier: '01156379993', password: PW } });
+      check(spoof.s !== 403, 'a client cannot block itself or a third party by writing the left-most value: only the configured hop is read', 'HTTP ' + spoof.s + ' ' + JSON.stringify(spoof.j).slice(0, 140));
+    }
+    srv2.kill('SIGKILL');
+    ipDb.prepare("UPDATE ip_blocks SET lifted_by_user_id = ?, lifted_at = ?, lift_reason = 'suite cleanup' WHERE id = 'ipb_suite_enforced'").run(ipAdmin, new Date().toISOString());
+
+    // ---- the screen ----
+    const shPage = fs.readFileSync(path.join(UI, 'admin-system-health.html'), 'utf8');
+    const shScript = fs.readFileSync(path.join(UI, 'admin-ip-blocks.js'), 'utf8');
+    check(shPage.indexOf('./admin-ip-blocks.js') !== -1 && shPage.indexOf('id="sh-ip-policy-card"') !== -1,
+      'the system-health page carries the card and loads the script that owns it');
+    check(shScript.indexOf("'/api/admin/security/ip-blocks'") !== -1 && /method:\s*'POST'/.test(shScript),
+      'the card posts to the route instead of writing to a list on the page');
+    check(/enforcement/.test(shScript) && /configured/.test(shScript),
+      'and it reads the enforcement status, so it cannot show a block as working when it is not');
+    ipDb.close();
   }
 
   const readmeForTotal = path.join(ROOT, 'README.md');

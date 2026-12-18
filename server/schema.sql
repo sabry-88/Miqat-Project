@@ -2058,3 +2058,22 @@ CREATE TABLE role_grant_set_items (
   capability         TEXT NOT NULL,
   UNIQUE (set_id, capability)
 ) STRICT;
+
+-- One row per block decision about one client address. Nothing is deleted: lifting a
+-- block writes the lift onto the same row, so "was this address ever blocked, by whom,
+-- why, and who lifted it" is answerable from one table. Whether a row here is actually
+-- enforced depends on the client-address source being configured (server/clientAddress.js);
+-- a row on its own records a decision, not a working block.
+CREATE TABLE ip_blocks (
+  id                 TEXT PRIMARY KEY,
+  address            TEXT NOT NULL,
+  family             TEXT NOT NULL CHECK (family IN ('v4','v6')),
+  reason             TEXT NOT NULL,
+  blocked_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  blocked_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  lifted_by_user_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  lifted_at          TEXT,
+  lift_reason        TEXT
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_ip_blocks_active ON ip_blocks(address, lifted_at);

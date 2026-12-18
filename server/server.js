@@ -25,6 +25,8 @@ const companyPortal = require('./companyPortal');
 try { require('./permissionsRepo').ensureStandardSets(); } catch (err) { console.log('[permissions] standard sets: ' + err.message); }
 const clientPortal = require('./clientPortal');
 const salesPortal = require('./salesPortal');
+const clientAddress = require('./clientAddress');
+const ipBlocksRepo = require('./repos/ipBlocksRepo');
 const accountsPortal = require('./accountsPortal');
 const uiVisibilityRepo = require('./uiVisibilityRepo');
 const reportsRepo = require('./reportsRepo');
@@ -428,6 +430,30 @@ async function handleRequest(req, res) {
   } catch (_) {}
   const pathname = urlObj.pathname;
   const searchParams = urlObj.searchParams;
+
+  // Address enforcement, and the rule that keeps it honest: act only on an address the
+  // resolver can vouch for. server/clientAddress.js produces an address only when a
+  // source was named explicitly in configuration; with nothing configured it returns
+  // trusted: false, and this block then does nothing at all rather than blocking on a
+  // header any client can write. A block list keyed on a forged address can be aimed at
+  // a third party, which is worse than having no block list.
+  try {
+    const resolved = clientAddress.resolve(req);
+    if (resolved.trusted && clientAddress.ENFORCEMENT_EXEMPT_PATHS.indexOf(pathname) === -1) {
+      const block = ipBlocksRepo.activeBlockFor(resolved.address);
+      if (block) {
+        return sendJson(res, 403, {
+          success: false,
+          error: 'IP_BLOCKED',
+          message: 'This address is not served.'
+        });
+      }
+    }
+  } catch (err) {
+    // A resolver or lookup that fails must never turn into a block: the request
+    // continues, exactly as it would have before this feature existed.
+    console.log('[ip-block] enforcement skipped: ' + err.message);
+  }
 
   // ==================== REST APIS ====================
 
@@ -4628,6 +4654,29 @@ async function handleRequest(req, res) {
     return user;
   }
 
+  // The IP-block routes are decided by the capability, not by the admin tier: a block is
+  // a recorded decision about a third party's address, so who may make it is a grant
+  // somebody handed out on purpose. The admin tier still reaches it (the Super Admin
+  // bypasses the grant store by design); a regular account holding the grant reaches it
+  // too, and that is what makes the permission a real gate rather than decoration.
+  function requireIpBlockActor(req, res) {
+    const user = getSessionUser(req);
+    if (!user) {
+      sendJson(res, 401, { success: false, error: 'AUTH_REQUIRED', message: 'Authentication required' });
+      return null;
+    }
+    if (String(user.status || 'active').toLowerCase() !== 'active') {
+      sendJson(res, 403, { success: false, error: 'ACCOUNT_NOT_ACTIVE', message: 'Active account required' });
+      return null;
+    }
+    try { uiVisibilityRepo.requireCapability(user, 'security.ipblock'); }
+    catch (err) {
+      sendJson(res, err.status || 403, { success: false, error: err.code || 'CAPABILITY_HIDDEN', message: err.message });
+      return null;
+    }
+    return user;
+  }
+
 
   // What this person must leave out of the interface. The pages read this and
   // render nothing at all for what it names; there is no locked placeholder.
@@ -7055,6 +7104,56 @@ async function handleRequest(req, res) {
         'Could not read the backup and report logs: ' + err.message);
     }
     return issues;
+  }
+
+  // ---- IP blocks: recorded decisions, and what they are worth on this deployment ----
+  // Every route here needs the same permission, and every action writes an audit row.
+  // The answer always carries the enforcement status, because a block row on a build
+  // whose client address cannot be vouched for is a decision that is not being enforced,
+  // and the screen has to be able to say so instead of implying a working block.
+  if (pathname === '/api/admin/security/ip-blocks/status' && req.method === 'GET') {
+    const adminUser = requireIpBlockActor(req, res);
+    if (!adminUser) return;
+    return sendJson(res, 200, { success: true, data: { enforcement: clientAddress.status() } });
+  }
+
+  if (pathname === '/api/admin/security/ip-blocks' && req.method === 'GET') {
+    const adminUser = requireIpBlockActor(req, res);
+    if (!adminUser) return;
+    try {
+      const blocks = ipBlocksRepo.listBlocks({
+        limit: searchParams.get('limit') || null,
+        includeLifted: searchParams.get('includeLifted') !== 'false'
+      });
+      return sendJson(res, 200, { success: true, count: blocks.length, data: blocks, enforcement: clientAddress.status() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.code || 'IP_BLOCKS_UNREADABLE', message: err.message });
+    }
+  }
+
+  if (pathname === '/api/admin/security/ip-blocks' && req.method === 'POST') {
+    const adminUser = requireIpBlockActor(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const created = ipBlocksRepo.createBlock(adminUser, body || {});
+      return sendJson(res, 201, { success: true, data: created.block, enforcement: created.enforcement });
+    } catch (err) {
+      return sendJson(res, err.status || 400, { success: false, error: err.code || 'IP_BLOCK_FAILED', message: err.message });
+    }
+  }
+
+  const ipLiftMatch = pathname.match(/^\/api\/admin\/security\/ip-blocks\/([^/]+)\/lift$/);
+  if (ipLiftMatch && req.method === 'POST') {
+    const adminUser = requireIpBlockActor(req, res);
+    if (!adminUser) return;
+    try {
+      const body = await parseJsonBody(req);
+      const lifted = ipBlocksRepo.liftBlock(adminUser, decodeURIComponent(ipLiftMatch[1]), body || {});
+      return sendJson(res, 200, { success: true, data: lifted.block, enforcement: lifted.enforcement });
+    } catch (err) {
+      return sendJson(res, err.status || 400, { success: false, error: err.code || 'IP_LIFT_FAILED', message: err.message });
+    }
   }
 
   if (pathname === '/api/admin/control-center' && req.method === 'GET') {

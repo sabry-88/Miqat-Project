@@ -850,6 +850,24 @@ ensureComplaints();
 ensurePaymentCorrections();
 ensureInstalmentStatusDate();
 ensureRefundWorkflow();
+ensureIpBlocks();
+
+// ip_blocks: the block table for the address work. A new table only - no existing row is
+// touched and no address is blocked by creating it. Reversal: DROP TABLE ip_blocks.
+function ensureIpBlocks() {
+  db.exec(`CREATE TABLE IF NOT EXISTS ip_blocks (
+    id                 TEXT PRIMARY KEY,
+    address            TEXT NOT NULL,
+    family             TEXT NOT NULL CHECK (family IN ('v4','v6')),
+    reason             TEXT NOT NULL,
+    blocked_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    blocked_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    lifted_by_user_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+    lifted_at          TEXT,
+    lift_reason        TEXT
+  ) STRICT`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_ip_blocks_active ON ip_blocks(address, lifted_at)');
+}
 ensureDocumentReview();
 ensureShiftRules();
 ensureAssignmentEvidence();

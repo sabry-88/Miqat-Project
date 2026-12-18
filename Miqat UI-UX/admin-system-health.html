@@ -175,16 +175,9 @@
                 : '<p class="sls-item-meta">' + AW.esc(en ? 'No failed backup, no failed report and no refused action in the last 24 hours.' : 'مفيش نسخة احتياطية فاشلة ولا تقرير فاشل ولا فعل مرفوض في آخر ٢٤ ساعة.') + '</p>')) +
           '</div>';
 
-        // There is no IP blocking in this build. The card says that and stops: the
-        // tab-local control and its list were removed at the owner's instruction, because
-        // a control that writes to the page and nothing else reads as a feature.
-        document.getElementById('sh-ip-policy-card').innerHTML =
-          '<header class="sls-card-head">' +
-            '<div><h2 class="sls-card-title">' + AW.esc(en ? 'IP Blocking' : 'حظر عناوين IP') + '</h2>' +
-            '<p class="sls-card-desc">' + AW.esc(en
-              ? 'This build does not block any address. There is no block table, no firewall hook and no control here that pretends otherwise.'
-              : 'البناء ده مش بيحظر أي عنوان. مفيش جدول حظر ولا ربط بجدار ناري، ومفيش هنا أي زر بيدّعي غير كده.') + '</p></div>' +
-          '</header>';
+        // The IP card is owned by admin-ip-blocks.js: it shows the enforcement status and
+        // the recorded blocks, and it never draws a block as working when the address the
+        // app reads cannot be vouched for.
       }
 
       async function load() {
@@ -206,5 +199,6 @@
       });
     })();
   </script>
+  <script src="./admin-ip-blocks.js"></script>
 </body>
 </html>
